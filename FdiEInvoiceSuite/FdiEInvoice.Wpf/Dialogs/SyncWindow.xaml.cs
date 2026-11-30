@@ -18,6 +18,7 @@ namespace FdiEInvoice.Wpf.Dialogs
         private readonly IEInvoiceRepository _repo;
         private readonly GdtPortalClient _gdt;
         private string _captchaKey = "";
+        private int _captchaVersion;
 
         public bool SyncCompleted { get; private set; }
 
@@ -43,24 +44,59 @@ namespace FdiEInvoice.Wpf.Dialogs
 
         private async System.Threading.Tasks.Task LoadCaptchaAsync()
         {
+            int version = ++_captchaVersion;
+            _captchaKey = "";
+            TxtCaptcha.Clear();
+            CaptchaCanvas.Children.Clear();
             try
             {
-                LblStatus.Text = "Đang tải mã Captcha từ TCT...";
+                CaptchaHint.Text = "Đang tải mã Captcha từ TCT...";
                 var (ok, key, svg, msg) = await _gdt.GetCaptchaAsync();
+                if (version != _captchaVersion) return;
                 if (ok)
                 {
                     _captchaKey = key;
                     RenderSvgToCanvas(svg);
-                    LblStatus.Text = "";
+                    if (CaptchaCanvas.Children.Count == 0) return;
+                    if (CaptchaRecognitionService.HasModel)
+                    {
+                        CaptchaHint.Text = "Đang nhận diện captcha...";
+                        byte[] image = CaptchaRecognitionService.CapturePng(CaptchaCanvas);
+                        try
+                        {
+                            string answer = await CaptchaRecognitionService.PredictAsync(image);
+                            if (version == _captchaVersion && string.IsNullOrWhiteSpace(TxtCaptcha.Text))
+                            {
+                                TxtCaptcha.Text = answer;
+                                CaptchaHint.Text = answer.Length > 0
+                                    ? "Đã tự điền captcha; bạn có thể sửa trước khi đăng nhập."
+                                    : "Model chưa nhận diện được captcha này; vui lòng nhập tay.";
+                            }
+                            else if (version == _captchaVersion)
+                            {
+                                CaptchaHint.Text = "Đã giữ mã captcha bạn nhập.";
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            if (version == _captchaVersion)
+                                CaptchaHint.Text = "Không chạy được model captcha: " + ex.Message;
+                        }
+                    }
+                    else
+                    {
+                        CaptchaHint.Text = "Chưa có model captcha; nhập tay để lưu mẫu huấn luyện.";
+                    }
                 }
                 else
                 {
-                    LblStatus.Text = msg;
+                    CaptchaHint.Text = msg;
                 }
             }
             catch (Exception ex)
             {
-                LblStatus.Text = "Lỗi tải captcha: " + ex.Message;
+                if (version == _captchaVersion)
+                    CaptchaHint.Text = "Lỗi tải captcha: " + ex.Message;
             }
         }
 
@@ -109,7 +145,7 @@ namespace FdiEInvoice.Wpf.Dialogs
             }
             catch (Exception ex)
             {
-                LblStatus.Text = "Không dựng được SVG Captcha: " + ex.Message;
+                CaptchaHint.Text = "Không dựng được SVG Captcha: " + ex.Message;
             }
         }
 
@@ -123,13 +159,29 @@ namespace FdiEInvoice.Wpf.Dialogs
                 return;
             }
 
+            if (string.IsNullOrEmpty(_captchaKey) || CaptchaCanvas.Children.Count == 0)
+            {
+                MessageBox.Show("Captcha chưa tải xong. Hãy bấm 'Đổi mã' để thử lại.");
+                return;
+            }
+
+            string answer = TxtCaptcha.Text.Trim();
+            byte[] captchaImage = CaptchaRecognitionService.CapturePng(CaptchaCanvas);
             LblStatus.Text = "Đang đăng nhập cổng TCT...";
-            var (ok, token, msg) = await _gdt.AuthenticateAsync(TxtUser.Text, TxtPass.Password, _captchaKey, TxtCaptcha.Text);
+            var (ok, token, msg) = await _gdt.AuthenticateAsync(TxtUser.Text, TxtPass.Password, _captchaKey, answer);
             if (ok)
             {
                 TxtToken.Text = token;
                 await _repo.SaveCompanyTokenAsync(_company.TaxCode, token);
-                LblStatus.Text = "Đăng nhập thành công! Hãy bấm 'Bắt đầu đồng bộ'.";
+                try
+                {
+                    CaptchaRecognitionService.SaveVerifiedSample(captchaImage, answer);
+                    LblStatus.Text = "Đăng nhập thành công! Hãy bấm 'Bắt đầu đồng bộ'.";
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    LblStatus.Text = "Đăng nhập thành công; không lưu được mẫu captcha.";
+                }
             }
             else
             {

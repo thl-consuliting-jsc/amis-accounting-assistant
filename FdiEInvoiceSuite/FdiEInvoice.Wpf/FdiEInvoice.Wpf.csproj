@@ -13,4 +13,8 @@
     <ProjectReference Include="..\FdiEInvoice.Core\FdiEInvoice.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="CaptchaAi\predict.py" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
