@@ -77,6 +77,7 @@ namespace FdiEInvoice.Wpf
 
         private async Task LoadCompaniesAsync()
         {
+            await CompanyCatalog.ImportAsync(_repo);
             _companies = await _repo.GetCompaniesAsync();
             CbCompany.ItemsSource = _companies;
             if (_currentCompany == null && _companies.Count > 0)

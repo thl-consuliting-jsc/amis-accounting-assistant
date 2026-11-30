@@ -126,13 +126,23 @@ namespace FdiEInvoice.Wpf.Dialogs
             var (ok, token, msg) = await _gdt.AuthenticateAsync(TxtUser.Text, TxtPass.Password, _captchaKey, answer);
             if (ok)
             {
-                CompanyCredentialStore.SavePassword(_company.TaxCode, TxtPass.Password);
+                bool passwordSaved = true;
+                try
+                {
+                    CompanyCredentialStore.SavePassword(_company.TaxCode, TxtPass.Password);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+                {
+                    passwordSaved = false;
+                }
                 TxtToken.Text = token;
                 await _repo.SaveCompanyTokenAsync(_company.TaxCode, token);
                 try
                 {
                     CaptchaRecognitionService.SaveVerifiedSample(captchaImage, answer);
-                    LblStatus.Text = "Đăng nhập thành công! Hãy bấm 'Bắt đầu đồng bộ'.";
+                    LblStatus.Text = passwordSaved
+                        ? "Đăng nhập thành công! Hãy bấm 'Bắt đầu đồng bộ'."
+                        : "Đăng nhập thành công; không lưu được mật khẩu. Hãy bấm 'Bắt đầu đồng bộ'.";
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
