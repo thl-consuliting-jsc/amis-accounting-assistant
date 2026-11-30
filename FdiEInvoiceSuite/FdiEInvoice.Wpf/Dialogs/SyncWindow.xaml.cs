@@ -121,7 +121,9 @@ namespace FdiEInvoice.Wpf.Dialogs
             }
 
             string answer = TxtCaptcha.Text.Trim();
-            byte[] captchaImage = CaptchaRecognitionService.CapturePng(CaptchaCanvas);
+            byte[]? captchaImage = null;
+            try { captchaImage = CaptchaRecognitionService.CapturePng(CaptchaCanvas); }
+            catch (InvalidOperationException) { /* A bad screenshot must not block login. */ }
             LblStatus.Text = "Đang đăng nhập cổng TCT...";
             var (ok, token, msg) = await _gdt.AuthenticateAsync(TxtUser.Text, TxtPass.Password, _captchaKey, answer);
             if (ok)
@@ -139,7 +141,8 @@ namespace FdiEInvoice.Wpf.Dialogs
                 await _repo.SaveCompanyTokenAsync(_company.TaxCode, token);
                 try
                 {
-                    CaptchaRecognitionService.SaveVerifiedSample(captchaImage, answer);
+                    if (captchaImage != null)
+                        CaptchaRecognitionService.SaveVerifiedSample(captchaImage, answer);
                     LblStatus.Text = passwordSaved
                         ? "Đăng nhập thành công! Hãy bấm 'Bắt đầu đồng bộ'."
                         : "Đăng nhập thành công; không lưu được mật khẩu. Hãy bấm 'Bắt đầu đồng bộ'.";

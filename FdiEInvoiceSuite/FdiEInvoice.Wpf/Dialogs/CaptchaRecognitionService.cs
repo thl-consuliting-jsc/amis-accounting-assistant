@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -27,13 +28,30 @@ internal static class CaptchaRecognitionService
 
     public static byte[] CapturePng(Canvas canvas)
     {
-        int width = (int)Math.Ceiling(canvas.ActualWidth);
-        int height = (int)Math.Ceiling(canvas.ActualHeight);
+        int width = (int)Math.Ceiling(canvas.Width);
+        int height = (int)Math.Ceiling(canvas.Height);
         if (width <= 0 || height <= 0)
             throw new InvalidOperationException("Ảnh captcha chưa được hiển thị.");
 
+        // New SVG paths have not been measured or arranged when a fetch completes.
+        // RenderTargetBitmap otherwise captures only the white Canvas background.
+        canvas.Measure(new Size(width, height));
+        canvas.Arrange(new Rect(0, 0, width, height));
+        canvas.UpdateLayout();
+
         var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(canvas);
+        var pixels = new byte[width * height * 4];
+        bitmap.CopyPixels(pixels, width * 4, 0);
+        int darkPixels = 0;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            if (pixels[i] < 220 || pixels[i + 1] < 220 || pixels[i + 2] < 220)
+                darkPixels++;
+        }
+        if (darkPixels < 10)
+            throw new InvalidOperationException("Ảnh captcha chụp được đang trống; hãy tải mã mới rồi thử lại.");
+
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var stream = new MemoryStream();
