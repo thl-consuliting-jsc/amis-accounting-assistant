@@ -22,6 +22,9 @@ internal static class CaptchaRecognitionService
     public static bool HasModel => File.Exists(Path.Combine(ModelDirectory, "model.keras"))
         && File.Exists(Path.Combine(ModelDirectory, "charset.json"));
 
+    public static bool IsValidLabel(string label) =>
+        Regex.IsMatch(label, "^[A-Za-z0-9]{4,12}$");
+
     public static byte[] CapturePng(Canvas canvas)
     {
         int width = (int)Math.Ceiling(canvas.ActualWidth);
@@ -41,9 +44,46 @@ internal static class CaptchaRecognitionService
     public static void SaveVerifiedSample(byte[] png, string answer)
     {
         string label = answer.Trim();
-        if (png.Length == 0 || !Regex.IsMatch(label, "^[A-Za-z0-9]{4,12}$")) return;
+        if (png.Length == 0 || !IsValidLabel(label)) return;
         Directory.CreateDirectory(DatasetDirectory);
         File.WriteAllBytes(Path.Combine(DatasetDirectory, $"{label}--{Guid.NewGuid():N}.png"), png);
+    }
+
+    public static string SaveNumberedSample(byte[] png, string? answer)
+    {
+        if (png.Length == 0)
+            throw new ArgumentException("Ảnh captcha đang trống.", nameof(png));
+
+        string label = (answer ?? "").Trim();
+        if (label.Length > 0 && !IsValidLabel(label))
+            throw new ArgumentException("Mã captcha phải có 4–12 chữ hoặc số.", nameof(answer));
+
+        Directory.CreateDirectory(DatasetDirectory);
+        int count = 0;
+        int lastNumber = 0;
+        foreach (string file in Directory.EnumerateFiles(DatasetDirectory, "*.png"))
+        {
+            count++;
+            Match suffix = Regex.Match(Path.GetFileNameWithoutExtension(file), @"--(\d+)$");
+            if (suffix.Success && int.TryParse(suffix.Groups[1].Value, out int number))
+                lastNumber = Math.Max(lastNumber, number);
+        }
+
+        int next = Math.Max(count, lastNumber) + 1;
+        while (true)
+        {
+            string path = Path.Combine(DatasetDirectory, $"{label}--{next:D3}.png");
+            try
+            {
+                using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                file.Write(png);
+                return path;
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                next++;
+            }
+        }
     }
 
     public static async Task<string> PredictAsync(byte[] png)
@@ -89,7 +129,7 @@ internal static class CaptchaRecognitionService
             string error = (await stderr).Trim();
             if (process.ExitCode != 0)
                 throw new InvalidOperationException(error.Length > 300 ? error[^300..] : error);
-            return Regex.IsMatch(answer, "^[A-Za-z0-9]{4,12}$") ? answer : "";
+            return IsValidLabel(answer) ? answer : "";
         }
         finally
         {

@@ -5,8 +5,6 @@ using System.Net;
 using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
-using System.Xml.Linq;
 using FdiEInvoice.Core.Models;
 using FdiEInvoice.Core.Services;
 
@@ -37,6 +35,7 @@ namespace FdiEInvoice.Wpf.Dialogs
             DpFrom.SelectedDate = DateTime.Today.AddDays(-30);
             DpTo.SelectedDate = DateTime.Today;
             TxtUser.Text = string.IsNullOrWhiteSpace(company.GdtUsername) ? company.TaxCode : company.GdtUsername;
+            TxtPass.Password = CompanyCredentialStore.GetPassword(company.TaxCode);
             TxtToken.Text = company.SavedToken ?? "";
 
             Loaded += async (_, _) => await LoadCaptchaAsync();
@@ -56,7 +55,7 @@ namespace FdiEInvoice.Wpf.Dialogs
                 if (ok)
                 {
                     _captchaKey = key;
-                    RenderSvgToCanvas(svg);
+                    CaptchaSvgRenderer.Render(svg, CaptchaCanvas);
                     if (CaptchaCanvas.Children.Count == 0) return;
                     if (CaptchaRecognitionService.HasModel)
                     {
@@ -100,56 +99,12 @@ namespace FdiEInvoice.Wpf.Dialogs
             }
         }
 
-        private void RenderSvgToCanvas(string svgContent)
-        {
-            CaptchaCanvas.Children.Clear();
-            if (string.IsNullOrWhiteSpace(svgContent)) return;
-
-            try
-            {
-                var doc = XDocument.Parse(svgContent);
-                var root = doc.Root;
-                if (root == null) return;
-
-                if (double.TryParse((string?)root.Attribute("width"), out double w) && w > 0) CaptchaCanvas.Width = w;
-                if (double.TryParse((string?)root.Attribute("height"), out double h) && h > 0) CaptchaCanvas.Height = h;
-
-                var converter = new BrushConverter();
-                foreach (var el in root.Descendants())
-                {
-                    if (!el.Name.LocalName.Equals("path", StringComparison.OrdinalIgnoreCase)) continue;
-                    string? d = (string?)el.Attribute("d");
-                    if (string.IsNullOrWhiteSpace(d)) continue;
-
-                    string? fillAttr = (string?)el.Attribute("fill");
-                    string? strokeAttr = (string?)el.Attribute("stroke");
-                    double strokeWidth = double.TryParse((string?)el.Attribute("stroke-width"), out double sw) && sw > 0 ? sw : 1.0;
-
-                    Brush? fillBrush = null;
-                    if (!string.IsNullOrWhiteSpace(fillAttr) && !fillAttr.Equals("none", StringComparison.OrdinalIgnoreCase))
-                        fillBrush = (Brush?)converter.ConvertFromString(fillAttr);
-
-                    Brush? strokeBrush = null;
-                    if (!string.IsNullOrWhiteSpace(strokeAttr) && !strokeAttr.Equals("none", StringComparison.OrdinalIgnoreCase))
-                        strokeBrush = (Brush?)converter.ConvertFromString(strokeAttr);
-
-                    var pathShape = new System.Windows.Shapes.Path
-                    {
-                        Data = Geometry.Parse(d),
-                        Fill = fillBrush,
-                        Stroke = strokeBrush,
-                        StrokeThickness = strokeBrush != null ? strokeWidth : 0
-                    };
-                    CaptchaCanvas.Children.Add(pathShape);
-                }
-            }
-            catch (Exception ex)
-            {
-                CaptchaHint.Text = "Không dựng được SVG Captcha: " + ex.Message;
-            }
-        }
-
         private async void BtnRefreshCaptcha_Click(object sender, RoutedEventArgs e) => await LoadCaptchaAsync();
+
+        private void BtnDataset_Click(object sender, RoutedEventArgs e)
+        {
+            new CaptchaDatasetWindow { Owner = this }.ShowDialog();
+        }
 
         private async void BtnLogin_Click(object sender, RoutedEventArgs e)
         {
@@ -171,6 +126,7 @@ namespace FdiEInvoice.Wpf.Dialogs
             var (ok, token, msg) = await _gdt.AuthenticateAsync(TxtUser.Text, TxtPass.Password, _captchaKey, answer);
             if (ok)
             {
+                CompanyCredentialStore.SavePassword(_company.TaxCode, TxtPass.Password);
                 TxtToken.Text = token;
                 await _repo.SaveCompanyTokenAsync(_company.TaxCode, token);
                 try

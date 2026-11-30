@@ -1,6 +1,16 @@
 # Tự nhận diện captcha Cổng TCT
 
-Ứng dụng lưu ảnh captcha dạng PNG **chỉ sau khi đăng nhập thành công**. Tên file gồm đáp án đã được cổng TCT xác thực, ví dụ `CB99YC--a1b2....png`. Ảnh nằm trong `%LOCALAPPDATA%\FdiEInvoice\CaptchaDataset`. Không lưu mật khẩu, token hay khóa captcha vào dataset.
+Ứng dụng lưu ảnh captcha dạng PNG vào `%LOCALAPPDATA%\FdiEInvoice\CaptchaDataset`. Khi đăng nhập thành công, đáp án được cổng TCT xác thực và ảnh được lưu dạng `CB99YC--a1b2....png`. Công cụ lấy ảnh hàng loạt bên dưới lưu cả ảnh chưa gán nhãn. Dataset không chứa mật khẩu, token hay khóa captcha.
+
+## Lấy ảnh hàng loạt
+
+Trong cửa sổ **Đồng bộ dữ liệu hóa đơn điện tử**, bấm **Thu thập ảnh captcha để huấn luyện**. Công cụ lấy đúng vùng ảnh captcha từ Cổng TCT, cho chọn mục tiêu **1, 10, 20 hoặc 50 ảnh**. Bạn có thể:
+
+- Kiểm tra hoặc sửa mã trong ô **Mã trên ảnh**, rồi bấm **Lưu ảnh & mã tiếp →**. Công cụ lưu ảnh và hiển thị captcha mới.
+- Bấm **Tự lấy đủ số ảnh** để lưu liên tiếp đến số lượng đã chọn; bấm **Dừng** nếu cần. Mỗi lần lấy có khoảng nghỉ ngắn.
+- Bấm **↻ Đổi mã, bỏ ảnh này** để lấy captcha khác mà không lưu ảnh hiện tại.
+
+Ảnh được đặt tên `M6PV9K--001.png`, `M6PV9K--002.png`... theo thứ tự trong thư mục. Nếu chưa có model hoặc model không đọc được mã, tên sẽ là `--001.png`. **Ảnh không có mã trong tên không dùng được để train**: hãy xem ảnh và đổi tên file thành dạng `M6PV9K--001.png` với mã đúng trước khi chạy `train.py`. Mã tự nhận diện cũng cần kiểm tra lại trước khi dùng làm nhãn huấn luyện.
 
 ## Tạo model
 

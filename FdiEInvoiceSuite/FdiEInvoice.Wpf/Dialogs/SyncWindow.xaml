@@ -71,6 +71,8 @@
                     <Button Content="Đăng nhập lấy Token" Style="{StaticResource PrimaryBtn}" Click="BtnLogin_Click" Height="34"/>
                 </StackPanel>
                 <TextBlock x:Name="CaptchaHint" Foreground="#475569" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                <Button Content="Thu thập ảnh captcha để huấn luyện" Click="BtnDataset_Click"
+                        HorizontalAlignment="Left" Margin="0,0,0,8"/>
 
                 <TextBlock Text="Hoặc mở web TCT trên trình duyệt thật (tránh chặn WAF 403) rồi dán JWT Token vào bên dưới:"
                            Foreground="#475569" FontSize="11.5" Margin="0,0,0,4"/>
