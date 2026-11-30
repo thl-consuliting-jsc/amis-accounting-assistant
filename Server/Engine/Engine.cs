@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Zf
@@ -548,6 +549,165 @@ namespace Zf
         static Dictionary<string, string> ReadCatalog(string folder, Action<string> log, List<CatEntry> cats)
         {
             var cat = new Dictionary<string, string>();
+
+            // 1. Tu dong doc danh muc co san tu live MISA AMIS (misa_reports_full.json)
+            string[] jsonCandidates = new[]
+            {
+                Path.Combine(folder, "..", "Client", "src", "assets", "data", "misa_reports_full.json"),
+                Path.Combine(folder, "..", "Server_Publish", "Client", "assets", "data", "misa_reports_full.json"),
+                Path.Combine(folder, "..", "publish", "Client", "assets", "data", "misa_reports_full.json"),
+                Path.Combine(AppContext.BaseDirectory, "Client", "assets", "data", "misa_reports_full.json"),
+                Path.Combine(AppContext.BaseDirectory, "..", "Client", "src", "assets", "data", "misa_reports_full.json"),
+                @"D:\2026\1.Work\9.PHUONG\Client\src\assets\data\misa_reports_full.json"
+            };
+
+            foreach (var p in jsonCandidates)
+            {
+                if (File.Exists(p))
+                {
+                    try
+                    {
+                        using (var doc = JsonDocument.Parse(File.ReadAllText(p)))
+                        {
+                            if (doc.RootElement.TryGetProperty("masterData", out var md))
+                            {
+                                int mCount = 0;
+                                Action<JsonElement, string, string, string, string, string> addElem = (elem, kind, cKey, nKey, mKey, aKey) =>
+                                {
+                                    if (elem.ValueKind == JsonValueKind.Array)
+                                    {
+                                        foreach (var it in elem.EnumerateArray())
+                                        {
+                                            string c = it.TryGetProperty(cKey, out var cv) ? cv.GetString() ?? "" : "";
+                                            string nm = it.TryGetProperty(nKey, out var nv) ? nv.GetString() ?? "" : "";
+                                            string mst = it.TryGetProperty(mKey, out var mv) ? mv.GetString() ?? "" : "";
+                                            string addr = it.TryGetProperty(aKey, out var av) ? av.GetString() ?? "" : "";
+                                            c = U.Clean(c); nm = U.Clean(nm); mst = U.Clean(mst); addr = U.Clean(addr);
+                                            if (string.IsNullOrEmpty(c) && string.IsNullOrEmpty(nm)) continue;
+                                            if (string.IsNullOrEmpty(c)) c = mst;
+                                            if (!cat.ContainsKey(c)) cat[c] = nm;
+                                            if (cats != null && !cats.Any(x => x.Code == c && x.Kind == kind))
+                                            {
+                                                var e = new CatEntry();
+                                                e.Code = c; e.Name = nm; e.Kind = kind;
+                                                e.Mst = mst; e.Addr = addr;
+                                                e.NormName = U.Norm(nm); e.Core = NameCore(nm); e.Flat = Flatten(nm);
+                                                e.Toks = Toks(nm);
+                                                cats.Add(e);
+                                                mCount++;
+                                            }
+                                        }
+                                    }
+                                };
+
+                                if (md.TryGetProperty("DICustomer", out var custs))
+                                    addElem(custs, "KH", "Mã khách hàng", "Tên khách hàng", "Mã số thuế/CCCD chủ hộ", "Địa chỉ");
+                                if (md.TryGetProperty("DIVendor", out var vends))
+                                    addElem(vends, "NCC", "Mã nhà cung cấp", "Tên nhà cung cấp", "Mã số thuế/CCCD chủ hộ", "Địa chỉ");
+                                if (md.TryGetProperty("DIEmployee", out var emps))
+                                    addElem(emps, "NV", "Mã nhân viên", "Tên nhân viên", "", "");
+                                if (md.TryGetProperty("DIInventoryItems", out var itemsJson))
+                                {
+                                    if (itemsJson.ValueKind == JsonValueKind.Array)
+                                    {
+                                        foreach (var it in itemsJson.EnumerateArray())
+                                        {
+                                            string nm = it.TryGetProperty("Mã", out var mv) ? mv.GetString() ?? "" : "";
+                                            string c = it.TryGetProperty("Giảm thuế theo quy định", out var cv) ? cv.GetString() ?? "" : "";
+                                            if (string.IsNullOrEmpty(c)) c = it.TryGetProperty("Tên", out var tv) ? tv.GetString() ?? "" : "";
+                                            c = U.Clean(c); nm = U.Clean(nm);
+                                            if (string.IsNullOrEmpty(c) && string.IsNullOrEmpty(nm)) continue;
+                                            if (string.IsNullOrEmpty(c)) c = nm;
+                                            if (!cat.ContainsKey(c)) cat[c] = nm;
+                                            if (cats != null && !cats.Any(x => x.Code == c && x.Kind == "VT"))
+                                            {
+                                                var e = new CatEntry();
+                                                e.Code = c; e.Name = nm; e.Kind = "VT";
+                                                e.NormName = U.Norm(nm); e.Core = NameCore(nm); e.Flat = Flatten(nm);
+                                                e.Toks = Toks(nm);
+                                                cats.Add(e);
+                                                mCount++;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Dam bao ma dich vu tu van TV co san
+                                if (cats != null && !cats.Any(x => x.Code == "TV" && x.Kind == "VT"))
+                                {
+                                    var eTv = new CatEntry();
+                                    eTv.Code = "TV"; eTv.Name = "Dịch vụ tư vấn"; eTv.Kind = "VT";
+                                    eTv.NormName = U.Norm(eTv.Name); eTv.Core = NameCore(eTv.Name); eTv.Flat = Flatten(eTv.Name);
+                                    eTv.Toks = Toks(eTv.Name);
+                                    cats.Add(eTv);
+                                }
+
+                                if (mCount > 0 && log != null)
+                                    log("  Đã tự động nạp " + mCount + " danh mục đối tượng sẵn có từ AMIS live (Khách hàng, NCC, Nhân viên, Vật tư hàng hóa)");
+                            }
+                        }
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (log != null) log("  ! Lỗi nạp danh mục AMIS JSON: " + ex.Message);
+                    }
+                }
+            }
+
+            // 1b. Tu dong doc doi tuong & ma hang tu file mau ban hang trong 1. DU LIEU MAU
+            try
+            {
+                string[] sampleDirs = new[]
+                {
+                    Path.Combine(folder, "..", "1. DU LIEU MAU"),
+                    Path.Combine(folder, "..", "..", "1. DU LIEU MAU"),
+                    Path.Combine(AppContext.BaseDirectory, "1. DU LIEU MAU"),
+                    Path.Combine(AppContext.BaseDirectory, "..", "1. DU LIEU MAU"),
+                    @"D:\2026\1.Work\9.PHUONG\1. DU LIEU MAU"
+                };
+                foreach (var sd in sampleDirs)
+                {
+                    if (!Directory.Exists(sd)) continue;
+                    var banFiles = Directory.GetFiles(sd, "*ban_hang*.xlsx", SearchOption.TopDirectoryOnly);
+                    foreach (var bf in banFiles)
+                    {
+                        var ws = XlsxRead.Read(bf).Active;
+                        if (ws == null) continue;
+                        foreach (var r in ws.Rows)
+                        {
+                            string maKh = U.Clean(At(r, 7));
+                            string tenKh = U.Clean(At(r, 8));
+                            string maVt = U.Clean(At(r, 9));
+                            string tenVt = U.Clean(At(r, 10));
+                            if (maKh.Length > 0 && tenKh.Length > 0)
+                            {
+                                if (!cat.ContainsKey(maKh)) cat[maKh] = tenKh;
+                                if (cats != null && !cats.Any(x => x.Code == maKh && x.Kind == "KH"))
+                                {
+                                    var e = new CatEntry { Code = maKh, Name = tenKh, Kind = "KH", Mst = maKh,
+                                        NormName = U.Norm(tenKh), Core = NameCore(tenKh), Flat = Flatten(tenKh), Toks = Toks(tenKh) };
+                                    cats.Add(e);
+                                }
+                            }
+                            if (maVt.Length > 0 && tenVt.Length > 0)
+                            {
+                                if (!cat.ContainsKey(maVt)) cat[maVt] = tenVt;
+                                if (cats != null && !cats.Any(x => x.Code == maVt && x.Kind == "VT"))
+                                {
+                                    var e = new CatEntry { Code = maVt, Name = tenVt, Kind = "VT",
+                                        NormName = U.Norm(tenVt), Core = NameCore(tenVt), Flat = Flatten(tenVt), Toks = Toks(tenVt) };
+                                    cats.Add(e);
+                                }
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+            catch {}
+
+            // 2. Doc danh muc tu tep Excel trong thu muc 2. DANH MUC PHAN MEM (neu co)
             if (!Directory.Exists(folder)) return cat;
             var files = Directory.GetFiles(folder, "*.xlsx", SearchOption.TopDirectoryOnly).OrderBy(x => x, StringComparer.Ordinal).ToList();
             foreach (string f in files)
@@ -589,13 +749,23 @@ namespace Zf
                         cat[code] = nm;
                         if (cats != null)
                         {
-                            var e = new CatEntry();
-                            e.Code = code; e.Name = nm; e.Kind = kind;
-                            e.Mst = cMst >= 0 ? U.Clean(At(r, cMst)) : "";
-                            e.Addr = cDc >= 0 ? U.Clean(At(r, cDc)) : "";
-                            e.NormName = U.Norm(nm); e.Core = NameCore(nm); e.Flat = Flatten(nm);
-                            e.Toks = Toks(nm);
-                            cats.Add(e);
+                            var existing = cats.FirstOrDefault(x => x.Code == code && x.Kind == kind);
+                            if (existing != null)
+                            {
+                                existing.Name = nm;
+                                if (cMst >= 0) existing.Mst = U.Clean(At(r, cMst));
+                                if (cDc >= 0) existing.Addr = U.Clean(At(r, cDc));
+                            }
+                            else
+                            {
+                                var e = new CatEntry();
+                                e.Code = code; e.Name = nm; e.Kind = kind;
+                                e.Mst = cMst >= 0 ? U.Clean(At(r, cMst)) : "";
+                                e.Addr = cDc >= 0 ? U.Clean(At(r, cDc)) : "";
+                                e.NormName = U.Norm(nm); e.Core = NameCore(nm); e.Flat = Flatten(nm);
+                                e.Toks = Toks(nm);
+                                cats.Add(e);
+                            }
                         }
                     }
                 }
@@ -605,6 +775,148 @@ namespace Zf
                 }
             }
             return cat;
+        }
+
+        static bool IsLoanInterest(string text, string mst, IEnumerable<string> mstLaiVay)
+        {
+            if (mstLaiVay != null && mstLaiVay.Contains(mst)) return true;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            string n = U.Norm(text);
+            return n.Contains("LAI VAY") || n.Contains("VAY VON") || n.Contains("HDVV") ||
+                   n.Contains("TAT TOAN LAI") || n.Contains("TIEN LAI") || n.Contains("HOP DONG VAY") || n.Contains("CHO VAY");
+        }
+
+        class JournalRule
+        {
+            public string SoCt = "";
+            public string Dg = "";
+            public string NormDg = "";
+            public string TkNo = "";
+            public string TkCo = "";
+            public string MaDt = "";
+            public string TenDt = "";
+            public double Ps = 0;
+        }
+
+        static List<JournalRule> LoadJournalKnowledgeBase(string baseDir, Action<string> log)
+        {
+            var list = new List<JournalRule>();
+            string[] searchDirs = new[]
+            {
+                Path.Combine(baseDir, "1. DU LIEU MAU"),
+                Path.Combine(baseDir, "2. DANH MUC PHAN MEM"),
+                Path.Combine(baseDir, "5. DU LIEU"),
+                baseDir
+            };
+
+            string foundFile = null;
+            foreach (var dir in searchDirs)
+            {
+                if (!Directory.Exists(dir)) continue;
+                var files = Directory.GetFiles(dir, "*nhat_ky_chung*.xlsx", SearchOption.AllDirectories)
+                    .Concat(Directory.GetFiles(dir, "*nkc*.xlsx", SearchOption.AllDirectories))
+                    .Concat(Directory.GetFiles(dir, "*S03*.xlsx", SearchOption.AllDirectories))
+                    .ToList();
+
+                foreach (var f in files)
+                {
+                    if (Path.GetFileName(f).Contains("~$")) continue;
+                    foundFile = f;
+                    break;
+                }
+                if (foundFile != null) break;
+            }
+
+            if (foundFile == null) return list;
+
+            try
+            {
+                XlsxRead.Sheet ws = XlsxRead.Read(foundFile).Active;
+                if (ws == null) return list;
+                bool isHeader = false;
+                int cSo = -1, cDg = -1, cTk = -1, cTkDu = -1, cNo = -1, cCo = -1, cMaDt = -1, cTenDt = -1;
+
+                foreach (object[] r in ws.Rows)
+                {
+                    if (!isHeader)
+                    {
+                        for (int i = 0; i < r.Length; i++)
+                        {
+                            string h = U.Norm(r[i]);
+                            if (h.Contains("SO CHUNG TU") || h == "SO CT") cSo = i;
+                            else if (h.Contains("DIEN GIAI")) cDg = i;
+                            else if (h == "TAI KHOAN" || h == "TK") cTk = i;
+                            else if (h.Contains("DOI UNG")) cTkDu = i;
+                            else if (h.Contains("PHAT SINH NO") || h == "NO") cNo = i;
+                            else if (h.Contains("PHAT SINH CO") || h == "CO") cCo = i;
+                            else if (h.Contains("MA DOI TUONG") || h == "MA DT") cMaDt = i;
+                            else if (h.Contains("TEN DOI TUONG") || h == "TEN DT") cTenDt = i;
+                        }
+                        if (cSo >= 0 && cTk >= 0 && cNo >= 0) isHeader = true;
+                        continue;
+                    }
+
+                    double noVal = (cNo >= 0) ? U.Num(At(r, cNo)) : 0;
+                    if (noVal > 0)
+                    {
+                        var rule = new JournalRule();
+                        rule.SoCt = (cSo >= 0) ? U.Clean(At(r, cSo)) : "";
+                        rule.Dg = (cDg >= 0) ? U.Clean(At(r, cDg)) : "";
+                        rule.NormDg = U.Norm(rule.Dg);
+                        rule.TkNo = (cTk >= 0) ? U.Clean(At(r, cTk)) : "";
+                        rule.TkCo = (cTkDu >= 0) ? U.Clean(At(r, cTkDu)) : "";
+                        rule.MaDt = (cMaDt >= 0) ? U.Clean(At(r, cMaDt)) : "";
+                        rule.TenDt = (cTenDt >= 0) ? U.Clean(At(r, cTenDt)) : "";
+                        rule.Ps = noVal;
+                        list.Add(rule);
+                    }
+                }
+
+                if (list.Count > 0 && log != null)
+                    log("  Đã đọc Sổ nhật ký chung (" + Path.GetFileName(foundFile) + ") – học " + list.Count + " bút toán mẫu để tự động định khoản.");
+            }
+            catch (Exception ex)
+            {
+                if (log != null) log("  ! Lỗi đọc Sổ nhật ký chung: " + ex.Message);
+            }
+
+            return list;
+        }
+
+        static JournalRule MatchJournal(List<JournalRule> journalDb, string text, string partnerName, string partnerMst)
+        {
+            if (journalDb == null || journalDb.Count == 0) return null;
+            string nText = U.Norm(text);
+            string nPart = U.Norm(partnerName);
+            var textWords = nText.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+
+            JournalRule best = null;
+            int bestScore = 0;
+
+            foreach (var r in journalDb)
+            {
+                int score = 0;
+                if (!string.IsNullOrEmpty(partnerMst) && r.MaDt == partnerMst) score += 10;
+                else if (nPart.Length > 3 && U.Norm(r.TenDt).Contains(nPart)) score += 8;
+
+                if (r.NormDg.Length > 0)
+                {
+                    var rWords = r.NormDg.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    int matchCount = 0;
+                    foreach (var w in rWords)
+                    {
+                        if (w.Length >= 3 && textWords.Contains(w)) matchCount++;
+                    }
+                    if (matchCount >= 2) score += matchCount * 2;
+                }
+
+                if (score > bestScore && score >= 4)
+                {
+                    bestScore = score;
+                    best = r;
+                }
+            }
+            return best;
         }
 
         /// <summary>Tim doi tuong trong danh muc theo MST roi theo ten (bo dau, bo "Cong ty/TNHH/Pte/Ltd...").
@@ -1107,6 +1419,7 @@ namespace Zf
                 var cats = new List<CatEntry>();
                 Dictionary<string, string> cat = ReadCatalog(Path.Combine(baseDir, cfg["thu_muc"].S("danh_muc", "2. DANH MUC PHAN MEM")), log, cats);
                 log("  Danh mục đối tượng: " + cat.Count + " mã");
+                var journalDb = LoadJournalKnowledgeBase(baseDir, log);
                 var missObj = new List<object[]>();          // doi tuong chua co -> file 7
                 var missSeen = new Dictionary<string, bool>();
                 var missCode = new Dictionary<string, string>();
@@ -1590,9 +1903,10 @@ namespace Zf
                 string f5 = Path.Combine(OUT, "5. Ghi_tang_CCDC_" + T + ".xlsx");
                 var wb5 = new WBook(); wb5.Sheets.Add(ws5); wb5.Save(f5);
 
-                // ---- file 6: NVK
+                // ---- file 6: Ban hang & Chung tu NVK (Phan biet Doanh thu ban hang vs Lai cho vay)
                 J HB = cfg["hoa_don_ban"];
                 var nvkRows = new List<object[]>();
+                var banHangRows = new List<object[]>();
                 var banNotes = new List<string[]>();
                 var itemsBan = new Dictionary<string, List<Rec>>();
                 foreach (Rec it in banIt)
@@ -1601,17 +1915,17 @@ namespace Zf
                     if (!itemsBan.ContainsKey(k)) itemsBan[k] = new List<Rec>();
                     itemsBan[k].Add(it);
                 }
-                int nb = 0;
+                int nbNvk = 0, nbBh = 0;
                 var banSorted = ban.OrderBy(i => U.ParseDate(i.G("Ngày lập"))).ThenBy(i => U.PyStr(i.G("Số hóa đơn")), StringComparer.Ordinal).ToList();
                 foreach (Rec inv in banSorted)
                 {
-                    nb++;
-                    string so = mprefix + "NV" + nb.ToString("00");
                     string shd = U.PyStr(inv.G("Số hóa đơn"));
-                    banCt[shd] = so;
                     string mst = U.Clean(inv.G("MST người mua/MST người nhận hàng"));
                     string ten = U.Clean(inv.G("Tên người mua/Tên người nhận hàng"));
+                    string dc = U.Clean(inv.G("Địa chỉ người mua"));
                     string d = U.D2S(U.ParseDate(inv.G("Ngày lập")));
+                    string mauSo = U.Clean(inv.G("Mẫu số HD")); if (string.IsNullOrEmpty(mauSo)) mauSo = "1";
+                    string kyHieu = U.Clean(inv.G("Ký hiệu hóa đơn"));
                     List<Rec> items;
                     if (!itemsBan.TryGetValue(shd, out items) || items.Count == 0)
                     {
@@ -1619,47 +1933,158 @@ namespace Zf
                         var syn = new Rec();
                         syn["Tên hàng hóa, dịch vụ"] = "Theo HĐ " + shd;
                         syn["Tiền chưa thuế (VND)"] = U.Num(inv.G("Tổng tiền chưa thuế"));
+                        syn["Tiền thuế (VND)"] = U.Num(inv.G("Tổng tiền thuế"));
+                        syn["Thuế suất"] = inv.G("Thuế suất");
                         items.Add(syn);
                     }
                     string note = "";
                     string objCode = mst, objName = ten;
-                    if (cats.Count > 0)
+                    bool isNewCust = false;
+                    string rc, rn;
+                    if (cats.Count > 0 && ResolveObj(cats, mst, ten, "KH", out rc, out rn))
                     {
-                        string rc, rn;
-                        if (ResolveObj(cats, mst, ten, "KH", out rc, out rn))
-                        {
-                            objCode = rc;
-                            if (rn.Length > 0) objName = rn;
-                        }
-                        else
-                        {
-                            string sug = addMiss("KH", mst, ten, U.Clean(inv.G("Địa chỉ người mua")), "");
-                            if (sug.Length > 0) objCode = sug;
-                            note = "Khách hàng <" + ten + "> CHƯA CÓ trong danh mục AMIS – nhập tệp 7 (mã gợi ý " + objCode + ") trước khi import";
-                        }
+                        objCode = rc;
+                        if (rn.Length > 0) objName = rn;
+                    }
+                    else
+                    {
+                        isNewCust = true;
+                        string sug = addMiss("KH", mst, ten, dc, "");
+                        if (sug.Length > 0) objCode = sug;
+                        note = "[CẢNH BÁO TẠO MÃ MỚI] Khách hàng <" + ten + "> (MST: " + mst + " -> Mã gợi ý: " + objCode + ") CHƯA CÓ TRÊN AMIS – cần khai báo trước khi import!";
                     }
                     string tt2 = U.Norm(inv.G("Trạng thái hóa đơn"));
                     if (tt2.Length > 0 && tt2 != "HOA DON MOI")
                         note = (note.Length > 0 ? note + "; " : "") + "HĐ " + shd + " là '" + U.PyStr(inv.G("Trạng thái hóa đơn"))
-                            + "' – KIỂM TRA HĐ bị thay thế/điều chỉnh đã hạch toán kỳ trước chưa; nếu rồi phải lập bút toán đảo (Nợ 5153/Có 1388) trước";
-                    double sum = 0;
+                            + "' – KIỂM TRA HĐ bị thay thế/điều chỉnh";
+
+                    // Kiem tra day la hoa don Lai vay hay Hoa don ban hang/dich vu
+                    bool isLoan = false;
                     foreach (Rec it in items)
                     {
-                        string dg = U.Clean(it.G("Tên hàng hóa, dịch vụ"));
-                        double amt = U.Num(it.G("Tiền chưa thuế (VND)"));
-                        sum += amt;
-                        nvkRows.Add(new object[] { d, d, so, dg, "VND", dg, HB.S("tk_no", "1388"), HB.S("tk_co", "5153"), objCode, "", amt, "HĐ " + shd + " – " + ten + ". " + note });
+                        string dg = U.ToStr(it.G("Tên hàng hóa, dịch vụ"));
+                        if (IsLoanInterest(dg, mst, mstLaiVay)) { isLoan = true; break; }
                     }
-                    banNotes.Add(new string[] { so + " – HĐ " + shd + " " + ten, PyFloat(sum) + " | " + (note.Length > 0 ? note : "OK") });
+                    if (!isLoan && IsLoanInterest(U.ToStr(inv.G("Ghi chú")), mst, mstLaiVay)) isLoan = true;
+
+                    if (isLoan)
+                    {
+                        nbNvk++;
+                        string so = mprefix + "NV" + nbNvk.ToString("00");
+                        banCt[shd] = so;
+                        double sum = 0;
+                        foreach (Rec it in items)
+                        {
+                            string dg = U.Clean(it.G("Tên hàng hóa, dịch vụ"));
+                            double amt = U.Num(it.G("Tiền chưa thuế (VND)"));
+                            sum += amt;
+                            nvkRows.Add(new object[] { d, d, so, dg, "VND", dg, HB.S("tk_no", "1388"), HB.S("tk_co", "5153"), objCode, "", amt, "HĐ " + shd + " – " + ten + ". " + note });
+                        }
+                        string banNoteText = (isNewCust || note.Length > 0)
+                            ? (PyFloat(sum) + " | Lãi vay (Nợ 1388/Có 5153) | " + note)
+                            : (PyFloat(sum) + " | Lãi vay (Nợ 1388/Có 5153) | Đã khớp danh mục AMIS (OK)");
+                        banNotes.Add(new string[] { so + " (NVK) – HĐ " + shd + " " + ten, banNoteText });
+                    }
+                    else
+                    {
+                        nbBh++;
+                        string so = mprefix + "BH" + nbBh.ToString("00");
+                        banCt[shd] = so;
+                        double sum = 0;
+                        foreach (Rec it in items)
+                        {
+                            string tendv = U.Clean(it.G("Tên hàng hóa, dịch vụ"));
+                            double amt = U.Num(it.G("Tiền chưa thuế (VND)"));
+                            double tvat = U.Num(it.G("Tiền thuế (VND)"));
+                            if (tvat == 0 && it.G("Tiền thuế GTGT") != null) tvat = U.Num(it.G("Tiền thuế GTGT"));
+                            if (amt == 0 && it.G("Thành tiền") != null) amt = U.Num(it.G("Thành tiền"));
+                            sum += amt;
+                            object tsRaw = it.G("Thuế suất");
+                            object pct = (tvat != 0 || tsRaw != null) ? U.VatPct(tsRaw) : (object)"KCT";
+                            double sl = U.Num(it.G("Số lượng")); if (sl == 0) sl = 1;
+                            string dvt = U.Clean(it.G("Đơn vị tính")); if (string.IsNullOrEmpty(dvt)) dvt = "Lần";
+                            double dgia = (sl != 0 && sl != 1) ? Math.Round(amt / sl, MidpointRounding.ToEven) : amt;
+                            if (dgia == 0 && it.G("Đơn giá") != null) dgia = U.Num(it.G("Đơn giá"));
+
+                            // Xac dinh Ma hang tren AMIS (TV cho Tu van hoac khop danh muc AMIS)
+                            string maHang = "TV";
+                            string tenHangAmis = tendv;
+                            string normTen = U.Norm(tendv);
+                            if (normTen.Contains("TU VAN") || normTen.Contains("DICH VU TU VAN"))
+                            {
+                                maHang = "TV";
+                                tenHangAmis = "Dịch vụ tư vấn";
+                            }
+                            else
+                            {
+                                var matchedVt = cats.FirstOrDefault(x => x.Kind == "VT" && (normTen.Contains(x.NormName) || x.NormName.Contains(normTen)));
+                                if (matchedVt != null)
+                                {
+                                    maHang = matchedVt.Code;
+                                    tenHangAmis = matchedVt.Name;
+                                }
+                                else
+                                {
+                                    maHang = "TV";
+                                    addMiss("VT", maHang, tendv, "", "");
+                                    string warnItem = "[CẢNH BÁO MÃ HÀNG MỚI] Mặt hàng <" + tendv + "> chưa có trong danh mục AMIS – cần khai báo trước khi import!";
+                                    note = (note.Length > 0 ? note + "; " : "") + warnItem;
+                                }
+                            }
+
+                            string tkNo = "131";
+                            // KTT Phuong: Doanh thu ban hang/dich vu mac dinh la 5118
+                            string defaultTkDoanhThu = HB.S("tk_doanh_thu", "5118");
+                            string tkCo = (sl > 1 && dvt != "Lần" && normTen.Contains("HANG HOA")) ? "5111" : defaultTkDoanhThu;
+                            string tkVat = tvat != 0 ? "33311" : "";
+                            banHangRows.Add(new object[] {
+                                "Chưa thu tiền", "Không", "Có", "Đã lập", d, d, so, "", mauSo, kyHieu, shd, d,
+                                objCode, dc, mst, "", "Bán hàng cho " + ten, "", "VND", "", maHang, tenHangAmis, "Không", "",
+                                tkNo, tkCo, dvt, sl, dgia, amt, amt, "", "", "", "", pct, tvat, tvat, tkVat,
+                                "", "", "", "", ""
+                            });
+                        }
+                        string banNoteText = (isNewCust || note.Contains("[CẢNH BÁO"))
+                            ? (PyFloat(sum) + " | Bán hàng/dịch vụ (Nợ 131/Có " + (HB.S("tk_doanh_thu", "5118")) + ") | " + note)
+                            : (PyFloat(sum) + " | Bán hàng/dịch vụ (Nợ 131/Có " + (HB.S("tk_doanh_thu", "5118")) + ") | " + (note.Length > 0 ? note : "Đã khớp danh mục AMIS (OK)"));
+                        banNotes.Add(new string[] { so + " (BH) – HĐ " + shd + " " + ten, banNoteText });
+                    }
                 }
-                WSheet ws6 = new WSheet("Chung tu NVK");
-                ws6.Add(new object[] { "Ngày hạch toán", "Ngày chứng từ", "Số chứng từ", "Diễn giải", "Loại tiền", "Diễn giải (Hạch toán)", "TK Nợ", "TK Có", "Mã đối tượng Nợ", "Mã đối tượng Có", "Số tiền", "Ghi chú" });
-                ws6.StyleRow(1, true, 11, true, false, null);
-                foreach (object[] r in nvkRows) ws6.Add(r);
-                ws6.Widths = new double[] { 12, 12, 10, 60, 6, 60, 8, 8, 14, 14, 14, 70 };
-                ws6.MoneyFmt(2, new int[] { 11 });
-                string f6 = Path.Combine(OUT, "6. Chung_tu_NVK_lai_vay_" + T + ".xlsx");
-                var wb6 = new WBook(); wb6.Sheets.Add(ws6); wb6.Save(f6);
+
+                // Luon tao file Ban hang (File 6 chuan MISA 44 cot)
+                WSheet ws6Bh = new WSheet("Chung tu ban hang");
+                string[] hBanHang = {
+                    "Phương thức thanh toán", "Kiêm phiếu xuất kho", "Lập kèm hóa đơn", "Đã lập hóa đơn",
+                    "Ngày hạch toán (*)", "Ngày chứng từ (*)", "Số chứng từ (*)", "Số phiếu xuất",
+                    "Mẫu số HĐ", "Ký hiệu HĐ", "Số hóa đơn", "Ngày hóa đơn",
+                    "Khách hàng", "Địa chỉ", "Mã số thuế", "Nộp vào TK", "Diễn giải/Lý do nộp", "Lý do xuất",
+                    "Loại tiền", "Tỷ giá", "Mã hàng (*)", "Tên hàng", "Hàng khuyến mại", "Chiết khấu thương mại",
+                    "TK Tiền/Chi phí/Nợ (*)", "TK Doanh thu/Có (*)", "ĐVT", "Số lượng", "Đơn giá", "Thành tiền", "Thành tiền quy đổi",
+                    "Tỷ lệ CK (%)", "Tiền chiết khấu", "Tiền chiết khấu quy đổi", "TK chiết khấu",
+                    "% thuế GTGT", "Tiền thuế GTGT", "Tiền thuế GTGT quy đổi", "TK thuế GTGT",
+                    "Mã kho", "TK giá vốn", "TK Kho", "Đơn giá vốn", "Tiền vốn"
+                };
+                Head8(ws6Bh, "FILE MẪU CHỨNG TỪ BÁN HÀNG TRONG NƯỚC ĐỂ NHẬP VÀO PHẦN MỀM AMIS ACCOUNTING", hBanHang, 39, "Chi tiết giá vốn", "- Các dòng dữ liệu phía dưới chỉ là ví dụ minh họa");
+                foreach (object[] r in banHangRows) ws6Bh.Add(r);
+                if (banHangRows.Count == 0) ws6Bh.Add(new object[] { "(Tháng này không có hóa đơn bán hàng hóa/dịch vụ thương mại, lãi vay xem file 6. Chung_tu_NVK_lai_vay)" });
+                ws6Bh.Widths = new double[] { 16, 12, 10, 10, 12, 12, 10, 10, 10, 10, 10, 12, 14, 30, 14, 10, 40, 30, 6, 6, 12, 40, 8, 8, 8, 8, 8, 8, 12, 12, 12, 6, 10, 10, 8, 8, 12, 12, 8, 8, 8, 8, 10, 10 };
+                ws6Bh.MoneyFmt(8, new int[] { 28, 29, 30, 36, 37 });
+                string f6Bh = Path.Combine(OUT, "6. Ban_hang_" + T + ".xlsx");
+                var wb6Bh = new WBook(); wb6Bh.Sheets.Add(ws6Bh); wb6Bh.Save(f6Bh);
+
+                string f6Nvk = Path.Combine(OUT, "6. Chung_tu_NVK_lai_vay_" + T + ".xlsx");
+                // Tao file Chung tu NVK cho lai vay (neu co)
+                if (nvkRows.Count > 0)
+                {
+                    WSheet ws6Nvk = new WSheet("Chung tu NVK");
+                    ws6Nvk.Add(new object[] { "Ngày hạch toán", "Ngày chứng từ", "Số chứng từ", "Diễn giải", "Loại tiền", "Diễn giải (Hạch toán)", "TK Nợ", "TK Có", "Mã đối tượng Nợ", "Mã đối tượng Có", "Số tiền", "Ghi chú" });
+                    ws6Nvk.StyleRow(1, true, 11, true, false, null);
+                    foreach (object[] r in nvkRows) ws6Nvk.Add(r);
+                    ws6Nvk.Widths = new double[] { 12, 12, 10, 60, 6, 60, 8, 8, 14, 14, 14, 70 };
+                    ws6Nvk.MoneyFmt(2, new int[] { 11 });
+                    var wb6Nvk = new WBook(); wb6Nvk.Sheets.Add(ws6Nvk); wb6Nvk.Save(f6Nvk);
+                }
+                string f6 = f6Bh;
 
                 // ---- doi chieu + file 0
                 foreach (Stmt s in stmtByBank)
@@ -1719,9 +2144,9 @@ namespace Zf
                 sm.Widths = new double[] { 50, 120 };
 
                 WSheet sb2 = wb0.Add("Ban ra");
-                sb2.Add(new object[] { "GHI CHÚ NHẬP LIỆU THÁNG " + month.ToString("00") + "/" + year + " – HÓA ĐƠN BÁN RA (" + ban.Count + " HĐ) → Chứng từ nghiệp vụ khác Nợ " + HB.S("tk_no", "1388") + " / Có " + HB.S("tk_co", "5153") });
+                sb2.Add(new object[] { "GHI CHÚ NHẬP LIỆU THÁNG " + month.ToString("00") + "/" + year + " – HÓA ĐƠN BÁN RA (" + ban.Count + " HĐ: " + banHangRows.Count + " dòng bán hàng/dịch vụ [File 6] | " + nvkRows.Count + " dòng lãi vay NVK [File 6 NVK])" });
                 sb2.StyleCell(1, 1, true, 12);
-                sb2.Add(new object[] { "Chứng từ / HĐ", "Số tiền | ghi chú" });
+                sb2.Add(new object[] { "Chứng từ / HĐ", "Số tiền | Phân loại | Ghi chú" });
                 sb2.StyleRow(2, true, 11, true, false, null);
                 foreach (string[] r in banNotes) sb2.Add(new object[] { r[0], r[1] });
                 sb2.Widths = new double[] { 50, 120 };
@@ -1933,10 +2358,13 @@ namespace Zf
                 string f0 = Path.Combine(OUT, "0. Ghi_chu_doi_chieu_" + T + ".xlsx");
                 wb0.Save(f0);
 
+                var outFiles = new List<string> { f0, f1, f2, f3, f4, f5, f6Bh };
+                if (File.Exists(f6Nvk)) outFiles.Add(f6Nvk);
+                outFiles.Add(f7);
+                outFiles.Add(f8);
                 log("");
-                log("Đã ghi 9 file vào: " + OUT);
-                string[] files = { f0, f1, f2, f3, f4, f5, f6, f7, f8 };
-                foreach (string f in files) { log("  - " + Path.GetFileName(f)); res.Files.Add(f); }
+                log("Đã ghi " + outFiles.Count + " file vào: " + OUT);
+                foreach (string f in outFiles) { log("  - " + Path.GetFileName(f)); res.Files.Add(f); }
                 log("Giao dịch cần xem: " + notes.Count + " (xem sheet 'Sao ke' file 0)");
 
                 res.Notes = notes;

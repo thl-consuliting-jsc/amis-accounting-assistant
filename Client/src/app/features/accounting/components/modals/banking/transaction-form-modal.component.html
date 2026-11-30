@@ -1,0 +1,71 @@
+@if (isOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">{{ transactionFormData.id ? 'Sửa giao dịch tiền gửi' : 'Thêm giao dịch tiền gửi mới' }}</h3>
+        <button class="modal-close-btn" (click)="close.emit()">
+          <ng-icon [svg]="closeIcon" size="18"></ng-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="subpanel-grid">
+          <div class="form-group">
+            <label>NGÀY GIAO DỊCH</label>
+            <input type="date" class="form-control" [(ngModel)]="transactionFormData.transactionDate">
+          </div>
+
+          <div class="form-group">
+            <label>CHIỀU GIAO DỊCH</label>
+            <select class="form-control" [(ngModel)]="transactionFormData.direction">
+              <option value="IN">Thu tiền (Tiền vào - IN)</option>
+              <option value="OUT">Chi tiền (Tiền ra - OUT)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label>SỐ TIỀN (VNĐ)</label>
+            <input type="number" class="form-control" [(ngModel)]="transactionFormData.amount">
+          </div>
+
+          <div class="form-group">
+            <label>SỐ CHỨNG TỪ / FT</label>
+            <input type="text" class="form-control" placeholder="VD: PTNH001, FT26284..." [(ngModel)]="transactionFormData.voucherNo">
+          </div>
+
+          <div class="form-group full-width">
+            <label>DIỄN GIẢI / NỘI DUNG GIAO DỊCH</label>
+            <input type="text" class="form-control" placeholder="Nội dung trên sao kê hoặc diễn giải hạch toán" [(ngModel)]="transactionFormData.description">
+          </div>
+
+          <div class="form-group">
+            <label>MÃ ĐỐI TƯỢNG</label>
+            <input type="text" class="form-control" placeholder="VD: NCC00016, KH00001" [(ngModel)]="transactionFormData.partnerCode">
+          </div>
+
+          <div class="form-group">
+            <label>TÊN ĐỐI TÁC</label>
+            <input type="text" class="form-control" placeholder="Tên đối tác" [(ngModel)]="transactionFormData.partnerName">
+          </div>
+
+          <div class="form-group">
+            <label>TK NỢ</label>
+            <input type="text" class="form-control" placeholder="1121 / 6427 / 331..." [(ngModel)]="transactionFormData.debitAccount">
+          </div>
+
+          <div class="form-group">
+            <label>TK CÓ</label>
+            <input type="text" class="form-control" placeholder="1121 / 511 / 131..." [(ngModel)]="transactionFormData.creditAccount">
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-modal-cancel" (click)="close.emit()" [disabled]="isSaving()">Hủy</button>
+        <button class="btn-modal-save" (click)="saveTransaction()" [disabled]="isSaving()">
+          {{ isSaving() ? 'Đang lưu...' : 'Lưu giao dịch' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

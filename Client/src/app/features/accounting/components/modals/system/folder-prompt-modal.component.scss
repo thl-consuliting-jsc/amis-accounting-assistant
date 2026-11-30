@@ -1,0 +1,228 @@
+@use '../../../styles/modal-base' as *;
+
+.modal-dialog.folder-modal-dialog {
+  max-width: 540px;
+  width: 95%;
+  border-radius: 14px;
+}
+
+.download-prompt-box {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+
+  .download-file-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #EFF6FF;
+    border: 1px solid #BFDBFE;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 12.5px;
+    color: #1E40AF;
+
+    .lbl-file {
+      font-weight: 600;
+    }
+
+    .file-name-highlight {
+      font-family: monospace;
+      font-weight: 700;
+      background: #DBEAFE;
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: #1D4ED8;
+    }
+  }
+
+  .field-label-bold {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    color: #64748B;
+    letter-spacing: 0.5px;
+    margin-bottom: 6px;
+  }
+
+  .folder-input-group {
+    display: flex;
+    align-items: stretch;
+    width: 100%;
+
+    .folder-path-input {
+      flex: 1;
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 12.5px;
+      border-color: #CBD5E1;
+      background: #FFFFFF;
+
+      &:focus {
+        border-color: #3B82F6;
+        box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
+        z-index: 2;
+      }
+    }
+
+    .btn-browse-folder {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 14px;
+      background: #F1F5F9;
+      border: 1px solid #CBD5E1;
+      border-left: none;
+      border-top-right-radius: 8px;
+      border-bottom-right-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #334155;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+
+      &:hover:not(:disabled) {
+        background: #E2E8F0;
+        color: #0F172A;
+      }
+
+      &:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+    }
+  }
+
+  .form-hint {
+    display: block;
+    font-size: 11.5px;
+    color: #64748B;
+    margin-top: 5px;
+    line-height: 1.4;
+  }
+
+  .quick-folder-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    .quick-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #475569;
+    }
+
+    .quick-folder-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .folder-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 16px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      color: #334155;
+      cursor: pointer;
+      transition: all 0.15s ease;
+
+      &:hover {
+        background: #EFF6FF;
+        border-color: #BFDBFE;
+        color: #1D4ED8;
+      }
+
+      &.active {
+        background: #EFF6FF;
+        border-color: #3B82F6;
+        color: #1D4ED8;
+        font-weight: 700;
+        box-shadow: 0 1px 3px rgba(59, 130, 246, 0.15);
+      }
+    }
+  }
+
+  .download-options-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    .option-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+
+      &:hover {
+        background: #F8FAFC;
+        border-color: #CBD5E1;
+      }
+
+      &.checked {
+        background: #F0FDF4;
+        border-color: #86EFAC;
+      }
+
+      input[type="checkbox"] {
+        margin-top: 2px;
+        width: 16px;
+        height: 16px;
+        accent-color: #16A34A;
+        cursor: pointer;
+      }
+
+      .option-text {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+
+        strong {
+          font-size: 12.5px;
+          color: #0F172A;
+        }
+
+        span {
+          font-size: 11.5px;
+          color: #64748B;
+          line-height: 1.35;
+        }
+      }
+    }
+  }
+
+  .remote-notice-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 11.5px;
+    color: #92400E;
+    line-height: 1.45;
+
+    a {
+      color: #B45309;
+      font-weight: 700;
+      text-decoration: underline;
+
+      &:hover {
+        color: #78350F;
+      }
+    }
+  }
+}

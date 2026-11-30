@@ -1,0 +1,115 @@
+<!-- HIDDEN INPUTS ĐỂ CHỌN THƯ MỤC HOẶC TỆP QUA TRÌNH DUYỆT -->
+<input #folderInput type="file" webkitdirectory directory multiple style="display: none" (change)="onFolderFilesSelected($event)">
+<input #fileInput type="file" multiple accept=".xlsx,.xls,.pdf,.xml" style="display: none" (change)="onLooseFilesSelected($event)">
+
+@if (isOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-dialog upload-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">Lập file AMIS qua trình duyệt</h3>
+          <p class="modal-subtitle">
+            Kỳ kế toán: <strong>Tháng {{ month() }}/{{ year() }}</strong> • {{ svc.selectedCompany()?.companyName }}
+          </p>
+        </div>
+        <button class="modal-close-btn" (click)="close.emit()" [disabled]="svc.isRunningEngine()">
+          <ng-icon [svg]="closeIcon" size="18"></ng-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <!-- 3 Nhóm dữ liệu đầu vào cần thiết -->
+        <div class="data-checklist-card">
+          <div class="checklist-list">
+            <div class="checklist-item">
+              <span class="item-badge required">1. SAO KE</span>
+              <div class="item-head">
+                <strong>Sao kê ngân hàng (.xlsx)</strong>
+                <span class="item-tag required">Bắt buộc</span>
+              </div>
+            </div>
+
+            <div class="checklist-item">
+              <span class="item-badge optional">2. MUA HANG</span>
+              <div class="item-head">
+                <strong>Bảng kê chi tiết HĐ mua vào (.xlsx)</strong>
+              </div>
+            </div>
+
+            <div class="checklist-item">
+              <span class="item-badge optional">3. BAN HANG</span>
+              <div class="item-head">
+                <strong>Bảng kê chi tiết HĐ bán ra (.xlsx)</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Trạng thái đang xử lý -->
+        @if (svc.isRunningEngine()) {
+          <div class="running-status-box">
+            <ng-icon [svg]="syncIcon" class="spin-icon" size="32"></ng-icon>
+            <h4 class="running-title">{{ svc.statusMessage() }}</h4>
+            <p class="running-desc">Hệ thống đang xử lý, vui lòng chờ trong giây lát...</p>
+          </div>
+        }
+
+        <!-- Trạng thái hoàn tất thành công -->
+        @if (!svc.isRunningEngine() && svc.generatedFiles().length > 0) {
+          <div class="success-status-box">
+            <div class="success-header-row">
+              <ng-icon [svg]="checkCircleIcon" class="success-icon" size="24"></ng-icon>
+              <div>
+                <h4 class="success-title">LẬP FILE AMIS HOÀN TẤT!</h4>
+                <p class="success-desc">Đã tạo thành công <strong>{{ svc.generatedFiles().length }} tệp AMIS</strong></p>
+              </div>
+            </div>
+            <div class="success-actions-row">
+              <button 
+                class="btn-download-all-zip" 
+                (click)="downloadZip.emit()"
+                title="Tải trọn bộ kết quả trong 1 file ZIP"
+              >
+                <ng-icon [svg]="downloadIcon" size="18"></ng-icon>
+                <span>TẢI VỀ TOÀN BỘ FILE (ZIP)</span>
+              </button>
+            </div>
+          </div>
+        }
+
+        <!-- Nút thao tác chọn thư mục khi chưa chạy -->
+        @if (!svc.isRunningEngine()) {
+          <div class="upload-action-box">
+            <button 
+              type="button"
+              class="btn-pick-folder-primary" 
+              (click)="onPickDirectoryAndRun(folderInput)"
+            >
+              <ng-icon [svg]="folderIcon" size="20"></ng-icon>
+              <span>CHỌN THƯ MỤC VÀ LẬP FILE</span>
+            </button>
+
+            <button 
+              type="button"
+              class="btn-pick-files-secondary" 
+              (click)="fileInput.click()"
+            >
+              <ng-icon [svg]="fileTextIcon" size="15"></ng-icon>
+              <span>Hoặc chọn từng file Excel lẻ (.xlsx)</span>
+            </button>
+          </div>
+        }
+      </div>
+
+      <div class="modal-footer">
+        <button 
+          class="btn-modal-close" 
+          (click)="close.emit()"
+          [disabled]="svc.isRunningEngine()"
+        >
+          {{ svc.generatedFiles().length > 0 ? 'Xem bảng kết quả' : 'Đóng' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

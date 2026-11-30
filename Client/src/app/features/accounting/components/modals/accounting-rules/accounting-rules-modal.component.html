@@ -1,0 +1,124 @@
+@if (isOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-dialog large">
+      <div class="modal-header">
+        <h3 class="modal-title">Cấu hình quy tắc hạch toán sao kê ngân hàng</h3>
+        <button class="modal-close-btn" (click)="close.emit()">
+          <ng-icon [svg]="closeIcon" size="18"></ng-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="rules-modal-toolbar">
+          <div class="search-input-box">
+            <ng-icon [svg]="searchIcon" size="16"></ng-icon>
+            <input 
+              type="text" 
+              class="search-field" 
+              placeholder="Tìm theo tên quy tắc, từ khóa, TK nợ/có..."
+              [ngModel]="ruleSearchTerm()"
+              (ngModelChange)="ruleSearchTerm.set($event)"
+            />
+          </div>
+          <button class="btn-create-rule" (click)="openCreateRule()">
+            <ng-icon [svg]="plusIcon" size="14"></ng-icon>
+            <span>Thêm quy tắc</span>
+          </button>
+        </div>
+
+        <div class="table-responsive rules-table-wrapper" style="max-height: 340px; overflow-y: auto;">
+          <table class="amis-table">
+            <thead>
+              <tr>
+                <th style="width: 50px;">Ưu tiên</th>
+                <th style="width: 170px;">Tên quy tắc</th>
+                <th style="width: 60px;">Chiều</th>
+                <th>Từ khóa nhận diện</th>
+                <th style="width: 80px;">TK Nợ</th>
+                <th style="width: 80px;">TK Có</th>
+                <th style="width: 110px;">Mã ĐT</th>
+                <th style="width: 80px; text-align: center;">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of filteredRules(); track r.id) {
+                <tr>
+                  <td class="text-mute font-bold">{{ r.priority }}</td>
+                  <td class="font-bold text-ink">{{ r.ruleName }}</td>
+                  <td>
+                    <span class="direction-badge" [class.in]="r.transactionDirection === 'IN'">
+                      {{ r.transactionDirection }}
+                    </span>
+                  </td>
+                  <td class="text-slate" style="color: #64748B;">{{ r.keywords }}</td>
+                  <td class="font-bold" style="color: #2563EB;">{{ r.debitAccount }}</td>
+                  <td class="font-bold" style="color: #2563EB;">{{ r.creditAccount }}</td>
+                  <td class="text-slate" style="color: #64748B;">{{ r.partnerCode || '–' }}</td>
+                  <td style="text-align: center;">
+                    <button class="btn-icon-action" (click)="openEditRule(r)" title="Sửa">
+                      <ng-icon [svg]="editIcon" size="14"></ng-icon>
+                    </button>
+                    <button class="btn-icon-action text-red" (click)="deleteRule(r.id)" title="Xóa">
+                      <ng-icon [svg]="trashIcon" size="14"></ng-icon>
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Sub-Modal: Add / Edit Rule Form -->
+        @if (isEditRuleSubModalOpen()) {
+          <div class="rule-edit-subpanel">
+            <h4 class="subpanel-title">{{ ruleFormData.id ? 'Sửa quy tắc' : 'Thêm quy tắc mới' }}</h4>
+            <div class="subpanel-grid">
+              <div class="form-group">
+                <label>TÊN QUY TẮC</label>
+                <input type="text" class="form-control" [(ngModel)]="ruleFormData.ruleName">
+              </div>
+              <div class="form-group">
+                <label>CHIỀU GIAO DỊCH</label>
+                <select class="form-control" [(ngModel)]="ruleFormData.transactionDirection">
+                  <option value="ALL">Tất cả (Thu & Chi)</option>
+                  <option value="IN">Tiền vào (Thu)</option>
+                  <option value="OUT">Tiền ra (Chi)</option>
+                </select>
+              </div>
+              <div class="form-group full-width">
+                <label>TỪ KHÓA NHẬN DIỆN (cách nhau bởi dấu phẩy)</label>
+                <input type="text" class="form-control" placeholder="VD: AWS, AMAZON, HA TANG" [(ngModel)]="ruleFormData.keywords">
+              </div>
+              <div class="form-group">
+                <label>TÀI KHOẢN NỢ</label>
+                <input type="text" class="form-control" placeholder="6427" [(ngModel)]="ruleFormData.debitAccount">
+              </div>
+              <div class="form-group">
+                <label>TÀI KHOẢN CÓ</label>
+                <input type="text" class="form-control" placeholder="1121" [(ngModel)]="ruleFormData.creditAccount">
+              </div>
+              <div class="form-group">
+                <label>MÃ ĐỐI TƯỢNG GÁN SẴN</label>
+                <input type="text" class="form-control" placeholder="VD: NCC00016" [(ngModel)]="ruleFormData.partnerCode">
+              </div>
+              <div class="form-group">
+                <label>THỨ TỰ ƯU TIÊN</label>
+                <input type="number" class="form-control" [(ngModel)]="ruleFormData.priority">
+              </div>
+            </div>
+            <div class="subpanel-actions">
+              <button class="btn-modal-cancel" (click)="isEditRuleSubModalOpen.set(false)" [disabled]="isSaving()">Hủy</button>
+              <button class="btn-modal-save" (click)="saveRule()" [disabled]="isSaving()">
+                {{ isSaving() ? 'Đang lưu...' : 'Lưu quy tắc' }}
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-modal-save" (click)="close.emit()">Đóng</button>
+      </div>
+    </div>
+  </div>
+}

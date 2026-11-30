@@ -1,0 +1,142 @@
+@if (isOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-dialog large">
+      <div class="modal-header">
+        <h3 class="modal-title">Quản lý danh sách công ty & Thư mục dữ liệu</h3>
+        <button class="modal-close-btn" (click)="close.emit()">
+          <ng-icon [svg]="closeIcon" size="18"></ng-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="rules-modal-toolbar">
+          <div>
+            <span class="card-box-hint" style="color: #64748B; font-size: 13px;">Danh sách các công ty được cấu hình trong hệ thống</span>
+          </div>
+          <button class="btn-create-rule" (click)="openCreateCompany()">
+            <ng-icon [svg]="plusIcon" size="14"></ng-icon>
+            <span>Thêm công ty mới</span>
+          </button>
+        </div>
+
+        <div class="table-responsive" style="margin-bottom: 16px; overflow-x: auto;">
+          <table class="amis-table">
+            <thead>
+              <tr>
+                <th>Tên công ty</th>
+                <th style="width: 120px;">MST</th>
+                <th>Thư mục dữ liệu</th>
+                <th style="width: 70px; text-align: center;">Năm</th>
+                <th style="width: 140px; text-align: center;">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (c of svc.companies(); track c.id) {
+                <tr [class.selected]="svc.selectedCompany()?.id === c.id">
+                  <td>
+                    <strong>{{ c.companyName }}</strong>
+                    @if (svc.selectedCompany()?.id === c.id) {
+                      <span class="badge-tag green" style="margin-left: 6px;">Đang chọn</span>
+                    }
+                  </td>
+                  <td class="font-mono" style="font-weight: 600;">{{ c.taxCode }}</td>
+                  <td class="text-slate font-mono" style="font-size: 11px; color: #64748B;">{{ c.dataFolder || '–' }}</td>
+                  <td style="text-align: center;">{{ c.fiscalYear }}</td>
+                  <td style="text-align: center;">
+                    <button class="btn-table-action" style="margin-right: 4px;" (click)="onSelectCompany(c.id)" title="Làm việc với công ty này">
+                      <span>Chọn</span>
+                    </button>
+                    <button class="btn-icon-action" (click)="openEditCompany(c)" title="Sửa">
+                      <ng-icon [svg]="editIcon" size="14"></ng-icon>
+                    </button>
+                    <button class="btn-icon-action text-red" (click)="deleteCompany(c.id)" title="Xóa">
+                      <ng-icon [svg]="trashIcon" size="14"></ng-icon>
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Sub Form: Thêm / Sửa công ty -->
+        @if (isCompanyFormOpen()) {
+          <div class="rule-edit-subpanel" style="margin-top: 16px;">
+            <h4 class="subpanel-title">{{ companyFormData.id ? 'Sửa thông tin công ty' : 'Thêm công ty mới' }}</h4>
+            <div class="subpanel-grid">
+              <div class="form-group full-width">
+                <label>TÊN CÔNG TY</label>
+                <input 
+                  type="text" 
+                  class="form-control" 
+                  placeholder="VD: CÔNG TY CỔ PHẦN CÔNG NGHỆ ONDI"
+                  [(ngModel)]="companyFormData.companyName"
+                />
+              </div>
+
+              <div class="form-group">
+                <label>MÃ SỐ THUẾ (MST)</label>
+                <input 
+                  type="text" 
+                  class="form-control" 
+                  placeholder="VD: 0110080367"
+                  [(ngModel)]="companyFormData.taxCode"
+                />
+              </div>
+
+              <div class="form-group">
+                <label>NĂM TÀI CHÍNH</label>
+                <input 
+                  type="number" 
+                  class="form-control" 
+                  [(ngModel)]="companyFormData.fiscalYear"
+                />
+              </div>
+
+              <div class="form-group full-width">
+                <label>THƯ MỤC DỮ LIỆU CÔNG TY (Chứa 5. DU LIEU và 4. UP PHAN MEM)</label>
+                <input 
+                  type="text" 
+                  class="form-control" 
+                  placeholder="D:\2026\1.Work\9.PHUONG\5. DU LIEU"
+                  [(ngModel)]="companyFormData.dataFolder"
+                />
+              </div>
+
+              <div class="form-group full-width">
+                <label>FILE / THƯ MỤC QUY TẮC RIÊNG (Nếu có)</label>
+                <input 
+                  type="text" 
+                  class="form-control" 
+                  placeholder="Để trống nếu dùng mặc định"
+                  [(ngModel)]="companyFormData.rulesPath"
+                />
+              </div>
+
+              <div class="form-group full-width">
+                <label class="chk-container">
+                  <input 
+                    type="checkbox" 
+                    [(ngModel)]="companyFormData.autoFindPartner"
+                  />
+                  <span class="chk-label">Tự động tìm kiếm mã đối tượng theo tên đối tác nếu chưa khai</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="subpanel-actions">
+              <button class="btn-modal-cancel" (click)="isCompanyFormOpen.set(false)" [disabled]="isSaving()">Đóng form</button>
+              <button class="btn-modal-save" (click)="saveCompany()" [disabled]="isSaving()">
+                {{ isSaving() ? 'Đang lưu...' : 'Lưu công ty' }}
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-modal-save" (click)="close.emit()">Đóng</button>
+      </div>
+    </div>
+  </div>
+}

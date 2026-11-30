@@ -33,6 +33,7 @@ builder.WebHost.UseUrls(urls);
 
 // Add services to the container.
 builder.Services.AddControllers();
+builder.Services.AddHttpClient();
 
 // Register OOP Repositories
 builder.Services.AddScoped<ICompanyRepository, CompanyRepository>();
@@ -41,6 +42,7 @@ builder.Services.AddScoped<IPartnerRepository, PartnerRepository>();
 builder.Services.AddScoped<IBankAccountRepository, BankAccountRepository>();
 builder.Services.AddScoped<IBankTransactionRepository, BankTransactionRepository>();
 builder.Services.AddScoped<IInvoiceRepository, InvoiceRepository>();
+builder.Services.AddScoped<IEInvoiceRepository, EInvoiceRepository>();
 builder.Services.AddScoped<ICcdcRepository, CcdcRepository>();
 builder.Services.AddScoped<IPartnerAliasRepository, PartnerAliasRepository>();
 
@@ -49,6 +51,9 @@ builder.Services.AddScoped<ISystemFileService, SystemFileService>();
 builder.Services.AddScoped<IMasterDataService, MasterDataService>();
 builder.Services.AddScoped<IBankingService, BankingService>();
 builder.Services.AddScoped<IInvoicingService, InvoicingService>();
+builder.Services.AddScoped<XmlInvoiceParser>();
+builder.Services.AddScoped<GdtPortalClientService>();
+builder.Services.AddScoped<IEInvoiceService, EInvoiceService>();
 builder.Services.AddScoped<IFixedAssetsService, FixedAssetsService>();
 builder.Services.AddScoped<IContractsService, ContractsService>();
 builder.Services.AddScoped<ICashFlowService, CashFlowService>();

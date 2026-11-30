@@ -1,0 +1,49 @@
+@if (file(); as f) {
+  <div class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">Thông tin tệp kết quả AMIS</h3>
+        <button class="modal-close-btn" (click)="close.emit()">
+          <ng-icon [svg]="closeIcon" size="18"></ng-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="file-preview-card">
+          <div class="file-header-row">
+            <ng-icon [svg]="fileTextIcon" size="24" class="text-blue"></ng-icon>
+            <div>
+              <h4 class="preview-filename">{{ f.fileName }}</h4>
+              <span class="preview-meta">{{ f.formattedSize }} • Sẵn sàng nhập AMIS</span>
+            </div>
+          </div>
+          
+          <div class="preview-detail-row">
+            <span class="lbl">Vị trí nhập trong AMIS:</span>
+            <span class="val text-blue font-bold">{{ f.amisTarget }}</span>
+          </div>
+
+          <div class="preview-detail-row">
+            <span class="lbl">Hướng dẫn chi tiết:</span>
+            <span class="val">{{ f.description }}</span>
+          </div>
+
+          @if (!svc.isRemoteHost && f.filePath) {
+            <div class="preview-detail-row">
+              <span class="lbl">Đường dẫn tệp:</span>
+              <span class="val text-slate font-mono">{{ f.filePath }}</span>
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">
+        <button class="btn-status-action green" (click)="download.emit(f)" title="Tải tệp về máy">
+          <ng-icon [svg]="downloadIcon" size="14"></ng-icon>
+          <span>Tải tệp Excel</span>
+        </button>
+        <button class="btn-modal-save" (click)="close.emit()">Đóng</button>
+      </div>
+    </div>
+  </div>
+}

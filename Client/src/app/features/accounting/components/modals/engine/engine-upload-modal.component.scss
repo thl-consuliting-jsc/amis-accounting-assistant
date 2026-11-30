@@ -1,0 +1,226 @@
+@use '../../../styles/modal-base' as *;
+
+.modal-dialog.upload-dialog {
+  max-width: 480px;
+  width: 95%;
+  border-radius: 12px;
+}
+
+.data-checklist-card {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 16px;
+
+  .checklist-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .checklist-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 7px;
+    padding: 8px 12px;
+
+    .item-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+      white-space: nowrap;
+      flex-shrink: 0;
+
+      &.required {
+        background: #EFF6FF;
+        color: #1D4ED8;
+        border: 1px solid #BFDBFE;
+      }
+
+      &.optional {
+        background: #F1F5F9;
+        color: #475569;
+        border: 1px solid #CBD5E1;
+      }
+    }
+
+    .item-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex: 1;
+
+      strong {
+        font-size: 12.5px;
+        color: #1E293B;
+      }
+
+      .item-tag {
+        font-size: 11px;
+        color: #64748B;
+        background: #F1F5F9;
+        padding: 1px 6px;
+        border-radius: 4px;
+
+        &.required {
+          color: #DC2626;
+          background: #FEE2E2;
+          font-weight: 600;
+        }
+      }
+    }
+  }
+}
+
+.upload-action-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+
+  .btn-pick-folder-primary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 16px;
+    background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
+    color: #FFFFFF;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    box-shadow: 0 3px 8px rgba(37, 99, 235, 0.22);
+    transition: all 0.15s ease;
+
+    &:hover {
+      background: linear-gradient(135deg, #1D4ED8 0%, #1E40AF 100%);
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.32);
+    }
+  }
+
+  .btn-pick-files-secondary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 12px;
+    background: #FFFFFF;
+    color: #3B82F6;
+    border: 1px dashed #93C5FD;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+
+    &:hover {
+      background: #EFF6FF;
+      border-color: #3B82F6;
+    }
+  }
+}
+
+.running-status-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 14px;
+  background: #F8FAFC;
+  border: 1px dashed #CBD5E1;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  text-align: center;
+
+  .spin-icon {
+    color: #2563EB;
+    animation: spin 1.2s linear infinite;
+    margin-bottom: 8px;
+  }
+
+  .running-title {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #0F172A;
+  }
+
+  .running-desc {
+    margin: 3px 0 0 0;
+    font-size: 12px;
+    color: #64748B;
+  }
+}
+
+.success-status-box {
+  background: #F0FDF4;
+  border: 1px solid #86EFAC;
+  border-radius: 8px;
+  padding: 14px;
+  margin-bottom: 12px;
+
+  .success-header-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+
+    .success-icon {
+      color: #16A34A;
+      flex-shrink: 0;
+    }
+
+    .success-title {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 800;
+      color: #15803D;
+    }
+
+    .success-desc {
+      margin: 2px 0 0 0;
+      font-size: 12px;
+      color: #166534;
+    }
+  }
+
+  .success-actions-row {
+    display: flex;
+    gap: 8px;
+
+    .btn-download-all-zip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      background: #16A34A;
+      color: #FFFFFF;
+      border: none;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 2px 5px rgba(22, 163, 74, 0.2);
+      transition: all 0.15s ease;
+
+      &:hover {
+        background: #15803D;
+      }
+    }
+  }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}

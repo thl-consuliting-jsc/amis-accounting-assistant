@@ -1,0 +1,518 @@
+<div class="einvoice-page">
+  <div class="content-card-box">
+    <!-- Top Tabs giống hệt FDI + Action Buttons -->
+    <div class="top-nav-row">
+      <div class="main-tabs">
+        <button class="main-tab" [class.active]="mainTab() === 'OUT'" (click)="switchMainTab('OUT')">
+          Tra cứu hóa đơn điện tử bán ra
+        </button>
+        <button class="main-tab" [class.active]="mainTab() === 'IN'" (click)="switchMainTab('IN')">
+          Tra cứu hóa đơn điện tử mua vào
+        </button>
+        <button class="main-tab" [class.active]="mainTab() === 'SUPPLIERS'" (click)="switchMainTab('SUPPLIERS')">
+          Kiểm tra nhà cung cấp
+        </button>
+      </div>
+
+      <div class="action-buttons">
+        <label class="btn-action primary" style="cursor: pointer;">
+          <ng-icon [svg]="uploadIcon" size="14"></ng-icon>
+          <span>Nhập XML / ZIP NĐ123</span>
+          <input type="file" multiple accept=".xml,.zip" (change)="onFilesSelected($event)" hidden />
+        </label>
+
+        <button class="btn-action green" (click)="openGdtModal()" [disabled]="isBusy()">
+          <ng-icon [svg]="syncIcon" size="14"></ng-icon>
+          <span>Đồng bộ dữ liệu hóa đơn điện tử</span>
+        </button>
+      </div>
+    </div>
+
+    @if (feedbackBanner(); as fb) {
+      <div class="banner" [class]="fb.type">
+        <span>{{ fb.text }}</span>
+        <button class="close-banner" (click)="feedbackBanner.set(null)">×</button>
+      </div>
+    }
+
+    @if (missingPopupWarnings().length > 0) {
+      <div class="missing-alert-box">
+        <div class="missing-title">
+          <strong>⛔ Đã chặn xuất MISA vì có {{ missingPopupWarnings().length }} dòng hàng chưa có Mã hàng hóa MISA:</strong>
+          <button class="btn-xs" (click)="exportMisa(false)">Vẫn xuất bỏ qua cảnh báo</button>
+        </div>
+        <ul>
+          @for (w of missingPopupWarnings().slice(0, 8); track w.itemId) {
+            <li>HĐ <strong>{{ w.invoiceSymbol }}-{{ w.invoiceNo }}</strong> ({{ w.partnerName }}) — Dòng {{ w.lineNo }}: <strong>{{ w.rawItemName }}</strong> (TK: {{ w.currentAccountCode || 'Chưa rõ' }})</li>
+          }
+        </ul>
+      </div>
+    }
+
+    <!-- ============================================================== -->
+    <!-- TAB 1 & 2: TRA CỨU HÓA ĐƠN BÁN RA / MUA VÀO                   -->
+    <!-- ============================================================== -->
+    @if (mainTab() === 'OUT' || mainTab() === 'IN') {
+      <!-- Bộ lọc hóa đơn đã đồng bộ -->
+      <div class="filter-panel">
+        <div class="filter-title">
+          <span>Bộ lọc hóa đơn {{ mainTab() === 'OUT' ? 'bán ra' : 'mua vào' }} đã được đồng bộ</span>
+          <div class="filter-right-actions">
+            <select class="misa-select" [ngModel]="exportMode()" (ngModelChange)="exportMode.set($event)">
+              <option value="BAN_HANG">Mẫu MISA: Bán hàng</option>
+              <option value="MUA_DICH_VU">Mẫu MISA: Mua dịch vụ</option>
+              <option value="MUA_QUA_KHO">Mẫu MISA: Mua qua kho</option>
+              <option value="MUA_KHONG_QUA_KHO">Mẫu MISA: Mua không qua kho</option>
+            </select>
+            <button class="btn-action navy" (click)="exportMisa(true)">
+              <ng-icon [svg]="downloadIcon" size="14"></ng-icon>
+              <span>Xuất file excel tổng hợp và MISA</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-grid">
+          <div class="f-item">
+            <label>{{ mainTab() === 'OUT' ? 'MST người mua / Tên / Số HĐ' : 'MST người bán / Tên / Số HĐ' }}</label>
+            <input type="text" [ngModel]="filterSearch()" (ngModelChange)="filterSearch.set($event)" (keyup.enter)="reloadCurrentView()" placeholder="Nhập MST, tên đối tác, ký hiệu hoặc số HĐ..." />
+          </div>
+          <div class="f-item">
+            <label>Từ ngày</label>
+            <input type="date" [ngModel]="filterFromDate()" (ngModelChange)="filterFromDate.set($event)" />
+          </div>
+          <div class="f-item">
+            <label>Đến ngày</label>
+            <input type="date" [ngModel]="filterToDate()" (ngModelChange)="filterToDate.set($event)" />
+          </div>
+          <div class="f-item f-check">
+            <label class="chk-lbl">
+              <input type="checkbox" [ngModel]="filterOnlyMissing()" (ngModelChange)="filterOnlyMissing.set($event); reloadCurrentView()" />
+              <span>Chỉ hiện HĐ thiếu mã MISA ({{ svc.eInvoiceMissingWarnings().length }})</span>
+            </label>
+          </div>
+          <div class="f-btns">
+            <button class="btn-action primary" (click)="reloadCurrentView()">
+              <ng-icon [svg]="searchIcon" size="14"></ng-icon>
+              <span>Tìm kiếm</span>
+            </button>
+            <button class="btn-action outline" (click)="clearFilters()">Bỏ tìm kiếm</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-tabs: Tổng quát | Chi tiết hoá đơn -->
+      <div class="subtabs-bar">
+        <div class="subtabs">
+          <button class="subtab" [class.active]="subTab() === 'SUMMARY'" (click)="switchSubTab('SUMMARY')">
+            Tổng quát ({{ svc.eInvoices().length }})
+          </button>
+          <button class="subtab" [class.active]="subTab() === 'DETAILS'" (click)="switchSubTab('DETAILS')">
+            Chi tiết hoá đơn
+          </button>
+        </div>
+        @if (mainTab() === 'IN') {
+          <button class="btn-action outline" (click)="checkSuppliers()" [disabled]="isBusy()">
+            <ng-icon [svg]="shieldIcon" size="14"></ng-icon>
+            <span>Kiểm tra nhà cung cấp rủi ro</span>
+          </button>
+        }
+      </div>
+
+      <!-- SUB-TAB: TỔNG QUÁT -->
+      @if (subTab() === 'SUMMARY') {
+        <div class="table-responsive">
+          <table class="amis-table">
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Mẫu số</th>
+                <th>Ký hiệu HĐ</th>
+                <th>Số HĐ</th>
+                <th>Ngày lập</th>
+                <th>{{ mainTab() === 'OUT' ? 'MST người mua' : 'MST người bán' }}</th>
+                <th>{{ mainTab() === 'OUT' ? 'Tên người mua' : 'Tên người bán' }}</th>
+                <th>Địa chỉ</th>
+                <th class="text-right">Tiền chưa thuế</th>
+                <th class="text-right">Thuế GTGT</th>
+                <th class="text-right">Tổng tiền TT</th>
+                <th class="text-center">Mã MISA</th>
+                @if (mainTab() === 'IN') {
+                  <th class="text-center">Không đủ ĐK khấu trừ</th>
+                }
+                <th class="text-center">Từ chối kê khai</th>
+                <th class="text-center">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (inv of svc.eInvoices(); track inv.id; let idx = $index) {
+                <tr [class.row-excluded]="inv.isNotForDeclaration || inv.isRejectedForDeclaration">
+                  <td>{{ idx + 1 }}</td>
+                  <td class="text-center">{{ inv.templateCode || '1' }}</td>
+                  <td class="font-mono">{{ inv.invoiceSymbol }}</td>
+                  <td class="font-bold">{{ inv.invoiceNo }}</td>
+                  <td>{{ inv.invoiceDate | date:'dd/MM/yyyy' }}</td>
+                  <td class="font-mono">{{ inv.taxCode }}</td>
+                  <td>
+                    <div class="font-bold">{{ inv.partnerName }}</div>
+                    @if (inv.sellerTaxStatus) {
+                      <div class="mst-status" [class.risk]="inv.isErrorInvoice">{{ inv.sellerTaxStatus }}</div>
+                    }
+                  </td>
+                  <td class="addr-cell">{{ mainTab() === 'OUT' ? inv.buyerAddress : inv.sellerAddress }}</td>
+                  <td class="text-right">{{ inv.preTaxAmount | number:'1.0-0' }}</td>
+                  <td class="text-right">{{ inv.taxAmount | number:'1.0-0' }}</td>
+                  <td class="text-right font-bold">{{ inv.totalAmount | number:'1.0-0' }}</td>
+                  <td class="text-center">
+                    @if (inv.missingCodeCount > 0) {
+                      <span class="map-badge missing">Thiếu {{ inv.missingCodeCount }} mã</span>
+                    } @else if (inv.itemCount > 0) {
+                      <span class="map-badge ok">Đủ {{ inv.itemCount }} dòng</span>
+                    } @else {
+                      <span class="map-badge empty">0 dòng</span>
+                    }
+                  </td>
+                  @if (mainTab() === 'IN') {
+                    <td class="text-center">
+                      <input type="checkbox" [checked]="inv.isNotDeductible" (change)="toggleNotDeductible(inv)" />
+                    </td>
+                  }
+                  <td class="text-center">
+                    <input type="checkbox" [checked]="inv.isRejectedForDeclaration" (change)="toggleRejectedDeclaration(inv)" />
+                  </td>
+                  <td class="text-center">
+                    <div class="row-actions">
+                      <button class="btn-xs blue" (click)="openDetail(inv)">Chi tiết & Map</button>
+                      <button class="btn-xs" (click)="openHtmlPreview(inv)">Bản in PDF</button>
+                    </div>
+                  </td>
+                </tr>
+              }
+              @if (svc.eInvoices().length === 0) {
+                <tr>
+                  <td colspan="15" style="text-align: center; padding: 36px; color: #64748b;">
+                    Chưa có hóa đơn {{ mainTab() === 'OUT' ? 'bán ra' : 'mua vào' }} trong khoảng ngày đã chọn.<br>
+                    Bấm <strong>"Nhập XML / ZIP NĐ123"</strong> hoặc <strong>"Đồng bộ dữ liệu hóa đơn điện tử"</strong> để lấy dữ liệu.
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      <!-- SUB-TAB: CHI TIẾT HOÁ ĐƠN (Trải phẳng từng dòng hàng để rà soát nhanh) -->
+      @if (subTab() === 'DETAILS') {
+        <div class="table-responsive">
+          <table class="amis-table">
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Ký hiệu & Số HĐ</th>
+                <th>Ngày lập</th>
+                <th>Đối tác (MST)</th>
+                <th>Tên hàng hóa / dịch vụ</th>
+                <th>ĐVT</th>
+                <th class="text-right">SL</th>
+                <th class="text-right">Đơn giá</th>
+                <th class="text-right">Thành tiền</th>
+                <th class="text-center">TS</th>
+                <th class="text-right">Tiền thuế</th>
+                <th>Mã hàng MISA</th>
+                <th>TK Hạch toán</th>
+                <th class="text-center">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (line of svc.eInvoiceLines(); track line.itemId; let idx = $index) {
+                <tr>
+                  <td>{{ idx + 1 }}</td>
+                  <td>
+                    <span class="font-bold">{{ line.invoiceNo }}</span>
+                    <div class="badge-sub font-mono">{{ line.invoiceSymbol }}</div>
+                  </td>
+                  <td>{{ line.invoiceDate | date:'dd/MM/yyyy' }}</td>
+                  <td>
+                    <div class="font-bold">{{ line.partnerName }}</div>
+                    <div class="badge-sub font-mono">{{ line.partnerTaxCode }}</div>
+                  </td>
+                  <td>{{ line.itemName }}</td>
+                  <td>{{ line.unit }}</td>
+                  <td class="text-right">{{ line.quantity | number:'1.0-2' }}</td>
+                  <td class="text-right">{{ line.unitPrice | number:'1.0-0' }}</td>
+                  <td class="text-right">{{ line.preTaxAmount | number:'1.0-0' }}</td>
+                  <td class="text-center">{{ line.taxRateLabel }}</td>
+                  <td class="text-right">{{ line.taxAmount | number:'1.0-0' }}</td>
+                  <td>
+                    @if (line.mappedMisaItemCode) {
+                      <code class="code-ok">{{ line.mappedMisaItemCode }}</code>
+                    } @else {
+                      <span class="code-missing">Thiếu mã!</span>
+                    }
+                  </td>
+                  <td><strong>{{ line.mappedAccountCode || '—' }}</strong></td>
+                  <td class="text-center">
+                    <button class="btn-xs blue" (click)="startMapFlatLine(line)">Map mã</button>
+                  </td>
+                </tr>
+              }
+              @if (svc.eInvoiceLines().length === 0) {
+                <tr>
+                  <td colspan="14" style="text-align: center; padding: 36px; color: #64748b;">
+                    Chưa có dòng chi tiết hàng hóa nào trong khoảng ngày đã chọn.
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+
+    <!-- ============================================================== -->
+    <!-- TAB 3: KIỂM TRA NHÀ CUNG CẤP                                    -->
+    <!-- ============================================================== -->
+    @if (mainTab() === 'SUPPLIERS') {
+      <div class="supplier-toolbar">
+        <div class="supplier-stats">
+          <span>Thông tin trạng thái nhà cung cấp:</span>
+          <strong>Tổng: {{ supplierStats().total }}</strong>
+          <span class="st-unchecked">Chưa kiểm tra: {{ supplierStats().unchecked }}</span>
+          <span class="st-active">Đang hoạt động: {{ supplierStats().active }}</span>
+          @if (supplierStats().risky > 0) {
+            <span class="st-risk">Rủi ro: {{ supplierStats().risky }}</span>
+          }
+        </div>
+        <div class="supplier-actions">
+          <input type="text" class="sup-search" [ngModel]="supplierSearch()" (ngModelChange)="supplierSearch.set($event)" (keyup.enter)="reloadCurrentView()" placeholder="Tìm kiếm theo MST, tên công ty..." />
+          <button class="btn-action primary" (click)="checkSuppliers()" [disabled]="isBusy()">
+            <ng-icon [svg]="shieldIcon" size="14"></ng-icon>
+            <span>{{ isBusy() ? 'Đang kiểm tra MST...' : 'Kiểm tra trạng thái NCC ngay' }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="amis-table">
+          <thead>
+            <tr>
+              <th>STT</th>
+              <th>MST</th>
+              <th>Tên công ty</th>
+              <th>Địa chỉ</th>
+              <th class="text-center">Số HĐ mua</th>
+              <th class="text-right">Tổng tiền</th>
+              <th class="text-center">Trạng thái</th>
+              <th class="text-center">Ngày cập nhật</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (sup of svc.eInvoiceSuppliers(); track sup.taxCode; let idx = $index) {
+              <tr>
+                <td>{{ idx + 1 }}</td>
+                <td class="font-mono font-bold">{{ sup.taxCode }}</td>
+                <td class="font-bold">{{ sup.companyName }}</td>
+                <td>{{ sup.address || '—' }}</td>
+                <td class="text-center">{{ sup.invoiceCount }}</td>
+                <td class="text-right">{{ sup.totalAmount | number:'1.0-0' }} đ</td>
+                <td class="text-center">
+                  @if (sup.isRisky) {
+                    <span class="sup-badge risk">{{ sup.taxStatus }}</span>
+                  } @else if (sup.taxStatus.includes('đang hoạt động')) {
+                    <span class="sup-badge active">{{ sup.taxStatus }}</span>
+                  } @else {
+                    <span class="sup-badge unchecked">{{ sup.taxStatus }}</span>
+                  }
+                </td>
+                <td class="text-center">{{ sup.lastCheckedAt ? (sup.lastCheckedAt | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
+              </tr>
+            }
+            @if (svc.eInvoiceSuppliers().length === 0) {
+              <tr>
+                <td colspan="8" style="text-align: center; padding: 36px; color: #64748b;">
+                  Chưa có nhà cung cấp nào từ hóa đơn mua vào.
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+
+  <!-- Modal Chi tiết dòng hàng -->
+  @if (selectedInvoice(); as inv) {
+    <div class="modal-backdrop" (click)="selectedInvoice.set(null)">
+      <div class="modal-box large" (click)="$event.stopPropagation()">
+        <div class="modal-head">
+          <h3>Chi tiết Hóa đơn {{ inv.invoiceSymbol }} - Số {{ inv.invoiceNo }}</h3>
+          <button class="btn-close" (click)="selectedInvoice.set(null)">×</button>
+        </div>
+
+        <div class="inv-summary-strip">
+          <div><strong>Đối tác:</strong> {{ inv.partnerName }} (MST: {{ inv.taxCode }})</div>
+          <div><strong>Ngày lập:</strong> {{ inv.invoiceDate | date:'dd/MM/yyyy' }} | <strong>Tổng tiền:</strong> {{ inv.totalAmount | number:'1.0-0' }} đ</div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="amis-table">
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Tên hàng hóa / dịch vụ gốc</th>
+                <th>ĐVT</th>
+                <th class="text-right">SL</th>
+                <th class="text-right">Thành tiền</th>
+                <th>TS</th>
+                <th>Mã hàng MISA</th>
+                <th>TK Hạch toán</th>
+                <th>Trạng thái</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (it of inv.items; track it.id) {
+                <tr>
+                  <td>{{ it.lineNo }}</td>
+                  <td>{{ it.itemName }}</td>
+                  <td>{{ it.unit }}</td>
+                  <td class="text-right">{{ it.quantity | number:'1.0-2' }}</td>
+                  <td class="text-right">{{ it.preTaxAmount | number:'1.0-0' }}</td>
+                  <td>{{ it.taxRateLabel }}</td>
+                  <td>
+                    @if (it.mappedMisaItemCode) {
+                      <code class="code-ok">{{ it.mappedMisaItemCode }}</code>
+                    } @else {
+                      <span class="code-missing">Chưa có mã!</span>
+                    }
+                  </td>
+                  <td><strong>{{ it.mappedAccountCode || '—' }}</strong></td>
+                  <td>
+                    <span class="map-badge" [class.ok]="it.mappingStatus === 'MAPPED'" [class.missing]="it.mappingStatus === 'MISSING_CODE'">
+                      {{ it.mappingStatus === 'MAPPED' ? 'Đã map' : (it.mappingStatus === 'IGNORED' ? 'Ghi chú' : 'Thiếu mã') }}
+                    </span>
+                  </td>
+                  <td>
+                    <button class="btn-xs blue" (click)="startMapItemFromModal(it)">Sửa / Map</button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Modal Editor Map Mã MISA (Dùng chung cho cả Tổng quát & Chi tiết) -->
+  @if (editingItem(); as ed) {
+    <div class="modal-backdrop" style="z-index: 2100;" (click)="editingItem.set(null)">
+      <div class="modal-box" (click)="$event.stopPropagation()">
+        <div class="modal-head">
+          <h3>Mapping Mã MISA — Dòng {{ ed.lineNo }}</h3>
+          <button class="btn-close" (click)="editingItem.set(null)">×</button>
+        </div>
+        <p style="font-size: 13px; margin: 0 0 12px; color: #334155;">Tên hàng gốc: <strong>{{ ed.itemName }}</strong></p>
+        <div class="editor-grid">
+          <div>
+            <label>Mã hàng hóa MISA (*)</label>
+            <input type="text" [ngModel]="mapMisaCode()" (ngModelChange)="mapMisaCode.set($event)" placeholder="VD: HH001, DV_QUANGCAO..." />
+          </div>
+          <div>
+            <label>Tên chuẩn MISA</label>
+            <input type="text" [ngModel]="mapMisaName()" (ngModelChange)="mapMisaName.set($event)" />
+          </div>
+          <div>
+            <label>Tài khoản hạch toán (VD: 5118, 5113, 156, 6427)</label>
+            <input type="text" [ngModel]="mapAccountCode()" (ngModelChange)="mapAccountCode.set($event)" />
+          </div>
+        </div>
+        <div class="editor-options">
+          <label><input type="checkbox" [ngModel]="mapRememberRule()" (ngModelChange)="mapRememberRule.set($event)" /> Ghi nhớ quy tắc cho các lần sau</label>
+          <label><input type="checkbox" [ngModel]="mapPartnerOnly()" (ngModelChange)="mapPartnerOnly.set($event)" /> Chỉ áp dụng riêng cho đối tác MST này</label>
+        </div>
+        <div class="editor-actions">
+          <button class="btn-action outline" (click)="editingItem.set(null)">Hủy</button>
+          <button class="btn-action primary" (click)="saveItemMapping()">Lưu Mapping</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Modal Đăng nhập & Đồng bộ Cổng TCT -->
+  @if (isGdtModalOpen()) {
+    <div class="modal-backdrop" (click)="isGdtModalOpen.set(false)">
+      <div class="modal-box" (click)="$event.stopPropagation()">
+        <div class="modal-head">
+          <h3>Đồng bộ trực tiếp Cổng Hóa đơn điện tử (hoadondientu.gdt.gov.vn)</h3>
+          <button class="btn-close" (click)="isGdtModalOpen.set(false)">×</button>
+        </div>
+
+        @if (!gdtToken()) {
+          <div class="gdt-form">
+            <div class="form-row">
+              <label>Tên đăng nhập (MST công ty)</label>
+              <input type="text" [ngModel]="gdtUsername()" (ngModelChange)="gdtUsername.set($event)" />
+            </div>
+            <div class="form-row">
+              <label>Mật khẩu cổng HĐĐT</label>
+              <input type="password" [ngModel]="gdtPassword()" (ngModelChange)="gdtPassword.set($event)" />
+            </div>
+            <div class="form-row">
+              <label>Mã xác nhận (CAPTCHA từ Tổng cục Thuế)</label>
+              <div class="captcha-box">
+                <div class="captcha-img" [innerHTML]="gdtCaptchaSvg()"></div>
+                <button class="btn-xs" (click)="refreshCaptcha()">Đổi mã khác</button>
+              </div>
+              <input type="text" [ngModel]="gdtCaptchaInput()" (ngModelChange)="gdtCaptchaInput.set($event)" placeholder="Nhập mã nhìn thấy ở hình trên..." (keyup.enter)="loginGdt()" />
+            </div>
+            <div class="editor-actions">
+              <button class="btn-action outline" (click)="isGdtModalOpen.set(false)">Đóng</button>
+              <button class="btn-action primary" (click)="loginGdt()" [disabled]="isBusy()">Đăng nhập lấy phiên</button>
+            </div>
+
+            <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed #cbd5e1;">
+              <label style="font-size: 12px; font-weight: 600; color: #475569; display: block; margin-bottom: 4px;">
+                Hoặc dán trực tiếp JWT Token phiên (dùng khi cổng TCT chặn IP máy chủ VPS):
+              </label>
+              <div style="display: flex; gap: 8px;">
+                <input type="text" style="flex: 1; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px;" [ngModel]="gdtManualTokenInput()" (ngModelChange)="gdtManualTokenInput.set($event)" placeholder="Dán chuỗi Token (eyJhbGci...)..." />
+                <button class="btn-xs blue" (click)="useManualToken()">Dùng Token này</button>
+              </div>
+            </div>
+          </div>
+        } @else {
+          <div class="gdt-form">
+            <div class="banner success">✔ Đã xác thực phiên làm việc với Cổng Hóa đơn điện tử Quốc gia!</div>
+            <div class="editor-grid">
+              <div>
+                <label>Loại hóa đơn</label>
+                <select [ngModel]="gdtInvoiceType()" (ngModelChange)="gdtInvoiceType.set($event)">
+                  <option value="ALL">Cả Mua vào & Bán ra</option>
+                  <option value="IN">Chỉ Mua vào</option>
+                  <option value="OUT">Chỉ Bán ra</option>
+                </select>
+              </div>
+              <div>
+                <label>Từ ngày</label>
+                <input type="date" [ngModel]="gdtFromDate()" (ngModelChange)="gdtFromDate.set($event)" />
+              </div>
+              <div>
+                <label>Đến ngày</label>
+                <input type="date" [ngModel]="gdtToDate()" (ngModelChange)="gdtToDate.set($event)" />
+              </div>
+            </div>
+            <div class="editor-options">
+              <label><input type="checkbox" [ngModel]="gdtDownloadXml()" (ngModelChange)="gdtDownloadXml.set($event)" /> Tự động tải kèm tệp XML gốc về máy chủ</label>
+            </div>
+            <div class="editor-actions">
+              <button class="btn-action outline" (click)="gdtToken.set('')">Đăng xuất phiên</button>
+              <button class="btn-action green" (click)="runGdtSync()" [disabled]="isBusy()">
+                {{ isBusy() ? 'Đang kéo dữ liệu từ TCT...' : 'Bắt đầu đồng bộ ngay' }}
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+  }
+</div>

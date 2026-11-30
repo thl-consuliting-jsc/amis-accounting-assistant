@@ -41,6 +41,12 @@
 
     <!-- Right Section: Action Circular Icons, User Avatar -->
     <div class="header-right-actions">
+      <!-- Nút chuyển về Trợ lý nội bộ -->
+      <button class="assistant-switch-pill" (click)="exitMisaMode.emit()" title="Bảng điều khiển Trợ lý kế toán">
+        <i class="fa-solid fa-arrow-right-from-bracket"></i>
+        <span>Về Trợ lý</span>
+      </button>
+
       <button class="circle-btn" title="Tải xuống tệp">
         <i class="fa-solid fa-arrow-down-to-line"></i>
       </button>
@@ -535,7 +541,15 @@
                 </div>
 
                 <!-- Right Utility Icons & Split Dropdowns -->
-                <div class="report-buttons">
+                <div class="report-buttons flex items-center gap-12">
+                  <div class="search-input-pill flex items-center mr-8">
+                    <i class="fa-solid fa-magnifying-glass mr-6 text-purple"></i>
+                    <input 
+                      type="text" 
+                      placeholder="Tìm chỉ tiêu, mã số..." 
+                      [ngModel]="tableSearchQuery()" 
+                      (ngModelChange)="tableSearchQuery.set($event)" />
+                  </div>
                   <div class="ultility-buttons flex">
                     <button class="util-btn" title="Nạp lại" (click)="triggerSync()">
                       <i class="fa-solid fa-rotate-right"></i>
@@ -611,9 +625,12 @@
                   </thead>
                   <tbody class="ms-table--tbody">
                     @for (row of filteredRows(); track $index) {
-                      <tr [class.tr-bold]="row.isBold" [class.tr-total]="isTotalRow(row)">
+                      <tr [class.tr-bold]="row.isBold" [class.tr-total]="isTotalRow(row)" (dblclick)="showDrilldown(row)">
                         <!-- Chỉ tiêu -->
-                        <td class="td-chitieu" [style.paddingLeft.px]="((row.level || 1) - 1) * 16 + 12">
+                        <td class="td-chitieu" 
+                            [style.paddingLeft.px]="((row.level || 1) - 1) * 16 + 12"
+                            [class.cell-selected]="isCellSelected(row.code, 'name')"
+                            (click)="selectReportCell(row.code, 'name', $event)">
                           @if (isDrilldownable(row)) {
                             <a href="javascript:void(0)" class="drilldown-blue-link" (click)="showDrilldown(row)" title="Click để đối chiếu chứng từ phát sinh MISA">
                               {{ row.name }}
@@ -623,15 +640,33 @@
                           }
                         </td>
                         <!-- Mã số -->
-                        <td class="td-maso text-center">{{ row.code }}</td>
+                        <td class="td-maso text-center"
+                            [class.cell-selected]="isCellSelected(row.code, 'code')"
+                            (click)="selectReportCell(row.code, 'code', $event)">
+                          @if (isDrilldownable(row)) {
+                            <a href="javascript:void(0)" class="drilldown-blue-link font-bold" (click)="showDrilldown(row)" title="Xem sổ chi tiết tài khoản">{{ row.code }}</a>
+                          } @else {
+                            {{ row.code }}
+                          }
+                        </td>
                         <!-- Thuyết minh -->
-                        <td class="td-thuyetminh text-center">{{ row.note || '' }}</td>
+                        <td class="td-thuyetminh text-center"
+                            [class.cell-selected]="isCellSelected(row.code, 'note')"
+                            (click)="selectReportCell(row.code, 'note', $event)">
+                          {{ row.note || '' }}
+                        </td>
                         <!-- Số cuối năm -->
-                        <td class="td-socuoinam text-right" [class.val-negative]="row.end < 0">
+                        <td class="td-socuoinam text-right" 
+                            [class.val-negative]="row.end < 0"
+                            [class.cell-selected]="isCellSelected(row.code, 'end')"
+                            (click)="selectReportCell(row.code, 'end', $event)">
                           {{ getEndDisplay(row) }}
                         </td>
                         <!-- Số đầu năm -->
-                        <td class="td-sodaunam text-right" [class.val-negative]="row.start < 0">
+                        <td class="td-sodaunam text-right" 
+                            [class.val-negative]="row.start < 0"
+                            [class.cell-selected]="isCellSelected(row.code, 'start')"
+                            (click)="selectReportCell(row.code, 'start', $event)">
                           {{ getStartDisplay(row) }}
                         </td>
                       </tr>
@@ -861,6 +896,178 @@
       }
 
       <!-- ===================================================== -->
+      <!-- VIEW 2.6: PAYABLE DEPT SUMMARY (CHUẨN 100% MISA AMIS) -->
+      <!-- ===================================================== -->
+      @if (viewMode() === 'payable-detail') {
+        <div class="misa-dynamic-viewer-container">
+          
+          <!-- Top Layout Header -->
+          <div class="report-layout-header title-distance no-print">
+            <div class="flex report-header-row">
+              <div class="flex report-header-left">
+                <button class="report-back-btn" (click)="switchView('detail')" title="Quay lại B01-DN">
+                  <i class="fa-solid fa-chevron-left"></i>
+                </button>
+                <span class="report-page-title">Tổng hợp công nợ phải trả người bán (TK 331)</span>
+              </div>
+              <div class="flex report-header-right">
+                <button class="ms-button btn-outline-neutral" (click)="openSavedReportsList()">
+                  <div class="ms-button-text">Danh sách báo cáo đã lưu</div>
+                </button>
+                <button class="ms-button btn-outline-neutral save-report-btn" (click)="toggleSaveReportPopover($event)">
+                  <div class="ms-button-text">Lưu báo cáo</div>
+                </button>
+                <button class="ms-button btn-brand-magenta" (click)="promptReportModal('PayableDeptSummary')">
+                  <div class="ms-button-text">Chọn tham số</div>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Second Sub-Toolbar -->
+          <div class="report-header-wrapper no-print">
+            <div class="ms-report-header">
+              <div class="report-header">
+                <div class="left-header flex-grow flex items-center gap-12">
+                  <button class="btn-tool-icon" title="Bộ lọc"><i class="fa-solid fa-filter"></i></button>
+                  <button class="btn-tool-icon" title="Tùy biến cột"><i class="fa-solid fa-table-columns"></i></button>
+                  
+                  <div class="ava-pill-btn" (click)="showToast('AVA đang đối chiếu số dư công nợ người bán...')">
+                    <img src="assets/misa_panda.png" alt="AVA" class="ava-mini-face" />
+                    <span>Đối chiếu công nợ NCC</span>
+                  </div>
+
+                  <div class="ava-pill-btn" (click)="showToast('AVA đang phân tích lịch thanh toán nợ đến hạn...')">
+                    <img src="assets/misa_panda.png" alt="AVA" class="ava-mini-face" />
+                    <span>AI phân tích báo cáo</span>
+                  </div>
+                </div>
+
+                <!-- Right Utility Icons & Search -->
+                <div class="report-buttons flex items-center gap-12">
+                  <div class="search-input-pill flex items-center">
+                    <i class="fa-solid fa-magnifying-glass mr-6 text-purple"></i>
+                    <input 
+                      type="text" 
+                      placeholder="Nhập từ khóa tìm kiếm NCC" 
+                      [ngModel]="vendorDebtSearch()" 
+                      (ngModelChange)="vendorDebtSearch.set($event)" />
+                  </div>
+
+                  <div class="ultility-buttons flex">
+                    <button class="util-btn" title="Nạp lại" (click)="showToast('Đã nạp lại dữ liệu công nợ người bán mới nhất')">
+                      <i class="fa-solid fa-rotate-right"></i>
+                    </button>
+                    <button class="util-btn" title="Gửi email" (click)="showToast('Mở cửa sổ gửi email báo cáo công nợ')">
+                      <i class="fa-regular fa-envelope"></i>
+                    </button>
+                    <button class="util-btn" title="AMIS Chat" (click)="showToast('Mở cuộc hội thoại AMIS Chat')">
+                      <i class="fa-regular fa-comment-dots"></i>
+                    </button>
+                    <button class="util-btn" title="In báo cáo" (click)="printReport()">
+                      <i class="fa-solid fa-print"></i>
+                    </button>
+                    <button class="util-btn" title="Xuất khẩu Excel" (click)="exportVendorDebtExcel()">
+                      <i class="fa-solid fa-file-export"></i>
+                    </button>
+                    <button class="util-btn" title="Cài đặt">
+                      <i class="fa-solid fa-gear"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Table Content Area -->
+          <div class="report-scroll-canvas">
+            <div class="misa-paper-sheet">
+              
+              <div class="header-list text-center report-title-block">
+                <h1 class="main-report-name">TỔNG HỢP CÔNG NỢ PHẢI TRẢ NGƯỜI BÁN</h1>
+                <div class="report-date-sub">Tài khoản: 331, Loại tiền: &lt;&lt;Tổng hợp&gt;&gt;, Năm 2026</div>
+              </div>
+
+              <div class="table-container-wrap">
+                <table class="ms-table table-full">
+                  <thead class="ms-table--thead">
+                    <tr>
+                      <th rowspan="2" class="text-left" style="width: 140px;">Mã nhà cung cấp</th>
+                      <th rowspan="2" class="text-left" style="min-width: 260px;">Tên nhà cung cấp</th>
+                      <th rowspan="2" class="text-center" style="width: 90px;">TK công nợ</th>
+                      <th colspan="2" class="text-center">Số dư đầu kỳ</th>
+                      <th colspan="2" class="text-center">Phát sinh</th>
+                      <th colspan="2" class="text-center">Số dư cuối kỳ</th>
+                    </tr>
+                    <tr>
+                      <th class="text-right" style="width: 110px;">Nợ</th>
+                      <th class="text-right" style="width: 110px;">Có</th>
+                      <th class="text-right" style="width: 120px;">Nợ</th>
+                      <th class="text-right" style="width: 120px;">Có</th>
+                      <th class="text-right" style="width: 120px;">Nợ</th>
+                      <th class="text-right" style="width: 110px;">Có</th>
+                    </tr>
+                  </thead>
+                  <tbody class="ms-table--tbody">
+                    @for (r of filteredVendorDebts(); track r.vendorCode) {
+                      <tr>
+                        <td>
+                          <a href="javascript:void(0)" class="drilldown-blue-link" (click)="openVendorDetail(r)">
+                            {{ r.vendorCode }}
+                          </a>
+                        </td>
+                        <td>
+                          <a href="javascript:void(0)" class="drilldown-blue-link font-medium" (click)="openVendorDetail(r)">
+                            {{ r.vendorName }}
+                          </a>
+                        </td>
+                        <td class="text-center font-mono">{{ r.account }}</td>
+                        <td class="text-right font-mono">{{ r.openingDebt }}</td>
+                        <td class="text-right font-mono">{{ r.openingCredit }}</td>
+                        <td class="text-right font-mono">{{ r.incurredDebt }}</td>
+                        <td class="text-right font-mono">{{ r.incurredCredit }}</td>
+                        <td class="text-right font-mono font-semibold text-blue">{{ r.closingDebt }}</td>
+                        <td class="text-right font-mono">{{ r.closingCredit }}</td>
+                      </tr>
+                    }
+                    <!-- Total Row (Matches Mã số 132 B01-DN) -->
+                    <tr class="tr-total font-bold" style="background: #f8fafc;">
+                      <td colspan="3" class="text-left">Tổng cộng (Trả trước cho người bán - Mã 132)</td>
+                      <td class="text-right font-mono">-</td>
+                      <td class="text-right font-mono">-</td>
+                      <td class="text-right font-mono text-blue font-bold">57.576.493</td>
+                      <td class="text-right font-mono">-</td>
+                      <td class="text-right font-mono text-pink-600 font-bold">57.576.493</td>
+                      <td class="text-right font-mono">-</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <!-- Pagination Toolbar -->
+              <div class="misa-grid-pagination no-print flex justify-between items-center mt-16 pt-12 border-t">
+                <div class="pag-left text-sm text-gray-600">
+                  Tổng số: <strong>{{ filteredVendorDebts().length }}</strong>
+                </div>
+                <div class="pag-right flex items-center gap-12 text-sm">
+                  <span>Số dòng/trang:</span>
+                  <select class="border rounded px-6 py-2 text-sm bg-white">
+                    <option value="20">20</option>
+                    <option value="50">50</option>
+                  </select>
+                  <div class="pag-btns flex gap-4">
+                    <button class="px-8 py-2 border rounded bg-pink-50 text-pink-600 font-bold border-pink-400">1</button>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+        </div>
+      }
+
+      <!-- ===================================================== -->
       <!-- VIEW 3: DANH MỤC HUB (CHUẨN 100% MISA AMIS /app/DI)   -->
       <!-- ===================================================== -->
       @if (viewMode() === 'di-hub') {
@@ -924,14 +1131,14 @@
               </button>
               <div class="di-breadcrumb">
                 <span class="di-bc-root" (click)="closeDiGrid()">Danh sách {{ selectedDiName().toLowerCase() }}</span>
-                <span class="di-bc-count">({{ currentDiRows().length }} bản ghi)</span>
               </div>
             </div>
 
             <div class="di-grid-header-right">
-              <!-- Split Button: Thêm -->
+              <!-- Single Split Button: Thêm (Chuẩn MISA AMIS) -->
               <div class="misa-split-button">
                 <button class="split-main-btn" (click)="openAddModal()" title="Thêm mới đối tượng">
+                  <i class="fa-solid fa-plus"></i>
                   <span>Thêm</span>
                 </button>
                 <button class="split-arrow-btn" (click)="openAddModal()" title="Tùy chọn thêm">
@@ -941,53 +1148,64 @@
             </div>
           </div>
 
-          <!-- Top KPI Summary Cards (Chuẩn 100% MISA AMIS) -->
-          @if (isKpiExpanded()) {
+          <!-- Top KPI Summary Cards (Chuẩn 100% MISA AMIS Image 2) -->
+          @if (isKpiExpanded() && (selectedDiCode() === 'DICustomer' || selectedDiCode() === 'DIVendor')) {
             <div class="misa-kpi-summary-container">
-              <div class="kpi-card kpi-card-danger">
+              <div class="kpi-card kpi-card-danger cursor-pointer" 
+                   [class.kpi-card-active]="diDebtFilter() === 'overdue'"
+                   (click)="toggleKpiFilter('overdue')" 
+                   title="Click để lọc nợ quá hạn">
                 <div class="kpi-icon-wrap">
                   <i class="fa-regular fa-clock"></i>
                 </div>
                 <div class="kpi-body">
                   <div class="kpi-label">Nợ quá hạn</div>
-                  <div class="kpi-val text-red">7.100.000</div>
+                  <div class="kpi-val text-red">0</div>
                 </div>
                 <div class="kpi-clock-time">
-                  <i class="fa-regular fa-clock"></i> 13:41
+                  <i class="fa-regular fa-clock"></i> 15:10
                 </div>
               </div>
 
-              <div class="kpi-card kpi-card-warning">
+              <div class="kpi-card kpi-card-warning cursor-pointer" 
+                   [class.kpi-card-active]="diDebtFilter() === 'has_debt'"
+                   (click)="toggleKpiFilter('has_debt')" 
+                   title="Click để lọc đối tượng còn nợ">
                 <div class="kpi-icon-wrap">
                   <i class="fa-solid fa-wallet"></i>
                 </div>
                 <div class="kpi-body">
                   <div class="kpi-label">{{ selectedDiCode() === 'DIVendor' ? 'Tổng nợ phải trả' : 'Tổng nợ phải thu' }}</div>
-                  <div class="kpi-val text-dark">{{ selectedDiCode() === 'DIVendor' ? '727.696.843' : '124.500.000' }}</div>
+                  <div class="kpi-val text-dark">{{ selectedDiCode() === 'DIVendor' ? '727.696.843' : '3.442.737.402' }}</div>
                 </div>
                 <div class="kpi-clock-time">
-                  <i class="fa-regular fa-clock"></i> 13:41
+                  <i class="fa-regular fa-clock"></i> 15:10
                 </div>
               </div>
 
-              <div class="kpi-card kpi-card-success">
+              <div class="kpi-card kpi-card-success cursor-pointer" 
+                   [class.kpi-card-active]="diDebtFilter() === 'no_debt'"
+                   (click)="toggleKpiFilter('no_debt')" 
+                   title="Click để lọc đối tượng đã thanh toán / hết nợ">
                 <div class="kpi-icon-wrap">
                   <i class="fa-solid fa-money-bill-wave"></i>
                 </div>
                 <div class="kpi-body">
-                  <div class="kpi-label">{{ selectedDiCode() === 'DIVendor' ? 'Đã thanh toán (30 ngày gần đây)' : 'Đã thu (30 ngày gần đây)' }}</div>
+                  <div class="kpi-label">Đã thanh toán (30 ngày gần đây)</div>
                   <div class="kpi-val text-green">0</div>
                 </div>
                 <div class="kpi-clock-time">
-                  <i class="fa-regular fa-clock"></i> 13:41
+                  <i class="fa-regular fa-clock"></i> 15:10
                 </div>
               </div>
             </div>
           }
 
-          <div class="kpi-toggle-bar" (click)="toggleKpi()" title="Thu gọn / Mở rộng thống kê">
-            <i class="fa-solid" [class.fa-chevron-up]="isKpiExpanded()" [class.fa-chevron-down]="!isKpiExpanded()"></i>
-          </div>
+          @if (selectedDiCode() === 'DICustomer' || selectedDiCode() === 'DIVendor') {
+            <div class="kpi-toggle-bar" (click)="toggleKpi()" title="Thu gọn / Mở rộng thống kê">
+              <i class="fa-solid" [class.fa-chevron-up]="isKpiExpanded()" [class.fa-chevron-down]="!isKpiExpanded()"></i>
+            </div>
+          }
 
           <!-- MISA Filter & Action Toolbar -->
           <div class="di-action-toolbar">
@@ -996,18 +1214,68 @@
                 <i class="fa-solid fa-magnifying-glass"></i>
                 <input 
                   type="text" 
-                  placeholder="Tìm kiếm theo mã, tên, MST..." 
+                  placeholder="Tìm kiếm" 
                   [ngModel]="diTableSearch()" 
                   (ngModelChange)="diTableSearch.set($event)" />
+                @if (diTableSearch()) {
+                  <i class="fa-solid fa-xmark clear-search-icon" (click)="diTableSearch.set('')" title="Xóa tìm kiếm"></i>
+                }
               </div>
+
+              <!-- Active Filter Badges / Pills -->
+              @if (diDebtFilter() !== 'all' || diTypeFilter() !== 'all') {
+                <div class="active-filter-pills flex items-center gap-6">
+                  @if (diDebtFilter() === 'has_debt') {
+                    <span class="filter-pill filter-pill-warning">
+                      Còn nợ ({{ currentDiRows().length }})
+                      <i class="fa-solid fa-xmark" (click)="setDebtFilter('all')"></i>
+                    </span>
+                  }
+                  @if (diDebtFilter() === 'no_debt') {
+                    <span class="filter-pill filter-pill-success">
+                      Hết nợ ({{ currentDiRows().length }})
+                      <i class="fa-solid fa-xmark" (click)="setDebtFilter('all')"></i>
+                    </span>
+                  }
+                  @if (diDebtFilter() === 'overdue') {
+                    <span class="filter-pill filter-pill-danger">
+                      Nợ quá hạn ({{ currentDiRows().length }})
+                      <i class="fa-solid fa-xmark" (click)="setDebtFilter('all')"></i>
+                    </span>
+                  }
+                  @if (diTypeFilter() === 'org') {
+                    <span class="filter-pill">
+                      Tổ chức ({{ currentDiRows().length }})
+                      <i class="fa-solid fa-xmark" (click)="setTypeFilter('all')"></i>
+                    </span>
+                  }
+                  @if (diTypeFilter() === 'individual') {
+                    <span class="filter-pill">
+                      Cá nhân ({{ currentDiRows().length }})
+                      <i class="fa-solid fa-xmark" (click)="setTypeFilter('all')"></i>
+                    </span>
+                  }
+                  <a class="reset-filter-link text-xs text-blue underline cursor-pointer" (click)="resetDiFilters()">Bỏ lọc</a>
+                </div>
+              }
+
+              @if (selectedDiRowsCount() > 0) {
+                <div class="misa-batch-actions">
+                  <span class="batch-count">Đã chọn <b>{{ selectedDiRowsCount() }}</b></span>
+                  <a class="batch-btn-link" (click)="clearDiSelection()">Bỏ chọn</a>
+                  <span class="batch-arrow">&gt;</span>
+                  <a class="batch-btn-link" (click)="openMergeModal()">Gộp</a>
+                  <a class="batch-btn-link" (click)="openBatchGroupModal()">Phân nhóm khách hàng hàng loạt</a>
+                  <button class="batch-btn-delete" (click)="promptBatchDelete()" title="Xóa các mục đã chọn">
+                    <i class="fa-regular fa-trash-can"></i> Xóa
+                  </button>
+                </div>
+              }
             </div>
 
-            <div class="di-toolbar-right">
+            <div class="di-toolbar-right relative">
               <button class="misa-icon-action-btn" (click)="loadData()" title="Nạp lại dữ liệu">
                 <i class="fa-solid fa-rotate-right"></i>
-              </button>
-              <button class="misa-icon-action-btn" (click)="showToast('Thiết lập hiển thị cột')" title="Tùy biến cột">
-                <i class="fa-solid fa-bars-staggered"></i>
               </button>
               <button class="misa-icon-action-btn" (click)="exportDiExcel()" title="Xuất khẩu Excel">
                 <i class="fa-solid fa-arrow-down-to-line"></i>
@@ -1015,28 +1283,67 @@
               <button class="misa-icon-action-btn" (click)="showToast('Cài đặt giao diện danh mục')" title="Cài đặt">
                 <i class="fa-solid fa-gear"></i>
               </button>
-              <button class="misa-icon-action-btn" (click)="showToast('Bộ lọc tìm kiếm nâng cao')" title="Lọc">
+              <button class="misa-icon-action-btn" 
+                      [class.btn-active-filter]="diDebtFilter() !== 'all' || diTypeFilter() !== 'all'"
+                      (click)="toggleFilterPopover($event)" 
+                      title="Bộ lọc tìm kiếm nâng cao">
                 <i class="fa-solid fa-filter"></i>
               </button>
 
-              <button class="ms-button btn-outline-neutral" (click)="showToast('Đang kết nối API cập nhật địa chỉ')" title="Cập nhật địa chỉ">
-                <span class="ms-button-text">Cập nhật địa chỉ</span>
-              </button>
+              <!-- Advanced Filter Popover (Chuẩn MISA AMIS) -->
+              @if (isFilterPopoverOpen()) {
+                <div class="misa-filter-popover shadow-xl" (click)="$event.stopPropagation()">
+                  <div class="filter-popover-header">
+                    <span class="font-bold text-sm">Lọc danh mục</span>
+                    <i class="fa-solid fa-xmark cursor-pointer text-gray-500" (click)="closeFilterPopover()"></i>
+                  </div>
+                  <div class="filter-popover-body">
+                    <div class="filter-section mb-12">
+                      <label class="filter-section-title">Trạng thái công nợ</label>
+                      <div class="filter-radio-group">
+                        <label class="filter-radio-lbl">
+                          <input type="radio" name="popDebt" value="all" [checked]="diDebtFilter() === 'all'" (change)="setDebtFilter('all')" />
+                          <span>Tất cả</span>
+                        </label>
+                        <label class="filter-radio-lbl">
+                          <input type="radio" name="popDebt" value="has_debt" [checked]="diDebtFilter() === 'has_debt'" (change)="setDebtFilter('has_debt')" />
+                          <span>Còn nợ (Công nợ > 0)</span>
+                        </label>
+                        <label class="filter-radio-lbl">
+                          <input type="radio" name="popDebt" value="no_debt" [checked]="diDebtFilter() === 'no_debt'" (change)="setDebtFilter('no_debt')" />
+                          <span>Hết nợ (Công nợ = 0)</span>
+                        </label>
+                        <label class="filter-radio-lbl">
+                          <input type="radio" name="popDebt" value="overdue" [checked]="diDebtFilter() === 'overdue'" (change)="setDebtFilter('overdue')" />
+                          <span>Nợ quá hạn</span>
+                        </label>
+                      </div>
+                    </div>
 
-              <!-- Split Button: Thêm -->
-              <div class="misa-split-button">
-                <button class="split-main-btn" (click)="openAddModal()" title="Thêm mới đối tượng">
-                  <i class="fa-solid fa-plus"></i>
-                  <span>Thêm</span>
-                </button>
-                <button class="split-arrow-btn" (click)="openAddModal()">
-                  <i class="fa-solid fa-chevron-down"></i>
-                </button>
-              </div>
-
-              <button class="misa-icon-action-btn" title="Khác">
-                <i class="fa-solid fa-ellipsis"></i>
-              </button>
+                    <div class="filter-section mb-12">
+                      <label class="filter-section-title">Phân loại đối tượng</label>
+                      <div class="filter-radio-group">
+                        <label class="filter-radio-lbl">
+                          <input type="radio" name="popType" value="all" [checked]="diTypeFilter() === 'all'" (change)="setTypeFilter('all')" />
+                          <span>Tất cả</span>
+                        </label>
+                        <label class="filter-radio-lbl">
+                          <input type="radio" name="popType" value="org" [checked]="diTypeFilter() === 'org'" (change)="setTypeFilter('org')" />
+                          <span>Tổ chức</span>
+                        </label>
+                        <label class="filter-radio-lbl">
+                          <input type="radio" name="popType" value="individual" [checked]="diTypeFilter() === 'individual'" (change)="setTypeFilter('individual')" />
+                          <span>Cá nhân</span>
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="filter-popover-footer">
+                    <button class="btn-pop-reset" (click)="resetDiFilters()">Đặt lại</button>
+                    <button class="btn-pop-apply" (click)="closeFilterPopover()">Đóng</button>
+                  </div>
+                </div>
+              }
             </div>
           </div>
 
@@ -1052,28 +1359,34 @@
               <table class="misa-custom-grid-table">
                 <thead>
                   <tr>
-                    <th class="th-checkbox"><input type="checkbox" /></th>
-                    <th class="th-stt">STT</th>
+                    <th class="th-checkbox">
+                      <input type="checkbox" [checked]="isAllSelected()" (change)="toggleSelectAll()" />
+                    </th>
                     @for (col of currentDiColumns(); track col) {
-                      <th>{{ col }}</th>
+                      <th [class.text-right]="col === 'Công nợ'">{{ col }}</th>
                     }
                     <th class="th-action">Chức năng</th>
                   </tr>
                 </thead>
                 <tbody>
                   @for (row of pagedDiRows(); track $index; let idx = $index) {
-                    <tr (dblclick)="openEditModal(row)">
-                      <td class="td-checkbox"><input type="checkbox" /></td>
-                      <td class="td-stt">{{ (diPage() - 1) * diPageSize() + idx + 1 }}</td>
+                    <tr (dblclick)="openEditModal(row)" [class.selected-row]="isRowSelected(row)">
+                      <td class="td-checkbox">
+                        <input type="checkbox" [checked]="isRowSelected(row)" (change)="toggleRowSelect(row, $event)" />
+                      </td>
                       @for (col of currentDiColumns(); track col) {
-                        <td [class.text-right]="isNumberValue(row[col])" [class.font-mono]="isNumberValue(row[col])">
-                          {{ formatDiCellValue(row[col]) }}
+                        <td [class.text-right]="isNumberValue(row[col])">
+                          @if (col.includes('Mã')) {
+                            <a href="javascript:void(0)" class="di-code-link" (click)="openRecordDetail(row); $event.stopPropagation()">{{ formatDiCellValue(row[col]) }}</a>
+                          } @else {
+                            {{ formatDiCellValue(row[col]) }}
+                          }
                         </td>
                       }
                       <td class="td-action">
                         <div class="misa-row-action-group">
-                          <button class="row-main-action" (click)="openEditModal(row)" title="Sửa đối tượng">
-                            Sửa
+                          <button class="row-main-action" (click)="handleMainRowAction(row)" title="Thao tác">
+                            {{ getRowMainAction(row) }}
                           </button>
                           <button class="row-arrow-action" (click)="toggleActionMenu(idx, $event)" title="Thao tác khác">
                             <i class="fa-solid fa-chevron-down"></i>
@@ -1086,6 +1399,15 @@
                               </div>
                               <div class="dropdown-item" (click)="openEditModal(row); closeActionMenu()">
                                 <i class="fa-regular fa-pen-to-square"></i> Sửa thông tin
+                              </div>
+                              <div class="dropdown-item" (click)="openSalesVoucherModal(row); closeActionMenu()">
+                                <i class="fa-solid fa-file-invoice-dollar"></i> Lập CT bán hàng
+                              </div>
+                              <div class="dropdown-item" (click)="openReceiptModal(row); closeActionMenu()">
+                                <i class="fa-solid fa-hand-holding-dollar"></i> Thu tiền khách hàng
+                              </div>
+                              <div class="dropdown-item" (click)="toggleCustomerStatus(row); closeActionMenu()">
+                                <i class="fa-solid fa-ban"></i> {{ row['Trạng thái'] === 'Ngừng sử dụng' ? 'Đang sử dụng' : 'Ngừng sử dụng' }}
                               </div>
                               <div class="dropdown-item text-red" (click)="promptDeleteRow(row, $event); closeActionMenu()">
                                 <i class="fa-regular fa-trash-can"></i> Xóa đối tượng
@@ -1101,10 +1423,13 @@
             }
           </div>
 
-          <!-- MISA Paging Bar -->
+          <!-- MISA Paging Bar (Chuẩn 100% Image 2) -->
           <div class="di-paging-bar">
             <div class="di-paging-left">
-              <span>Tổng số: <b>{{ currentDiRows().length }}</b> bản ghi</span>
+              <span>Tổng số: <b>{{ currentDiRows().length }}</b></span>
+              @if (selectedDiRowsCount() > 0) {
+                <span class="ml-2">| Đã chọn: <b>{{ selectedDiRowsCount() }}</b></span>
+              }
             </div>
             <div class="di-paging-right">
               <span class="paging-label">Số dòng/trang:</span>
@@ -1114,9 +1439,6 @@
                 <option [value]="50">50</option>
                 <option [value]="100">100</option>
               </select>
-              <span class="paging-info">
-                {{ (diPage() - 1) * diPageSize() + 1 }} - {{ Math.min(diPage() * diPageSize(), currentDiRows().length) }} bản ghi
-              </span>
               <button 
                 class="paging-nav-btn" 
                 [disabled]="diPage() <= 1" 
@@ -1124,7 +1446,7 @@
                 title="Trang trước">
                 <i class="fa-solid fa-chevron-left"></i>
               </button>
-              <span class="paging-current-page">Trang {{ diPage() }} / {{ diTotalPages() }}</span>
+              <span class="paging-current-page">{{ diPage() }}</span>
               <button 
                 class="paging-nav-btn" 
                 [disabled]="diPage() >= diTotalPages()" 
@@ -1851,6 +2173,445 @@
 
         <div class="drilldown-foot mt-20 flex justify-end">
           <button class="ms-button btn-outline-neutral" (click)="closeCustomerDetail()">Đóng</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- 8. MODAL: SỔ CHI TIẾT CÔNG NỢ NGƯỜI BÁN (DRILLDOWN NCC)   -->
+  <!-- ========================================================= -->
+  @if (selectedVendorDetail(); as ven) {
+    <div class="misa-confirm-modal-backdrop" (click)="closeVendorDetail()">
+      <div class="drilldown-modal-card" (click)="$event.stopPropagation()" style="max-width: 900px; width: 95%;">
+        <header class="drilldown-head flex justify-between items-center border-b pb-8">
+          <div>
+            <h3 class="font-bold text-base text-gray-900">Sổ chi tiết công nợ phải trả người bán</h3>
+            <div class="text-xs text-gray-600">{{ ven.vendorName }} (Mã: {{ ven.vendorCode }}) - TK 331</div>
+          </div>
+          <button class="btn-close-drill" (click)="closeVendorDetail()"><i class="fa-solid fa-xmark"></i></button>
+        </header>
+
+        <div class="drilldown-body mt-16">
+          <div class="meta-stats flex gap-24 mb-16 p-12 bg-gray-50 rounded border text-sm">
+            <div>Dư đầu kỳ Nợ: <strong class="text-gray-700">{{ ven.openingDebt }}</strong></div>
+            <div>Phát sinh Nợ (Tạm ứng): <strong class="text-blue">{{ ven.incurredDebt }}</strong></div>
+            <div>Phát sinh Có (Hóa đơn): <strong>{{ ven.incurredCredit }}</strong></div>
+            <div>Dư cuối kỳ Nợ (Trả trước): <strong class="text-pink-600">{{ ven.closingDebt }}</strong></div>
+          </div>
+
+          <table class="ms-table table-full text-xs">
+            <thead>
+              <tr>
+                <th>Ngày hạch toán</th>
+                <th>Số chứng từ</th>
+                <th>Diễn giải</th>
+                <th>TK ĐƯ</th>
+                <th class="text-right">Số phát sinh Nợ</th>
+                <th class="text-right">Số phát sinh Có</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>10/10/2026</td>
+                <td class="text-blue font-bold">UNC0045/10</td>
+                <td>Ủy nhiệm chi tạm ứng tiền hợp đồng cung ứng dịch vụ phần mềm</td>
+                <td class="text-center">1121</td>
+                <td class="text-right font-mono">{{ ven.incurredDebt }}</td>
+                <td class="text-right font-mono">-</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="drilldown-foot mt-20 flex justify-end">
+          <button class="ms-button btn-outline-neutral" (click)="closeVendorDetail()">Đóng</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- 9. MODAL: SỔ CÁI TÀI KHOẢN 111 & 112 (TIỀN VÀ TƯƠNG ĐƯƠNG TIỀN)-->
+  <!-- ========================================================= -->
+  @if (isCashBankModalOpen()) {
+    <div class="misa-confirm-modal-backdrop" (click)="closeCashBankModal()">
+      <div class="drilldown-modal-card" (click)="$event.stopPropagation()" style="max-width: 950px; width: 95%;">
+        <header class="drilldown-head flex justify-between items-center border-b pb-8">
+          <div>
+            <h3 class="font-bold text-base text-gray-900">Sổ cái tài khoản Tiền và tương đương tiền (Mã 111)</h3>
+            <div class="text-xs text-gray-600">CÔNG TY CỔ PHẦN CÔNG NGHỆ ONDI - Năm 2026</div>
+          </div>
+          <button class="btn-close-drill" (click)="closeCashBankModal()"><i class="fa-solid fa-xmark"></i></button>
+        </header>
+
+        <div class="drilldown-body mt-16">
+          <div class="meta-stats flex gap-24 mb-16 p-12 bg-blue-50 rounded border border-blue-200 text-sm">
+            <div>Tổng số dư tiền cuối năm: <strong class="text-blue text-base">350.534.691 đ</strong> (Khớp tuyệt đối chỉ tiêu 111 B01-DN)</div>
+          </div>
+
+          <table class="ms-table table-full text-xs">
+            <thead>
+              <tr>
+                <th>Ngày CT</th>
+                <th>Số CT</th>
+                <th>Diễn giải</th>
+                <th>Tài khoản</th>
+                <th>Ngân hàng / Quỹ</th>
+                <th class="text-right">Phát sinh Nợ (đ)</th>
+                <th class="text-right">Phát sinh Có (đ)</th>
+                <th class="text-right">Số dư (đ)</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (cb of cashBankRecords(); track cb.no) {
+                <tr>
+                  <td>{{ cb.date }}</td>
+                  <td class="text-blue font-bold">{{ cb.no }}</td>
+                  <td>{{ cb.reason }}</td>
+                  <td class="text-center font-mono">{{ cb.acc }}</td>
+                  <td>{{ cb.bank }}</td>
+                  <td class="text-right font-mono">{{ cb.debit }}</td>
+                  <td class="text-right font-mono">{{ cb.credit }}</td>
+                  <td class="text-right font-mono font-bold">{{ cb.balance }}</td>
+                </tr>
+              }
+              <tr class="tr-total font-bold bg-gray-50">
+                <td colspan="5">Tổng cộng số dư Tiền & Tương đương tiền</td>
+                <td class="text-right font-mono text-blue">395.734.691</td>
+                <td class="text-right font-mono">45.200.000</td>
+                <td class="text-right font-mono text-pink-600">350.534.691</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="drilldown-foot mt-20 flex justify-end gap-12">
+          <button class="ms-button btn-outline-neutral" (click)="closeCashBankModal()">Đóng</button>
+          <button class="ms-button btn-brand-magenta" (click)="showToast('Đã xuất khẩu tệp Excel Sổ cái TK 111/112.')">
+            <i class="fa-solid fa-file-export mr-6"></i>
+            <span>Xuất Excel sổ cái</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- 10. MODAL: THU TIỀN KHÁCH HÀNG (CHỨNG TỪ THU TIỀN MISA)   -->
+  <!-- ========================================================= -->
+  @if (isReceiptModalOpen(); as open) {
+    <div class="misa-form-modal-backdrop" (click)="closeReceiptModal()">
+      <div class="misa-form-modal-dialog" (click)="$event.stopPropagation()" style="max-width: 850px; width: 95%;">
+        <header class="form-modal-header">
+          <div class="modal-header-left">
+            <h3 class="modal-form-title">
+              <i class="fa-solid fa-hand-holding-dollar text-green"></i>
+              Thu tiền khách hàng
+            </h3>
+            <div class="radio-pill-group">
+              <label class="radio-item">
+                <input type="radio" name="payType" value="bank" [(ngModel)]="receiptAccount" />
+                <span>Tiền gửi (Techcombank)</span>
+              </label>
+              <label class="radio-item">
+                <input type="radio" name="payType" value="cash" [(ngModel)]="receiptAccount" />
+                <span>Tiền mặt (1111)</span>
+              </label>
+            </div>
+          </div>
+          <div class="modal-header-right">
+            <button class="btn-icon-head" (click)="closeReceiptModal()"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+        </header>
+
+        <div class="form-modal-body" style="padding: 16px 20px;">
+          <!-- Top info grid -->
+          <div class="grid grid-cols-2 gap-16 mb-16 p-12 bg-gray-50 rounded border">
+            <div>
+              <div class="text-xs text-gray-500 mb-4">Khách hàng:</div>
+              <div class="font-bold text-gray-900 text-sm">
+                {{ receiptCustomer()?.['Tên khách hàng'] || receiptCustomer()?.['Tên'] }}
+              </div>
+              <div class="text-xs text-gray-600 mt-2">
+                Mã KH: <span class="font-mono font-bold">{{ receiptCustomer()?.['Mã khách hàng'] || receiptCustomer()?.['Mã'] }}</span>
+                | MST: {{ receiptCustomer()?.['Mã số thuế/CCCD chủ hộ'] || 'N/A' }}
+              </div>
+              <div class="text-xs text-gray-600 mt-2">{{ receiptCustomer()?.['Địa chỉ'] || '' }}</div>
+            </div>
+
+            <div>
+              <div class="flex gap-12 mb-8">
+                <div class="w-1/2">
+                  <label class="text-xs text-gray-600 block mb-2 font-medium">Ngày thu tiền</label>
+                  <input type="text" class="ms-input-text w-full" [(ngModel)]="receiptDate" />
+                </div>
+                <div class="w-1/2">
+                  <label class="text-xs text-gray-600 block mb-2 font-medium">Số phiếu thu / Báo Có</label>
+                  <input type="text" class="ms-input-text w-full font-mono font-bold" [(ngModel)]="receiptVoucherNo" />
+                </div>
+              </div>
+              <div>
+                <label class="text-xs text-gray-600 block mb-2 font-medium">Lý do thu</label>
+                <input type="text" class="ms-input-text w-full" [(ngModel)]="receiptReason" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Debt allocation table -->
+          <div class="border rounded overflow-hidden mb-16">
+            <table class="ms-table table-full text-xs">
+              <thead class="bg-gray-100">
+                <tr>
+                  <th style="width: 40px;" class="text-center"><input type="checkbox" checked /></th>
+                  <th>Số chứng từ</th>
+                  <th>Ngày CT</th>
+                  <th class="text-right">Số phải thu (đ)</th>
+                  <th class="text-right">Số chưa thu (đ)</th>
+                  <th class="text-right" style="width: 160px;">Số thực thu (đ)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="text-center"><input type="checkbox" checked /></td>
+                  <td class="font-mono text-blue font-bold">BH-0021</td>
+                  <td>15/10/2026</td>
+                  <td class="text-right font-mono">{{ receiptPaymentAmount }}</td>
+                  <td class="text-right font-mono">{{ receiptPaymentAmount }}</td>
+                  <td class="text-right">
+                    <input 
+                      type="text" 
+                      class="ms-input-text text-right font-mono font-bold text-pink-600 w-full" 
+                      [(ngModel)]="receiptPaymentAmount" 
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Total display -->
+          <div class="flex justify-between items-center p-12 bg-pink-50 rounded border border-pink-200">
+            <span class="font-bold text-gray-800">Tổng số tiền thu:</span>
+            <span class="text-lg font-bold text-pink-600 font-mono">{{ receiptPaymentAmount }} đ</span>
+          </div>
+        </div>
+
+        <footer class="form-modal-footer">
+          <button class="ms-button btn-outline-neutral" (click)="closeReceiptModal()">Hủy</button>
+          <div class="footer-right-btns">
+            <button class="ms-button btn-outline-neutral" (click)="submitReceiptVoucher(false)">
+              <span class="ms-button-text">Thu tiền</span>
+            </button>
+            <button class="ms-button btn-brand-magenta" (click)="submitReceiptVoucher(true)">
+              <span class="ms-button-text">Thu tiền và In</span>
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- 11. MODAL: LẬP CHỨNG TỪ BÁN HÀNG (MẪU MISA AMIS)         -->
+  <!-- ========================================================= -->
+  @if (isSalesVoucherModalOpen(); as open) {
+    <div class="misa-form-modal-backdrop" (click)="closeSalesVoucherModal()">
+      <div class="misa-form-modal-dialog" (click)="$event.stopPropagation()" style="max-width: 950px; width: 95%;">
+        <header class="form-modal-header">
+          <div class="modal-header-left">
+            <h3 class="modal-form-title">
+              <i class="fa-solid fa-file-invoice-dollar text-blue"></i>
+              Chứng từ bán hàng
+            </h3>
+            <span class="text-xs text-gray-500 ml-12">Bán hàng hóa, dịch vụ trong nước (Chưa thu tiền)</span>
+          </div>
+          <div class="modal-header-right">
+            <button class="btn-icon-head" (click)="closeSalesVoucherModal()"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+        </header>
+
+        <div class="form-modal-body" style="padding: 16px 20px;">
+          <!-- Master info -->
+          <div class="grid grid-cols-3 gap-16 mb-16 p-12 bg-gray-50 rounded border text-xs">
+            <div class="col-span-2">
+              <div class="text-gray-500 mb-2">Khách hàng:</div>
+              <div class="font-bold text-sm text-gray-900">
+                {{ salesCustomer()?.['Tên khách hàng'] || salesCustomer()?.['Tên'] }}
+              </div>
+              <div class="mt-2 text-gray-600">
+                Mã: <span class="font-mono font-bold">{{ salesCustomer()?.['Mã khách hàng'] || salesCustomer()?.['Mã'] }}</span>
+                | MST: {{ salesCustomer()?.['Mã số thuế/CCCD chủ hộ'] || '0110030367' }}
+              </div>
+              <div class="mt-2 text-gray-600">{{ salesCustomer()?.['Địa chỉ'] || '' }}</div>
+            </div>
+
+            <div>
+              <div class="mb-6">
+                <label class="block text-gray-600 font-medium mb-2">Số chứng từ</label>
+                <input type="text" class="ms-input-text w-full font-mono font-bold" [(ngModel)]="salesVoucherNo" />
+              </div>
+              <div class="mb-6">
+                <label class="block text-gray-600 font-medium mb-2">Ngày hạch toán</label>
+                <input type="text" class="ms-input-text w-full" [(ngModel)]="salesVoucherDate" />
+              </div>
+              <div>
+                <label class="block text-gray-600 font-medium mb-2">Số hóa đơn</label>
+                <input type="text" class="ms-input-text w-full font-mono" [(ngModel)]="salesInvoiceNo" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Items Grid -->
+          <div class="border rounded overflow-hidden mb-16">
+            <table class="ms-table table-full text-xs">
+              <thead class="bg-gray-100">
+                <tr>
+                  <th style="width: 40px;" class="text-center">STT</th>
+                  <th style="width: 100px;">Mã hàng</th>
+                  <th>Tên hàng hóa, dịch vụ</th>
+                  <th style="width: 60px;">ĐVT</th>
+                  <th class="text-right" style="width: 70px;">Số lượng</th>
+                  <th class="text-right" style="width: 120px;">Đơn giá</th>
+                  <th class="text-right" style="width: 130px;">Thành tiền</th>
+                  <th class="text-center" style="width: 60px;">VAT</th>
+                  <th class="text-center" style="width: 60px;">TK Nợ</th>
+                  <th class="text-center" style="width: 60px;">TK Có</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="text-center">1</td>
+                  <td class="font-mono font-bold text-blue">DV_IT01</td>
+                  <td>
+                    <input type="text" class="ms-input-text w-full" [(ngModel)]="salesItemName" />
+                  </td>
+                  <td>Gói</td>
+                  <td class="text-right">
+                    <input type="number" class="ms-input-text text-right w-full" [(ngModel)]="salesItemQty" />
+                  </td>
+                  <td class="text-right">
+                    <input type="number" class="ms-input-text text-right w-full" [(ngModel)]="salesItemPrice" />
+                  </td>
+                  <td class="text-right font-mono font-bold">
+                    {{ (salesItemQty * salesItemPrice).toLocaleString('vi-VN') }}
+                  </td>
+                  <td class="text-center font-mono">8%</td>
+                  <td class="text-center font-mono">131</td>
+                  <td class="text-center font-mono">5113</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Summary footer card -->
+          <div class="flex justify-between items-center p-12 bg-blue-50 rounded border border-blue-200">
+            <div class="text-xs text-gray-700">
+              Tiền hàng: <strong>{{ (salesItemQty * salesItemPrice).toLocaleString('vi-VN') }} đ</strong> | 
+              Thuế GTGT (8%): <strong>{{ ((salesItemQty * salesItemPrice) * 0.08).toLocaleString('vi-VN') }} đ</strong>
+            </div>
+            <div class="text-right">
+              <span class="text-xs text-gray-600 mr-8">Tổng thanh toán:</span>
+              <span class="text-lg font-bold text-blue font-mono">{{ getSalesTotalAmount().toLocaleString('vi-VN') }} đ</span>
+            </div>
+          </div>
+        </div>
+
+        <footer class="form-modal-footer">
+          <button class="ms-button btn-outline-neutral" (click)="closeSalesVoucherModal()">Hủy</button>
+          <div class="footer-right-btns">
+            <button class="ms-button btn-outline-neutral" (click)="submitSalesVoucher(false)">
+              <span class="ms-button-text">Cất</span>
+            </button>
+            <button class="ms-button btn-brand-magenta" (click)="submitSalesVoucher(true)">
+              <span class="ms-button-text">Cất và In</span>
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- 12. MODAL: GỘP ĐỐI TƯỢNG (MERGE CUSTOMERS)                -->
+  <!-- ========================================================= -->
+  @if (isMergeModalOpen()) {
+    <div class="misa-confirm-modal-backdrop" (click)="closeMergeModal()">
+      <div class="misa-check-report-dialog" (click)="$event.stopPropagation()" style="max-width: 600px;">
+        <div class="check-dialog-head flex justify-between items-center border-b pb-8">
+          <div class="head-title font-bold text-base text-gray-900">Gộp đối tượng khách hàng</div>
+          <button class="icon-close text-gray-500" (click)="closeMergeModal()"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+
+        <div class="check-dialog-body mt-16 text-sm">
+          <p class="text-xs text-gray-600 mb-12">
+            Hệ thống sẽ chuyển toàn bộ chứng từ phát sinh và số dư công nợ của các khách hàng được chọn vào <b>Khách hàng giữ lại</b>.
+          </p>
+
+          <div class="border rounded p-12 bg-gray-50 mb-16">
+            <label class="block text-xs font-bold text-gray-700 mb-8">Chọn khách hàng giữ lại (Mã chính):</label>
+            @for (row of currentDiRows(); track (row['Mã khách hàng'] || row['Mã'])) {
+              @if (isRowSelected(row)) {
+                <div class="flex items-center gap-8 mb-6">
+                  <input 
+                    type="radio" 
+                    name="mergePrimary" 
+                    [value]="(row['Mã khách hàng'] || row['Mã'])" 
+                    [(ngModel)]="mergeTargetCode" 
+                  />
+                  <span class="font-bold text-gray-900">{{ row['Mã khách hàng'] || row['Mã'] }}</span> - 
+                  <span class="text-gray-700">{{ row['Tên khách hàng'] || row['Tên'] }}</span>
+                </div>
+              }
+            }
+          </div>
+        </div>
+
+        <div class="check-dialog-footer flex justify-end gap-12 mt-16">
+          <button class="ms-button btn-outline-neutral" (click)="closeMergeModal()">Hủy bỏ</button>
+          <button class="ms-button btn-brand-magenta" (click)="submitMerge()">
+            <i class="fa-solid fa-code-merge mr-6"></i>
+            <span>Thực hiện gộp</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- ========================================================= -->
+  <!-- 13. MODAL: PHÂN NHÓM KHÁCH HÀNG HÀNG LOẠT                 -->
+  <!-- ========================================================= -->
+  @if (isBatchGroupModalOpen()) {
+    <div class="misa-confirm-modal-backdrop" (click)="closeBatchGroupModal()">
+      <div class="misa-check-report-dialog" (click)="$event.stopPropagation()" style="max-width: 500px;">
+        <div class="check-dialog-head flex justify-between items-center border-b pb-8">
+          <div class="head-title font-bold text-base text-gray-900">Phân nhóm khách hàng hàng loạt</div>
+          <button class="icon-close text-gray-500" (click)="closeBatchGroupModal()"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+
+        <div class="check-dialog-body mt-16 text-sm">
+          <p class="text-xs text-gray-600 mb-12">
+            Đang phân nhóm cho <b>{{ selectedDiRowsCount() }}</b> khách hàng đã chọn.
+          </p>
+
+          <div class="mb-16">
+            <label class="block text-xs font-bold text-gray-700 mb-4">Chọn nhóm khách hàng:</label>
+            <select class="ms-select-input w-full" [(ngModel)]="batchGroupName">
+              <option value="Khách hàng VIP">Khách hàng VIP</option>
+              <option value="Khách hàng quốc tế">Khách hàng quốc tế</option>
+              <option value="Khách hàng dự án phần mềm">Khách hàng dự án phần mềm</option>
+              <option value="Khách hàng nội địa">Khách hàng nội địa</option>
+              <option value="Khách hàng thân thiết">Khách hàng thân thiết</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="check-dialog-footer flex justify-end gap-12 mt-16">
+          <button class="ms-button btn-outline-neutral" (click)="closeBatchGroupModal()">Hủy bỏ</button>
+          <button class="ms-button btn-brand-magenta" (click)="submitBatchGroup()">
+            <i class="fa-solid fa-check mr-6"></i>
+            <span>Áp dụng</span>
+          </button>
         </div>
       </div>
     </div>

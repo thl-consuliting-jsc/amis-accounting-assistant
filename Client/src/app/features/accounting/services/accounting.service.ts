@@ -94,6 +94,10 @@ export class AccountingService {
   readonly reconciliation = signal<ReconciliationSummary | null>(null);
   readonly generatedFiles = signal<GeneratedFile[]>([]);
   readonly invoices = signal<Invoice[]>([]);
+  readonly eInvoices = signal<any[]>([]);
+  readonly eInvoiceLines = signal<any[]>([]);
+  readonly eInvoiceSuppliers = signal<any[]>([]);
+  readonly eInvoiceMissingWarnings = signal<any[]>([]);
   readonly ccdcList = signal<CcdcItem[]>([]);
   readonly vatIndicators = signal<VatIndicator[]>([]);
   readonly executionLog = signal<string>('');
@@ -1314,5 +1318,112 @@ export class AccountingService {
         }
       })
     );
+  }
+
+  // ==========================================
+  // Phân hệ Hóa đơn điện tử Độc lập (XML NĐ123 + Cổng TCT + Mapping MISA)
+  // ==========================================
+  loadEInvoices(companyId: number, params: { type?: string; fromDate?: string; toDate?: string; search?: string; mappingStatus?: string; month?: number; year?: number }): Observable<ApiResponse<any[]>> {
+    const qs = new URLSearchParams();
+    if (params.type) qs.set('type', params.type);
+    if (params.fromDate) qs.set('fromDate', params.fromDate);
+    if (params.toDate) qs.set('toDate', params.toDate);
+    if (params.search) qs.set('search', params.search);
+    if (params.mappingStatus) qs.set('mappingStatus', params.mappingStatus);
+    if (!params.fromDate && !params.toDate && params.month) qs.set('month', String(params.month));
+    if (!params.fromDate && !params.toDate && params.year) qs.set('year', String(params.year));
+    return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/companies/${companyId}/einvoices?${qs.toString()}`).pipe(
+      tap(res => {
+        if (res.success && res.data) {
+          this.eInvoices.set(res.data);
+        }
+      })
+    );
+  }
+
+  loadEInvoiceLines(companyId: number, params: { type?: string; fromDate?: string; toDate?: string; search?: string; mappingStatus?: string }): Observable<ApiResponse<any[]>> {
+    const qs = new URLSearchParams();
+    if (params.type) qs.set('type', params.type);
+    if (params.fromDate) qs.set('fromDate', params.fromDate);
+    if (params.toDate) qs.set('toDate', params.toDate);
+    if (params.search) qs.set('search', params.search);
+    if (params.mappingStatus) qs.set('mappingStatus', params.mappingStatus);
+    return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/companies/${companyId}/einvoices/lines?${qs.toString()}`).pipe(
+      tap(res => {
+        if (res.success && res.data) {
+          this.eInvoiceLines.set(res.data);
+        }
+      })
+    );
+  }
+
+  loadEInvoiceSuppliers(companyId: number, search?: string): Observable<ApiResponse<any[]>> {
+    const qs = new URLSearchParams();
+    if (search) qs.set('search', search);
+    return this.http.get<ApiResponse<any[]>>(`${this.baseUrl}/companies/${companyId}/einvoices/suppliers?${qs.toString()}`).pipe(
+      tap(res => {
+        if (res.success && res.data) {
+          this.eInvoiceSuppliers.set(res.data);
+        }
+      })
+    );
+  }
+
+  getEInvoiceDetail(invoiceId: number): Observable<ApiResponse<any>> {
+    return this.http.get<ApiResponse<any>>(`${this.baseUrl}/einvoices/${invoiceId}`);
+  }
+
+  importEInvoiceXml(companyId: number, files: File[], invoiceType?: string): Observable<ApiResponse<any>> {
+    const formData = new FormData();
+    files.forEach(f => formData.append('files', f, f.name));
+    const q = invoiceType ? `?invoiceType=${encodeURIComponent(invoiceType)}` : '';
+    return this.http.post<ApiResponse<any>>(`${this.baseUrl}/companies/${companyId}/einvoices/import-xml${q}`, formData);
+  }
+
+  getGdtCaptcha(): Observable<any> {
+    return this.http.get<any>(`${this.baseUrl}/einvoices/gdt/captcha`);
+  }
+
+  loginGdt(payload: { username: string; password: string; captchaKey: string; captchaValue: string }): Observable<any> {
+    return this.http.post<any>(`${this.baseUrl}/einvoices/gdt/login`, payload);
+  }
+
+  syncEInvoicesFromGdt(companyId: number, payload: { token: string; invoiceType: string; dateFrom: string; dateTo: string; includeLineDetails: boolean; downloadXml: boolean }): Observable<ApiResponse<any>> {
+    return this.http.post<ApiResponse<any>>(`${this.baseUrl}/companies/${companyId}/einvoices/gdt/sync`, payload);
+  }
+
+  saveEInvoiceItemMapping(invoiceId: number, itemId: number, payload: { misaItemCode: string; misaItemName?: string; accountCode: string; rememberRule: boolean; applyToPartnerOnly: boolean }): Observable<ApiResponse<any>> {
+    return this.http.post<ApiResponse<any>>(`${this.baseUrl}/einvoices/${invoiceId}/items/${itemId}/mapping`, payload);
+  }
+
+  updateEInvoiceFlags(invoiceId: number, payload: any): Observable<ApiResponse<any>> {
+    return this.http.put<ApiResponse<any>>(`${this.baseUrl}/einvoices/${invoiceId}/flags`, payload);
+  }
+
+  checkEInvoiceSuppliers(companyId: number): Observable<any> {
+    return this.http.post<any>(`${this.baseUrl}/companies/${companyId}/einvoices/check-suppliers`, {});
+  }
+
+  loadMissingEInvoiceMappings(companyId: number, type?: string, month?: number, year?: number): Observable<any> {
+    const qs = new URLSearchParams();
+    if (type) qs.set('type', type);
+    if (month) qs.set('month', String(month));
+    if (year) qs.set('year', String(year));
+    return this.http.get<any>(`${this.baseUrl}/companies/${companyId}/einvoices/missing-mappings?${qs.toString()}`).pipe(
+      tap(res => {
+        if (res.success && res.data) {
+          this.eInvoiceMissingWarnings.set(res.data);
+        }
+      })
+    );
+  }
+
+  getEInvoiceHtmlUrl(invoiceId: number): string {
+    return `${this.baseUrl}/einvoices/${invoiceId}/html`;
+  }
+
+  exportMisaEInvoiceExcel(companyId: number, mode: string, type: string, month: number, year: number, strict = true): Observable<Blob> {
+    const qs = new URLSearchParams({ mode, type, month: String(month), year: String(year), strict: String(strict) });
+    return this.http.get(`${this.baseUrl}/companies/${companyId}/einvoices/export-misa?${qs.toString()}`, { responseType: 'blob' });
   }
 }

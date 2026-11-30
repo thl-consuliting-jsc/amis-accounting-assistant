@@ -1,0 +1,355 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using FdiEInvoice.Core.Models;
+
+namespace FdiEInvoice.Core.Services
+{
+    public class GdtPortalClient
+    {
+        private const string GdtBaseUrl = "https://hoadondientu.gdt.gov.vn/api";
+        private readonly HttpClient _http;
+        private readonly XmlInvoiceParser _xmlParser;
+
+        public GdtPortalClient(HttpClient httpClient, XmlInvoiceParser xmlParser)
+        {
+            _http = httpClient;
+            _xmlParser = xmlParser;
+            ApplyStandardHeaders(_http);
+        }
+
+        public static void ApplyStandardHeaders(HttpClient client)
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json, text/plain, */*");
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Accept-Language", "vi");
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Origin", "https://hoadondientu.gdt.gov.vn");
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Referer", "https://hoadondientu.gdt.gov.vn/");
+            client.DefaultRequestHeaders.TryAddWithoutValidation("End-Point", "/");
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Action", "");
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Priority", "u=1, i");
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Request-Id", Guid.NewGuid().ToString());
+            if (client.DefaultRequestHeaders.UserAgent.Count == 0)
+            {
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36");
+            }
+        }
+
+        public async Task<(bool Success, string Key, string Svg, string Message)> GetCaptchaAsync()
+        {
+            var res = await _http.GetAsync($"{GdtBaseUrl}/captcha");
+            string body = await res.Content.ReadAsStringAsync();
+            if (!res.IsSuccessStatusCode)
+                return (false, "", "", $"HTTP {(int)res.StatusCode}: {body}");
+
+            using var doc = JsonDocument.Parse(body);
+            return (true, GetStr(doc.RootElement, "key"), GetStr(doc.RootElement, "content"), "");
+        }
+
+        public async Task<(bool Success, string Token, string Message)> AuthenticateAsync(string username, string password, string ckey, string cvalue)
+        {
+            var payload = JsonSerializer.Serialize(new
+            {
+                username = username.Trim(),
+                password,
+                cvalue = cvalue.Trim(),
+                ckey = ckey.Trim()
+            });
+
+            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+            var res = await _http.PostAsync($"{GdtBaseUrl}/security-taxpayer/authenticate", content);
+            string body = await res.Content.ReadAsStringAsync();
+
+            if (!res.IsSuccessStatusCode)
+                return (false, "", $"HTTP {(int)res.StatusCode}: {body}");
+
+            using var doc = JsonDocument.Parse(body);
+            string token = GetStr(doc.RootElement, "token");
+            return string.IsNullOrWhiteSpace(token)
+                ? (false, "", "Không nhận được Token.")
+                : (true, token, "Đăng nhập thành công!");
+        }
+
+        public async Task<(List<FdiInvoiceEntity> Invoices, List<string> Warnings)> FetchInvoicesAsync(
+            string token,
+            string companyTaxCode,
+            DateTime dateFrom,
+            DateTime dateTo,
+            string invoiceType,
+            bool includeLineDetails,
+            bool downloadXml,
+            string? storageDir)
+        {
+            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
+            var list = new List<FdiInvoiceEntity>();
+            var warnings = new List<string>();
+
+            var queries = new List<(string ListEp, string DetailEp, string XmlEp, string LocalType)>();
+            bool wantSold = invoiceType is "ALL" or "SOLD";
+            bool wantPurchase = invoiceType is "ALL" or "PURCHASE";
+
+            if (wantSold)
+            {
+                queries.Add(("query/invoices/sold", "query/invoices/detail", "query/invoices/export-xml", "SOLD"));
+                queries.Add(("sco-query/invoices/sold", "sco-query/invoices/detail", "sco-query/invoices/export-xml", "SOLD"));
+            }
+            if (wantPurchase)
+            {
+                queries.Add(("query/invoices/purchase", "query/invoices/detail", "query/invoices/export-xml", "PURCHASE"));
+                queries.Add(("sco-query/invoices/purchase", "sco-query/invoices/detail", "sco-query/invoices/export-xml", "PURCHASE"));
+            }
+
+            // Cổng TCT giới hạn tối đa 30 ngày mỗi lượt query
+            var cursor = dateFrom.Date;
+            while (cursor <= dateTo.Date)
+            {
+                var chunkEnd = cursor.AddDays(29);
+                if (chunkEnd > dateTo.Date) chunkEnd = dateTo.Date;
+
+                string fromStr = cursor.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+                string toStr = chunkEnd.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+                string searchParam = Uri.EscapeDataString($"tdlap=ge={fromStr}T00:00:00;tdlap=le={toStr}T23:59:59");
+
+                foreach (var q in queries)
+                {
+                    string? stateToken = null;
+                    int endpointCount = 0;
+                    do
+                    {
+                        string url = $"{GdtBaseUrl}/{q.ListEp}?sort=tdlap:desc&size=50&search={searchParam}";
+                        if (!string.IsNullOrEmpty(stateToken))
+                            url += $"&state={Uri.EscapeDataString(stateToken)}";
+
+                        var res = await _http.GetAsync(url);
+                        string body = await res.Content.ReadAsStringAsync();
+                        if (!res.IsSuccessStatusCode)
+                        {
+                            if (res.StatusCode == HttpStatusCode.Unauthorized)
+                                throw new UnauthorizedAccessException("Token Cổng TCT đã hết hạn (HTTP 401).");
+                            string shortBody = body.Length > 160 ? body[..160] : body;
+                            warnings.Add($"{q.ListEp} ({fromStr}-{toStr}): HTTP {(int)res.StatusCode} {shortBody}");
+                            break;
+                        }
+
+                        using var doc = JsonDocument.Parse(body);
+
+                        stateToken = doc.RootElement.TryGetProperty("state", out var st) && st.ValueKind == JsonValueKind.String
+                            ? st.GetString()
+                            : null;
+
+                        if (!doc.RootElement.TryGetProperty("datas", out var datas) || datas.ValueKind != JsonValueKind.Array)
+                        {
+                            warnings.Add($"{q.ListEp} ({fromStr}-{toStr}): Không có trường datas.");
+                            break;
+                        }
+
+                        foreach (var row in datas.EnumerateArray())
+                        {
+                            var inv = MapRow(row, companyTaxCode, q.LocalType);
+                            if (inv == null) continue;
+
+                            if (downloadXml && !string.IsNullOrWhiteSpace(storageDir))
+                                await TryDownloadXmlAsync(q.XmlEp, inv, storageDir);
+
+                            if (includeLineDetails && inv.Lines.Count == 0)
+                                await TryFetchLineDetailsAsync(q.DetailEp, inv);
+
+                            list.Add(inv);
+                            endpointCount++;
+                        }
+                    } while (!string.IsNullOrEmpty(stateToken));
+
+                    if (q.ListEp.StartsWith("query/"))
+                        warnings.Add($"OK {q.ListEp} ({fromStr}-{toStr}): {endpointCount} HĐ");
+                }
+
+                cursor = chunkEnd.AddDays(1);
+            }
+
+            return (list, warnings);
+        }
+
+        public static FdiInvoiceEntity? MapRow(JsonElement row, string companyTaxCode, string localType)
+        {
+            int shdon = InvoiceStateMachine.ParseInvoiceNumber(GetStr(row, "shdon"));
+            if (shdon <= 0) return null;
+
+            int khmshdon = (int)GetDouble(row, "khmshdon");
+            if (khmshdon <= 0) khmshdon = 1;
+            string khhdon = GetStr(row, "khhdon");
+            string nbmst = GetStr(row, "nbmst");
+            if (string.IsNullOrWhiteSpace(nbmst) && localType == "SOLD")
+                nbmst = companyTaxCode.Trim();
+
+            DateTime tdlap = DateTime.TryParse(GetStr(row, "tdlap"), out var d) ? d : DateTime.Today;
+            int tthai = GetInt(row, "tthai", 1);
+            int ttxly = GetInt(row, "ttxly", 5);
+            double tgia = GetDouble(row, "tgia");
+            if (tgia <= 0) tgia = 1.0;
+            string dvtte = GetStr(row, "dvtte");
+            if (string.IsNullOrWhiteSpace(dvtte)) dvtte = "VND";
+
+            string nmten = GetStr(row, "nmten");
+            string nmtnmua = GetStr(row, "nmtnmua");
+            if (string.IsNullOrWhiteSpace(nmten)) nmten = nmtnmua;
+
+            int shdgocVal = InvoiceStateMachine.ParseInvoiceNumber(GetStr(row, "shdgoc"));
+
+            return new FdiInvoiceEntity
+            {
+                Id = string.IsNullOrWhiteSpace(GetStr(row, "id")) ? Guid.NewGuid().ToString() : GetStr(row, "id"),
+                CompanyTaxCode = companyTaxCode.Trim(),
+                InvoiceType = localType,
+                Khmshdon = khmshdon,
+                Khhdon = khhdon,
+                Shdon = shdon,
+                Tdlap = tdlap,
+                Nky = GetStr(row, "nky"),
+                Mhdon = GetStr(row, "mhdon"),
+                Dvtte = dvtte,
+                Tgia = tgia,
+                Thttoan = GetStr(row, "thtttoan"),
+                Nbmst = nbmst,
+                Nbten = GetStr(row, "nbten"),
+                Nbdchi = GetStr(row, "nbdchi"),
+                Nbstkhoan = GetStr(row, "nbstkhoan"),
+                Nbtnhang = GetStr(row, "nbtnhang"),
+                Nbsdthoai = GetStr(row, "nbsdthoai"),
+                Nbwebsite = GetStr(row, "nbwebsite"),
+                Nmmst = GetStr(row, "nmmst"),
+                Nmcmnd = GetStr(row, "nmcmnd"),
+                Nmten = nmten,
+                Nmtnmua = nmtnmua,
+                Nmdchi = GetStr(row, "nmdchi"),
+                Nmstkhoan = GetStr(row, "nmstkhoan"),
+                Tgtcthue = GetDouble(row, "tgtcthue"),
+                Tgtthue = GetDouble(row, "tgtthue"),
+                Ttcktmai = GetDouble(row, "ttcktmai"),
+                Tgtphi = GetDouble(row, "tgtphi"),
+                Tgtttbso = GetDouble(row, "tgtttbso"),
+                Tgtttbchu = GetStr(row, "tgtttbchu"),
+                Tthai = tthai,
+                Ttxly = ttxly,
+                Tchat = GetNullableInt(row, "tchat"),
+                Ladhddt = GetNullableInt(row, "ladhddt"),
+                Cqt = GetStr(row, "cqt"),
+                Khmshdgoc = GetStr(row, "khmshdgoc"),
+                Khhdgoc = GetStr(row, "khhdgoc"),
+                Shdgoc = shdgocVal > 0 ? shdgocVal : null,
+                IsNotForDeclaration = tthai == 4 || tthai == 6
+            };
+        }
+
+        private async Task TryFetchLineDetailsAsync(string detailEp, FdiInvoiceEntity inv)
+        {
+            try
+            {
+                string sellerMst = inv.Nbmst ?? inv.CompanyTaxCode;
+                string qs = $"nbmst={Uri.EscapeDataString(sellerMst)}&khhdon={Uri.EscapeDataString(inv.Khhdon)}&shdon={inv.Shdon}&khmshdon={inv.Khmshdon}";
+                var res = await _http.GetAsync($"{GdtBaseUrl}/{detailEp}?{qs}");
+                if (!res.IsSuccessStatusCode && detailEp.StartsWith("sco-query"))
+                    res = await _http.GetAsync($"{GdtBaseUrl}/query/invoices/detail?{qs}");
+                if (!res.IsSuccessStatusCode) return;
+
+                string body = await res.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(body);
+                if (!doc.RootElement.TryGetProperty("hdhhdvu", out var lines) || lines.ValueKind != JsonValueKind.Array)
+                    return;
+
+                int idx = 1;
+                foreach (var l in lines.EnumerateArray())
+                {
+                    int stt = GetInt(l, "stt", idx);
+                    int tchat = GetInt(l, "tchat", 1);
+                    var (label, rate) = XmlInvoiceParser.NormalizeTaxRate(GetStr(l, "ltsuat"));
+                    double thtien = GetDouble(l, "thtien");
+                    double tthue = GetDouble(l, "tthue");
+                    if (tthue == 0 && rate > 0 && tchat != 4)
+                        tthue = (double)Math.Round((decimal)thtien * (decimal)rate / 100m, 0, MidpointRounding.AwayFromZero);
+
+                    inv.Lines.Add(new HdHhdVuEntity
+                    {
+                        Stt = stt,
+                        Tchat = tchat,
+                        Mhhdvu = GetStr(l, "mhhdvu"),
+                        Ten = GetStr(l, "ten"),
+                        Dvtinh = GetStr(l, "dvtinh"),
+                        Sluong = GetDouble(l, "sluong"),
+                        Dgia = GetDouble(l, "dgia"),
+                        Tlckhau = GetDouble(l, "tlckhau"),
+                        Stckhau = GetDouble(l, "stckhau"),
+                        Ltsuat = label,
+                        Tsuat = rate,
+                        Thtien = thtien,
+                        Tthue = tthue,
+                        Dvtte = inv.Dvtte,
+                        Tgia = inv.Tgia,
+                        Sxep = idx
+                    });
+                    idx++;
+                }
+            }
+            catch { }
+        }
+
+        private async Task TryDownloadXmlAsync(string xmlEp, FdiInvoiceEntity inv, string storageDir)
+        {
+            try
+            {
+                string sellerMst = inv.Nbmst ?? inv.CompanyTaxCode;
+                string qs = $"nbmst={Uri.EscapeDataString(sellerMst)}&khhdon={Uri.EscapeDataString(inv.Khhdon)}&shdon={inv.Shdon}&khmshdon={inv.Khmshdon}";
+                var res = await _http.GetAsync($"{GdtBaseUrl}/{xmlEp}?{qs}");
+                if (!res.IsSuccessStatusCode && xmlEp.StartsWith("sco-query"))
+                    res = await _http.GetAsync($"{GdtBaseUrl}/query/invoices/export-xml?{qs}");
+                if (!res.IsSuccessStatusCode) return;
+
+                byte[] zipBytes = await res.Content.ReadAsByteArrayAsync();
+                if (zipBytes.Length == 0) return;
+
+                using var ms = new MemoryStream(zipBytes);
+                var parsed = _xmlParser.ParseFromStream(ms, $"{inv.Khmshdon}_{inv.Khhdon}_{inv.Shdon}.zip", inv.CompanyTaxCode, storageDir, inv.InvoiceType);
+                if (parsed.Count > 0)
+                {
+                    inv.FileName = parsed[0].FileName;
+                    inv.FolderUrl = parsed[0].FolderUrl;
+                    if (inv.Lines.Count == 0 && parsed[0].Lines.Count > 0)
+                        inv.Lines = parsed[0].Lines;
+                }
+            }
+            catch { }
+        }
+
+        private static string GetStr(JsonElement el, string prop)
+        {
+            if (el.TryGetProperty(prop, out var val))
+            {
+                if (val.ValueKind == JsonValueKind.String) return val.GetString() ?? "";
+                if (val.ValueKind == JsonValueKind.Number) return val.GetRawText();
+            }
+            return "";
+        }
+
+        private static int GetInt(JsonElement el, string prop, int defVal) =>
+            el.TryGetProperty(prop, out var val) && val.ValueKind == JsonValueKind.Number && val.TryGetInt32(out int i) ? i : defVal;
+
+        private static int? GetNullableInt(JsonElement el, string prop) =>
+            el.TryGetProperty(prop, out var val) && val.ValueKind == JsonValueKind.Number && val.TryGetInt32(out int i) ? i : null;
+
+        private static double GetDouble(JsonElement el, string prop)
+        {
+            if (el.TryGetProperty(prop, out var val))
+            {
+                if (val.ValueKind == JsonValueKind.Number && val.TryGetDouble(out double d)) return d;
+                if (val.ValueKind == JsonValueKind.String && double.TryParse(val.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var d2)) return d2;
+            }
+            return 0;
+        }
+    }
+}

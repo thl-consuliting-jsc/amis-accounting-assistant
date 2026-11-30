@@ -293,3 +293,101 @@ export interface DownloadFolderSettings {
   autoSave: boolean;
   openExplorerAfterDownload: boolean;
 }
+
+export interface EInvoiceItem {
+  id: number;
+  invoiceId: number;
+  lineNo: number;
+  lineNature: number;
+  itemCode: string;
+  itemName: string;
+  unit: string;
+  quantity: number;
+  unitPrice: number;
+  discountRate: number;
+  discountAmount: number;
+  taxRateLabel: string;
+  taxRate: number;
+  preTaxAmount: number;
+  taxAmount: number;
+  totalAmount: number;
+  mappedMisaItemCode?: string;
+  mappedMisaItemName?: string;
+  mappedAccountCode?: string;
+  mappingStatus: 'MAPPED' | 'MISSING_CODE' | 'IGNORED';
+}
+
+export interface EInvoiceRecord {
+  id: number;
+  companyId: number;
+  gdtInvoiceId?: string;
+  invoiceNo: string;
+  invoiceSymbol: string;
+  templateCode: string;
+  invoiceDate: string;
+  signedDate?: string;
+  taxAuthorityCode?: string;
+  invoiceType: 'IN' | 'OUT';
+  partnerCode: string;
+  partnerName: string;
+  taxCode: string;
+  sellerAddress?: string;
+  buyerTaxCode?: string;
+  buyerName?: string;
+  buyerAddress?: string;
+  sellerTaxStatus?: string;
+  currencyCode: string;
+  exchangeRate: number;
+  preTaxAmount: number;
+  taxAmount: number;
+  feeAmount: number;
+  discountAmount: number;
+  totalAmount: number;
+  paymentMethod?: string;
+  debitAccount: string;
+  creditAccount: string;
+  invoiceState: number;
+  processingStatus: number;
+  status: string;
+  isNotForDeclaration: boolean;
+  isRejectedForDeclaration: boolean;
+  isNotDeductible: boolean;
+  isErrorInvoice: boolean;
+  relatedOriginalSymbol?: string;
+  relatedOriginalNo?: string;
+  hasXml?: boolean;
+  rawFileSource?: string;
+  note?: string;
+  month: number;
+  year: number;
+  itemCount: number;
+  missingCodeCount: number;
+  mappingSummaryStatus: 'MAPPED' | 'MISSING_CODE' | 'NO_ITEMS';
+  items: EInvoiceItem[];
+}
+
+export interface MisaMissingItemWarning {
+  invoiceId: number;
+  invoiceNo: string;
+  invoiceSymbol: string;
+  partnerName: string;
+  itemId: number;
+  lineNo: number;
+  rawItemName: string;
+  currentAccountCode?: string;
+}
+
+export interface EInvoiceSyncLog {
+  id: number;
+  companyId: number;
+  sourceType: string;
+  invoiceType: string;
+  totalFetched: number;
+  insertedCount: number;
+  updatedCount: number;
+  missingCodeCount: number;
+  status: string;
+  message?: string;
+  createdAt: string;
+}
+

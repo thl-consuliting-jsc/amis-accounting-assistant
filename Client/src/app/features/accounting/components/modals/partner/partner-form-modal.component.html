@@ -1,0 +1,58 @@
+@if (isOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">{{ partnerFormData.id ? 'Sửa đối tượng' : 'Thêm đối tượng mới' }}</h3>
+        <button class="modal-close-btn" (click)="close.emit()">
+          <ng-icon [svg]="closeIcon" size="18"></ng-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="subpanel-grid">
+          <div class="form-group">
+            <label>LOẠI ĐỐI TƯỢNG</label>
+            <select class="form-control" [(ngModel)]="partnerFormData.partnerType">
+              <option value="KH">Khách hàng (KH)</option>
+              <option value="NCC">Nhà cung cấp (NCC)</option>
+              <option value="NV">Nhân viên (NV)</option>
+              <option value="KH_NCC">Vừa là KH vừa là NCC</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label>MÃ ĐỐI TƯỢNG</label>
+            <input type="text" class="form-control" placeholder="VD: NCC00016, KH00001" [(ngModel)]="partnerFormData.partnerCode">
+          </div>
+
+          <div class="form-group full-width">
+            <label>TÊN ĐỐI TƯỢNG</label>
+            <input type="text" class="form-control" placeholder="Tên công ty hoặc họ tên cá nhân" [(ngModel)]="partnerFormData.partnerName">
+          </div>
+
+          <div class="form-group">
+            <label>MÃ SỐ THUẾ (MST / CCCD)</label>
+            <input type="text" class="form-control" placeholder="VD: 0101248141" [(ngModel)]="partnerFormData.taxCode">
+          </div>
+
+          <div class="form-group">
+            <label>TK NỢ NGẦM ĐỊNH</label>
+            <input type="text" class="form-control" placeholder="VD: 131, 331" [(ngModel)]="partnerFormData.defaultDebitAccount">
+          </div>
+
+          <div class="form-group">
+            <label>TK CÓ NGẦM ĐỊNH</label>
+            <input type="text" class="form-control" placeholder="VD: 511, 1121" [(ngModel)]="partnerFormData.defaultCreditAccount">
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-modal-cancel" (click)="close.emit()" [disabled]="isSaving()">Hủy</button>
+        <button class="btn-modal-save" (click)="savePartner()" [disabled]="isSaving()">
+          {{ isSaving() ? 'Đang lưu...' : 'Lưu đối tượng' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

@@ -1,0 +1,91 @@
+<Window x:Class="FdiEInvoice.Wpf.Dialogs.SyncWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Đồng bộ dữ liệu hóa đơn điện tử (Cổng TCT)"
+        Width="650" SizeToContent="Height" WindowStartupLocation="CenterOwner" ResizeMode="CanMinimize">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <GroupBox Header="1. Phạm vi đồng bộ" Padding="10" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Margin="0,0,8,0">
+                    <TextBlock Text="Từ ngày" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                    <DatePicker x:Name="DpFrom"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                    <TextBlock Text="Đến ngày" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                    <DatePicker x:Name="DpTo"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="Loại hóa đơn" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                    <ComboBox x:Name="CbType" SelectedIndex="0">
+                        <ComboBoxItem Tag="ALL" Content="Tất cả (Bán ra &amp; Mua vào)"/>
+                        <ComboBoxItem Tag="SOLD" Content="Chỉ hóa đơn Bán ra"/>
+                        <ComboBoxItem Tag="PURCHASE" Content="Chỉ hóa đơn Mua vào"/>
+                    </ComboBox>
+                </StackPanel>
+            </Grid>
+        </GroupBox>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+            <CheckBox x:Name="ChkLines" Content="Lấy chi tiết từng dòng hàng (HdHhdVu)" IsChecked="True" Margin="0,0,18,0"/>
+            <CheckBox x:Name="ChkXml" Content="Tải file XML gốc từ TCT" IsChecked="True"/>
+        </StackPanel>
+
+        <GroupBox Grid.Row="2" Header="2. Phiên đăng nhập Cổng hoadondientu.gdt.gov.vn" Padding="10">
+            <StackPanel>
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,8,0">
+                        <TextBlock Text="Tên đăng nhập (MST)" Margin="0,0,0,2"/>
+                        <TextBox x:Name="TxtUser" Padding="4"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="Mật khẩu cổng HĐĐT" Margin="0,0,0,2"/>
+                        <PasswordBox x:Name="TxtPass" Padding="4"/>
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <Border BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Background="White"
+                            Width="208" Height="48" Padding="2" Margin="0,0,8,0">
+                        <Viewbox Stretch="Uniform">
+                            <Canvas x:Name="CaptchaCanvas" Width="200" Height="40" Background="White"/>
+                        </Viewbox>
+                    </Border>
+                    <TextBox x:Name="TxtCaptcha" Width="115" VerticalContentAlignment="Center" Padding="6,4" Margin="0,0,8,0" FontWeight="Bold" FontSize="14"/>
+                    <Button Content="↻ Đổi mã" Click="BtnRefreshCaptcha_Click" Height="34"/>
+                    <Button Content="Đăng nhập lấy Token" Style="{StaticResource PrimaryBtn}" Click="BtnLogin_Click" Height="34"/>
+                </StackPanel>
+
+                <TextBlock Text="Hoặc mở web TCT trên trình duyệt thật (tránh chặn WAF 403) rồi dán JWT Token vào bên dưới:"
+                           Foreground="#475569" FontSize="11.5" Margin="0,0,0,4"/>
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                    <Button Content="🌐 Mở hoadondientu.gdt.gov.vn" Click="BtnOpenPortal_Click"/>
+                    <Button Content="📋 Copy lệnh F12 lấy JWT" Click="BtnCopyF12_Click"/>
+                </StackPanel>
+                <TextBox x:Name="TxtToken" Height="56" TextWrapping="Wrap" AcceptsReturn="False" Padding="5"
+                         VerticalScrollBarVisibility="Auto"/>
+            </StackPanel>
+        </GroupBox>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <TextBlock x:Name="LblStatus" VerticalAlignment="Center" Foreground="#1D4ED8" Margin="0,0,12,0"/>
+            <Button Content="Đóng" Click="BtnClose_Click"/>
+            <Button x:Name="BtnStart" Content="▶ Bắt đầu đồng bộ" Style="{StaticResource GreenBtn}" Click="BtnStart_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

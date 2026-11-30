@@ -1,0 +1,10 @@
+{
+  "host": "127.0.0.1",
+  "port": 54331,
+  "database": "postgres",
+  "username": "postgres",
+  "password": "y2NrzEWOvsGnhNxa",
+  "amisServerUrl": "http://103.107.183.86:9093",
+  "webPort": 5050,
+  "machineName": "May_A_Server"
+}

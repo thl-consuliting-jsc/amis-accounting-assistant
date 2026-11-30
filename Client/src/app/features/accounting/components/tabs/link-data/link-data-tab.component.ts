@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject, signal, computed, Input } from '@angular/core';
+import { Component, OnInit, inject, signal, computed, Input, Output, EventEmitter } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { AccountingService } from '../../../services/accounting.service';
@@ -87,8 +87,53 @@ export class LinkDataTabComponent implements OnInit {
     }
   }
 
-  // View state: 'catalog' | 'detail' | 'di-hub' | 'di-grid' | 'receivable-detail'
-  public readonly viewMode = signal<'catalog' | 'detail' | 'di-hub' | 'di-grid' | 'receivable-detail'>('catalog');
+  @Output() exitMisaMode = new EventEmitter<void>();
+
+  // View state: 'catalog' | 'detail' | 'di-hub' | 'di-grid' | 'receivable-detail' | 'payable-detail'
+  public readonly viewMode = signal<'catalog' | 'detail' | 'di-hub' | 'di-grid' | 'receivable-detail' | 'payable-detail'>('catalog');
+
+  // Cell Selection in B01-DN (Matches Image 1 where cell 132 is highlighted with blue outline)
+  public readonly selectedReportCell = signal<{ rowCode: string; colName: string } | null>({ rowCode: '132', colName: 'code' });
+
+  public selectReportCell(rowCode: string, colName: string, event?: Event): void {
+    if (event) event.stopPropagation();
+    this.selectedReportCell.set({ rowCode, colName });
+  }
+
+  public isCellSelected(rowCode: string, colName: string): boolean {
+    const cur = this.selectedReportCell();
+    return !!cur && cur.rowCode === rowCode && cur.colName === colName;
+  }
+
+  // Cash / Bank Ledger Modal State (Mã 111)
+  public readonly isCashBankModalOpen = signal<boolean>(false);
+  public readonly cashBankRecords = signal([
+    { date: '15/01/2026', no: 'BC0001', reason: 'Thu tiền khách hàng GOOGLE ASIA PACIFIC PTE LTD.', acc: '1121', bank: 'Techcombank', debit: '120.500.000', credit: '-', balance: '120.500.000' },
+    { date: '28/02/2026', no: 'UNC0012', reason: 'Thanh toán phí dịch vụ hạ tầng Cloud Server AWS & Microsoft', acc: '1121', bank: 'Techcombank', debit: '-', credit: '45.200.000', balance: '75.300.000' },
+    { date: '15/04/2026', no: 'PT0002', reason: 'Rút séc nhập quỹ tiền mặt hoạt động văn phòng', acc: '1111', bank: 'Tiền mặt', debit: '15.240.000', credit: '-', balance: '15.240.000' },
+    { date: '30/11/2026', no: 'BC0089', reason: 'Khách hàng thanh toán hợp đồng chuyển giao công nghệ ONDI', acc: '1121', bank: 'Techcombank', debit: '259.994.691', credit: '-', balance: '335.294.691' }
+  ]);
+
+  // Vendor Payable State (Mã 132 - Trả trước cho người bán / TK 331)
+  public readonly vendorDebtList = signal<any[]>([
+    { vendorCode: '0108299106', vendorName: 'CÔNG TY TRÁCH NHIỆM HỮU HẠN SAVOR VIỆT NAM', account: '331', openingDebt: '-', openingCredit: '-', incurredDebt: '57.576.493', incurredCredit: '-', closingDebt: '57.576.493', closingCredit: '-' },
+    { vendorCode: '0108598593', vendorName: 'CÔNG TY CỔ PHẦN PHÁT TRIỂN DỊCH VỤ ĐÁM MÂY CLOUDAZ', account: '331', openingDebt: '-', openingCredit: '-', incurredDebt: '35.200.000', incurredCredit: '35.200.000', closingDebt: '-', closingCredit: '-' },
+    { vendorCode: '0100956381', vendorName: 'CÔNG TY TNHH THƯƠNG MẠI QUỐC TẾ VÀ DỊCH VỤ SIÊU THỊ BIG C THĂNG LONG', account: '331', openingDebt: '-', openingCredit: '-', incurredDebt: '14.850.000', incurredCredit: '14.850.000', closingDebt: '-', closingCredit: '-' },
+    { vendorCode: '0106822627', vendorName: 'CÔNG TY TNHH DỊCH VỤ THƯƠNG MẠI D&K VIỆT NAM', account: '331', openingDebt: '-', openingCredit: '-', incurredDebt: '22.500.000', incurredCredit: '22.500.000', closingDebt: '-', closingCredit: '-' },
+    { vendorCode: '0108794862', vendorName: 'CÔNG TY CP ĐẦU TƯ VÀ PHÁT TRIỂN DƯƠNG ĐÔNG', account: '331', openingDebt: '-', openingCredit: '-', incurredDebt: '18.300.000', incurredCredit: '18.300.000', closingDebt: '-', closingCredit: '-' }
+  ]);
+  public readonly vendorDebtSearch = signal<string>('');
+  public readonly selectedVendorDetail = signal<any | null>(null);
+
+  public readonly filteredVendorDebts = computed(() => {
+    const q = this.vendorDebtSearch().trim().toLowerCase();
+    const list = this.vendorDebtList();
+    if (!q) return list;
+    return list.filter(r =>
+      r.vendorCode.toLowerCase().includes(q) ||
+      r.vendorName.toLowerCase().includes(q)
+    );
+  });
 
   // Kiểm tra Báo cáo tài chính Modal
   public readonly isCheckModalOpen = signal<boolean>(false);
@@ -144,6 +189,32 @@ export class LinkDataTabComponent implements OnInit {
   public readonly diSelectedRecord = signal<any | null>(null);
   public readonly diPage = signal<number>(1);
   public readonly diPageSize = signal<number>(20);
+
+  // Receipt Voucher (Thu tiền khách hàng) State
+  public readonly isReceiptModalOpen = signal<boolean>(false);
+  public readonly receiptCustomer = signal<any | null>(null);
+  public receiptPaymentAmount: string = '0';
+  public receiptReason: string = '';
+  public receiptAccount: string = '1121';
+  public receiptDate: string = '21/11/2026';
+  public receiptVoucherNo: string = 'PT00089';
+
+  // Sales Voucher (Lập CT bán hàng) State
+  public readonly isSalesVoucherModalOpen = signal<boolean>(false);
+  public readonly salesCustomer = signal<any | null>(null);
+  public salesVoucherNo: string = 'BH00045';
+  public salesVoucherDate: string = '21/11/2026';
+  public salesInvoiceNo: string = '0001289';
+  public salesItemName: string = 'Dịch vụ tư vấn giải pháp phần mềm & CNTT';
+  public salesItemQty: number = 1;
+  public salesItemPrice: number = 20000000;
+  public salesItemVat: number = 8;
+
+  // Batch Merge & Group Modals State
+  public readonly isMergeModalOpen = signal<boolean>(false);
+  public mergeTargetCode: string = '';
+  public readonly isBatchGroupModalOpen = signal<boolean>(false);
+  public batchGroupName: string = 'Khách hàng VIP';
 
   // Master Data Add / Edit / Delete Modal State
   public readonly isAddEditModalOpen = signal<boolean>(false);
@@ -268,10 +339,87 @@ export class LinkDataTabComponent implements OnInit {
     })).filter(g => g.items.length > 0);
   });
 
+  // Master Data Filtering State (Chuẩn MISA AMIS)
+  public readonly diDebtFilter = signal<'all' | 'has_debt' | 'no_debt' | 'overdue'>('all');
+  public readonly diTypeFilter = signal<'all' | 'org' | 'individual'>('all');
+  public readonly isFilterPopoverOpen = signal<boolean>(false);
+
+  public toggleFilterPopover(event?: Event): void {
+    if (event) event.stopPropagation();
+    this.isFilterPopoverOpen.set(!this.isFilterPopoverOpen());
+  }
+
+  public closeFilterPopover(): void {
+    this.isFilterPopoverOpen.set(false);
+  }
+
+  public setDebtFilter(filter: 'all' | 'has_debt' | 'no_debt' | 'overdue'): void {
+    this.diDebtFilter.set(filter);
+    this.diPage.set(1);
+  }
+
+  public toggleKpiFilter(filter: 'has_debt' | 'overdue' | 'no_debt'): void {
+    if (this.diDebtFilter() === filter) {
+      this.diDebtFilter.set('all');
+    } else {
+      this.diDebtFilter.set(filter);
+    }
+    this.diPage.set(1);
+  }
+
+  public setTypeFilter(type: 'all' | 'org' | 'individual'): void {
+    this.diTypeFilter.set(type);
+    this.diPage.set(1);
+  }
+
+  public resetDiFilters(): void {
+    this.diDebtFilter.set('all');
+    this.diTypeFilter.set('all');
+    this.diTableSearch.set('');
+    this.diPage.set(1);
+  }
+
+  public parseNumericDebt(val: any): number {
+    if (val === null || val === undefined) return 0;
+    if (typeof val === 'number') return val;
+    const clean = String(val).replace(/[^\d-]/g, '');
+    return clean ? Number(clean) : 0;
+  }
+
   public readonly currentDiRows = computed<any[]>(() => {
     const code = this.selectedDiCode();
     const md = this.masterData();
-    const rows = md[code] || md[this.selectedDiName()] || [];
+    let rows: any[] = md[code] || md[this.selectedDiName()] || [];
+
+    // 1. Lọc theo trạng thái công nợ
+    const debtFilter = this.diDebtFilter();
+    if (debtFilter === 'has_debt') {
+      rows = rows.filter(r => this.parseNumericDebt(r['Công nợ']) > 0);
+    } else if (debtFilter === 'no_debt') {
+      rows = rows.filter(r => this.parseNumericDebt(r['Công nợ']) === 0);
+    } else if (debtFilter === 'overdue') {
+      rows = rows.filter(r => this.parseNumericDebt(r['Nợ quá hạn']) > 0);
+    }
+
+    // 2. Lọc theo loại đối tượng (Tổ chức / Cá nhân)
+    const typeFilter = this.diTypeFilter();
+    if (typeFilter === 'org') {
+      rows = rows.filter(r => {
+        const name = String(r['Tên khách hàng'] || r['Tên nhà cung cấp'] || r['Tên'] || '').toUpperCase();
+        return name.includes('CÔNG TY') || name.includes('CP') || name.includes('TNHH') || 
+               name.includes('PTE') || name.includes('LTD') || name.includes('CORP') || 
+               name.includes('INC') || name.includes('DOANH NGHIỆP');
+      });
+    } else if (typeFilter === 'individual') {
+      rows = rows.filter(r => {
+        const name = String(r['Tên khách hàng'] || r['Tên nhà cung cấp'] || r['Tên'] || '').toUpperCase();
+        return !name.includes('CÔNG TY') && !name.includes('CP') && !name.includes('TNHH') && 
+               !name.includes('PTE') && !name.includes('LTD') && !name.includes('CORP') && 
+               !name.includes('INC') && !name.includes('DOANH NGHIỆP');
+      });
+    }
+
+    // 3. Lọc theo từ khóa tìm kiếm (Mã, Tên, Địa chỉ, MST, SĐT...)
     const q = this.diTableSearch().toLowerCase().trim();
     if (!q) return rows;
     return rows.filter(r => {
@@ -280,14 +428,301 @@ export class LinkDataTabComponent implements OnInit {
   });
 
   public readonly currentDiColumns = computed<string[]>(() => {
-    const rows = this.currentDiRows();
-    if (!rows || rows.length === 0) {
-      const allRows = this.masterData()[this.selectedDiCode()] || [];
-      if (allRows.length > 0) return Object.keys(allRows[0]);
-      return ['Mã', 'Tên'];
+    const code = this.selectedDiCode();
+    // Chuẩn cột MISA AMIS Live cho các phân hệ đối tượng chính (Khớp 100% giao diện thực tế)
+    if (code === 'DICustomer') {
+      return ['Mã khách hàng', 'Tên khách hàng', 'Địa chỉ', 'Công nợ'];
     }
-    return Object.keys(rows[0]);
+    if (code === 'DIVendor') {
+      return ['Mã nhà cung cấp', 'Tên nhà cung cấp', 'Địa chỉ', 'Công nợ'];
+    }
+    if (code === 'DIEmployee') {
+      return ['Mã nhân viên', 'Tên nhân viên', 'Phòng ban', 'Chức danh', 'Điện thoại'];
+    }
+    if (code === 'DIBankAccount') {
+      return ['Số tài khoản', 'Tên ngân hàng', 'Chi nhánh', 'Chủ tài khoản'];
+    }
+
+    const rows = this.currentDiRows();
+    let cols: string[] = [];
+    if (!rows || rows.length === 0) {
+      const allRows = this.masterData()[code] || [];
+      if (allRows.length > 0) cols = Object.keys(allRows[0]);
+      else cols = ['Mã', 'Tên'];
+    } else {
+      cols = Object.keys(rows[0]);
+    }
+    // Lọc bỏ cột chức năng và các trường nội bộ để không bị lặp cột thao tác
+    return cols.filter(c => c !== 'Chức năng' && !c.startsWith('_'));
   });
+
+  // Quản lý trạng thái chọn checkbox bản ghi danh mục (Chuẩn MISA)
+  public readonly selectedDiRowIds = signal<Set<string>>(new Set(['0110481994']));
+
+  public isRowSelected(row: any): boolean {
+    if (!row) return false;
+    const id = String(row['Mã khách hàng'] || row['Mã'] || row['Mã nhà cung cấp'] || row['Mã nhân viên'] || Object.values(row)[0] || '');
+    return this.selectedDiRowIds().has(id);
+  }
+
+  public toggleRowSelect(row: any, event?: Event): void {
+    if (event) event.stopPropagation();
+    if (!row) return;
+    const id = String(row['Mã khách hàng'] || row['Mã'] || row['Mã nhà cung cấp'] || row['Mã nhân viên'] || Object.values(row)[0] || '');
+    const current = new Set(this.selectedDiRowIds());
+    if (current.has(id)) {
+      current.delete(id);
+    } else {
+      current.add(id);
+    }
+    this.selectedDiRowIds.set(current);
+  }
+
+  public isAllSelected(): boolean {
+    const paged = this.pagedDiRows();
+    if (!paged.length) return false;
+    return paged.every(r => this.isRowSelected(r));
+  }
+
+  public toggleSelectAll(): void {
+    const paged = this.pagedDiRows();
+    const current = new Set(this.selectedDiRowIds());
+    if (this.isAllSelected()) {
+      for (const r of paged) {
+        const id = String(r['Mã khách hàng'] || r['Mã'] || r['Mã nhà cung cấp'] || r['Mã nhân viên'] || Object.values(r)[0] || '');
+        current.delete(id);
+      }
+    } else {
+      for (const r of paged) {
+        const id = String(r['Mã khách hàng'] || r['Mã'] || r['Mã nhà cung cấp'] || r['Mã nhân viên'] || Object.values(r)[0] || '');
+        current.add(id);
+      }
+    }
+    this.selectedDiRowIds.set(current);
+  }
+
+  public clearDiSelection(): void {
+    this.selectedDiRowIds.set(new Set());
+  }
+
+  public selectedDiRowsCount(): number {
+    return this.selectedDiRowIds().size;
+  }
+
+  public promptBatchDelete(): void {
+    const count = this.selectedDiRowsCount();
+    if (!count) return;
+    if (confirm(`Bạn có chắc chắn muốn xóa ${count} bản ghi đã chọn khỏi danh mục không?`)) {
+      const dictCode = this.selectedDiCode();
+      const dictName = this.selectedDiName();
+      const md = { ...this.masterData() };
+      const currentRows = md[dictCode] || md[dictName] || [];
+      const newRows = currentRows.filter((r: any) => !this.isRowSelected(r));
+      md[dictCode] = newRows;
+      md[dictName] = newRows;
+      this.masterData.set(md);
+      this.clearDiSelection();
+      this.showToast(`Đã xóa thành công ${count} bản ghi.`);
+    }
+  }
+
+  public getRowMainAction(row: any): string {
+    if (!row) return 'Sửa';
+    if (row['Chức năng']) return row['Chức năng'];
+    if (this.selectedDiCode() === 'DICustomer') {
+      const debt = String(row['Công nợ'] || '0').trim();
+      return (debt !== '0' && debt !== '') ? 'Thu tiền' : 'Lập CT bán hàng';
+    }
+    return 'Sửa';
+  }
+
+  public handleMainRowAction(row: any): void {
+    const action = this.getRowMainAction(row);
+    if (action === 'Thu tiền') {
+      this.openReceiptModal(row);
+    } else if (action === 'Lập CT bán hàng') {
+      this.openSalesVoucherModal(row);
+    } else {
+      this.openEditModal(row);
+    }
+  }
+
+  public openReceiptModal(row: any): void {
+    this.receiptCustomer.set(row);
+    const code = row['Mã khách hàng'] || row['Mã'] || '';
+    const name = row['Tên khách hàng'] || row['Tên'] || '';
+    const rawDebt = String(row['Công nợ'] || '5.018.721').replace(/[^\d]/g, '');
+    const numDebt = Number(rawDebt) || 5018721;
+    this.receiptPaymentAmount = numDebt.toLocaleString('vi-VN');
+    this.receiptReason = `Thu tiền khách hàng ${name} (Mã: ${code})`;
+    this.receiptDate = '21/11/2026';
+    this.receiptVoucherNo = `PT${Math.floor(10000 + Math.random() * 90000)}`;
+    this.isReceiptModalOpen.set(true);
+  }
+
+  public closeReceiptModal(): void {
+    this.isReceiptModalOpen.set(false);
+    this.receiptCustomer.set(null);
+  }
+
+  public submitReceiptVoucher(andPrint: boolean = false): void {
+    const cust = this.receiptCustomer();
+    if (!cust) return;
+    const custName = cust['Tên khách hàng'] || cust['Tên'] || 'Khách hàng';
+    const custCode = cust['Mã khách hàng'] || cust['Mã'] || '';
+
+    const md = { ...this.masterData() };
+    const rows = [...(md['DICustomer'] || md['Khách hàng'] || [])];
+    const idx = rows.findIndex(r => (r['Mã khách hàng'] || r['Mã']) === custCode);
+    if (idx !== -1) {
+      rows[idx] = { ...rows[idx], 'Công nợ': 0, 'Chức năng': 'Lập CT bán hàng' };
+      md['DICustomer'] = rows;
+      md['Khách hàng'] = rows;
+      this.masterData.set(md);
+    }
+
+    this.closeReceiptModal();
+    this.showToast(`Đã lập chứng từ thu tiền ${this.receiptVoucherNo} cho "${custName}" thành công!`);
+    if (andPrint) {
+      setTimeout(() => window.print(), 300);
+    }
+  }
+
+  public openSalesVoucherModal(row: any): void {
+    this.salesCustomer.set(row);
+    this.salesVoucherNo = `BH${Math.floor(10000 + Math.random() * 90000)}`;
+    this.salesVoucherDate = '21/11/2026';
+    this.salesInvoiceNo = `000${Math.floor(1000 + Math.random() * 9000)}`;
+    this.salesItemName = 'Dịch vụ tư vấn giải pháp phần mềm & CNTT';
+    this.salesItemQty = 1;
+    this.salesItemPrice = 20000000;
+    this.salesItemVat = 8;
+    this.isSalesVoucherModalOpen.set(true);
+  }
+
+  public closeSalesVoucherModal(): void {
+    this.isSalesVoucherModalOpen.set(false);
+    this.salesCustomer.set(null);
+  }
+
+  public getSalesTotalAmount(): number {
+    const sub = this.salesItemQty * this.salesItemPrice;
+    const vat = sub * (this.salesItemVat / 100);
+    return sub + vat;
+  }
+
+  public submitSalesVoucher(andPrint: boolean = false): void {
+    const cust = this.salesCustomer();
+    if (!cust) return;
+    const custName = cust['Tên khách hàng'] || cust['Tên'] || 'Khách hàng';
+    const custCode = cust['Mã khách hàng'] || cust['Mã'] || '';
+    const total = this.getSalesTotalAmount();
+
+    const md = { ...this.masterData() };
+    const rows = [...(md['DICustomer'] || md['Khách hàng'] || [])];
+    const idx = rows.findIndex(r => (r['Mã khách hàng'] || r['Mã']) === custCode);
+    if (idx !== -1) {
+      const prevDebt = Number(String(rows[idx]['Công nợ'] || '0').replace(/[^\d]/g, '')) || 0;
+      const newDebt = prevDebt + total;
+      rows[idx] = { ...rows[idx], 'Công nợ': newDebt.toLocaleString('vi-VN'), 'Chức năng': 'Thu tiền' };
+      md['DICustomer'] = rows;
+      md['Khách hàng'] = rows;
+      this.masterData.set(md);
+    }
+
+    this.closeSalesVoucherModal();
+    this.showToast(`Đã cất chứng từ bán hàng ${this.salesVoucherNo} (${total.toLocaleString('vi-VN')} đ) cho "${custName}" thành công!`);
+    if (andPrint) {
+      setTimeout(() => window.print(), 300);
+    }
+  }
+
+  public toggleCustomerStatus(row: any): void {
+    const custName = row['Tên khách hàng'] || row['Tên'] || 'Khách hàng';
+    const isInactive = row['Trạng thái'] === 'Ngừng sử dụng';
+    const newStatus = isInactive ? 'Đang sử dụng' : 'Ngừng sử dụng';
+    row['Trạng thái'] = newStatus;
+    this.showToast(`Đã chuyển trạng thái "${custName}" sang "${newStatus}".`);
+  }
+
+  public openMergeModal(): void {
+    const count = this.selectedDiRowsCount();
+    if (count < 2) {
+      this.showToast('Vui lòng chọn ít nhất 2 khách hàng để thực hiện gộp!');
+      return;
+    }
+    const selectedRows = this.currentDiRows().filter(r => this.isRowSelected(r));
+    this.mergeTargetCode = selectedRows[0]['Mã khách hàng'] || selectedRows[0]['Mã'] || '';
+    this.isMergeModalOpen.set(true);
+  }
+
+  public closeMergeModal(): void {
+    this.isMergeModalOpen.set(false);
+  }
+
+  public submitMerge(): void {
+    const selectedRows = this.currentDiRows().filter(r => this.isRowSelected(r));
+    const primary = selectedRows.find(r => (r['Mã khách hàng'] || r['Mã']) === this.mergeTargetCode) || selectedRows[0];
+    const targetCode = primary['Mã khách hàng'] || primary['Mã'];
+
+    const dictCode = this.selectedDiCode();
+    const dictName = this.selectedDiName();
+    const md = { ...this.masterData() };
+    const currentRows = md[dictCode] || md[dictName] || [];
+
+    const newRows = currentRows.filter((r: any) => {
+      const id = r['Mã khách hàng'] || r['Mã'];
+      if (this.isRowSelected(r) && id !== targetCode) return false;
+      return true;
+    });
+
+    md[dictCode] = newRows;
+    md[dictName] = newRows;
+    this.masterData.set(md);
+    this.clearDiSelection();
+    this.closeMergeModal();
+    this.showToast(`Đã gộp thành công ${selectedRows.length} đối tượng vào mã "${targetCode}".`);
+  }
+
+  public openBatchGroupModal(): void {
+    const count = this.selectedDiRowsCount();
+    if (!count) {
+      this.showToast('Vui lòng chọn ít nhất 1 khách hàng để phân nhóm!');
+      return;
+    }
+    this.isBatchGroupModalOpen.set(true);
+  }
+
+  public closeBatchGroupModal(): void {
+    this.isBatchGroupModalOpen.set(false);
+  }
+
+  public submitBatchGroup(): void {
+    const group = this.batchGroupName;
+    const dictCode = this.selectedDiCode();
+    const dictName = this.selectedDiName();
+    const md = { ...this.masterData() };
+    const currentRows = [...(md[dictCode] || md[dictName] || [])];
+
+    let count = 0;
+    for (let i = 0; i < currentRows.length; i++) {
+      if (this.isRowSelected(currentRows[i])) {
+        currentRows[i] = {
+          ...currentRows[i],
+          'Nhóm khách hàng': group,
+          'Nhóm': group
+        };
+        count++;
+      }
+    }
+
+    md[dictCode] = currentRows;
+    md[dictName] = currentRows;
+    this.masterData.set(md);
+    this.closeBatchGroupModal();
+    this.clearDiSelection();
+    this.showToast(`Đã phân nhóm "${group}" cho ${count} khách hàng thành công!`);
+  }
 
   public readonly pagedDiRows = computed<any[]>(() => {
     const rows = this.currentDiRows();
@@ -550,6 +985,10 @@ export class LinkDataTabComponent implements OnInit {
       this.switchView('catalog');
     } else if (mod === 'Danh mục') {
       this.switchView('di-hub');
+    } else if (mod === 'Bán hàng') {
+      this.openDiCategory('DICustomer', 'Khách hàng');
+    } else if (mod === 'Mua hàng') {
+      this.openDiCategory('DIVendor', 'Nhà cung cấp');
     } else if (this.categories().includes(mod)) {
       this.activeCategory.set(mod);
       this.switchView('catalog');
@@ -562,7 +1001,7 @@ export class LinkDataTabComponent implements OnInit {
     this.isMisaSidebarCollapsed.set(!this.isMisaSidebarCollapsed());
   }
 
-  public switchView(view: 'catalog' | 'detail' | 'di-hub' | 'di-grid'): void {
+  public switchView(view: 'catalog' | 'detail' | 'di-hub' | 'di-grid' | 'receivable-detail' | 'payable-detail'): void {
     this.viewMode.set(view);
     this.tableSearchQuery.set('');
     if (view === 'di-hub') {
@@ -611,7 +1050,7 @@ export class LinkDataTabComponent implements OnInit {
   }
 
   public formatDiCellValue(val: any): string {
-    if (val === null || val === undefined || val === '') return '-';
+    if (val === null || val === undefined || val === '') return '';
     if (typeof val === 'number') return val.toLocaleString('vi-VN');
     return String(val);
   }
@@ -1097,8 +1536,18 @@ export class LinkDataTabComponent implements OnInit {
   public showDrilldown(row: MisaReportRow): void {
     if (!row.end && !row.start) return;
 
-    if (row.code === '131' || (row.name && row.name.toLowerCase().includes('phải thu'))) {
+    if (row.code === '131' || (row.name && row.name.toLowerCase().includes('phải thu ngắn hạn của khách hàng'))) {
       this.viewMode.set('receivable-detail');
+      return;
+    }
+
+    if (row.code === '132' || (row.name && row.name.toLowerCase().includes('trả trước cho người bán ngắn hạn'))) {
+      this.viewMode.set('payable-detail');
+      return;
+    }
+
+    if (row.code === '111' || (row.name && row.name.toLowerCase().includes('tiền') && !row.name.toLowerCase().includes('gửi'))) {
+      this.openCashBankModal();
       return;
     }
 
@@ -1108,6 +1557,39 @@ export class LinkDataTabComponent implements OnInit {
       amount: row.end || row.start,
       status: 'Đã đối chiếu khớp bảng cân đối phát sinh và sổ cái chi tiết.'
     });
+  }
+
+  public openVendorDetail(vendor: any): void {
+    this.selectedVendorDetail.set(vendor);
+  }
+
+  public closeVendorDetail(): void {
+    this.selectedVendorDetail.set(null);
+  }
+
+  public exportVendorDebtExcel(): void {
+    const list = this.filteredVendorDebts();
+    let csv = `\uFEFFBÁO CÁO TỔNG HỢP CÔNG NỢ PHẢI TRẢ NGƯỜI BÁN - NĂM 2026\r\nCÔNG TY CỔ PHẦN CÔNG NGHỆ ONDI\r\nMã NCC,Tên nhà cung cấp,TK,Dư đầu Nợ,Dư đầu Có,Phát sinh Nợ,Phát sinh Có,Dư cuối Nợ,Dư cuối Có\r\n`;
+    for (const r of list) {
+      csv += `"${r.vendorCode}","${r.vendorName}","${r.account}","${r.openingDebt}","${r.openingCredit}","${r.incurredDebt}","${r.incurredCredit}","${r.closingDebt}","${r.closingCredit}"\r\n`;
+    }
+    csv += `"TỔNG CỘNG","","","0","0","57.576.493","0","57.576.493","0"\r\n`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `TongHopCongNoPhaiTra_331_2026.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    this.showToast('Đã xuất khẩu tệp Excel Tổng hợp công nợ 331.');
+  }
+
+  public openCashBankModal(): void {
+    this.isCashBankModalOpen.set(true);
+  }
+
+  public closeCashBankModal(): void {
+    this.isCashBankModalOpen.set(false);
   }
 
   public openCheckModal(): void {

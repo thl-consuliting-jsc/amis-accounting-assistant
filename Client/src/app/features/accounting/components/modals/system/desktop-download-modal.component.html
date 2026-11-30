@@ -1,0 +1,43 @@
+@if (isOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">Trợ lý kế toán</h3>
+        <button class="modal-close-btn" (click)="close.emit()">
+          <ng-icon [svg]="closeIcon" size="18"></ng-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="download-app-card">
+          <div class="download-header-row">
+            <div class="app-icon-circle">
+              <ng-icon [svg]="windowsIcon" size="28"></ng-icon>
+            </div>
+            <div>
+              <h4 class="download-title">Trợ lý kế toán</h4>
+              <p class="download-desc">Phần mềm dành cho máy tính Windows</p>
+            </div>
+          </div>
+
+          <div class="download-actions-box">
+            <a 
+              href="assets/downloads/TroLyKeToan_Setup.exe" 
+              download="TroLyKeToan_Setup.exe"
+              class="btn-download-primary"
+            >
+              <ng-icon [svg]="downloadSimpleIcon" size="22"></ng-icon>
+              <div class="btn-text-wrap">
+                <span class="btn-main-text">TẢI BỘ CÀI ĐẶT WINDOWS (Setup .EXE)</span>
+              </div>
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-modal-save" (click)="close.emit()">Đóng</button>
+      </div>
+    </div>
+  </div>
+}

@@ -1,0 +1,34 @@
+=========================================================================
+  HƯỚNG DẪN CÀI ĐẶT & CHẠY PHẦN MỀM KẾT NỐI POSTGRES (BẢN C# .NET 10)
+=========================================================================
+
+Có 2 cách sử dụng tùy theo anh muốn chạy phần mềm ở ĐÂU:
+
+-------------------------------------------------------------------------
+TRƯỜNG HỢP 1: CHẠY Ở MÁY CÁ NHÂN (máy này) ĐỂ KẾT NỐI TỪ XA SANG MÁY A
+-------------------------------------------------------------------------
+-> KHÔNG CẦN copy phần mềm C# sang Máy A!
+-> Trên Máy A chỉ cần làm đúng 2 việc:
+   1. Đảm bảo app ADI / FDI đang mở (để Postgres chạy ở cổng 54331).
+   2. Mở Firewall cổng 54331 trên Máy A (chạy PowerShell quyền Admin trên Máy A):
+      New-NetFirewallRule -DisplayName "FDI Postgres 54331" -Direction Inbound -LocalPort 54331 -Protocol TCP -Action Allow
+-> Trên máy này, chạy file KET_NOI_POSTGRES_MAY_A_CSHARP.bat -> vào tab Cấu hình ->
+   nhập IP LAN của Máy A -> Lưu & Kiểm tra kết nối.
+
+-------------------------------------------------------------------------
+TRƯỜNG HỢP 2: COPY PHẦN MỀM C# SANG CHẠY TRỰC TIẾP TRÊN MÁY A
+-------------------------------------------------------------------------
+-> Chỉ cần copy DUY NHẤT thư mục: Ban_Copy_Sang_May_A
+   (bản đã đóng gói sẵn .NET Runtime, Máy A KHÔNG CẦN cài .NET 10 vẫn chạy được!)
+
+-> Các file nằm trong thư mục Ban_Copy_Sang_May_A gồm:
+   1. FdiPostgresConnector.exe  (File chạy chính)
+   2. config.json               (File cấu hình, mặc định Host: 127.0.0.1, Port: 54331)
+   3. wwwroot\index.html        (Giao diện Web)
+
+-> Sang Máy A:
+   1. Dán thư mục Ban_Copy_Sang_May_A vào bất kỳ đâu trên Máy A (VD: D:\FdiConnector).
+   2. Nhấp đúp file FdiPostgresConnector.exe -> trình duyệt tự mở http://localhost:5050.
+   3. Bấm "Kiểm tra" -> kết nối thẳng vào Postgres 127.0.0.1:54331 tại Máy A.
+   4. Bấm "Đẩy sang AmisAssistant VPS" để đẩy dữ liệu về http://103.107.183.86:9093.
+=========================================================================

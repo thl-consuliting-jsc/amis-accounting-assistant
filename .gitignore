@@ -43,6 +43,8 @@ Client/src-tauri/target/
 src-tauri/target/
 
 # .NET / C# Build Artifacts
+**/bin/
+**/obj/
 Server/bin/
 Server/obj/
 bin/
@@ -89,3 +91,15 @@ misa_chrome_profile/
 __pycache__/
 0.Document/
 HUONG_DAN_SU_DUNG_TOOL.md
+
+# FDI Large Binaries & Deploy Packages
+*.zip
+FDI/
+fdi-thl/
+FdiEInvoice_Deploy_MayA/
+FdiEInvoice_BanChayDocLap/
+FdiPostgresConnectorCSharp/bin/
+FdiPostgresConnectorCSharp/obj/
+FdiEInvoiceSuite/**/bin/
+FdiEInvoiceSuite/**/obj/
+

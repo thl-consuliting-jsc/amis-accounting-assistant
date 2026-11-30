@@ -1,0 +1,76 @@
+@use '../../../styles/modal-base' as *;
+
+.download-app-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.download-header-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.app-icon-circle {
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  background: #EFF6FF;
+  color: #2563EB;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid #DBEAFE;
+}
+
+.download-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0F172A;
+}
+
+.download-desc {
+  margin: 4px 0 0 0;
+  font-size: 12.5px;
+  color: #64748B;
+  line-height: 1.45;
+}
+
+.download-actions-box {
+  margin-top: 4px;
+}
+
+.btn-download-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
+  color: #FFFFFF;
+  text-decoration: none;
+  border-radius: 10px;
+  padding: 14px 24px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
+  transition: all 0.2s ease;
+
+  &:hover {
+    background: linear-gradient(135deg, #1D4ED8 0%, #1E40AF 100%);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(37, 99, 235, 0.4);
+  }
+
+  .btn-text-wrap {
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+  }
+
+  .btn-main-text {
+    font-size: 14px;
+    font-weight: 700;
+  }
+}

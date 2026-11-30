@@ -1,0 +1,113 @@
+@if (isOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-dialog folder-modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">
+          <ng-icon [svg]="gearIcon" size="20"></ng-icon>
+          <span>Cấu hình thư mục lưu tệp tải về</span>
+        </h3>
+        <button class="modal-close-btn" (click)="close.emit()">
+          <ng-icon [svg]="closeIcon" size="18"></ng-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="download-prompt-box">
+          <div class="form-group full-width">
+            <label class="field-label-bold">THƯ MỤC LƯU MẶC ĐỊNH</label>
+            <div class="folder-input-group">
+              <input 
+                type="text" 
+                class="form-control folder-path-input" 
+                [ngModel]="targetFolder()" 
+                (ngModelChange)="targetFolderChange.emit($event)" 
+                placeholder="VD: D:\2026\1.Work\9.PHUONG\4. UP PHAN MEM\THANG 10.2026"
+              />
+              <button 
+                type="button" 
+                class="btn-browse-folder" 
+                (click)="browseFolder.emit()" 
+                [disabled]="isBrowsingFolder()"
+                title="Mở hộp thoại chọn thư mục"
+              >
+                <ng-icon [svg]="folderIcon" size="16"></ng-icon>
+                <span>{{ isBrowsingFolder() ? 'Đang chọn...' : 'Chọn thư mục' }}</span>
+              </button>
+            </div>
+            <span class="form-hint">Mọi tệp kết quả tải xuống sẽ được lưu tự động hoặc gợi ý vào đường dẫn này.</span>
+          </div>
+
+          <!-- GỢI Ý NHANH -->
+          <div class="quick-folder-section">
+            <span class="quick-title">Gợi ý nhanh:</span>
+            <div class="quick-folder-pills">
+              @if (suggestedResultsFolder()) {
+                <button type="button" class="folder-pill" [class.active]="targetFolder() === suggestedResultsFolder()" (click)="targetFolderChange.emit(suggestedResultsFolder()!)" title="{{ suggestedResultsFolder() }}">
+                  🎯 4. UP PHAN MEM kỳ này
+                </button>
+              }
+              @if (suggestedDownloadsFolder()) {
+                <button type="button" class="folder-pill" [class.active]="targetFolder() === suggestedDownloadsFolder()" (click)="targetFolderChange.emit(suggestedDownloadsFolder()!)" title="{{ suggestedDownloadsFolder() }}">
+                  📥 Thư mục Downloads
+                </button>
+              }
+              @if (suggestedDesktopFolder()) {
+                <button type="button" class="folder-pill" [class.active]="targetFolder() === suggestedDesktopFolder()" (click)="targetFolderChange.emit(suggestedDesktopFolder()!)" title="{{ suggestedDesktopFolder() }}">
+                  🖥 Desktop
+                </button>
+              }
+            </div>
+          </div>
+
+          <!-- TÙY CHỌN TICK CHỌN -->
+          <div class="download-options-group">
+            <label class="option-card" [class.checked]="autoSave()">
+              <input 
+                type="checkbox" 
+                [ngModel]="autoSave()" 
+                (ngModelChange)="autoSaveChange.emit($event)" 
+              />
+              <div class="option-text">
+                <strong>Tự động lưu vào thư mục này (không hỏi lại khi tải)</strong>
+                <span>Hệ thống tự động lưu thẳng tệp tải xuống vào đường dẫn trên</span>
+              </div>
+            </label>
+
+            <label class="option-card" [class.checked]="openExplorer()">
+              <input 
+                type="checkbox" 
+                [ngModel]="openExplorer()" 
+                (ngModelChange)="openExplorerChange.emit($event)" 
+              />
+              <div class="option-text">
+                <strong>Tự động mở thư mục trong Windows Explorer ngay sau khi tải</strong>
+                <span>Tự động bật cửa sổ thư mục và chọn đúng tệp vừa tải xong</span>
+              </div>
+            </label>
+          </div>
+
+          @if (svc.isRemoteHost && !svc.isLocalAgentConnected()) {
+            <div class="remote-notice-banner">
+              <ng-icon [svg]="infoIcon" size="16"></ng-icon>
+              <span>Trên Web từ xa, tệp sẽ tải vào thư mục <strong>Downloads</strong> của trình duyệt. Để tự động mở Windows Explorer, hãy chạy trên <a href="http://localhost:9092" target="_blank">http://localhost:9092</a> hoặc Desktop App.</span>
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn-open-explorer-action" (click)="openExplorerAction.emit()" title="Mở thư mục hiện tại trong Windows Explorer">
+          <ng-icon [svg]="folderIcon" size="15"></ng-icon>
+          <span>Mở thư mục này ngay</span>
+        </button>
+        <div class="footer-right-buttons">
+          <button class="btn-modal-cancel" (click)="close.emit()">Đóng</button>
+          <button class="btn-modal-save" (click)="save.emit()">
+            <ng-icon [svg]="checkCircleIcon" size="15"></ng-icon>
+            <span>Lưu cấu hình</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+}

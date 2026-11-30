@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Trình Kết Nối & Đồng Bộ CSDL PostgreSQL Máy A | FDI - AmisAssistant</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --primary-light: #eff6ff;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --slate-50: #f8fafc;
+      --slate-100: #f1f5f9;
+      --slate-200: #e2e8f0;
+      --slate-300: #cbd5e1;
+      --slate-600: #475569;
+      --slate-700: #334155;
+      --slate-800: #1e293b;
+      --slate-900: #0f172a;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', sans-serif; }
+    body { background-color: var(--slate-100); color: var(--slate-800); min-height: 100vh; display: flex; flex-direction: column; }
+    
+    /* Header */
+    header { background: linear-gradient(135deg, #1e3a8a, #2563eb); color: white; padding: 1rem 2rem; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); }
+    .logo-container { display: flex; align-items: center; gap: 12px; }
+    .logo-icon { width: 40px; height: 40px; background: rgba(255,255,255,0.2); border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 20px; }
+    .logo-text h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.5px; }
+    .logo-text p { font-size: 0.8rem; opacity: 0.85; }
+    .status-badge { display: flex; align-items: center; gap: 8px; background: rgba(0,0,0,0.25); padding: 6px 14px; border-radius: 20px; font-size: 0.85rem; font-weight: 500; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #94a3b8; }
+    .dot.online { background: #10b981; box-shadow: 0 0 8px #10b981; }
+    .dot.offline { background: #ef4444; }
+
+    /* Layout */
+    .container { max-width: 1400px; margin: 1.5rem auto; padding: 0 1.5rem; width: 100%; flex: 1; }
+    
+    /* Navigation Tabs */
+    .nav-tabs { display: flex; gap: 8px; border-bottom: 2px solid var(--slate-200); margin-bottom: 1.5rem; }
+    .tab-btn { padding: 10px 18px; border: none; background: transparent; font-size: 0.95rem; font-weight: 600; color: var(--slate-600); cursor: pointer; border-radius: 8px 8px 0 0; display: flex; align-items: center; gap: 8px; transition: all 0.2s; }
+    .tab-btn:hover { color: var(--primary); background: rgba(37, 99, 235, 0.05); }
+    .tab-btn.active { color: var(--primary); border-bottom: 3px solid var(--primary); background: white; }
+
+    /* Cards */
+    .card { background: white; border-radius: 12px; padding: 1.5rem; box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom: 1.5rem; }
+    .card-title { font-size: 1.1rem; font-weight: 600; color: var(--slate-800); margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center; }
+
+    /* Stats Grid */
+    .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+    .stat-card { background: white; border-radius: 12px; padding: 1.25rem; box-shadow: 0 1px 3px rgba(0,0,0,0.08); border-left: 4px solid var(--primary); }
+    .stat-label { font-size: 0.85rem; color: var(--slate-600); font-weight: 500; margin-bottom: 6px; }
+    .stat-value { font-size: 1.6rem; font-weight: 700; color: var(--slate-900); }
+    .stat-sub { font-size: 0.75rem; color: #64748b; margin-top: 4px; }
+
+    /* Forms */
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+    .form-group { display: flex; flex-direction: column; gap: 6px; }
+    .form-group label { font-size: 0.85rem; font-weight: 600; color: var(--slate-700); }
+    .form-control { padding: 9px 12px; border: 1px solid var(--slate-300); border-radius: 8px; font-size: 0.9rem; transition: border-color 0.2s; }
+    .form-control:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15); }
+    
+    /* Buttons */
+    .btn { padding: 9px 16px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; cursor: pointer; border: none; display: inline-flex; align-items: center; gap: 8px; transition: all 0.2s; }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-success { background: var(--success); color: white; }
+    .btn-success:hover { background: #059669; }
+    .btn-outline { background: white; border: 1px solid var(--slate-300); color: var(--slate-700); }
+    .btn-outline:hover { background: var(--slate-100); }
+
+    /* Tables */
+    .table-responsive { overflow-x: auto; margin-top: 1rem; border: 1px solid var(--slate-200); border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem; }
+    th { background: var(--slate-50); padding: 12px 14px; font-weight: 600; color: var(--slate-700); border-bottom: 1px solid var(--slate-200); white-space: nowrap; }
+    td { padding: 11px 14px; border-bottom: 1px solid var(--slate-200); color: var(--slate-800); }
+    tr:hover td { background-color: #f8fafc; }
+    .text-right { text-align: right; }
+    .text-center { text-align: center; }
+    .badge { padding: 4px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; }
+    .badge-purchase { background: #e0e7ff; color: #3730a3; }
+    .badge-sold { background: #dcfce7; color: #166534; }
+
+    /* Modal */
+    .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center; }
+    .modal.active { display: flex; }
+    .modal-content { background: white; border-radius: 12px; width: 90%; max-width: 900px; max-height: 85vh; overflow-y: auto; padding: 1.5rem; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1); }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid var(--slate-200); padding-bottom: 0.75rem; }
+    .close-btn { background: transparent; border: none; font-size: 1.25rem; cursor: pointer; color: var(--slate-600); }
+
+    /* Tab Contents */
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation Header -->
+  <header>
+    <div class="logo-container">
+      <div class="logo-icon"><i class="fa-solid fa-server"></i></div>
+      <div class="logo-text">
+        <h1>FDI Postgres Connector</h1>
+        <p>Phần mềm kết nối & trích xuất cơ sở dữ liệu Máy A sang AmisAssistant</p>
+      </div>
+    </div>
+    <div class="status-badge">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">Chưa kiểm tra Máy A</span>
+      <button class="btn btn-outline" style="padding: 4px 8px; font-size: 0.75rem; margin-left: 6px;" onclick="testConnection()">
+        <i class="fa-solid fa-rotate-right"></i> Kiểm tra
+      </button>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- Tabs Header -->
+    <div class="nav-tabs">
+      <button class="tab-btn active" onclick="switchTab('tab-dashboard')"><i class="fa-solid fa-chart-pie"></i> Tổng quan</button>
+      <button class="tab-btn" onclick="switchTab('tab-invoices')"><i class="fa-solid fa-file-invoice-dollar"></i> Hóa đơn điện tử</button>
+      <button class="tab-btn" onclick="switchTab('tab-tax')"><i class="fa-solid fa-receipt"></i> Tờ khai thuế</button>
+      <button class="tab-btn" onclick="switchTab('tab-cash')"><i class="fa-solid fa-money-bill-wave"></i> Sổ quỹ & Ngân hàng</button>
+      <button class="tab-btn" onclick="switchTab('tab-master')"><i class="fa-solid fa-boxes-stacked"></i> Đối tác & Kho</button>
+      <button class="tab-btn" onclick="switchTab('tab-config')"><i class="fa-solid fa-gear"></i> Cấu hình kết nối Máy A</button>
+    </div>
+
+    <!-- TAB 1: DASHBOARD TỔNG QUAN -->
+    <div id="tab-dashboard" class="tab-content active">
+      <div class="stats-grid">
+        <div class="stat-card" style="border-left-color: #2563eb;">
+          <div class="stat-label">Tổng số Hóa đơn</div>
+          <div class="stat-value" id="statInvoices">--</div>
+          <div class="stat-sub"><span id="statPurchase">--</span> mua vào | <span id="statSold">--</span> bán ra</div>
+        </div>
+        <div class="stat-card" style="border-left-color: #10b981;">
+          <div class="stat-label">Tờ khai thuế đã nộp</div>
+          <div class="stat-value" id="statTax">--</div>
+          <div class="stat-sub">Mẫu 01/CNKD, TT40, TT80</div>
+        </div>
+        <div class="stat-card" style="border-left-color: #f59e0b;">
+          <div class="stat-label">Danh mục Đối tác (Khách/NCC)</div>
+          <div class="stat-value" id="statPartners">--</div>
+          <div class="stat-sub">Đầy đủ MST và địa chỉ</div>
+        </div>
+        <div class="stat-card" style="border-left-color: #8b5cf6;">
+          <div class="stat-label">Vật tư & Hàng hóa kho</div>
+          <div class="stat-value" id="statProducts">--</div>
+          <div class="stat-sub">Định mức BOM & đơn giá</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span><i class="fa-solid fa-clock-rotate-left"></i> 5 Hóa đơn mới nhất tại Máy A</span>
+          <button class="btn btn-outline" style="font-size: 0.8rem;" onclick="switchTab('tab-invoices')">Xem tất cả</button>
+        </div>
+        <div class="table-responsive">
+          <table id="recentInvoicesTable">
+            <thead>
+              <tr>
+                <th>Loại HĐ</th>
+                <th>Ký hiệu</th>
+                <th>Số HĐ</th>
+                <th>Ngày lập</th>
+                <th>Người bán</th>
+                <th>Người mua</th>
+                <th class="text-right">Tổng thanh toán</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td colspan="7" class="text-center" style="padding: 2rem;">Đang tải dữ liệu từ Máy A...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: HÓA ĐƠN ĐIỆN TỬ -->
+    <div id="tab-invoices" class="tab-content">
+      <div class="card">
+        <div class="card-title">
+          <span><i class="fa-solid fa-filter"></i> Bộ lọc tra cứu Hóa đơn Máy A</span>
+          <div style="display: flex; gap: 8px;">
+            <button class="btn btn-outline" onclick="exportInvoicesExcel()"><i class="fa-solid fa-file-excel" style="color: #10b981;"></i> Xuất Excel</button>
+            <button class="btn btn-primary" onclick="syncToAmis()"><i class="fa-solid fa-cloud-arrow-up"></i> Đẩy sang AmisAssistant VPS</button>
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Loại Hóa Đơn</label>
+            <select class="form-control" id="filterInvType" onchange="loadInvoices()">
+              <option value="">-- Tất cả loại HĐ --</option>
+              <option value="PURCHASE">Hóa đơn Mua vào</option>
+              <option value="SOLD">Hóa đơn Bán ra</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Mã số thuế</label>
+            <input type="text" class="form-control" id="filterTaxCode" placeholder="Nhập MST..." onkeyup="debouncedLoadInvoices()">
+          </div>
+          <div class="form-group">
+            <label>Từ ngày</label>
+            <input type="date" class="form-control" id="filterFromDate" onchange="loadInvoices()">
+          </div>
+          <div class="form-group">
+            <label>Đến ngày</label>
+            <input type="date" class="form-control" id="filterToDate" onchange="loadInvoices()">
+          </div>
+          <div class="form-group">
+            <label>Tìm kiếm (Số HĐ, Ký hiệu, Tên ĐV)</label>
+            <input type="text" class="form-control" id="filterSearch" placeholder="Tìm số HĐ, tên đối tác..." onkeyup="debouncedLoadInvoices()">
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table id="invoicesTable">
+            <thead>
+              <tr>
+                <th>STT</th>
+                <th>Loại HĐ</th>
+                <th>Ký hiệu</th>
+                <th>Số HĐ</th>
+                <th>Ngày lập</th>
+                <th>MST Bán</th>
+                <th>Đơn vị bán</th>
+                <th>Đơn vị mua</th>
+                <th class="text-right">Trước thuế</th>
+                <th class="text-right">Tiền thuế</th>
+                <th class="text-right">Tổng thanh toán</th>
+                <th class="text-center">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td colspan="12" class="text-center" style="padding: 2rem;">Vui lòng kiểm tra kết nối Máy A để xem hóa đơn.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: TỜ KHAI THUẾ -->
+    <div id="tab-tax" class="tab-content">
+      <div class="card">
+        <div class="card-title">
+          <span><i class="fa-solid fa-file-shield"></i> Danh sách Tờ khai thuế & Thông báo từ Máy A</span>
+        </div>
+        <div class="table-responsive">
+          <table id="taxTable">
+            <thead>
+              <tr>
+                <th>Mã Giao Dịch</th>
+                <th>Tên TTHC / Tờ khai</th>
+                <th>Kỳ tính thuế</th>
+                <th>Loại tờ khai</th>
+                <th>Ngày nộp</th>
+                <th>Nơi nộp</th>
+                <th>Trạng thái tiếp nhận</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td colspan="7" class="text-center" style="padding: 2rem;">Chưa có dữ liệu tờ khai.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: SỔ QUỸ & NGÂN HÀNG -->
+    <div id="tab-cash" class="tab-content">
+      <div class="card">
+        <div class="card-title">
+          <span><i class="fa-solid fa-wallet"></i> Sổ Quỹ Tiền Mặt & Sao Kê Ngân Hàng</span>
+          <div style="display: flex; gap: 8px;">
+            <button class="btn btn-outline" id="btnCashTab" onclick="loadCashBank('cash')"><i class="fa-solid fa-money-bill"></i> Sổ quỹ tiền mặt</button>
+            <button class="btn btn-outline" id="btnBankTab" onclick="loadCashBank('bank')"><i class="fa-solid fa-building-columns"></i> Sao kê ngân hàng</button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table id="cashBankTable">
+            <thead>
+              <tr>
+                <th>Ngày ghi sổ</th>
+                <th>Ngày chứng từ</th>
+                <th>Số chứng từ</th>
+                <th>Diễn giải</th>
+                <th>Đối tác</th>
+                <th class="text-right">Thu vào (VNĐ)</th>
+                <th class="text-right">Chi ra (VNĐ)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td colspan="7" class="text-center" style="padding: 2rem;">Chọn phân hệ Tiền mặt hoặc Ngân hàng để xem.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: ĐỐI TÁC & KHO -->
+    <div id="tab-master" class="tab-content">
+      <div class="card">
+        <div class="card-title">
+          <span><i class="fa-solid fa-users"></i> Danh Mục Đối Tác & Hàng Hóa Vật Tư</span>
+          <div style="display: flex; gap: 8px;">
+            <button class="btn btn-outline" id="btnPartnerTab" onclick="loadMasterData('partner')">Danh bạ Đối tác</button>
+            <button class="btn btn-outline" id="btnProductTab" onclick="loadMasterData('product')">Danh mục Hàng hóa</button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table id="masterTable">
+            <thead>
+              <tr><th>Đang tải...</th></tr>
+            </thead>
+            <tbody>
+              <tr><td class="text-center" style="padding: 2rem;">Chọn Danh mục để tra cứu.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 6: CẤU HÌNH KẾT NỐI MÁY A -->
+    <div id="tab-config" class="tab-content">
+      <div class="card">
+        <div class="card-title">
+          <span><i class="fa-solid fa-sliders"></i> Thông số kết nối PostgreSQL Máy A</span>
+        </div>
+        <p style="font-size: 0.9rem; color: var(--slate-600); margin-bottom: 1.5rem;">
+          Nhập địa chỉ IP và cổng dịch vụ PostgreSQL của Máy A (máy đang chạy ứng dụng FDI Accounting).
+        </p>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Địa chỉ IP hoặc Host Máy A</label>
+            <input type="text" class="form-control" id="cfgHost" placeholder="VD: 192.168.1.100 hoặc 127.0.0.1">
+          </div>
+          <div class="form-group">
+            <label>Cổng kết nối (Port)</label>
+            <input type="number" class="form-control" id="cfgPort" placeholder="54331">
+          </div>
+          <div class="form-group">
+            <label>Tên Cơ sở dữ liệu (Database)</label>
+            <input type="text" class="form-control" id="cfgDatabase" placeholder="postgres">
+          </div>
+          <div class="form-group">
+            <label>Tên người dùng (Username)</label>
+            <input type="text" class="form-control" id="cfgUsername" placeholder="postgres">
+          </div>
+          <div class="form-group">
+            <label>Mật khẩu (Password)</label>
+            <input type="password" class="form-control" id="cfgPassword" placeholder="Mật khẩu postgres Máy A">
+          </div>
+          <div class="form-group">
+            <label>Tên gợi nhớ máy chủ</label>
+            <input type="text" class="form-control" id="cfgMachineName" placeholder="VD: Máy Kế toán A">
+          </div>
+        </div>
+        <div class="form-group" style="margin-top: 1rem; max-width: 500px;">
+          <label>Địa chỉ Máy chủ VPS Trợ Lý Kế Toán (Đồng bộ dữ liệu)</label>
+          <input type="text" class="form-control" id="cfgAmisServerUrl" placeholder="http://103.107.183.86:9093">
+        </div>
+
+        <div style="margin-top: 1.5rem; display: flex; gap: 12px;">
+          <button class="btn btn-primary" onclick="saveConfig()"><i class="fa-solid fa-floppy-disk"></i> Lưu cấu hình</button>
+          <button class="btn btn-success" onclick="testConnection()"><i class="fa-solid fa-plug-circle-bolt"></i> Kiểm tra kết nối</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Chi Tiết Hóa Đơn -->
+  <div class="modal" id="invoiceModal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="modalTitle">Chi tiết Hóa đơn</h3>
+        <button class="close-btn" onclick="closeModal()">&times;</button>
+      </div>
+      <div id="modalBody">
+        Đang tải chi tiết...
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentConfig = {};
+
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+      document.getElementById(tabId).classList.add('active');
+      event.currentTarget.classList.add('active');
+
+      if (tabId === 'tab-invoices') loadInvoices();
+      if (tabId === 'tab-tax') loadTax();
+      if (tabId === 'tab-cash') loadCashBank('cash');
+      if (tabId === 'tab-master') loadMasterData('partner');
+    }
+
+    async function loadConfig() {
+      try {
+        const res = await fetch('/api/config');
+        currentConfig = await res.json();
+        document.getElementById('cfgHost').value = currentConfig.host || '127.0.0.1';
+        document.getElementById('cfgPort').value = currentConfig.port || 54331;
+        document.getElementById('cfgDatabase').value = currentConfig.database || 'postgres';
+        document.getElementById('cfgUsername').value = currentConfig.username || 'postgres';
+        document.getElementById('cfgPassword').value = currentConfig.password || '';
+        document.getElementById('cfgMachineName').value = currentConfig.machineName || 'May_A';
+        document.getElementById('cfgAmisServerUrl').value = currentConfig.amisServerUrl || 'http://103.107.183.86:9093';
+      } catch (e) {
+        console.error('Lỗi đọc cấu hình:', e);
+      }
+    }
+
+    async function saveConfig() {
+      const payload = {
+        host: document.getElementById('cfgHost').value.trim(),
+        port: parseInt(document.getElementById('cfgPort').value) || 54331,
+        database: document.getElementById('cfgDatabase').value.trim(),
+        username: document.getElementById('cfgUsername').value.trim(),
+        password: document.getElementById('cfgPassword').value,
+        machineName: document.getElementById('cfgMachineName').value.trim(),
+        amisServerUrl: document.getElementById('cfgAmisServerUrl').value.trim()
+      };
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      alert(data.message || 'Đã lưu cấu hình!');
+      testConnection();
+    }
+
+    async function testConnection() {
+      const dot = document.getElementById('statusDot');
+      const text = document.getElementById('statusText');
+      text.innerText = 'Đang kiểm tra kết nối...';
+      dot.className = 'dot';
+
+      try {
+        const res = await fetch('/api/test-connection', { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+          dot.className = 'dot online';
+          text.innerText = `Đã kết nối Máy A (${data.latency_ms}ms)`;
+          loadStats();
+        } else {
+          dot.className = 'dot offline';
+          text.innerText = 'Lỗi kết nối Máy A';
+          alert(data.message);
+        }
+      } catch (e) {
+        dot.className = 'dot offline';
+        text.innerText = 'Lỗi server kết nối';
+      }
+    }
+
+    async function loadStats() {
+      try {
+        const res = await fetch('/api/stats');
+        const data = await res.json();
+        if (data.connected) {
+          document.getElementById('statInvoices').innerText = (data.total_invoices || 0).toLocaleString();
+          document.getElementById('statPurchase').innerText = (data.purchase_invoices || 0).toLocaleString();
+          document.getElementById('statSold').innerText = (data.sold_invoices || 0).toLocaleString();
+          document.getElementById('statTax').innerText = (data.total_tax_filings || 0).toLocaleString();
+          document.getElementById('statPartners').innerText = (data.total_partners || 0).toLocaleString();
+          document.getElementById('statProducts').innerText = (data.total_products || 0).toLocaleString();
+
+          // Render top 5
+          const tbody = document.querySelector('#recentInvoicesTable tbody');
+          if (data.recent_invoices && data.recent_invoices.length > 0) {
+            tbody.innerHTML = data.recent_invoices.map(r => `
+              <tr>
+                <td><span class="badge ${r.invoiceType === 'PURCHASE' ? 'badge-purchase' : 'badge-sold'}">${r.invoiceType === 'PURCHASE' ? 'Mua vào' : 'Bán ra'}</span></td>
+                <td>${r.khhdon || ''}</td>
+                <td><strong>${r.shdon || ''}</strong></td>
+                <td>${(r.tdlap || '').slice(0, 10)}</td>
+                <td>${r.nbanTen || r.nbanMst || ''}</td>
+                <td>${r.nmuaTen || r.nmuaMst || ''}</td>
+                <td class="text-right"><strong>${Math.round(r.tgttthue || 0).toLocaleString()} đ</strong></td>
+              </tr>
+            `).join('');
+          } else {
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center" style="padding: 1.5rem;">Chưa có hóa đơn nào trong CSDL Máy A.</td></tr>';
+          }
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    let debounceTimer = null;
+    function debouncedLoadInvoices() {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(loadInvoices, 400);
+    }
+
+    async function loadInvoices() {
+      const type = document.getElementById('filterInvType').value;
+      const tax = document.getElementById('filterTaxCode').value.trim();
+      const from = document.getElementById('filterFromDate').value;
+      const to = document.getElementById('filterToDate').value;
+      const search = document.getElementById('filterSearch').value.trim();
+
+      const params = new URLSearchParams();
+      if (type) params.append('invoice_type', type);
+      if (tax) params.append('tax_code', tax);
+      if (from) params.append('date_from', from);
+      if (to) params.append('date_to', to);
+      if (search) params.append('search', search);
+
+      const tbody = document.querySelector('#invoicesTable tbody');
+      tbody.innerHTML = '<tr><td colspan="12" class="text-center" style="padding: 2rem;">Đang tải danh sách hóa đơn...</td></tr>';
+
+      try {
+        const res = await fetch(`/api/invoices?${params.toString()}`);
+        const data = await res.json();
+        if (data.items && data.items.length > 0) {
+          tbody.innerHTML = data.items.map((it, idx) => `
+            <tr>
+              <td>${idx + 1}</td>
+              <td><span class="badge ${it.invoiceType === 'PURCHASE' ? 'badge-purchase' : 'badge-sold'}">${it.invoiceType === 'PURCHASE' ? 'Mua vào' : 'Bán ra'}</span></td>
+              <td>${it.khhdon || ''}</td>
+              <td><strong>${it.shdon || ''}</strong></td>
+              <td>${(it.tdlap || '').slice(0, 10)}</td>
+              <td><code>${it.nbanMst || ''}</code></td>
+              <td title="${it.nbanTen || ''}">${(it.nbanTen || '').slice(0, 30)}...</td>
+              <td title="${it.nmuaTen || ''}">${(it.nmuaTen || '').slice(0, 25)}...</td>
+              <td class="text-right">${Math.round(it.tgtcthue || 0).toLocaleString()}</td>
+              <td class="text-right">${Math.round(it.tgtthue || 0).toLocaleString()}</td>
+              <td class="text-right"><strong>${Math.round(it.tgttthue || 0).toLocaleString()}</strong></td>
+              <td class="text-center">
+                <button class="btn btn-outline" style="padding: 4px 8px; font-size: 0.8rem;" onclick="viewDetail('${it.id}')">
+                  <i class="fa-solid fa-eye"></i> Xem
+                </button>
+              </td>
+            </tr>
+          `).join('');
+        } else {
+          tbody.innerHTML = '<tr><td colspan="12" class="text-center" style="padding: 2rem;">Không tìm thấy hóa đơn nào khớp điều kiện lọc.</td></tr>';
+        }
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="12" class="text-center" style="color: red; padding: 2rem;">Lỗi tải dữ liệu: ${e.message}</td></tr>`;
+      }
+    }
+
+    async function viewDetail(id) {
+      const modal = document.getElementById('invoiceModal');
+      const body = document.getElementById('modalBody');
+      modal.classList.add('active');
+      body.innerHTML = 'Đang tải chi tiết dòng hàng hóa...';
+
+      try {
+        const res = await fetch(`/api/invoices/${id}`);
+        const data = await res.json();
+        const inv = data.invoice || {};
+        const items = data.items || [];
+
+        body.innerHTML = `
+          <div style="background: #f8fafc; padding: 1rem; border-radius: 8px; margin-bottom: 1rem;">
+            <p><strong>Số hóa đơn:</strong> ${inv.shdon || ''} | <strong>Ký hiệu:</strong> ${inv.khhdon || ''} | <strong>Ngày lập:</strong> ${(inv.tdlap || '').slice(0, 10)}</p>
+            <p><strong>Người bán:</strong> ${inv.nbanTen || ''} (MST: ${inv.nbanMst || ''})</p>
+            <p><strong>Người mua:</strong> ${inv.nmuaTen || ''} (MST: ${inv.nmuaMst || ''})</p>
+            <p><strong>Tổng thanh toán:</strong> <span style="font-size: 1.2rem; color: #2563eb; font-weight: 700;">${Math.round(inv.tgttthue || 0).toLocaleString()} VNĐ</span></p>
+          </div>
+          <h4>Danh mục dòng hàng hóa (${items.length} mặt hàng)</h4>
+          <div class="table-responsive">
+            <table>
+              <thead>
+                <tr>
+                  <th>STT</th>
+                  <th>Tên hàng hóa / dịch vụ</th>
+                  <th>ĐVT</th>
+                  <th class="text-right">Số lượng</th>
+                  <th class="text-right">Đơn giá</th>
+                  <th class="text-right">Thuế suất</th>
+                  <th class="text-right">Thành tiền</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${items.map((r, i) => `
+                  <tr>
+                    <td>${i + 1}</td>
+                    <td><strong>${r.ten || ''}</strong></td>
+                    <td>${r.dvtinh || ''}</td>
+                    <td class="text-right">${r.sluong || ''}</td>
+                    <td class="text-right">${Math.round(r.dgia || 0).toLocaleString()}</td>
+                    <td class="text-right">${r.ltsuat || ''}</td>
+                    <td class="text-right"><strong>${Math.round(r.thtien || 0).toLocaleString()}</strong></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      } catch (e) {
+        body.innerHTML = `<p style="color: red;">Lỗi tải chi tiết: ${e.message}</p>`;
+      }
+    }
+
+    function closeModal() {
+      document.getElementById('invoiceModal').classList.remove('active');
+    }
+
+    function exportInvoicesExcel() {
+      const type = document.getElementById('filterInvType').value;
+      const tax = document.getElementById('filterTaxCode').value.trim();
+      const from = document.getElementById('filterFromDate').value;
+      const to = document.getElementById('filterToDate').value;
+      const search = document.getElementById('filterSearch').value.trim();
+
+      const params = new URLSearchParams();
+      if (type) params.append('invoice_type', type);
+      if (tax) params.append('tax_code', tax);
+      if (from) params.append('date_from', from);
+      if (to) params.append('date_to', to);
+      if (search) params.append('search', search);
+
+      window.open(`/api/export/invoices?${params.toString()}`, '_blank');
+    }
+
+    async function syncToAmis() {
+      if (!confirm('Bạn có muốn đồng bộ hóa đơn từ Máy A sang Máy chủ Trợ lý Kế toán (AmisAssistant VPS)?')) return;
+      try {
+        const res = await fetch('/api/sync-to-amis', { method: 'POST' });
+        const data = await res.json();
+        alert(data.message || 'Đã đồng bộ xong!');
+      } catch (e) {
+        alert('Lỗi đồng bộ: ' + e.message);
+      }
+    }
+
+    async function loadTax() {
+      const tbody = document.querySelector('#taxTable tbody');
+      tbody.innerHTML = '<tr><td colspan="7" class="text-center" style="padding: 2rem;">Đang tải danh sách tờ khai...</td></tr>';
+      try {
+        const res = await fetch('/api/tax-filings');
+        const data = await res.json();
+        if (data.items && data.items.length > 0) {
+          tbody.innerHTML = data.items.map(it => `
+            <tr>
+              <td><code>${it.maGiaoDich || ''}</code></td>
+              <td><strong>${it.tenTTHC || it.toKhai || ''}</strong></td>
+              <td>${it.kyTinhThue || ''}</td>
+              <td>${it.loaiToKhai || ''}</td>
+              <td>${(it.ngayNop || '').slice(0, 10)}</td>
+              <td>${it.noiNop || ''}</td>
+              <td><span class="badge badge-sold">${it.trangThai || 'Đã tiếp nhận'}</span></td>
+            </tr>
+          `).join('');
+        } else {
+          tbody.innerHTML = '<tr><td colspan="7" class="text-center" style="padding: 2rem;">Không có tờ khai nào trong CSDL.</td></tr>';
+        }
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="7" class="text-center" style="color:red;">Lỗi: ${e.message}</td></tr>`;
+      }
+    }
+
+    async function loadCashBank(tab) {
+      document.getElementById('btnCashTab').className = tab === 'cash' ? 'btn btn-primary' : 'btn btn-outline';
+      document.getElementById('btnBankTab').className = tab === 'bank' ? 'btn btn-primary' : 'btn btn-outline';
+
+      const tbody = document.querySelector('#cashBankTable tbody');
+      tbody.innerHTML = '<tr><td colspan="7" class="text-center" style="padding: 2rem;">Đang tải dữ liệu...</td></tr>';
+      try {
+        const res = await fetch(`/api/cash-bank?tab=${tab}`);
+        const data = await res.json();
+        if (data.items && data.items.length > 0) {
+          tbody.innerHTML = data.items.map(it => `
+            <tr>
+              <td>${(it.recordedDate || '').slice(0, 10)}</td>
+              <td>${(it.documentDate || '').slice(0, 10)}</td>
+              <td><strong>${it.documentNumber || ''}</strong></td>
+              <td>${it.description || ''}</td>
+              <td>${it.partnerName || it.userTaxCode || ''}</td>
+              <td class="text-right" style="color: #166534;"><strong>${Math.round(it.receiptAmount || 0).toLocaleString()}</strong></td>
+              <td class="text-right" style="color: #991b1b;"><strong>${Math.round(it.paymentAmount || 0).toLocaleString()}</strong></td>
+            </tr>
+          `).join('');
+        } else {
+          tbody.innerHTML = '<tr><td colspan="7" class="text-center" style="padding: 2rem;">Chưa có phát sinh thu chi.</td></tr>';
+        }
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="7" class="text-center" style="color:red;">Lỗi: ${e.message}</td></tr>`;
+      }
+    }
+
+    async function loadMasterData(tab) {
+      document.getElementById('btnPartnerTab').className = tab === 'partner' ? 'btn btn-primary' : 'btn btn-outline';
+      document.getElementById('btnProductTab').className = tab === 'product' ? 'btn btn-primary' : 'btn btn-outline';
+
+      const table = document.getElementById('masterTable');
+      table.innerHTML = '<tbody><tr><td class="text-center" style="padding: 2rem;">Đang tải danh mục...</td></tr></tbody>';
+      try {
+        const res = await fetch(`/api/master-data?tab=${tab}`);
+        const data = await res.json();
+        if (tab === 'partner') {
+          table.innerHTML = `
+            <thead>
+              <tr>
+                <th>Phân loại</th>
+                <th>Mã số thuế</th>
+                <th>Tên Đối tác</th>
+                <th>Địa chỉ</th>
+                <th>Người đại diện</th>
+                <th>Điện thoại</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(data.items || []).map(r => `
+                <tr>
+                  <td><span class="badge ${r.type === 'CUSTOMER' ? 'badge-sold' : 'badge-purchase'}">${r.type || 'Đối tác'}</span></td>
+                  <td><code>${r.taxCode || ''}</code></td>
+                  <td><strong>${r.name || ''}</strong></td>
+                  <td>${r.address || ''}</td>
+                  <td>${r.legalRepresentative || ''}</td>
+                  <td>${r.phoneNumber || ''}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          `;
+        } else {
+          table.innerHTML = `
+            <thead>
+              <tr>
+                <th>Mã hàng</th>
+                <th>Tên sản phẩm / vật tư</th>
+                <th>ĐVT</th>
+                <th class="text-right">Đơn giá vốn</th>
+                <th class="text-right">Đơn giá bán</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(data.items || []).map(r => `
+                <tr>
+                  <td><strong>${r.productCode || ''}</strong></td>
+                  <td>${r.name || ''}</td>
+                  <td>${r.unit || ''}</td>
+                  <td class="text-right">${Math.round(r.unitPrice || 0).toLocaleString()}</td>
+                  <td class="text-right">${Math.round(r.soldUnitPrice || 0).toLocaleString()}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          `;
+        }
+      } catch (e) {
+        table.innerHTML = `<tbody><tr><td style="color:red; padding: 2rem;">Lỗi: ${e.message}</td></tr></tbody>`;
+      }
+    }
+
+    window.onload = async () => {
+      await loadConfig();
+      testConnection();
+    };
+  </script>
+</body>
+</html>

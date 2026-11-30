@@ -1,0 +1,53 @@
+@if (isOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">{{ ccdcFormData.id ? 'Sửa công cụ dụng cụ' : 'Thêm CCDC mới' }}</h3>
+        <button class="modal-close-btn" (click)="close.emit()">
+          <ng-icon [svg]="closeIcon" size="18"></ng-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="subpanel-grid">
+          <div class="form-group">
+            <label>MÃ CCDC</label>
+            <input type="text" class="form-control" placeholder="VD: CCDC26-001" [(ngModel)]="ccdcFormData.code">
+          </div>
+
+          <div class="form-group">
+            <label>ĐƠN VỊ TÍNH</label>
+            <input type="text" class="form-control" placeholder="Cái / Chiếc / Bộ" [(ngModel)]="ccdcFormData.unit">
+          </div>
+
+          <div class="form-group" style="grid-column: span 2;">
+            <label>TÊN CÔNG CỤ DỤNG CỤ</label>
+            <input type="text" class="form-control" placeholder="VD: Màn hình Dell UltraSharp 27 inch" [(ngModel)]="ccdcFormData.name">
+          </div>
+
+          <div class="form-group">
+            <label>NGUYÊN GIÁ (VNĐ)</label>
+            <input type="number" class="form-control" [(ngModel)]="ccdcFormData.originalPrice">
+          </div>
+
+          <div class="form-group">
+            <label>SỐ KỲ PHÂN BỔ (THÁNG)</label>
+            <input type="number" class="form-control" placeholder="12, 24, 36" [(ngModel)]="ccdcFormData.allocationPeriods">
+          </div>
+
+          <div class="form-group" style="grid-column: span 2;">
+            <label>NGUỒN HÓA ĐƠN</label>
+            <input type="text" class="form-control" placeholder="VD: HĐ số 0001569 - Phong Vũ" [(ngModel)]="ccdcFormData.invoiceRef">
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-modal-cancel" (click)="close.emit()" [disabled]="isSaving()">Hủy</button>
+        <button class="btn-modal-save" (click)="saveCcdc()" [disabled]="isSaving()">
+          {{ isSaving() ? 'Đang lưu...' : 'Lưu CCDC' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
