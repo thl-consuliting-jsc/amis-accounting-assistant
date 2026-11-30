@@ -94,10 +94,12 @@ HUONG_DAN_SU_DUNG_TOOL.md
 
 # FDI Large Binaries & Deploy Packages
 *.zip
+*.exe
 FDI/
 fdi-thl/
 FdiEInvoice_Deploy_MayA/
 FdiEInvoice_BanChayDocLap/
+FdiPostgresConnectorCSharp/Ban_Copy_Sang_May_A/
 FdiPostgresConnectorCSharp/bin/
 FdiPostgresConnectorCSharp/obj/
 FdiEInvoiceSuite/**/bin/
