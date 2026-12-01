@@ -209,7 +209,8 @@
       }
 
       @if (activeModule() === 'fdi-einvoice') {
-        <app-fdi-einvoice [selectedMonth]="selectedMonth()" [selectedYear]="selectedYear()" />
+        <app-fdi-suite-workspace [taxCode]="svc.selectedCompany()?.taxCode || ''"
+          [companyName]="svc.selectedCompany()?.companyName || ''" />
       }
 
       <!-- 7. CÔNG CỤ DỤNG CỤ (CCDC) -->

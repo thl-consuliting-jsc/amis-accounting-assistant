@@ -8,7 +8,7 @@ public static class FdiEInvoiceModule
     {
         services.AddSingleton<IEInvoiceRepository>(_ =>
         {
-            var mode = config["FdiEInvoice:StorageMode"]?.Trim().ToUpperInvariant() ?? "POSTGRES";
+            var mode = config["FdiEInvoice:StorageMode"]?.Trim().ToUpperInvariant() ?? "LOCAL";
             if (mode == "LOCAL")
             {
                 var path = config["FdiEInvoice:LocalJsonPath"];

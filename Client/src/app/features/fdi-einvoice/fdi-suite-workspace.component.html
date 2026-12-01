@@ -1,13 +1,13 @@
 <section class="suite">
   <header class="suite-head">
-    <div><small>FDI ACCOUNTING &amp; TAX PRO</small><h3>Nghiệp vụ hóa đơn từ WPF</h3></div>
+    <h3>Hóa đơn điện tử</h3>
     <div class="suite-actions">
       <label class="upload">Nhập XML / ZIP<input type="file" accept=".xml,.zip" multiple hidden (change)="importFiles($event)"></label>
       <button type="button" (click)="openSync()" [disabled]="busy()">Đồng bộ GDT</button>
     </div>
   </header>
   <div class="filter-grid company-panel">
-    <label>Công ty FDI
+    <label>Công ty
       <select [ngModel]="currentTaxCode()" (ngModelChange)="selectCompany($event)">
         <option value="">Chọn công ty</option>
         @for (company of companies(); track company.taxCode) {
@@ -17,7 +17,7 @@
     </label>
     <label>MST công ty mới<input [(ngModel)]="newTaxCode" placeholder="10 hoặc 13 số"></label>
     <label>Tên công ty mới<input [(ngModel)]="newCompanyName" placeholder="Tên công ty"></label>
-    <button type="button" (click)="registerCompany()" [disabled]="busy()">Lưu công ty FDI</button>
+    <button type="button" (click)="registerCompany()" [disabled]="busy()">Lưu công ty</button>
   </div>
   @if (message()) {
     <p class="notice" [class.error]="error()">{{message()}}</p>
@@ -25,7 +25,7 @@
   @if (syncJob(); as job) {
     <p class="notice">Đồng bộ GDT: {{job.status}} · {{job.fetched}} hóa đơn · {{job.inserted}} mới · {{job.updated}} cập nhật</p>
   }
-  <nav class="suite-tabs" aria-label="Nghiệp vụ FDI">
+  <nav class="suite-tabs" aria-label="Hóa đơn điện tử">
     <button type="button" [class.active]="section() === 'INVOICES'" (click)="show('INVOICES')">Hóa đơn</button>
     <button type="button" [class.active]="section() === 'SUPPLIERS'" (click)="show('SUPPLIERS')">Nhà cung cấp</button>
     <button type="button" [class.active]="section() === 'HISTORY'" (click)="show('HISTORY')">Lịch sử đồng bộ</button>

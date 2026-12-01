@@ -43,7 +43,7 @@ import { CustomerPortalTabComponent } from '../tabs/customer-portal/customer-por
 import { PurchasesTabComponent } from '../tabs/purchases/purchases-tab.component';
 import { SalesTabComponent } from '../tabs/sales/sales-tab.component';
 import { EInvoiceTabComponent } from '../tabs/einvoice/einvoice-tab.component';
-import { FdiEInvoiceComponent } from '../../../fdi-einvoice/fdi-einvoice.component';
+import { FdiSuiteWorkspaceComponent } from '../../../fdi-einvoice/fdi-suite-workspace.component';
 import { ToolsSuppliesTabComponent } from '../tabs/tools-supplies/tools-supplies-tab.component';
 import { VatTaxTabComponent } from '../tabs/vat-tax/vat-tax-tab.component';
 import { MasterDataTabComponent } from '../tabs/master-data/master-data-tab.component';
@@ -101,7 +101,7 @@ export type NavModule =
     PurchasesTabComponent,
     SalesTabComponent,
     EInvoiceTabComponent,
-    FdiEInvoiceComponent,
+    FdiSuiteWorkspaceComponent,
     ToolsSuppliesTabComponent,
     VatTaxTabComponent,
     MasterDataTabComponent,

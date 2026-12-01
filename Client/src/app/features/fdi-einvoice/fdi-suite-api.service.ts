@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { apiBaseUrl } from '../../core/api-base-url';
+import { apiBaseUrl, isDesktopApp } from '../../core/api-base-url';
 
 export interface FdiSuiteInvoice {
   id: string;
@@ -107,7 +107,9 @@ export interface FdiSuiteFilter {
 @Injectable({ providedIn: 'root' })
 export class FdiSuiteApiService {
   private readonly http = inject(HttpClient);
-  private readonly base = `${apiBaseUrl()}/fdi-einvoice`;
+  private readonly base = `${typeof window !== 'undefined' && !isDesktopApp()
+    && window.location.port !== '4200' && window.location.port !== '9092'
+    ? `${window.location.origin}/api` : apiBaseUrl()}/fdi-einvoice`;
   private company(taxCode: string) { return `${this.base}/companies/${encodeURIComponent(taxCode)}`; }
 
   companies() { return this.http.get<FdiSuiteCompany[]>(`${this.base}/companies`); }
