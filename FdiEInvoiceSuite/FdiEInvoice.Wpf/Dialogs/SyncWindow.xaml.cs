@@ -229,6 +229,12 @@ namespace FdiEInvoice.Wpf.Dialogs
             MessageBox.Show("Đã copy lệnh! Đăng nhập trên trình duyệt -> F12 -> Console -> Dán & Enter -> Quay lại dán Token.");
         }
 
+        private void BtnThisYear_Click(object sender, RoutedEventArgs e)
+        {
+            DpFrom.SelectedDate = new DateTime(DateTime.Today.Year, 1, 1);
+            DpTo.SelectedDate = DateTime.Today;
+        }
+
         private async void BtnStart_Click(object sender, RoutedEventArgs e)
         {
             string token = TxtToken.Text.Trim();
@@ -243,6 +249,11 @@ namespace FdiEInvoice.Wpf.Dialogs
 
             var from = DpFrom.SelectedDate ?? DateTime.Today.AddDays(-30);
             var to = DpTo.SelectedDate ?? DateTime.Today;
+            if (from.Date > to.Date || to.Date > DateTime.Today)
+            {
+                MessageBox.Show("Vui lòng chọn khoảng ngày hợp lệ, không vượt quá hôm nay.");
+                return;
+            }
             string invType = (CbType.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "ALL";
 
             BtnStart.IsEnabled = false;

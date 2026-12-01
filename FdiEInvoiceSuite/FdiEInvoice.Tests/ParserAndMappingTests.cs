@@ -130,7 +130,7 @@ namespace FdiEInvoice.Tests
         }
 
         [Fact]
-        public async Task FetchInvoicesAsync_SoldInvoice_SendsSellerNbmstToDetailEndpointAndChunks30Days()
+        public async Task FetchInvoicesAsync_SoldInvoice_SendsSellerNbmstToDetailEndpointAndChunksByMonth()
         {
             var handler = new StubHttpHandler(req =>
             {
@@ -168,7 +168,7 @@ namespace FdiEInvoice.Tests
             var http = new HttpClient(handler);
             var client = new GdtPortalClient(http, new XmlInvoiceParser());
 
-            // 45 ngày -> bắt buộc chia làm 2 chunk (30 + 15 ngày)
+            // 45 ngày -> 3 lượt, không lượt nào vượt sang tháng kế tiếp.
             var (invoices, _) = await client.FetchInvoicesAsync(
                 "fake-jwt-token",
                 "0111154196",
@@ -180,7 +180,8 @@ namespace FdiEInvoice.Tests
                 storageDir: null);
 
             Assert.Contains(handler.RequestedUrls, u => Uri.UnescapeDataString(u).Contains("01/10/2026") && Uri.UnescapeDataString(u).Contains("30/10/2026"));
-            Assert.Contains(handler.RequestedUrls, u => Uri.UnescapeDataString(u).Contains("31/10/2026") && Uri.UnescapeDataString(u).Contains("14/11/2026"));
+            Assert.Contains(handler.RequestedUrls, u => Uri.UnescapeDataString(u).Contains("31/10/2026T00:00:00") && Uri.UnescapeDataString(u).Contains("31/10/2026T23:59:59"));
+            Assert.Contains(handler.RequestedUrls, u => Uri.UnescapeDataString(u).Contains("01/11/2026") && Uri.UnescapeDataString(u).Contains("14/11/2026"));
 
             // Đảm bảo /detail cho HĐ bán ra truyền ĐÚNG nbmst=0111154196 (KHÔNG phải nmmst=1201689310!)
             var detailCall = handler.RequestedUrls.FirstOrDefault(u => u.Contains("/query/invoices/detail?"));

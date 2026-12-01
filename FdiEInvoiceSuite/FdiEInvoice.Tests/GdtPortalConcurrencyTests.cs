@@ -60,8 +60,92 @@ public class GdtPortalConcurrencyTests
             includeLineDetails: false, downloadXml: false, storageDir: null);
 
         Assert.Empty(invoices);
-        Assert.Equal(4, count); // 2 endpoints x 2 date chunks
+        Assert.Equal(6, count); // 2 endpoints x 3 calendar-month chunks
         Assert.Equal(2, peak);
+    }
+
+    [Fact]
+    public async Task FetchInvoicesAsync_KeepsEverySearchWithinOneCalendarMonth()
+    {
+        var ranges = new System.Collections.Concurrent.ConcurrentBag<(DateTime From, DateTime To)>();
+        using var http = new HttpClient(new AsyncHandler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/captcha", StringComparison.Ordinal))
+                return Task.FromResult(Json("{\"key\":\"test\",\"content\":\"<svg/>\"}"));
+            string search = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query)["search"]!;
+            string fromText = search.Split("tdlap=ge=")[1][..10];
+            string toText = search.Split("tdlap=le=")[1][..10];
+            ranges.Add((DateTime.ParseExact(fromText, "dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture),
+                DateTime.ParseExact(toText, "dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)));
+            return Task.FromResult(Json("{\"datas\":[]}"));
+        }));
+
+        var client = new GdtPortalClient(http, new XmlInvoiceParser(), _ => Task.FromResult("AB12"));
+        await client.FetchInvoicesAsync("test-token", "0110030367",
+            new DateTime(2026, 1, 1), new DateTime(2026, 12, 31), "SOLD",
+            includeLineDetails: false, downloadXml: false, storageDir: null);
+
+        Assert.Equal(38, ranges.Count); // 19 chunks x 2 endpoints
+        Assert.All(ranges, range =>
+        {
+            Assert.Equal(range.From.Year, range.To.Year);
+            Assert.Equal(range.From.Month, range.To.Month);
+            Assert.InRange((range.To - range.From).Days, 0, 29);
+        });
+        Assert.Equal(new DateTime(2026, 1, 1), ranges.Min(x => x.From));
+        Assert.Equal(new DateTime(2026, 12, 31), ranges.Max(x => x.To));
+    }
+
+    [Fact]
+    public async Task FetchInvoicesAsync_RetriesRateLimitedListWithSameDateRange()
+    {
+        int regularCalls = 0;
+        using var http = new HttpClient(new AsyncHandler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/captcha", StringComparison.Ordinal))
+                return Task.FromResult(Json("{\"key\":\"test\",\"content\":\"<svg/>\"}"));
+            if (request.RequestUri.AbsolutePath.EndsWith("/query/invoices/sold", StringComparison.Ordinal))
+            {
+                int call = Interlocked.Increment(ref regularCalls);
+                if (call == 1)
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+                    {
+                        Content = new StringContent("rate limited")
+                    });
+            }
+            return Task.FromResult(Json("{\"datas\":[]}"));
+        }));
+        var client = new GdtPortalClient(http, new XmlInvoiceParser(), _ => Task.FromResult("AB12"));
+        var (_, warnings) = await client.FetchInvoicesAsync("test-token", "0110030367",
+            new DateTime(2026, 11, 1), new DateTime(2026, 11, 1), "SOLD",
+            includeLineDetails: false, downloadXml: false, storageDir: null);
+
+        Assert.Equal(2, regularCalls);
+        Assert.DoesNotContain(warnings, x => x.Contains("429"));
+    }
+
+    [Fact]
+    public async Task FetchInvoicesAsync_ReportsMissingLineDetails()
+    {
+        using var http = new HttpClient(new AsyncHandler((request, _) =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/captcha", StringComparison.Ordinal))
+                return Task.FromResult(Json("{\"key\":\"test\",\"content\":\"<svg/>\"}"));
+            if (path.EndsWith("/query/invoices/sold", StringComparison.Ordinal))
+                return Task.FromResult(Json("{\"datas\":[{\"shdon\":7,\"khmshdon\":1,\"khhdon\":\"C26TND\",\"nbmst\":\"0110030367\",\"tdlap\":\"2026-11-01\"}]}"));
+            if (path.EndsWith("/query/invoices/detail", StringComparison.Ordinal))
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+            return Task.FromResult(Json("{\"datas\":[]}"));
+        }));
+
+        var client = new GdtPortalClient(http, new XmlInvoiceParser(), _ => Task.FromResult("AB12"));
+        var (invoices, warnings) = await client.FetchInvoicesAsync("test-token", "0110030367",
+            new DateTime(2026, 11, 1), new DateTime(2026, 11, 1), "SOLD",
+            includeLineDetails: true, downloadXml: false, storageDir: null);
+
+        Assert.Single(invoices);
+        Assert.Contains(warnings, x => x.Contains("Không tải được chi tiết dòng hàng của 1/1"));
     }
 
     [Fact]

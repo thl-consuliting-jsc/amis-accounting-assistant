@@ -21,6 +21,7 @@ namespace FdiEInvoice.Core.Services
         private readonly HttpClient _scoCaptchaHttp;
         private readonly XmlInvoiceParser _xmlParser;
         private readonly Func<string, Task<string>>? _scoCaptchaSolver;
+        private long _retryAfterUtcTicks;
 
         public GdtPortalClient(HttpClient httpClient, XmlInvoiceParser xmlParser,
             Func<string, Task<string>>? scoCaptchaSolver = null, HttpClient? scoCaptchaClient = null)
@@ -124,7 +125,12 @@ namespace FdiEInvoice.Core.Services
             var cursor = dateFrom.Date;
             while (cursor <= dateTo.Date)
             {
+                // The portal also rejects a range that crosses more than one
+                // calendar month, even when it contains fewer than 30 days.
                 var chunkEnd = cursor.AddDays(29);
+                var monthEnd = new DateTime(cursor.Year, cursor.Month,
+                    DateTime.DaysInMonth(cursor.Year, cursor.Month));
+                if (chunkEnd > monthEnd) chunkEnd = monthEnd;
                 if (chunkEnd > dateTo.Date) chunkEnd = dateTo.Date;
 
                 string fromStr = cursor.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
@@ -172,15 +178,23 @@ namespace FdiEInvoice.Core.Services
                     .ToArray();
                 var unique = duplicateGroups.Select(group => group.Last()).ToArray();
                 int enriched = 0;
+                int xmlFailures = 0;
+                int detailFailures = 0;
                 progress?.Report($"Đang tải XML/chi tiết: 0/{unique.Length} HĐ...");
                 await Parallel.ForEachAsync(unique,
                     new ParallelOptions { MaxDegreeOfParallelism = 2 },
                     async (item, _) =>
                     {
                         if (downloadXml && !string.IsNullOrWhiteSpace(storageDir))
-                            await TryDownloadXmlAsync(item.XmlEp, item.Invoice, storageDir);
+                        {
+                            if (!await TryDownloadXmlAsync(item.XmlEp, item.Invoice, storageDir))
+                                Interlocked.Increment(ref xmlFailures);
+                        }
                         if (includeLineDetails && item.Invoice.Lines.Count == 0)
-                            await TryFetchLineDetailsAsync(item.DetailEp, item.Invoice);
+                        {
+                            if (!await TryFetchLineDetailsAsync(item.DetailEp, item.Invoice))
+                                Interlocked.Increment(ref detailFailures);
+                        }
                         int done = Interlocked.Increment(ref enriched);
                         if (done == unique.Length || done % 10 == 0)
                             progress?.Report($"Đang tải XML/chi tiết: {done}/{unique.Length} HĐ...");
@@ -202,6 +216,10 @@ namespace FdiEInvoice.Core.Services
                         if (!string.IsNullOrWhiteSpace(enrichedInvoice.Nky)) invoice.Nky = enrichedInvoice.Nky;
                     }
                 }
+                if (xmlFailures > 0)
+                    related.Warnings.Add($"Không tải được XML gốc của {xmlFailures}/{unique.Length} hóa đơn; dữ liệu chưa đầy đủ.");
+                if (detailFailures > 0)
+                    related.Warnings.Add($"Không tải được chi tiết dòng hàng của {detailFailures}/{unique.Length} hóa đơn; dữ liệu chưa đầy đủ.");
             }
             return (results.SelectMany(r => r.Invoices).Concat(related.Invoices.Select(x => x.Invoice)).ToList(),
                 results.SelectMany(r => r.Warnings).Concat(related.Warnings).ToList());
@@ -234,7 +252,7 @@ namespace FdiEInvoice.Core.Services
                         $"&shdon={invoice.Shdon}&khmshdon={invoice.Khmshdon}";
                     try
                     {
-                        using var response = await _http.GetAsync($"{GdtBaseUrl}/{mode}/invoices/relative?{qs}");
+                        using var response = await GetWithRateLimitAsync($"{GdtBaseUrl}/{mode}/invoices/relative?{qs}");
                         if (!response.IsSuccessStatusCode)
                         {
                             warnings.Add($"Không tra cứu được hóa đơn liên quan {invoice.Khhdon}/{invoice.Shdon}: HTTP {(int)response.StatusCode}.");
@@ -436,7 +454,7 @@ namespace FdiEInvoice.Core.Services
             {
                 try
                 {
-                    return (await _http.GetAsync(url), "");
+                    return (await GetWithRateLimitAsync(url), "");
                 }
                 catch (TaskCanceledException) when (attempt < maxAttempts)
                 {
@@ -456,6 +474,34 @@ namespace FdiEInvoice.Core.Services
                 }
             }
             return (null, "Không nhận được phản hồi từ Cổng TCT.");
+        }
+
+        private async Task<HttpResponseMessage> GetWithRateLimitAsync(string url)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                long waitTicks = Interlocked.Read(ref _retryAfterUtcTicks) - DateTime.UtcNow.Ticks;
+                if (waitTicks > 0) await Task.Delay(TimeSpan.FromTicks(waitTicks));
+
+                var response = await _http.GetAsync(url);
+                if (response.StatusCode != HttpStatusCode.TooManyRequests || attempt >= 4)
+                    return response;
+
+                var retryAfter = response.Headers.RetryAfter;
+                var delay = retryAfter?.Delta ??
+                    (retryAfter?.Date - DateTimeOffset.UtcNow) ??
+                    TimeSpan.FromSeconds(Math.Min(30, 2 << attempt));
+                if (delay < TimeSpan.FromSeconds(1)) delay = TimeSpan.FromSeconds(1);
+                if (delay > TimeSpan.FromSeconds(60)) delay = TimeSpan.FromSeconds(60);
+                long until = DateTime.UtcNow.Add(delay).Ticks;
+                long current;
+                do
+                {
+                    current = Interlocked.Read(ref _retryAfterUtcTicks);
+                    if (current >= until) break;
+                } while (Interlocked.CompareExchange(ref _retryAfterUtcTicks, until, current) != current);
+                response.Dispose();
+            }
         }
 
         public static FdiInvoiceEntity? MapRow(JsonElement row, string companyTaxCode, string localType)
@@ -533,21 +579,25 @@ namespace FdiEInvoice.Core.Services
             };
         }
 
-        private async Task TryFetchLineDetailsAsync(string detailEp, FdiInvoiceEntity inv)
+        private async Task<bool> TryFetchLineDetailsAsync(string detailEp, FdiInvoiceEntity inv)
         {
             try
             {
                 string sellerMst = inv.Nbmst ?? inv.CompanyTaxCode;
                 string qs = $"nbmst={Uri.EscapeDataString(sellerMst)}&khhdon={Uri.EscapeDataString(inv.Khhdon)}&shdon={inv.Shdon}&khmshdon={inv.Khmshdon}";
-                var res = await _http.GetAsync($"{GdtBaseUrl}/{detailEp}?{qs}");
+                var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{detailEp}?{qs}");
                 if (!res.IsSuccessStatusCode && detailEp.StartsWith("sco-query"))
-                    res = await _http.GetAsync($"{GdtBaseUrl}/query/invoices/detail?{qs}");
-                if (!res.IsSuccessStatusCode) return;
+                {
+                    res.Dispose();
+                    res = await GetWithRateLimitAsync($"{GdtBaseUrl}/query/invoices/detail?{qs}");
+                }
+                using var response = res;
+                if (!res.IsSuccessStatusCode) return false;
 
                 string body = await res.Content.ReadAsStringAsync();
                 using var doc = JsonDocument.Parse(body);
                 if (!doc.RootElement.TryGetProperty("hdhhdvu", out var lines) || lines.ValueKind != JsonValueKind.Array)
-                    return;
+                    return false;
 
                 int idx = 1;
                 foreach (var l in lines.EnumerateArray())
@@ -581,8 +631,9 @@ namespace FdiEInvoice.Core.Services
                     });
                     idx++;
                 }
+                return true;
             }
-            catch { }
+            catch { return false; }
         }
 
         public async Task<bool> DownloadOriginalXmlAsync(string token, FdiInvoiceDto invoice, string storageDir)
@@ -614,9 +665,13 @@ namespace FdiEInvoice.Core.Services
             {
                 string sellerMst = inv.Nbmst ?? inv.CompanyTaxCode;
                 string qs = $"nbmst={Uri.EscapeDataString(sellerMst)}&khhdon={Uri.EscapeDataString(inv.Khhdon)}&shdon={inv.Shdon}&khmshdon={inv.Khmshdon}";
-                var res = await _http.GetAsync($"{GdtBaseUrl}/{xmlEp}?{qs}");
+                var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{xmlEp}?{qs}");
                 if (!res.IsSuccessStatusCode && xmlEp.StartsWith("sco-query"))
-                    res = await _http.GetAsync($"{GdtBaseUrl}/query/invoices/export-xml?{qs}");
+                {
+                    res.Dispose();
+                    res = await GetWithRateLimitAsync($"{GdtBaseUrl}/query/invoices/export-xml?{qs}");
+                }
+                using var response = res;
                 if (!res.IsSuccessStatusCode) return false;
 
                 byte[] zipBytes = await res.Content.ReadAsByteArrayAsync();
