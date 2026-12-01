@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using FdiEInvoice.Core.Services;
 
 namespace FdiEInvoice.Wpf.Dialogs;
@@ -17,6 +18,7 @@ public partial class CaptchaDatasetWindow : Window
     private readonly GdtPortalClient _gdt;
     private byte[]? _currentImage;
     private CancellationTokenSource? _autoCancellation;
+    private int _captchaVersion;
     private int _savedCount;
     private bool _busy;
     private bool _closed;
@@ -33,7 +35,10 @@ public partial class CaptchaDatasetWindow : Window
         TxtFolder.Text = CaptchaRecognitionService.DatasetDirectory;
         UpdateProgress();
 
-        Loaded += async (_, _) => await LoadCaptchaAsync();
+        Loaded += async (_, _) =>
+        {
+            if (await LoadCaptchaAsync()) TxtLabel.Focus();
+        };
         Closed += (_, _) =>
         {
             _closed = true;
@@ -49,6 +54,7 @@ public partial class CaptchaDatasetWindow : Window
 
     private async Task<bool> LoadCaptchaAsync()
     {
+        int version = ++_captchaVersion;
         _currentImage = null;
         CaptchaCanvas.Children.Clear();
         TxtLabel.Clear();
@@ -57,7 +63,7 @@ public partial class CaptchaDatasetWindow : Window
         try
         {
             var (ok, _, svg, message) = await _gdt.GetCaptchaAsync();
-            if (_closed) return false;
+            if (_closed || version != _captchaVersion) return false;
             if (!ok)
             {
                 TxtStatus.Text = "Không lấy được captcha: "
@@ -74,7 +80,7 @@ public partial class CaptchaDatasetWindow : Window
                 {
                     TxtStatus.Text = "Đang nhận diện mã trên ảnh...";
                     string prediction = await CaptchaRecognitionService.PredictAsync(_currentImage);
-                    if (!_closed)
+                    if (!_closed && version == _captchaVersion)
                     {
                         if (string.IsNullOrWhiteSpace(TxtLabel.Text)) TxtLabel.Text = prediction;
                         TxtStatus.Text = TxtLabel.Text.Length > 0
@@ -84,7 +90,7 @@ public partial class CaptchaDatasetWindow : Window
                 }
                 catch (Exception ex)
                 {
-                    if (!_closed)
+                    if (!_closed && version == _captchaVersion)
                         TxtStatus.Text = "Không chạy được model: " + ex.Message;
                 }
             }
@@ -92,11 +98,11 @@ public partial class CaptchaDatasetWindow : Window
             {
                 TxtStatus.Text = "Chưa có model đạt độ chính xác 80%; nhập mã đúng hoặc lưu ảnh chưa gán nhãn.";
             }
-            return true;
+            return !_closed && version == _captchaVersion;
         }
         catch (Exception ex)
         {
-            if (!_closed)
+            if (!_closed && version == _captchaVersion)
                 TxtStatus.Text = "Lỗi lấy captcha: " + ex.Message;
             return false;
         }
@@ -136,7 +142,16 @@ public partial class CaptchaDatasetWindow : Window
         BtnStop.IsEnabled = busy && _autoCancellation != null;
     }
 
-    private async void BtnNext_Click(object sender, RoutedEventArgs e)
+    private async void BtnNext_Click(object sender, RoutedEventArgs e) => await SaveNextAsync();
+
+    private async void TxtLabel_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Return)) return;
+        e.Handled = true;
+        await SaveNextAsync();
+    }
+
+    private async Task SaveNextAsync()
     {
         if (_busy) return;
         if (_savedCount >= TargetCount)
@@ -150,7 +165,9 @@ public partial class CaptchaDatasetWindow : Window
         {
             if (!SaveCurrentImage()) return;
             if (_savedCount < TargetCount)
-                await LoadCaptchaAsync();
+            {
+                if (await LoadCaptchaAsync()) TxtLabel.Focus();
+            }
             else
                 TxtStatus.Text = $"Đã lấy đủ {TargetCount} ảnh. Bấm 'Mở thư mục ảnh' để kiểm tra.";
         }
@@ -217,7 +234,7 @@ public partial class CaptchaDatasetWindow : Window
     {
         if (_busy) return;
         SetBusy(true);
-        try { await LoadCaptchaAsync(); }
+        try { if (await LoadCaptchaAsync()) TxtLabel.Focus(); }
         finally { if (!_closed) SetBusy(false); }
     }
 
