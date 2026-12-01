@@ -43,10 +43,21 @@ def pretrained_ocr(path: Path, engine=None) -> str:
         from rapidocr import RapidOCR
 
         engine = RapidOCR(params={"Global.log_level": "error"})
-    result = engine(str(path), use_det=False, use_cls=False)
-    text = re.sub(r"\s+", "", (result.txts or ("",))[0]).upper()
-    confidence = float((result.scores or (0,))[0])
-    return text if re.fullmatch(r"[A-Z0-9]{6}", text) and confidence >= MIN_BOOTSTRAP_CONFIDENCE else ""
+
+    def accepted_text(result) -> str:
+        text = re.sub(r"\s+", "", (result.txts or ("",))[0]).upper()
+        confidence = float((result.scores or (0,))[0])
+        return text if re.fullmatch(r"[A-Z0-9]{6}", text) and confidence >= MIN_BOOTSTRAP_CONFIDENCE else ""
+
+    answer = accepted_text(engine(str(path), use_det=False, use_cls=False))
+    if answer:
+        return answer
+
+    # A second pass can reveal strokes obscured by the thin SVG strike lines.
+    with Image.open(path) as image:
+        binary = image.convert("L").point(lambda value: 255 if value > 220 else 0).convert("RGB")
+        answer = accepted_text(engine(np.asarray(binary), use_det=False, use_cls=False))
+    return answer
 
 
 def custom_model_metadata(model_dir: Path) -> dict | None:
