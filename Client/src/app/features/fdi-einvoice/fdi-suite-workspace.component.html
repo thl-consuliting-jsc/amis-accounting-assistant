@@ -1,0 +1,174 @@
+<section class="suite">
+  <header class="suite-head">
+    <div><small>FDI ACCOUNTING &amp; TAX PRO</small><h3>Nghiệp vụ hóa đơn từ WPF</h3></div>
+    <div class="suite-actions">
+      <label class="upload">Nhập XML / ZIP<input type="file" accept=".xml,.zip" multiple hidden (change)="importFiles($event)"></label>
+      <button type="button" (click)="openSync()" [disabled]="busy()">Đồng bộ GDT</button>
+    </div>
+  </header>
+  <div class="filter-grid company-panel">
+    <label>Công ty FDI
+      <select [ngModel]="currentTaxCode()" (ngModelChange)="selectCompany($event)">
+        <option value="">Chọn công ty</option>
+        @for (company of companies(); track company.taxCode) {
+          <option [value]="company.taxCode">{{company.taxCode}} - {{company.companyName}}</option>
+        }
+      </select>
+    </label>
+    <label>MST công ty mới<input [(ngModel)]="newTaxCode" placeholder="10 hoặc 13 số"></label>
+    <label>Tên công ty mới<input [(ngModel)]="newCompanyName" placeholder="Tên công ty"></label>
+    <button type="button" (click)="registerCompany()" [disabled]="busy()">Lưu công ty FDI</button>
+  </div>
+  @if (message()) {
+    <p class="notice" [class.error]="error()">{{message()}}</p>
+  }
+  @if (syncJob(); as job) {
+    <p class="notice">Đồng bộ GDT: {{job.status}} · {{job.fetched}} hóa đơn · {{job.inserted}} mới · {{job.updated}} cập nhật</p>
+  }
+  <nav class="suite-tabs" aria-label="Nghiệp vụ FDI">
+    <button type="button" [class.active]="section() === 'INVOICES'" (click)="show('INVOICES')">Hóa đơn</button>
+    <button type="button" [class.active]="section() === 'SUPPLIERS'" (click)="show('SUPPLIERS')">Nhà cung cấp</button>
+    <button type="button" [class.active]="section() === 'HISTORY'" (click)="show('HISTORY')">Lịch sử đồng bộ</button>
+    <button type="button" [class.active]="section() === 'EXPORT'" (click)="show('EXPORT')">Xuất bộ hồ sơ</button>
+    <button type="button" [class.active]="section() === 'PARITY'" (click)="show('PARITY')">Đối chiếu FDI</button>
+  </nav>
+
+  @if (section() === 'INVOICES') {
+    <div class="filter-grid">
+      <label>Loại<select [(ngModel)]="filter.type"><option value="SOLD">Bán ra</option><option value="PURCHASE">Mua vào</option></select></label>
+      <label>Từ ngày<input type="date" [(ngModel)]="filter.from"></label>
+      <label>Đến ngày<input type="date" [(ngModel)]="filter.to"></label>
+      <label>MST đối tác<input [(ngModel)]="filter.partnerTaxCode"></label>
+      <label>CCCD người mua<input [(ngModel)]="filter.buyerCccd"></label>
+      <label>Trạng thái HĐ<select [(ngModel)]="filter.invoiceState"><option value="">Tất cả</option><option value="1">Mới</option><option value="2">Thay thế</option><option value="3">Điều chỉnh</option><option value="4">Bị thay thế</option><option value="5">Bị điều chỉnh</option><option value="6">Đã hủy</option></select></label>
+      <label>Kết quả xử lý<select [(ngModel)]="filter.processingStatus"><option value="">Tất cả</option><option value="5">Đã cấp mã</option><option value="8">Máy tính tiền</option></select></label>
+      <label>Mẫu số<input type="number" [(ngModel)]="filter.templateCode"></label>
+      <label>Ký hiệu<input [(ngModel)]="filter.symbol"></label>
+      <label>Số hóa đơn<input type="number" [(ngModel)]="filter.invoiceNumber"></label>
+      <label class="check"><input type="checkbox" [(ngModel)]="filter.onlyAuthorized"> Hóa đơn ủy nhiệm</label>
+      <button type="button" (click)="search()" [disabled]="loading()">Tra cứu</button>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th>Mẫu</th><th>Ký hiệu</th><th>Số HĐ</th><th>Ngày lập</th><th>MST bán</th><th>Tên bán</th><th>MST mua</th><th>Tên mua</th><th>Chưa thuế</th><th>Thuế</th><th>Tổng tiền</th><th>Trạng thái</th><th>Kê khai</th><th></th></tr></thead>
+        <tbody>
+          @for (invoice of invoices(); track invoice.id) {
+            <tr>
+              <td>{{invoice.khmshdon}}</td><td>{{invoice.khhdon}}</td><td>{{invoice.shdon}}</td>
+              <td>{{invoice.tdlap | date:'dd/MM/yyyy'}}</td>
+              <td>{{invoice.nbmst}}</td><td>{{invoice.nbten}}</td><td>{{invoice.nmmst}}</td><td>{{invoice.nmten}}</td>
+              <td class="num">{{format(invoice.tgtcthue)}}</td><td class="num">{{format(invoice.tgtthue)}}</td>
+              <td class="num">{{format(invoice.tgtttbso)}}</td><td>{{invoice.tthai}} / {{invoice.ttxly}}</td>
+              <td class="flags">
+                <label><input type="checkbox" [checked]="invoice.isNotForDeclaration" (change)="setFlag(invoice, 'isNotForDeclaration', $any($event.target).checked)"> Không kê khai</label>
+                <label><input type="checkbox" [checked]="invoice.isTuChoiKeKhai" (change)="setFlag(invoice, 'isRejectedForDeclaration', $any($event.target).checked)"> Từ chối</label>
+                @if (invoice.invoiceType === 'PURCHASE') {
+                  <label><input type="checkbox" [checked]="invoice.isKhongDuDieuKienKhauTru" (change)="setFlag(invoice, 'isNotDeductible', $any($event.target).checked)"> Không khấu trừ</label>
+                }
+              </td>
+              <td><button type="button" (click)="openInvoice(invoice)">Chi tiết</button></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <footer class="pager">
+      <span>{{filter.offset + (invoices().length ? 1 : 0)}}–{{filter.offset + invoices().length}} / {{total()}} hóa đơn</span>
+      <button type="button" (click)="previousPage()" [disabled]="filter.offset === 0">Trước</button>
+      <button type="button" (click)="nextPage()" [disabled]="filter.offset + filter.limit >= total()">Sau</button>
+    </footer>
+  }
+
+  @if (section() === 'SUPPLIERS') {
+    <div class="suite-actions top-actions">
+      <input placeholder="Tìm MST hoặc tên nhà cung cấp" [(ngModel)]="supplierSearch" (keyup.enter)="load()">
+      <button type="button" (click)="load()">Tìm</button>
+      <button type="button" (click)="extractSuppliers()" [disabled]="busy()">Trích xuất từ hóa đơn</button>
+      <button type="button" (click)="verifySuppliers()" [disabled]="busy()">Kiểm tra MST</button>
+      <button type="button" (click)="exportSuppliers()">Xuất Excel</button>
+    </div>
+    <div class="table-scroll"><table>
+      <thead><tr><th>MST</th><th>MST mới</th><th>Nhà cung cấp</th><th>Địa chỉ</th><th>Trạng thái</th><th>Số HĐ</th><th>Tổng tiền</th><th>Cập nhật</th></tr></thead>
+      <tbody>@for (supplier of suppliers(); track supplier.mst) {
+        <tr><td>{{supplier.mst}}</td><td>{{supplier.newMst}}</td><td>{{supplier.name}}</td><td>{{supplier.address}}</td><td>{{supplier.status}}</td><td>{{supplier.invoiceCount}}</td><td class="num">{{format(supplier.totalAmount)}}</td><td>{{supplier.updatedAt | date:'dd/MM/yyyy HH:mm'}}</td></tr>
+      }</tbody>
+    </table></div>
+  }
+
+  @if (section() === 'HISTORY') {
+    <div class="suite-actions top-actions"><button type="button" (click)="load()">Làm mới</button></div>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Thời gian</th><th>Loại</th><th>Tài liệu</th><th>Từ ngày</th><th>Đến ngày</th><th>Tổng lấy</th><th>Đã lưu</th><th>Trạng thái</th><th>Mô tả</th></tr></thead>
+      <tbody>@for (item of history(); track item.id) {
+        <tr><td>{{item.createdAt | date:'dd/MM/yyyy HH:mm'}}</td><td>{{item.type}}</td><td>{{item.documentTye}}</td><td>{{item.dateFrom | date:'dd/MM/yyyy'}}</td><td>{{item.dateTo | date:'dd/MM/yyyy'}}</td><td>{{item.totalDocument}}</td><td>{{item.syncedDocument}}</td><td>{{item.status}}</td><td>{{item.description}}</td></tr>
+      }</tbody>
+    </table></div>
+  }
+
+  @if (section() === 'EXPORT') {
+    <div class="export-panel">
+      <p>Xuất bộ Excel FDI và các tệp hóa đơn trong kỳ thành ZIP.</p>
+      <div class="filter-grid">
+        <label>Loại hóa đơn<select [(ngModel)]="exportType"><option value="ALL">Mua vào và bán ra</option><option value="SOLD">Bán ra</option><option value="PURCHASE">Mua vào</option></select></label>
+        <label>Từ ngày<input type="date" [(ngModel)]="filter.from"></label>
+        <label>Đến ngày<input type="date" [(ngModel)]="filter.to"></label>
+        <label class="check"><input type="checkbox" [(ngModel)]="includeHtml"> HTML</label>
+        <label class="check"><input type="checkbox" [(ngModel)]="includeXml"> XML gốc</label>
+        <label class="check"><input type="checkbox" [(ngModel)]="includePdf"> PDF và PDF gộp</label>
+      </div>
+      <button type="button" (click)="exportPackage()" [disabled]="busy()">Tạo và tải bộ hồ sơ FDI</button>
+    </div>
+  }
+  @if (section() === 'PARITY') {
+    <div class="export-panel">
+      <p>So từng hóa đơn và dòng hàng với cơ sở dữ liệu FDI tham chiếu đã cấu hình trên Server.</p>
+      <div class="suite-actions top-actions"><button type="button" (click)="compare()" [disabled]="busy()">Chạy đối chiếu</button></div>
+      @if (parity(); as report) {
+        <p>Nguồn: {{report.expectedCount}} · Server: {{report.actualCount}} · Khớp: {{report.matchedInvoices}} · Sai khác: {{report.differences.length}}</p>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Hóa đơn</th><th>Trường</th><th>Nguồn FDI</th><th>Server</th></tr></thead>
+          <tbody>@for (diff of report.differences; track $index) {
+            <tr><td>{{diff.invoiceKey}}</td><td>{{diff.field}}</td><td>{{diff.expectedFdi}}</td><td>{{diff.actualCSharp}}</td></tr>
+          }</tbody>
+        </table></div>
+      }
+    </div>
+  }
+</section>
+
+@if (syncOpen()) {
+  <div class="modal-shade"><section class="modal" role="dialog" aria-modal="true" aria-label="Đồng bộ GDT FDI">
+    <header><h3>Đồng bộ GDT vào kho FDI</h3><button type="button" (click)="syncOpen.set(false)">Đóng</button></header>
+    <div class="filter-grid">
+      <label>Tài khoản GDT<input [(ngModel)]="username"></label>
+      <label>Mật khẩu<input type="password" [(ngModel)]="password"></label>
+      <div class="captcha">@if (captchaUrl()) { <img [src]="captchaUrl()" alt="Mã CAPTCHA"> } <button type="button" (click)="refreshCaptcha()">Đổi mã</button></div>
+      <label>CAPTCHA<input [(ngModel)]="captchaValue"></label>
+      <button type="button" (click)="login()" [disabled]="busy()">Đăng nhập</button>
+      <label>Hoặc nhập token GDT<input type="password" [(ngModel)]="token"></label>
+      <label>Loại<select [(ngModel)]="syncType"><option value="ALL">Tất cả</option><option value="SOLD">Bán ra</option><option value="PURCHASE">Mua vào</option></select></label>
+      <label>Từ ngày<input type="date" [(ngModel)]="filter.from"></label>
+      <label>Đến ngày<input type="date" [(ngModel)]="filter.to"></label>
+      <label class="check"><input type="checkbox" [(ngModel)]="downloadSyncXml"> Tải XML gốc</label>
+    </div>
+    <button type="button" (click)="sync()" [disabled]="busy()">Bắt đầu đồng bộ</button>
+  </section></div>
+}
+
+@if (selected(); as invoice) {
+  <div class="modal-shade"><section class="modal invoice-modal" role="dialog" aria-modal="true" aria-label="Chi tiết hóa đơn">
+    <header><h3>Hóa đơn {{invoice.shdon}} · {{invoice.khhdon}}</h3><button type="button" (click)="closeInvoice()">Đóng</button></header>
+    <div class="suite-actions top-actions">
+      <button type="button" [class.active]="standard()" (click)="standard.set(true); renderPreview()">Mẫu FDI</button>
+      <button type="button" [class.active]="!standard()" (click)="standard.set(false); renderPreview()">Mẫu GDT</button>
+      <button type="button" (click)="downloadPdf()">Tải PDF</button>
+      <button type="button" (click)="downloadXml()">Tải XML</button>
+    </div>
+    <iframe [srcdoc]="previewHtml()" title="Bản xem trước hóa đơn"></iframe>
+    <h4>Dòng hàng hóa</h4>
+    <div class="table-scroll"><table><thead><tr><th>STT</th><th>Mã hàng</th><th>Tên hàng hóa</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th><th>Thuế suất</th><th>Tiền thuế</th></tr></thead>
+      <tbody>@for (line of invoice.lines; track line.id) {
+        <tr><td>{{line.stt}}</td><td>{{line.mhhdvu}}</td><td>{{line.ten}}</td><td>{{line.dvtinh}}</td><td>{{line.sluong}}</td><td class="num">{{format(line.dgia)}}</td><td class="num">{{format(line.thtien)}}</td><td>{{line.ltsuat}}</td><td class="num">{{format(line.tthue)}}</td></tr>
+      }</tbody></table></div>
+  </section></div>
+}

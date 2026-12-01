@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<title>Hóa đơn điện tử {{SERI}} - {{SHDON_PAD}}</title>
+<style>
+  @page { size: A4 portrait; margin: 8mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body {
+    font-family: 'Times New Roman', Georgia, serif;
+    background: #f1f5f9;
+    margin: 0;
+    padding: 12px;
+    color: #111;
+    font-size: 13.5px;
+    line-height: 1.45;
+  }
+  .invoice-container {
+    max-width: 820px;
+    margin: 0 auto;
+    background: #ffffff;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+    padding: 6px;
+    border: 1px solid #cbd5e1;
+  }
+  /* Outer decorative border (Hoa văn viền xanh ngọc FDI) */
+  .border-outer {
+    border: 3px double #007a87;
+    padding: 3px;
+    position: relative;
+    background: #fff;
+  }
+  .border-inner {
+    border: 1.5px solid #007a87;
+    padding: 18px 22px 24px 22px;
+    position: relative;
+    overflow: hidden;
+    background: #fff;
+    min-height: 1040px;
+  }
+  /* Góc hoa văn */
+  .corner-ornament {
+    position: absolute;
+    width: 28px;
+    height: 28px;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .corner-tl { top: 4px; left: 4px; border-top: 3px solid #007a87; border-left: 3px solid #007a87; }
+  .corner-tr { top: 4px; right: 4px; border-top: 3px solid #007a87; border-right: 3px solid #007a87; }
+  .corner-bl { bottom: 4px; left: 4px; border-bottom: 3px solid #007a87; border-left: 3px solid #007a87; }
+  .corner-br { bottom: 4px; right: 4px; border-bottom: 3px solid #007a87; border-right: 3px solid #007a87; }
+
+  /* Trống đồng Đông Sơn mờ chìm chính giữa */
+  .watermark-trongdong {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 520px;
+    height: 520px;
+    margin-left: -260px;
+    margin-top: -260px;
+    opacity: 0.085;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .content-layer {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Thông tin bên bán */
+  .seller-box {
+    margin-bottom: 12px;
+    line-height: 1.55;
+  }
+  .seller-name {
+    font-size: 16px;
+    font-weight: bold;
+    color: #0b1727;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    margin-bottom: 3px;
+  }
+  .seller-info-row {
+    font-size: 13.5px;
+  }
+  .lbl {
+    font-weight: normal;
+  }
+  .lbl-en {
+    font-style: italic;
+    color: #4b5563;
+  }
+
+  /* Khối tiêu đề chính & Meta */
+  .header-grid {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-top: 6px;
+    margin-bottom: 14px;
+    border-top: 1px solid #e2e8f0;
+    padding-top: 10px;
+  }
+  .title-center {
+    flex: 1;
+    text-align: center;
+    padding: 0 10px;
+  }
+  .title-center h1 {
+    margin: 0;
+    font-size: 19px;
+    font-weight: bold;
+    color: #0f172a;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+  .title-center .sub-title {
+    font-size: 13.5px;
+    font-weight: normal;
+    color: #334155;
+    margin-top: 1px;
+  }
+  .title-center .date-line {
+    font-size: 13.5px;
+    margin-top: 3px;
+  }
+  .title-center .mccqt-line {
+    font-size: 13.5px;
+    margin-top: 3px;
+    font-weight: 500;
+  }
+
+  .meta-right {
+    min-width: 175px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+  .meta-right .serial-no {
+    text-align: left;
+    width: 100%;
+    margin-bottom: 6px;
+  }
+  .meta-right .qr-wrap {
+    width: 78px;
+    height: 78px;
+    background: #fff;
+    padding: 2px;
+  }
+
+  /* Khối thông tin bên mua */
+  .buyer-box {
+    border-top: 1px solid #007a87;
+    padding-top: 8px;
+    margin-bottom: 12px;
+    line-height: 1.6;
+  }
+  .replace-note {
+    margin-top: 4px;
+    font-style: italic;
+    color: #1e293b;
+  }
+
+  /* Bảng danh sách hàng hóa */
+  .table-items {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 6px;
+    font-size: 13px;
+  }
+  .table-items th {
+    border: 1px solid #007a87;
+    background: #ffffff;
+    color: #0b1727;
+    padding: 6px 4px;
+    text-align: center;
+    font-weight: bold;
+    line-height: 1.35;
+  }
+  .table-items th .th-en {
+    font-weight: normal;
+    font-style: italic;
+    font-size: 12px;
+    color: #475569;
+    display: block;
+  }
+  .table-items td {
+    border: 1px solid #007a87;
+    padding: 5px 6px;
+    vertical-align: middle;
+    line-height: 1.4;
+  }
+  .tx-center { text-align: center; }
+  .tx-right { text-align: right; white-space: nowrap; }
+  .tx-left { text-align: left; }
+
+  /* Bảng tổng kết tiền */
+  .summary-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  .summary-table td {
+    border: 1px solid #007a87;
+    padding: 5px 8px;
+  }
+  .words-row {
+    border: 1px solid #007a87;
+    padding: 6px 8px;
+    font-size: 13.5px;
+    background: #fff;
+  }
+  .words-val {
+    font-style: italic;
+    font-weight: bold;
+    color: #0b1727;
+  }
+
+  /* Chữ ký 2 bên */
+  .sign-section {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 18px;
+    padding: 0 10px;
+  }
+  .sign-col {
+    width: 48%;
+    text-align: center;
+  }
+  .sign-title {
+    font-weight: bold;
+    font-size: 13.5px;
+    color: #0f172a;
+  }
+  .sign-subtitle {
+    font-style: italic;
+    font-size: 12px;
+    color: #64748b;
+    margin-top: 1px;
+  }
+
+  /* Khung dấu ký điện tử hợp lệ (Signature Valid badge) */
+  .signature-badge {
+    margin-top: 14px;
+    display: inline-block;
+    border: 1.5px solid #16a34a;
+    border-radius: 6px;
+    background: #f0fdf4;
+    padding: 8px 12px;
+    text-align: left;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    max-width: 320px;
+  }
+  .badge-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: bold;
+    color: #15803d;
+    font-size: 13px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid #bbf7d0;
+    padding-bottom: 3px;
+  }
+  .badge-header svg {
+    width: 18px;
+    height: 18px;
+    fill: #16a34a;
+  }
+  .badge-body {
+    font-size: 12px;
+    color: #166534;
+    line-height: 1.45;
+  }
+</style>
+</head>
+<body>
+
+<div class="invoice-container">
+  <div class="border-outer">
+    <div class="border-inner">
+      <!-- 4 góc hoa văn -->
+      <div class="corner-ornament corner-tl"></div>
+      <div class="corner-ornament corner-tr"></div>
+      <div class="corner-ornament corner-bl"></div>
+      <div class="corner-ornament corner-br"></div>
+
+      <!-- Trống đồng chìm -->
+      <svg class="watermark-trongdong" viewBox="0 0 400 400">
+        <circle cx="200" cy="200" r="190" fill="none" stroke="#007a87" stroke-width="2.5"/>
+        <circle cx="200" cy="200" r="176" fill="none" stroke="#007a87" stroke-width="1.2"/>
+        <circle cx="200" cy="200" r="150" fill="none" stroke="#007a87" stroke-width="2"/>
+        <circle cx="200" cy="200" r="120" fill="none" stroke="#007a87" stroke-width="1.5"/>
+        <circle cx="200" cy="200" r="85" fill="none" stroke="#007a87" stroke-width="2"/>
+        <circle cx="200" cy="200" r="45" fill="none" stroke="#007a87" stroke-width="1.5"/>
+        <!-- Ngôi sao trung tâm 14 cánh -->
+        <polygon points="200,165 208,192 235,192 213,208 221,235 200,218 179,235 187,208 165,192 192,192" fill="#007a87"/>
+        <!-- Tia mặt trời -->
+        <g stroke="#007a87" stroke-width="2">
+          <line x1="200" y1="160" x2="200" y2="125"/>
+          <line x1="200" y1="240" x2="200" y2="275"/>
+          <line x1="160" y1="200" x2="125" y2="200"/>
+          <line x1="240" y1="200" x2="275" y2="200"/>
+          <line x1="172" y1="172" x2="147" y2="147"/>
+          <line x1="228" y1="228" x2="253" y2="253"/>
+          <line x1="172" y1="228" x2="147" y2="253"/>
+          <line x1="228" y1="172" x2="253" y2="147"/>
+        </g>
+      </svg>
+
+      <div class="content-layer">
+        <!-- Thông tin người bán -->
+        <div class="seller-box">
+          <div class="seller-name">{{NBTEN}}</div>
+          <div class="seller-info-row"><span class="lbl">Mã số thuế</span> <span class="lbl-en">(Tax code)</span>: <strong>{{NBMST}}</strong></div>
+          <div class="seller-info-row"><span class="lbl">Địa chỉ</span> <span class="lbl-en">(Address)</span>: {{NBDCHI}}</div>
+          <div class="seller-info-row"><span class="lbl">Điện thoại</span> <span class="lbl-en">(Tel)</span>: {{NBSDTHOAI}}</div>
+          <div class="seller-info-row"><span class="lbl">Số tài khoản</span> <span class="lbl-en">(Bank account)</span>: {{NBSTKHOAN}}</div>
+        </div>
+
+        <!-- Khối tiêu đề hóa đơn & Số hóa đơn, QR -->
+        <div class="header-grid">
+          <div class="title-center">
+            <h1>{{TITLE}}</h1>
+            <div class="sub-title">({{TITLE_EN}})</div>
+            <div class="date-line">Ngày <span class="lbl-en">(Date)</span> {{DAY}} tháng <span class="lbl-en">(month)</span> {{MONTH}} năm <span class="lbl-en">(year)</span> {{YEAR}}</div>
+            {{MCCQT_BLOCK}}
+          </div>
+          <div class="meta-right">
+            <div class="serial-no">
+              <div><span class="lbl">Ký hiệu</span> <span class="lbl-en">(Serial)</span>: <strong>{{SERI}}</strong></div>
+              <div><span class="lbl">Số</span> <span class="lbl-en">(No.)</span>: <strong style="color:#b91c1c; font-size:15px;">{{SHDON_PAD}}</strong></div>
+            </div>
+            <div class="qr-wrap">
+              {{QR_SVG}}
+            </div>
+          </div>
+        </div>
+
+        <!-- Thông tin người mua -->
+        <div class="buyer-box">
+          <div><span class="lbl">Họ tên người mua hàng</span> <span class="lbl-en">(Buyer)</span>: {{NMTNMUA}}</div>
+          <div><span class="lbl">Tên đơn vị</span> <span class="lbl-en">(Company's name)</span>: <strong>{{NMTEN}}</strong></div>
+          <div><span class="lbl">Mã số thuế</span> <span class="lbl-en">(Tax code)</span>: <strong>{{NMMST}}</strong></div>
+          <div><span class="lbl">Địa chỉ</span> <span class="lbl-en">(Address)</span>: {{NMDCHI}}</div>
+          <div style="display:flex; justify-content:space-between; flex-wrap:wrap;">
+            <div><span class="lbl">Hình thức thanh toán</span> <span class="lbl-en">(Payment method)</span>: {{THTTOAN}}</div>
+            <div><span class="lbl">Đồng tiền thanh toán</span> <span class="lbl-en">(Payment Currency)</span>: {{DVTTE}}</div>
+          </div>
+          <div><span class="lbl">Số tài khoản</span> <span class="lbl-en">(Bank account)</span>: {{NMSTKHOAN}}</div>
+          {{REPLACE_NOTE}}
+        </div>
+
+        <!-- Bảng danh sách hàng hóa 6 cột chuẩn -->
+        <table class="table-items">
+          <thead>
+            <tr>
+              <th style="width: 45px;">STT<span class="th-en">(No)</span></th>
+              <th>Tên hàng hóa, dịch vụ<span class="th-en">(Name of goods and services)</span></th>
+              <th style="width: 75px;">Đơn vị tính<span class="th-en">(Unit)</span></th>
+              <th style="width: 75px;">Số lượng<span class="th-en">(Quantity)</span></th>
+              <th style="width: 105px;">Đơn giá<span class="th-en">(Unit price)</span></th>
+              <th style="width: 120px;">Thành tiền<span class="th-en">(Amount)</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {{ITEMS_ROWS}}
+          </tbody>
+        </table>
+
+        <!-- Bảng tổng tiền -->
+        <table class="summary-table" style="margin-top: -1px;">
+          <tr>
+            <td colspan="5" style="border-right: none;">Cộng tiền hàng <span class="lbl-en">(Total amount excl. VAT)</span>:</td>
+            <td class="tx-right" style="width: 120px; font-weight: bold; border-left: none;">{{TGTCTHUE}}</td>
+          </tr>
+          <tr>
+            <td colspan="3" style="border-right: none;">Thuế suất GTGT <span class="lbl-en">(VAT rate)</span>: <strong>{{TSUAT_SUMMARY}}</strong></td>
+            <td colspan="2" style="border-left: none; border-right: none; text-align: right;">Tiền thuế GTGT <span class="lbl-en">(VAT amount)</span>:</td>
+            <td class="tx-right" style="width: 120px; font-weight: bold; border-left: none;">{{TGTTHUE}}</td>
+          </tr>
+          <tr>
+            <td colspan="5" style="border-right: none; font-weight: bold;">Tổng tiền thanh toán <span class="lbl-en">(Total amount)</span>:</td>
+            <td class="tx-right" style="width: 120px; font-weight: bold; color: #b91c1c; font-size: 14.5px; border-left: none;">{{TGTTTBSO}}</td>
+          </tr>
+        </table>
+
+        <!-- Tiền viết bằng chữ -->
+        <div class="words-row" style="margin-top: -1px;">
+          <span class="lbl">Số tiền viết bằng chữ</span> <span class="lbl-en">(Total amount in words)</span>:
+          <span class="words-val">{{TGTTTBCHU}}</span>
+        </div>
+
+        <!-- Chữ ký 2 bên -->
+        <div class="sign-section">
+          <div class="sign-col">
+            <div class="sign-title">Người mua hàng <span class="lbl-en">(Buyer)</span></div>
+            <div class="sign-subtitle">(Chữ ký số (nếu có))</div>
+            <div class="sign-subtitle">(Signature, full name)</div>
+          </div>
+
+          <div class="sign-col">
+            <div class="sign-title">Người bán hàng <span class="lbl-en">(Seller)</span></div>
+            <div class="sign-subtitle">(Chữ ký điện tử, chữ ký số)</div>
+            <div class="sign-subtitle">(Signature, full name)</div>
+
+            <!-- Khung chữ ký số xanh lá Signature Valid -->
+            <div class="signature-badge">
+              <div class="badge-header">
+                <svg viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
+                <span>Signature Valid</span>
+              </div>
+              <div class="badge-body">
+                <div><strong>Ký bởi:</strong> {{SIGN_BY}}</div>
+                <div><strong>Ngày ký:</strong> {{SIGN_DATE}}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

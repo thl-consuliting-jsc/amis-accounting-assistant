@@ -15,6 +15,7 @@ using AmisAssistant.Server.Services.Invoicing;
 using AmisAssistant.Server.Services.MasterData;
 using AmisAssistant.Server.Services.SystemDomain;
 using AmisAssistant.Server.Services.Taxation;
+using AmisAssistant.Server.Modules.FdiEInvoice;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,6 +35,7 @@ builder.WebHost.UseUrls(urls);
 // Add services to the container.
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();
+builder.Services.AddFdiEInvoiceModule(builder.Configuration);
 builder.Services.AddScoped<FdiInvoiceDocumentService>();
 
 // Register OOP Repositories

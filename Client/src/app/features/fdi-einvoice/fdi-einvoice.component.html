@@ -1,4 +1,10 @@
 <section class="fdi-page">
+  <div class="toolbar" style="justify-content:flex-end; margin:12px 0">
+    <button type="button" class="button outline" (click)="suiteOpen.set(!suiteOpen())">
+      {{suiteOpen() ? 'Trở về hóa đơn hiện tại' : 'Mở nghiệp vụ FDI từ WPF'}}
+    </button>
+  </div>
+  @if (!suiteOpen()) {
   <!-- Hero & Command Navigation -->
   <div class="hero">
     <div class="hero-copy">
@@ -40,9 +46,10 @@
       <div><small>TỔNG THANH TOÁN ĐANG XEM</small><strong>{{number(total())}} <em>VND</em></strong></div>
     </div>
   </div>
+  }
 
   <!-- SECTION 1: HÓA ĐƠN ĐIỆN TỬ -->
-  @if (workspaceSection() === 'EINVOICE') {
+  @if (!suiteOpen() && workspaceSection() === 'EINVOICE') {
     <div class="workspace">
       <div class="workspace-top">
         <div>
@@ -150,7 +157,7 @@
   }
 
   <!-- SECTION 2: LỊCH ĐỒNG BỘ HÓA ĐƠN -->
-  @if (workspaceSection() === 'SYNC_SCHEDULE') {
+  @if (!suiteOpen() && workspaceSection() === 'SYNC_SCHEDULE') {
     <div class="workspace">
       <div class="workspace-top">
         <div>
@@ -198,7 +205,7 @@
   }
 
   <!-- SECTION 3: TỜ KHAI & GIẤY NỘP TIỀN -->
-  @if (workspaceSection() === 'DECLARATIONS') {
+  @if (!suiteOpen() && workspaceSection() === 'DECLARATIONS') {
     <div class="workspace">
       <div class="workspace-top">
         <div>
@@ -255,6 +262,10 @@
         </div>
       </div>
     </div>
+  }
+  @if (suiteOpen()) {
+    <app-fdi-suite-workspace [taxCode]="accounting.selectedCompany()?.taxCode || ''"
+      [companyName]="accounting.selectedCompany()?.companyName || ''" />
   }
 </section>
 @if (syncOpen()) { <app-gdt-sync-modal [taxCode]="accounting.selectedCompany()?.taxCode || ''" [initialFrom]="fromDate" [initialTo]="toDate" (closed)="syncOpen.set(false)" (synced)="sync($event)" /> }

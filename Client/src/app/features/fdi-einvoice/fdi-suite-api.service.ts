@@ -1,0 +1,215 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { apiBaseUrl } from '../../core/api-base-url';
+
+export interface FdiSuiteInvoice {
+  id: string;
+  invoiceType: 'SOLD' | 'PURCHASE';
+  khmshdon: number;
+  khhdon: string;
+  shdon: number;
+  tdlap?: string;
+  nbmst?: string;
+  nbten?: string;
+  nmmst?: string;
+  nmten?: string;
+  nmcmnd?: string;
+  tthai: number;
+  ttxly: number;
+  tgtcthue?: number;
+  tgtthue?: number;
+  tgtttbso?: number;
+  isTuChoiKeKhai: boolean;
+  isKhongDuDieuKienKhauTru: boolean;
+  isNotForDeclaration: boolean;
+  lines: FdiSuiteLine[];
+}
+
+export interface FdiSuiteLine {
+  id: string;
+  stt?: number;
+  mhhdvu?: string;
+  ten?: string;
+  dvtinh?: string;
+  sluong?: number;
+  dgia?: number;
+  thtien?: number;
+  ltsuat?: string;
+  tthue?: number;
+}
+
+export interface FdiSuiteSupplier {
+  mst: string;
+  newMst?: string;
+  name?: string;
+  address?: string;
+  status?: string;
+  invoiceCount: number;
+  totalAmount: number;
+  updatedAt?: string;
+}
+
+export interface FdiSuiteCompany {
+  taxCode: string;
+  companyName: string;
+  gdtUsername?: string;
+}
+
+export interface FdiSuiteHistory {
+  id: string;
+  createdAt?: string;
+  type: string;
+  documentTye: string;
+  dateFrom: string;
+  dateTo: string;
+  totalDocument: number;
+  syncedDocument: number;
+  status: string;
+  description: string;
+}
+
+export interface FdiParityReport {
+  expectedCount: number;
+  actualCount: number;
+  matchedInvoices: number;
+  isFullParity: boolean;
+  differences: Array<{ invoiceKey: string; field: string; expectedFdi: string; actualCSharp: string }>;
+}
+
+export interface FdiSuiteSyncJob {
+  id: string;
+  companyTaxCode: string;
+  status: 'PENDING' | 'RUNNING' | 'PARTIAL' | 'COMPLETED' | 'FAILED';
+  createdAt: string;
+  fetched: number;
+  inserted: number;
+  updated: number;
+  warnings?: string[];
+  error?: string;
+}
+
+export interface FdiSuiteFilter {
+  type: 'SOLD' | 'PURCHASE';
+  from: string;
+  to: string;
+  partnerTaxCode: string;
+  buyerCccd: string;
+  invoiceState: string;
+  processingStatus: string;
+  templateCode: string;
+  symbol: string;
+  invoiceNumber: string;
+  onlyAuthorized: boolean;
+  limit: number;
+  offset: number;
+}
+
+@Injectable({ providedIn: 'root' })
+export class FdiSuiteApiService {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${apiBaseUrl()}/fdi-einvoice`;
+  private company(taxCode: string) { return `${this.base}/companies/${encodeURIComponent(taxCode)}`; }
+
+  companies() { return this.http.get<FdiSuiteCompany[]>(`${this.base}/companies`); }
+  saveCompany(taxCode: string, companyName: string) {
+    return this.http.post(this.company(taxCode), { companyName });
+  }
+  captcha() {
+    return this.http.get<{ success: boolean; key: string; svg: string; message: string }>(
+      `${this.base}/gdt/captcha`);
+  }
+  login(username: string, password: string, captchaKey: string, captchaValue: string) {
+    return this.http.post<{ success: boolean; token: string; message: string }>(
+      `${this.base}/gdt/login`, { username, password, captchaKey, captchaValue });
+  }
+
+  invoices(taxCode: string, filter: FdiSuiteFilter) {
+    let params = new HttpParams().set('type', filter.type).set('from', filter.from)
+      .set('to', filter.to).set('limit', filter.limit).set('offset', filter.offset);
+    for (const key of ['partnerTaxCode', 'buyerCccd', 'invoiceState', 'processingStatus',
+      'templateCode', 'symbol', 'invoiceNumber'] as const) {
+      if (filter[key]) params = params.set(key, filter[key]);
+    }
+    if (filter.onlyAuthorized) params = params.set('onlyAuthorized', true);
+    return this.http.get<{ items: FdiSuiteInvoice[]; total: number }>(
+      `${this.company(taxCode)}/invoices`, { params });
+  }
+
+  detail(taxCode: string, id: string) {
+    return this.http.get<FdiSuiteInvoice>(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}`);
+  }
+  flags(taxCode: string, id: string, payload: Record<string, boolean>) {
+    return this.http.put(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}/flags`, payload);
+  }
+  html(taxCode: string, id: string, standard: boolean) {
+    return this.http.get(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}/html`,
+      { params: { standard }, responseType: 'text' });
+  }
+  pdf(taxCode: string, id: string, standard: boolean) {
+    return this.http.get(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}/pdf`,
+      { params: { standard }, responseType: 'blob' });
+  }
+  xml(taxCode: string, id: string) {
+    return this.http.get(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}/xml`,
+      { responseType: 'blob' });
+  }
+  import(taxCode: string, files: File[]) {
+    const form = new FormData();
+    files.forEach(file => form.append('files', file, file.name));
+    return this.http.post<{ inserted: number; updated: number; parsed: number }>(
+      `${this.company(taxCode)}/import`, form);
+  }
+  sync(taxCode: string, request: {
+    token: string; type: string; from: string; to: string; includeLines: boolean; downloadXml: boolean
+  }) {
+    return this.http.post<{ fetched: number; inserted: number; updated: number; warnings: string[] }>(
+      `${this.company(taxCode)}/gdt/sync`, request);
+  }
+  startSyncJob(taxCode: string, request: {
+    token: string; type: string; from: string; to: string; includeLines: boolean; downloadXml: boolean
+  }) {
+    return this.http.post<FdiSuiteSyncJob>(`${this.company(taxCode)}/gdt/jobs`, request);
+  }
+  latestSyncJob(taxCode: string) {
+    return this.http.get<FdiSuiteSyncJob>(`${this.company(taxCode)}/gdt/jobs/latest`);
+  }
+  syncJob(taxCode: string, id: string) {
+    return this.http.get<FdiSuiteSyncJob>(`${this.company(taxCode)}/gdt/jobs/${id}`);
+  }
+  suppliers(taxCode: string, search: string) {
+    return this.http.get<FdiSuiteSupplier[]>(`${this.company(taxCode)}/suppliers`,
+      { params: search ? { search } : {} });
+  }
+  extractSuppliers(taxCode: string) {
+    return this.http.post<{ count: number }>(`${this.company(taxCode)}/suppliers/extract`, {});
+  }
+  verifySuppliers(taxCode: string) {
+    return this.http.post<{ checkedCount: number; riskyCount: number }>(
+      `${this.company(taxCode)}/suppliers/verify`, {});
+  }
+  suppliersExcel(taxCode: string) {
+    return this.http.get(`${this.company(taxCode)}/suppliers.xlsx`, { responseType: 'blob' });
+  }
+  history(taxCode: string) {
+    return this.http.get<FdiSuiteHistory[]>(`${this.company(taxCode)}/history`);
+  }
+  parity(taxCode: string) {
+    return this.http.get<FdiParityReport>(`${this.company(taxCode)}/parity`);
+  }
+  export(taxCode: string, request: {
+    type: string; from: string; to: string; includeHtml: boolean; includeXml: boolean; includePdf: boolean
+  }) {
+    return this.http.get(`${this.company(taxCode)}/export`,
+      { params: request, responseType: 'blob' });
+  }
+  download(blob: Blob, name: string) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  }
+}

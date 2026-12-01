@@ -1,0 +1,200 @@
+using AmisAssistant.Server.Modules.FdiEInvoice;
+using FdiEInvoice.Core.Services;
+using Microsoft.AspNetCore.Mvc;
+
+namespace AmisAssistant.Server.Controllers.Invoicing;
+
+[ApiController]
+[Route("api/fdi-einvoice")]
+public sealed class FdiEInvoiceController : ControllerBase
+{
+    private readonly FdiSuiteService _suite;
+    private readonly FdiSyncJobService _jobs;
+
+    public FdiEInvoiceController(FdiSuiteService suite, FdiSyncJobService jobs)
+    {
+        _suite = suite;
+        _jobs = jobs;
+    }
+
+    [HttpGet("companies")]
+    public Task<IActionResult> Companies() => Run(async () => Ok((await _suite.CompaniesAsync())
+        .Select(x => new { x.TaxCode, x.CompanyName, x.GdtUsername })));
+
+    [HttpPost("companies/{taxCode}")]
+    public Task<IActionResult> SaveCompany(string taxCode, [FromBody] FdiCompanyRequest request) =>
+        Run(async () =>
+        {
+            var company = await _suite.SaveCompanyAsync(taxCode, request.CompanyName);
+            return Ok(new { company.TaxCode, company.CompanyName });
+        });
+
+    [HttpGet("companies/{taxCode}/invoices")]
+    public Task<IActionResult> Invoices(string taxCode, [FromQuery] FdiQueryRequest request) =>
+        Run(async () =>
+        {
+            var (items, total) = await _suite.InvoicesAsync(taxCode, request);
+            return Ok(new { items, total });
+        });
+
+    [HttpGet("companies/{taxCode}/lines")]
+    public Task<IActionResult> Lines(string taxCode, [FromQuery] FdiQueryRequest request) =>
+        Run(async () => Ok(await _suite.LinesAsync(taxCode, request)));
+
+    [HttpGet("companies/{taxCode}/invoices/{id}")]
+    public Task<IActionResult> Invoice(string taxCode, string id) =>
+        Run(async () => await _suite.InvoiceAsync(taxCode, id) is { } invoice
+            ? Ok(invoice) : NotFound());
+
+    [HttpPut("companies/{taxCode}/invoices/{id}/flags")]
+    public Task<IActionResult> UpdateFlags(string taxCode, string id, [FromBody] FdiFlagsRequest request) =>
+        Run(async () => await _suite.UpdateFlagsAsync(taxCode, id, request.IsRejectedForDeclaration,
+            request.IsNotDeductible, request.IsNotForDeclaration)
+            ? Ok(new { success = true }) : NotFound());
+
+    [HttpPost("companies/{taxCode}/import")]
+    [RequestSizeLimit(104_857_600)]
+    public Task<IActionResult> Import(string taxCode, [FromForm] List<IFormFile> files) =>
+        Run(async () =>
+        {
+            if (files.Count == 0) return BadRequest("Chưa chọn tệp XML hoặc ZIP.");
+            var streams = files.Select(x => (x.FileName, x.OpenReadStream())).ToList();
+            try
+            {
+                var (inserted, updated, parsed) = await _suite.ImportAsync(taxCode, streams);
+                return Ok(new { inserted, updated, parsed });
+            }
+            finally
+            {
+                foreach (var (_, stream) in streams) await stream.DisposeAsync();
+            }
+        });
+
+    [HttpGet("gdt/captcha")]
+    public Task<IActionResult> Captcha() => Run(async () =>
+    {
+        var (success, key, svg, message) = await _suite.CaptchaAsync();
+        return Ok(new { success, key, svg, message });
+    });
+
+    [HttpPost("gdt/login")]
+    public Task<IActionResult> Login([FromBody] FdiLoginRequest request) => Run(async () =>
+    {
+        var (success, token, message) = await _suite.LoginAsync(request);
+        return Ok(new { success, token, message });
+    });
+
+    [HttpPost("companies/{taxCode}/gdt/sync")]
+    public Task<IActionResult> Sync(string taxCode, [FromBody] FdiSyncRequest request) => Run(async () =>
+    {
+        var (fetched, inserted, updated, warnings) = await _suite.SyncAsync(taxCode, request);
+        return Ok(new { fetched, inserted, updated, warnings });
+    });
+
+    [HttpPost("companies/{taxCode}/gdt/jobs")]
+    public Task<IActionResult> StartSyncJob(string taxCode, [FromBody] FdiSyncRequest request) =>
+        Run(() => Task.FromResult<IActionResult>(Accepted(_jobs.Enqueue(taxCode, request))));
+
+    [HttpGet("companies/{taxCode}/gdt/jobs/latest")]
+    public Task<IActionResult> LatestSyncJob(string taxCode) =>
+        Run(() => Task.FromResult<IActionResult>(_jobs.Latest(taxCode) is { } job ? Ok(job) : NotFound()));
+
+    [HttpGet("companies/{taxCode}/gdt/jobs/{id:guid}")]
+    public Task<IActionResult> SyncJob(string taxCode, Guid id) =>
+        Run(() => Task.FromResult<IActionResult>(_jobs.Get(taxCode, id) is { } job ? Ok(job) : NotFound()));
+
+    [HttpGet("companies/{taxCode}/suppliers")]
+    public Task<IActionResult> Suppliers(string taxCode, [FromQuery] string? search) =>
+        Run(async () => Ok(await _suite.SuppliersAsync(taxCode, search)));
+
+    [HttpPost("companies/{taxCode}/suppliers/extract")]
+    public Task<IActionResult> ExtractSuppliers(string taxCode) =>
+        Run(async () => Ok(new { count = await _suite.ExtractSuppliersAsync(taxCode) }));
+
+    [HttpPost("companies/{taxCode}/suppliers/verify")]
+    public Task<IActionResult> VerifySuppliers(string taxCode) => Run(async () =>
+    {
+        var (checkedCount, riskyCount) = await _suite.VerifySuppliersAsync(taxCode);
+        return Ok(new { checkedCount, riskyCount });
+    });
+
+    [HttpGet("companies/{taxCode}/suppliers.xlsx")]
+    public Task<IActionResult> ExportSuppliers(string taxCode) => Run(async () =>
+    {
+        var list = await _suite.SuppliersAsync(taxCode);
+        var bytes = new ExcelAndRenderService().BuildSuppliersWorkbookBytes(list);
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            $"Nha_Cung_Cap_{taxCode}.xlsx");
+    });
+
+    [HttpGet("companies/{taxCode}/history")]
+    public Task<IActionResult> History(string taxCode) =>
+        Run(async () => Ok(await _suite.HistoryAsync(taxCode)));
+
+    [HttpGet("companies/{taxCode}/parity")]
+    public Task<IActionResult> Parity(string taxCode) =>
+        Run(async () => Ok(await _suite.CompareWithReferenceAsync(taxCode)));
+
+    [HttpGet("companies/{taxCode}/invoices/{id}/html")]
+    public Task<IActionResult> Html(string taxCode, string id, [FromQuery] bool standard = true) =>
+        Run(async () =>
+        {
+            var invoice = await _suite.InvoiceAsync(taxCode, id);
+            if (invoice == null) return NotFound();
+            return Content(new ExcelAndRenderService().RenderInvoiceHtml(invoice, standard), "text/html; charset=utf-8");
+        });
+
+    [HttpGet("companies/{taxCode}/invoices/{id}/xml")]
+    public Task<IActionResult> Xml(string taxCode, string id) => Run(async () =>
+    {
+        var invoice = await _suite.InvoiceAsync(taxCode, id);
+        var path = invoice?.FileName == null || invoice.FolderUrl == null
+            ? null : Path.Combine(invoice.FolderUrl, invoice.FileName);
+        return path != null && System.IO.File.Exists(path)
+            ? PhysicalFile(path, "application/xml", $"HoaDon_{invoice!.Shdon}.xml") : NotFound();
+    });
+
+    [HttpGet("companies/{taxCode}/invoices/{id}/pdf")]
+    public Task<IActionResult> Pdf(string taxCode, string id, [FromQuery] bool standard = true) =>
+        Run(async () =>
+        {
+            var invoice = await _suite.InvoiceAsync(taxCode, id);
+            if (invoice == null) return NotFound();
+            var temp = Path.Combine(Path.GetTempPath(), "fdi-preview-" + Guid.NewGuid().ToString("N") + ".pdf");
+            try
+            {
+                var path = await new ExcelAndRenderService().GeneratePdfInvoiceAsync(invoice, temp, standard);
+                return path == null ? Problem("Không tạo được PDF trên Server.")
+                    : File(await System.IO.File.ReadAllBytesAsync(path), "application/pdf", $"HoaDon_{invoice.Shdon}.pdf");
+            }
+            finally { if (System.IO.File.Exists(temp)) System.IO.File.Delete(temp); }
+        });
+
+    [HttpGet("companies/{taxCode}/export")]
+    public Task<IActionResult> Export(string taxCode, [FromQuery] FdiExportRequest request,
+        CancellationToken cancellationToken) => Run(async () =>
+    {
+        var (directory, zipPath, _) = await _suite.ExportAsync(taxCode, request, cancellationToken);
+        Response.OnCompleted(() =>
+        {
+            if (System.IO.Directory.Exists(directory)) System.IO.Directory.Delete(directory, true);
+            return Task.CompletedTask;
+        });
+        return PhysicalFile(zipPath, "application/zip", Path.GetFileName(zipPath));
+    });
+
+    private async Task<IActionResult> Run(Func<Task<IActionResult>> action)
+    {
+        try { return await action(); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return UnprocessableEntity(new { message = ex.Message }); }
+    }
+}
+
+public sealed class FdiCompanyRequest { public string CompanyName { get; set; } = ""; }
+public sealed class FdiFlagsRequest
+{
+    public bool? IsRejectedForDeclaration { get; set; }
+    public bool? IsNotDeductible { get; set; }
+    public bool? IsNotForDeclaration { get; set; }
+}

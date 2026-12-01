@@ -6,9 +6,10 @@ import { FdiFlatLine, FdiInvoice, FdiInvoiceType, FdiSyncJob, FdiSyncRequest } f
 import { FdiEInvoiceService } from './fdi-einvoice.service';
 import { GdtSyncModalComponent } from './gdt-sync-modal.component';
 import { InvoicePreviewModalComponent } from './invoice-preview-modal.component';
+import { FdiSuiteWorkspaceComponent } from './fdi-suite-workspace.component';
 
 @Component({ selector: 'app-fdi-einvoice', standalone: true,
-  imports: [CommonModule, FormsModule, GdtSyncModalComponent, InvoicePreviewModalComponent],
+  imports: [CommonModule, FormsModule, GdtSyncModalComponent, InvoicePreviewModalComponent, FdiSuiteWorkspaceComponent],
   templateUrl: './fdi-einvoice.component.html', styleUrl: './fdi-einvoice.component.css' })
 export class FdiEInvoiceComponent implements OnDestroy {
   readonly selectedMonth = input<number>(new Date().getMonth() + 1);
@@ -16,6 +17,7 @@ export class FdiEInvoiceComponent implements OnDestroy {
   readonly accounting = inject(AccountingService);
   readonly api = inject(FdiEInvoiceService);
   readonly workspaceSection = signal<'EINVOICE' | 'SYNC_SCHEDULE' | 'DECLARATIONS'>('EINVOICE');
+  readonly suiteOpen = signal(false);
   readonly declarationTab = signal<'DVC' | 'THUE_DT' | 'GNT'>('DVC');
   readonly tab = signal<FdiInvoiceType | 'LINES'>('OUT');
   readonly invoices = signal<FdiInvoice[]>([]);
