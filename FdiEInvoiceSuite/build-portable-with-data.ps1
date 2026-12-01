@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$SourceDirectory = (Join-Path $PSScriptRoot 'FdiEInvoice.Wpf/bin/Debug/net10.0-windows')
 )
 
@@ -33,25 +33,33 @@ Copy-Item -LiteralPath $sourceDb -Destination (Join-Path $stage 'Data/fdi_local_
 Copy-Item -LiteralPath $sourceXml -Destination (Join-Path $stage 'XmlStorage') -Recurse
 
 # Keep the records and preferences, but never distribute credentials or a login token.
+# Replace only the known company fields so invoice numbers and amounts retain their JSON representation.
 $dbPath = Join-Path $stage 'Data/fdi_local_db.json'
-$db = [System.Text.Json.Nodes.JsonNode]::Parse([IO.File]::ReadAllText($dbPath))
-foreach ($company in $db['Companies'].AsArray()) {
-    $company['GdtPassword'] = $null
-    $company['SavedToken'] = $null
-    $company['TokenUpdatedAt'] = $null
+$dbJson = [IO.File]::ReadAllText($dbPath)
+$sourceSnapshot = ConvertFrom-Json -InputObject $dbJson
+$companyCount = @($sourceSnapshot.Companies).Count
+foreach ($field in @('GdtPassword', 'SavedToken', 'TokenUpdatedAt')) {
+    $pattern = '(?m)^([ \t]*"' + [regex]::Escape($field) + '"[ \t]*:[ \t]*)(?:"(?:\\.|[^"\\])*"|null)([ \t]*,?[ \t\r]*)$'
+    $fieldCount = [regex]::Matches($dbJson, $pattern).Count
+    if ($fieldCount -ne $companyCount) {
+        throw "Không thể xóa an toàn trường $field trong $companyCount công ty (tìm thấy $fieldCount)."
+    }
+    $dbJson = [regex]::Replace($dbJson, $pattern, '${1}null${2}')
 }
-$jsonOptions = [System.Text.Json.JsonSerializerOptions]::new()
-$jsonOptions.WriteIndented = $true
-[IO.File]::WriteAllText($dbPath, $db.ToJsonString($jsonOptions))
+$verifiedSnapshot = ConvertFrom-Json -InputObject $dbJson
+if (@($verifiedSnapshot.Companies | Where-Object { $_.GdtPassword -or $_.SavedToken -or $_.TokenUpdatedAt }).Count -ne 0) {
+    throw 'Bản sao dữ liệu vẫn còn thông tin đăng nhập.'
+}
+[IO.File]::WriteAllText($dbPath, $dbJson, [Text.UTF8Encoding]::new($false))
 
-$config = [System.Text.Json.Nodes.JsonNode]::Parse([IO.File]::ReadAllText($sourceConfig))
-$config['StorageMode'] = [System.Text.Json.Nodes.JsonValue]::Create('LOCAL')
+$config = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($sourceConfig))
+$config | Add-Member -NotePropertyName StorageMode -NotePropertyValue 'LOCAL' -Force
 foreach ($section in @('Postgres', 'FdiReferencePostgres')) {
-    if ($null -ne $config[$section]) {
-        $config[$section]['Password'] = [System.Text.Json.Nodes.JsonValue]::Create('')
+    if ($null -ne $config.$section) {
+        $config.$section | Add-Member -NotePropertyName Password -NotePropertyValue '' -Force
     }
 }
-[IO.File]::WriteAllText((Join-Path $stage 'wpf_config.json'), $config.ToJsonString($jsonOptions))
+[IO.File]::WriteAllText((Join-Path $stage 'wpf_config.json'), (ConvertTo-Json -InputObject $config -Depth 100), [Text.UTF8Encoding]::new($false))
 
 @'
 FDI E-Invoice Pro - Windows x64, kèm bản sao dữ liệu hiện tại
@@ -67,7 +75,14 @@ Không chạy ứng dụng trực tiếp trong ZIP; phải giải nén toàn b�
 '@ | Set-Content -LiteralPath (Join-Path $stage 'README_PORTABLE.txt') -Encoding UTF8
 
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
-$hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+$stream = [IO.File]::OpenRead($zip)
+$sha256 = [Security.Cryptography.SHA256]::Create()
+try {
+    $hash = [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+} finally {
+    $sha256.Dispose()
+    $stream.Dispose()
+}
 Set-Content -LiteralPath $shaFile -Value "$hash  $(Split-Path $zip -Leaf)" -Encoding ascii
 Write-Output "Gói có dữ liệu: $zip"
 Write-Output "Kích thước: $([math]::Round((Get-Item -LiteralPath $zip).Length / 1MB, 1)) MB"
