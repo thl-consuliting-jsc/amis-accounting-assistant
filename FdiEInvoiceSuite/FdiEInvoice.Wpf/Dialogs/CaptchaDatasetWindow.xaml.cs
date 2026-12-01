@@ -74,29 +74,29 @@ public partial class CaptchaDatasetWindow : Window
             CaptchaSvgRenderer.Render(svg, CaptchaCanvas);
             _currentImage = CaptchaRecognitionService.CapturePng(CaptchaCanvas);
 
-            if (CaptchaRecognitionService.HasModel)
+            try
             {
-                try
+                TxtStatus.Text = "Đang nhận diện mã bằng Python...";
+                string prediction = await CaptchaRecognitionService.PredictAsync(_currentImage);
+                if (!_closed && version == _captchaVersion)
                 {
-                    TxtStatus.Text = "Đang nhận diện mã trên ảnh...";
-                    string prediction = await CaptchaRecognitionService.PredictAsync(_currentImage);
-                    if (!_closed && version == _captchaVersion)
+                    if (string.IsNullOrWhiteSpace(TxtLabel.Text))
                     {
-                        if (string.IsNullOrWhiteSpace(TxtLabel.Text)) TxtLabel.Text = prediction;
-                        TxtStatus.Text = TxtLabel.Text.Length > 0
-                            ? "Đã có mã trên ảnh; hãy kiểm tra trước khi lưu."
-                            : "Model chưa nhận diện được; bạn có thể nhập mã hoặc lưu ảnh chưa gán nhãn.";
+                        TxtLabel.Text = prediction;
+                        TxtStatus.Text = prediction.Length > 0
+                            ? "Đã tự điền mã; hãy kiểm tra rồi nhấn Enter để lưu."
+                            : "OCR chưa chắc chắn; nhập mã đúng hoặc lưu ảnh chưa gán nhãn.";
+                    }
+                    else
+                    {
+                        TxtStatus.Text = "Đã giữ mã bạn nhập.";
                     }
                 }
-                catch (Exception ex)
-                {
-                    if (!_closed && version == _captchaVersion)
-                        TxtStatus.Text = "Không chạy được model: " + ex.Message;
-                }
             }
-            else
+            catch (Exception ex)
             {
-                TxtStatus.Text = "Chưa có model đạt độ chính xác 80%; nhập mã đúng hoặc lưu ảnh chưa gán nhãn.";
+                if (!_closed && version == _captchaVersion)
+                    TxtStatus.Text = "Không chạy được OCR Python: " + ex.Message;
             }
             return !_closed && version == _captchaVersion;
         }

@@ -57,34 +57,27 @@ namespace FdiEInvoice.Wpf.Dialogs
                     _captchaKey = key;
                     CaptchaSvgRenderer.Render(svg, CaptchaCanvas);
                     if (CaptchaCanvas.Children.Count == 0) return;
-                    if (CaptchaRecognitionService.HasModel)
+                    CaptchaHint.Text = "Đang nhận diện captcha bằng Python...";
+                    byte[] image = CaptchaRecognitionService.CapturePng(CaptchaCanvas);
+                    try
                     {
-                        CaptchaHint.Text = "Đang nhận diện captcha...";
-                        byte[] image = CaptchaRecognitionService.CapturePng(CaptchaCanvas);
-                        try
+                        string answer = await CaptchaRecognitionService.PredictAsync(image);
+                        if (version == _captchaVersion && string.IsNullOrWhiteSpace(TxtCaptcha.Text))
                         {
-                            string answer = await CaptchaRecognitionService.PredictAsync(image);
-                            if (version == _captchaVersion && string.IsNullOrWhiteSpace(TxtCaptcha.Text))
-                            {
-                                TxtCaptcha.Text = answer;
-                                CaptchaHint.Text = answer.Length > 0
-                                    ? "Đã tự điền captcha; bạn có thể sửa trước khi đăng nhập."
-                                    : "Model chưa nhận diện được captcha này; vui lòng nhập tay.";
-                            }
-                            else if (version == _captchaVersion)
-                            {
-                                CaptchaHint.Text = "Đã giữ mã captcha bạn nhập.";
-                            }
+                            TxtCaptcha.Text = answer;
+                            CaptchaHint.Text = answer.Length > 0
+                                ? "Đã tự điền captcha; bạn có thể sửa trước khi đăng nhập."
+                                : "OCR chưa chắc chắn; vui lòng nhập tay hoặc đổi mã.";
                         }
-                        catch (Exception ex)
+                        else if (version == _captchaVersion)
                         {
-                            if (version == _captchaVersion)
-                                CaptchaHint.Text = "Không chạy được model captcha: " + ex.Message;
+                            CaptchaHint.Text = "Đã giữ mã captcha bạn nhập.";
                         }
                     }
-                    else
+                    catch (Exception ex)
                     {
-                        CaptchaHint.Text = "Chưa có model captcha đạt độ chính xác 80%; nhập tay để lưu mẫu huấn luyện.";
+                        if (version == _captchaVersion)
+                            CaptchaHint.Text = "Không chạy được OCR Python: " + ex.Message;
                     }
                 }
                 else

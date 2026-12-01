@@ -45,6 +45,21 @@ internal static class CaptchaRecognitionService
     public static bool IsValidLabel(string label) =>
         Regex.IsMatch(label, "^[A-Za-z0-9]{4,12}$");
 
+    private static string PythonExecutable()
+    {
+        string? configured = Environment.GetEnvironmentVariable("FDI_CAPTCHA_PYTHON");
+        if (!string.IsNullOrWhiteSpace(configured)) return configured;
+
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Programs", "Python");
+        for (int minor = 20; minor >= 8; minor--)
+        {
+            string executable = Path.Combine(root, $"Python3{minor}", "python.exe");
+            if (File.Exists(executable)) return executable;
+        }
+        return "python";
+    }
+
     public static byte[] CapturePng(Canvas canvas)
     {
         int width = (int)Math.Ceiling(canvas.Width);
@@ -125,15 +140,13 @@ internal static class CaptchaRecognitionService
 
     public static async Task<string> PredictAsync(byte[] png)
     {
-        if (!HasModel) return "";
-
         string tempPath = Path.Combine(Path.GetTempPath(), $"fdi-captcha-{Guid.NewGuid():N}.png");
         try
         {
             await File.WriteAllBytesAsync(tempPath, png);
             var start = new ProcessStartInfo
             {
-                FileName = Environment.GetEnvironmentVariable("FDI_CAPTCHA_PYTHON") ?? "python",
+                FileName = PythonExecutable(),
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,

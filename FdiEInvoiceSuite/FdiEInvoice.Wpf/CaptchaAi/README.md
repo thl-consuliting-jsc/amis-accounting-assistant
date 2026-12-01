@@ -2,6 +2,14 @@
 
 Ứng dụng lưu ảnh captcha dạng PNG vào `%LOCALAPPDATA%\FdiEInvoice\CaptchaDataset`. Khi đăng nhập thành công, đáp án được cổng TCT xác thực và ảnh được lưu dạng `CB99YC--a1b2....png`. Công cụ lấy ảnh hàng loạt bên dưới lưu cả ảnh chưa gán nhãn. Dataset không chứa mật khẩu, token hay khóa captcha.
 
+## Tự điền mã bằng OCR Python
+
+Cài gói bằng `python -m pip install -r requirements.txt` từ thư mục `CaptchaAi`, sau đó đóng và mở lại ứng dụng WPF. Ứng dụng tự tìm Python cài trong `%LOCALAPPDATA%\Programs\Python`; nếu cài ở nơi khác, đặt biến môi trường `FDI_CAPTCHA_PYTHON` thành đường dẫn `python.exe`.
+
+Khi ảnh captcha mới xuất hiện, Python dùng model RapidOCR có sẵn để đọc chuỗi 6 ký tự. Kết quả chỉ được tự điền nếu điểm tin cậy đạt **0,97** trở lên; nếu không, ô mã để trống để bạn nhập hoặc đổi ảnh. Trên 33 ảnh đã gán nhãn lúc kiểm tra, ngưỡng này nhận 29 ảnh và đúng cả 29; đó là phép kiểm tra nhỏ, **không bảo đảm mọi ảnh mới đều đúng**. Hãy nhìn lại mã trước khi nhấn Enter hoặc đăng nhập. Model tự train đạt chuẩn vẫn được dùng khi RapidOCR không đủ chắc chắn. [Tài liệu RapidOCR](https://rapidai.github.io/RapidOCRDocs/main/en/install_usage/rapidocr/usage/).
+
+Để gán nhãn cho ảnh `--NNN.png` đã lưu trước đây, chạy `python label_existing.py` để **xem trước**; chạy `python label_existing.py --apply` để đổi tên các ảnh OCR đủ tin cậy. Script giữ nguyên ảnh chưa chắc chắn và ghi danh sách tên cũ/mới vào CSV trong thư mục dataset. Hãy kiểm tra lại nhãn trước khi train model riêng.
+
 ## Lấy ảnh hàng loạt
 
 Trong cửa sổ **Đồng bộ dữ liệu hóa đơn điện tử**, bấm **Thu thập ảnh captcha để huấn luyện**. Công cụ lấy đúng vùng ảnh captcha từ Cổng TCT, cho chọn mục tiêu **1, 10, 20 hoặc 50 ảnh**. Bạn có thể:

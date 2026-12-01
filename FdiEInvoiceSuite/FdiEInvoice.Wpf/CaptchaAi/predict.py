@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -11,12 +12,12 @@ for stream in (sys.stdout, sys.stderr):
 
 import numpy as np
 from PIL import Image
-import tensorflow as tf
 
 
 IMAGE_WIDTH = 200
 IMAGE_HEIGHT = 40
 MIN_DEPLOY_ACCURACY = 0.80
+MIN_BOOTSTRAP_CONFIDENCE = 0.97
 
 
 def prepare_image(path: Path) -> np.ndarray:
@@ -37,20 +38,54 @@ def decode_logits(logits: np.ndarray, charset: str) -> str:
     return "".join(answer)
 
 
+def pretrained_ocr(path: Path, engine=None) -> str:
+    if engine is None:
+        from rapidocr import RapidOCR
+
+        engine = RapidOCR(params={"Global.log_level": "error"})
+    result = engine(str(path), use_det=False, use_cls=False)
+    text = re.sub(r"\s+", "", (result.txts or ("",))[0]).upper()
+    confidence = float((result.scores or (0,))[0])
+    return text if re.fullmatch(r"[A-Z0-9]{6}", text) and confidence >= MIN_BOOTSTRAP_CONFIDENCE else ""
+
+
+def custom_model_metadata(model_dir: Path) -> dict | None:
+    try:
+        metadata = json.loads((model_dir / "charset.json").read_text(encoding="utf-8"))
+        if float(metadata.get("validation_exact", 0)) >= MIN_DEPLOY_ACCURACY and (model_dir / "model.keras").is_file():
+            return metadata
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--model-dir", type=Path, required=True)
     parser.add_argument("--image", type=Path, required=True)
     args = parser.parse_args()
 
-    metadata = json.loads((args.model_dir / "charset.json").read_text(encoding="utf-8"))
-    accuracy = float(metadata.get("validation_exact", 0))
-    if accuracy < MIN_DEPLOY_ACCURACY:
-        raise SystemExit(f"Model chỉ đạt {accuracy:.1%} trên tập kiểm tra; cần ít nhất {MIN_DEPLOY_ACCURACY:.0%}.")
-    charset = metadata["characters"]
-    model = tf.keras.models.load_model(args.model_dir / "model.keras", compile=False)
-    logits = model.predict(prepare_image(args.image), verbose=0)
-    print(decode_logits(logits, charset))
+    ocr_error = None
+    try:
+        answer = pretrained_ocr(args.image)
+        if answer:
+            print(answer)
+            return
+    except (ImportError, OSError, RuntimeError) as error:
+        ocr_error = error
+
+    metadata = custom_model_metadata(args.model_dir)
+    if metadata is not None:
+        import tensorflow as tf
+
+        model = tf.keras.models.load_model(args.model_dir / "model.keras", compile=False)
+        logits = model.predict(prepare_image(args.image), verbose=0)
+        print(decode_logits(logits, metadata["characters"]))
+        return
+
+    if ocr_error is not None:
+        raise SystemExit(f"Không chạy được OCR Python: {ocr_error}. Cài bằng: pip install rapidocr onnxruntime")
+    print("")
 
 
 if __name__ == "__main__":
