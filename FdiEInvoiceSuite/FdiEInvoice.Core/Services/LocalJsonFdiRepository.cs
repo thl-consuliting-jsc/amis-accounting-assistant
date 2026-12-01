@@ -50,7 +50,27 @@ namespace FdiEInvoice.Core.Services
             if (!File.Exists(_dbPath)) return new LocalDbSnapshot();
             try
             {
-                return JsonSerializer.Deserialize<LocalDbSnapshot>(File.ReadAllText(_dbPath)) ?? new LocalDbSnapshot();
+                var snapshot = JsonSerializer.Deserialize<LocalDbSnapshot>(File.ReadAllText(_dbPath)) ?? new LocalDbSnapshot();
+                // A portable copy can be extracted anywhere. Prefer its own XML files over
+                // absolute FolderUrl values saved on the machine that created the copy.
+                string? dataDirectory = Path.GetDirectoryName(_dbPath);
+                string? appDirectory = dataDirectory == null ? null : Path.GetDirectoryName(dataDirectory);
+                if (appDirectory != null)
+                {
+                    foreach (var invoice in snapshot.Invoices)
+                    {
+                        if (string.IsNullOrWhiteSpace(invoice.FolderUrl) || string.IsNullOrWhiteSpace(invoice.FileName)) continue;
+                        string saved = invoice.FolderUrl.Replace('/', '\\');
+                        const string marker = "\\XmlStorage\\";
+                        int markerAt = saved.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+                        if (markerAt < 0) continue;
+                        string relative = saved[(markerAt + 1)..];
+                        string localDirectory = Path.Combine(appDirectory, relative);
+                        if (File.Exists(Path.Combine(localDirectory, invoice.FileName)))
+                            invoice.FolderUrl = localDirectory;
+                    }
+                }
+                return snapshot;
             }
             catch
             {

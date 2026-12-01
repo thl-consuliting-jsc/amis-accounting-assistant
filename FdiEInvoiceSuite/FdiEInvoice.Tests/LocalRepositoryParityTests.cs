@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using System.Threading.Tasks;
 using FdiEInvoice.Core.Models;
 using FdiEInvoice.Core.Services;
@@ -10,6 +11,38 @@ namespace FdiEInvoice.Tests
 {
     public class LocalRepositoryParityTests
     {
+        [Fact]
+        public async Task PortableCopy_UsesXmlBesideItsOwnDatabase()
+        {
+            string root = Path.Combine(Path.GetTempPath(), $"fdi_portable_{Guid.NewGuid():N}");
+            string dbPath = Path.Combine(root, "Data", "fdi_local_db.json");
+            string xmlDirectory = Path.Combine(root, "XmlStorage", "0111154196", "sold", "2026_11");
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(dbPath)!);
+                Directory.CreateDirectory(xmlDirectory);
+                File.WriteAllText(Path.Combine(xmlDirectory, "sample.xml"), "<invoice />");
+                var invoice = new FdiInvoiceEntity
+                {
+                    CompanyTaxCode = "0111154196", InvoiceType = "SOLD", Shdon = 1,
+                    FileName = "sample.xml", FolderUrl = @"C:\old-machine\XmlStorage\0111154196\sold\2026_11"
+                };
+                File.WriteAllText(dbPath, JsonSerializer.Serialize(new { Invoices = new[] { invoice } }));
+
+                var repo = new LocalJsonFdiRepository(dbPath);
+                var (items, total) = await repo.QueryInvoicesAsync(new InvoiceFilter
+                {
+                    CompanyTaxCode = "0111154196", InvoiceType = "SOLD"
+                });
+                Assert.Equal(1, total);
+                Assert.Equal(xmlDirectory, items[0].FolderUrl);
+            }
+            finally
+            {
+                if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            }
+        }
+
         [Fact]
         public async Task NewLocalRepository_DoesNotPreloadAnotherCompany()
         {
