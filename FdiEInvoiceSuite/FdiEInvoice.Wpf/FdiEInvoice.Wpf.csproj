@@ -15,8 +15,6 @@
 
   <ItemGroup>
     <Content Include="CaptchaAi\predict.py" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Data\company_catalog.json" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="Data\company_passwords.dpapi" CopyToOutputDirectory="PreserveNewest" Condition="Exists('Data\company_passwords.dpapi')" />
   </ItemGroup>
 
   <ItemGroup>

@@ -70,13 +70,13 @@ namespace FdiEInvoice.Wpf.Dialogs
             TxtPort.Text = "54331";
             TxtDb.Text = "amis_einvoice_fdi";
             TxtUser.Text = "postgres";
-            TxtPass.Text = "y2NrzEWOvsGnhNxa";
+            TxtPass.Text = "";
 
             TxtFdiHost.Text = "127.0.0.1";
             TxtFdiPort.Text = "54331";
             TxtFdiDb.Text = "postgres";
             TxtFdiUser.Text = "postgres";
-            TxtFdiPass.Text = "y2NrzEWOvsGnhNxa";
+            TxtFdiPass.Text = "";
         }
 
         private async void BtnCloneFromFdi_Click(object sender, RoutedEventArgs e)

@@ -15,7 +15,7 @@ namespace FdiEInvoice.Wpf
             Port = 5432,
             Database = "amis_einvoice_fdi",
             Username = "postgres",
-            Password = "y2NrzEWOvsGnhNxa"
+            Password = ""
         };
 
         public PostgresConfig FdiReferencePostgres { get; set; } = new()
@@ -24,7 +24,7 @@ namespace FdiEInvoice.Wpf
             Port = 54331,
             Database = "postgres",
             Username = "postgres",
-            Password = "y2NrzEWOvsGnhNxa"
+            Password = ""
         };
     }
 

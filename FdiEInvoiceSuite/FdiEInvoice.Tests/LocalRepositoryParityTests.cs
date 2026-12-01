@@ -11,6 +11,21 @@ namespace FdiEInvoice.Tests
     public class LocalRepositoryParityTests
     {
         [Fact]
+        public async Task NewLocalRepository_DoesNotPreloadAnotherCompany()
+        {
+            string path = Path.Combine(Path.GetTempPath(), $"fdi_empty_{Guid.NewGuid():N}.json");
+            try
+            {
+                var repo = new LocalJsonFdiRepository(path);
+                Assert.Empty(await repo.GetCompaniesAsync());
+            }
+            finally
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+        }
+
+        [Fact]
         public async Task LocalJsonRepository_UpsertFilterRelativeGroupAndSuppliers_BehavesIdenticallyToFdi()
         {
             string tmpDb = Path.Combine(Path.GetTempPath(), $"fdi_local_test_{Guid.NewGuid():N}.json");

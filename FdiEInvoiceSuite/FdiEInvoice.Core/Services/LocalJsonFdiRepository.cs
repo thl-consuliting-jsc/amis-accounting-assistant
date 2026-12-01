@@ -43,16 +43,6 @@ namespace FdiEInvoice.Core.Services
             }
 
             _db = LoadFromDisk();
-            if (_db.Companies.Count == 0)
-            {
-                _db.Companies.Add(new CompanyAccountEntity
-                {
-                    TaxCode = "0111154196",
-                    CompanyName = "CÔNG TY CỔ PHẦN ZFUND",
-                    GdtUsername = "0111154196"
-                });
-                SaveToDisk();
-            }
         }
 
         private LocalDbSnapshot LoadFromDisk()
