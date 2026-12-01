@@ -10,6 +10,8 @@ Khi ảnh captcha mới xuất hiện, Python dùng model RapidOCR có sẵn đ�
 
 Ảnh kiểm tra và CSV kết quả của đợt 100 ảnh được lưu ở `%LOCALAPPDATA%\FdiEInvoice\CaptchaAudit\Live100_20261201`. Thư mục `needs-label` chứa 12 ảnh không được tự điền. Chỉ đưa ảnh vào tập train sau khi có đáp án đúng; ảnh chưa có nhãn hoặc nhãn do OCR đoán không được coi là đáp án đã xác thực.
 
+Trong cửa sổ đồng bộ, nếu OCR chưa đọc được mã, ứng dụng lưu ảnh dạng `--NNN.png`, chờ 600 ms rồi tự lấy mã khác. Ứng dụng thử tối đa 10 mã mỗi lần mở hoặc bấm **Đổi mã**; khi đọc được thì tự điền và dừng. Nếu Cổng TCT hoặc Python báo lỗi, ứng dụng dừng để người dùng thấy thông báo. Ảnh `--NNN.png` chưa thể tự train vì không có đáp án đúng. Khi đăng nhập thành công, ứng dụng lưu ảnh cùng mã đã được Cổng TCT xác thực để bổ sung dữ liệu train.
+
 Để gán nhãn cho ảnh `--NNN.png` đã lưu trước đây, chạy `python label_existing.py` để **xem trước**; chạy `python label_existing.py --apply` để đổi tên các ảnh OCR đủ tin cậy. Script giữ nguyên ảnh chưa chắc chắn và ghi danh sách tên cũ/mới vào CSV trong thư mục dataset. Hãy kiểm tra lại nhãn trước khi train model riêng.
 
 ## Lấy ảnh hàng loạt

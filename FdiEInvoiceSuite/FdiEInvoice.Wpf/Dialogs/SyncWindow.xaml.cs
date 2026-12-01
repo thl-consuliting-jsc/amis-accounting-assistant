@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using FdiEInvoice.Core.Models;
@@ -12,11 +14,14 @@ namespace FdiEInvoice.Wpf.Dialogs
 {
     public partial class SyncWindow : Window
     {
+        private const int MaxAutomaticCaptchaAttempts = 10;
         private readonly CompanyAccountEntity _company;
         private readonly IEInvoiceRepository _repo;
         private readonly GdtPortalClient _gdt;
+        private CancellationTokenSource? _captchaRefresh;
         private string _captchaKey = "";
         private int _captchaVersion;
+        private bool _closed;
 
         public bool SyncCompleted { get; private set; }
 
@@ -49,64 +54,109 @@ namespace FdiEInvoice.Wpf.Dialogs
             TxtToken.Text = company.SavedToken ?? "";
 
             Loaded += async (_, _) => await LoadCaptchaAsync();
+            Closed += (_, _) =>
+            {
+                _closed = true;
+                ++_captchaVersion;
+                _captchaRefresh?.Cancel();
+            };
         }
 
-        private async System.Threading.Tasks.Task LoadCaptchaAsync()
+        private async Task LoadCaptchaAsync()
         {
+            _captchaRefresh?.Cancel();
+            var refresh = new CancellationTokenSource();
+            _captchaRefresh = refresh;
             int version = ++_captchaVersion;
-            _captchaKey = "";
-            TxtCaptcha.Clear();
-            CaptchaCanvas.Children.Clear();
             try
             {
-                CaptchaHint.Text = "Đang tải mã Captcha từ TCT...";
-                var (ok, key, svg, msg) = await _gdt.GetCaptchaAsync();
-                if (version != _captchaVersion) return;
-                if (ok)
+                for (int attempt = 1; attempt <= MaxAutomaticCaptchaAttempts; attempt++)
                 {
+                    if (_closed || refresh.IsCancellationRequested || version != _captchaVersion) return;
+                    _captchaKey = "";
+                    TxtCaptcha.Clear();
+                    CaptchaCanvas.Children.Clear();
+                    CaptchaHint.Text = $"Đang tải captcha từ TCT ({attempt}/{MaxAutomaticCaptchaAttempts})...";
+
+                    var (ok, key, svg, msg) = await _gdt.GetCaptchaAsync();
+                    if (_closed || refresh.IsCancellationRequested || version != _captchaVersion) return;
+                    if (!ok)
+                    {
+                        CaptchaHint.Text = msg;
+                        return;
+                    }
+
                     _captchaKey = key;
                     CaptchaSvgRenderer.Render(svg, CaptchaCanvas);
-                    if (CaptchaCanvas.Children.Count == 0) return;
+                    if (CaptchaCanvas.Children.Count == 0)
+                    {
+                        CaptchaHint.Text = "Captcha không có nét chữ; hãy bấm Đổi mã.";
+                        return;
+                    }
                     CaptchaHint.Text = "Đang nhận diện captcha bằng Python...";
                     byte[] image = CaptchaRecognitionService.CapturePng(CaptchaCanvas);
+                    string answer;
                     try
                     {
-                        string answer = await CaptchaRecognitionService.PredictAsync(image);
-                        if (version == _captchaVersion && string.IsNullOrWhiteSpace(TxtCaptcha.Text))
-                        {
-                            TxtCaptcha.Text = answer;
-                            CaptchaHint.Text = answer.Length > 0
-                                ? "Đã tự điền captcha; bạn có thể sửa trước khi đăng nhập."
-                                : "OCR chưa chắc chắn; vui lòng nhập tay hoặc đổi mã.";
-                        }
-                        else if (version == _captchaVersion)
-                        {
-                            CaptchaHint.Text = "Đã giữ mã captcha bạn nhập.";
-                        }
+                        answer = await CaptchaRecognitionService.PredictAsync(image);
                     }
                     catch (Exception ex)
                     {
-                        if (version == _captchaVersion)
+                        if (!_closed && version == _captchaVersion && !refresh.IsCancellationRequested)
                             CaptchaHint.Text = "Không chạy được OCR Python: " + ex.Message;
+                        return;
+                    }
+
+                    if (_closed || refresh.IsCancellationRequested || version != _captchaVersion) return;
+                    if (!string.IsNullOrWhiteSpace(TxtCaptcha.Text))
+                    {
+                        CaptchaHint.Text = "Đã giữ mã captcha bạn nhập.";
+                        return;
+                    }
+                    if (!string.IsNullOrWhiteSpace(answer))
+                    {
+                        TxtCaptcha.Text = answer;
+                        CaptchaHint.Text = "Đã tự điền captcha; bạn có thể sửa trước khi đăng nhập.";
+                        return;
+                    }
+
+                    string path = CaptchaRecognitionService.SaveNumberedSample(image, null);
+                    if (attempt == MaxAutomaticCaptchaAttempts)
+                    {
+                        CaptchaHint.Text = $"Chưa đọc được sau {attempt} mã; đã lưu ảnh chưa gán nhãn. Bạn có thể nhập mã hoặc bấm Đổi mã.";
+                        return;
+                    }
+
+                    CaptchaHint.Text = $"Đã lưu {Path.GetFileName(path)}; đang tự đổi mã ({attempt}/{MaxAutomaticCaptchaAttempts})...";
+                    await Task.Delay(600, refresh.Token);
+                    if (!string.IsNullOrWhiteSpace(TxtCaptcha.Text))
+                    {
+                        CaptchaHint.Text = "Đã giữ mã captcha bạn nhập.";
+                        return;
                     }
                 }
-                else
-                {
-                    CaptchaHint.Text = msg;
-                }
             }
+            catch (OperationCanceledException) when (refresh.IsCancellationRequested) { }
             catch (Exception ex)
             {
-                if (version == _captchaVersion)
-                    CaptchaHint.Text = "Lỗi tải captcha: " + ex.Message;
+                if (!_closed && version == _captchaVersion && !refresh.IsCancellationRequested)
+                    CaptchaHint.Text = "Lỗi tải hoặc lưu captcha: " + ex.Message;
+            }
+            finally
+            {
+                if (ReferenceEquals(_captchaRefresh, refresh)) _captchaRefresh = null;
+                refresh.Dispose();
             }
         }
 
         private async void BtnRefreshCaptcha_Click(object sender, RoutedEventArgs e) => await LoadCaptchaAsync();
 
-        private void BtnDataset_Click(object sender, RoutedEventArgs e)
+        private async void BtnDataset_Click(object sender, RoutedEventArgs e)
         {
+            _captchaRefresh?.Cancel();
             new CaptchaDatasetWindow { Owner = this }.ShowDialog();
+            if (!_closed && string.IsNullOrWhiteSpace(TxtCaptcha.Text))
+                await LoadCaptchaAsync();
         }
 
         private async void BtnLogin_Click(object sender, RoutedEventArgs e)
