@@ -129,36 +129,68 @@ namespace FdiEInvoice.Core.Services
             int finishedQueries = 0;
             progress?.Report($"Đang tải danh sách: 0/{work.Count} lượt...");
             using var queryGate = new SemaphoreSlim(2);
-            // The regular and SCO endpoints can return the same invoice. Keep them
-            // sequential within a company/type/date group to avoid writing one XML twice.
-            var groups = work.GroupBy(q => (q.LocalType, q.FromStr, q.ToStr)).ToArray();
-            var tasks = groups.Select(async group =>
+            var tasks = work.Select(async q =>
             {
                 await queryGate.WaitAsync();
                 try
                 {
-                    var groupResults = new List<(List<FdiInvoiceEntity> Invoices, List<string> Warnings)>();
-                    foreach (var q in group)
-                    {
-                        var result = await FetchQueryAsync(q.ListEp, q.DetailEp, q.XmlEp, q.LocalType,
-                            q.FromStr, q.ToStr, q.SearchParam, companyTaxCode,
-                            includeLineDetails, downloadXml, storageDir, progress);
-                        groupResults.Add(result);
-                        int finished = Interlocked.Increment(ref finishedQueries);
-                        progress?.Report($"Đã xử lý {finished}/{work.Count} lượt; lượt này {result.Invoices.Count} HĐ.");
-                    }
-                    return groupResults;
+                    var result = await FetchQueryAsync(q.ListEp, q.LocalType,
+                        q.FromStr, q.ToStr, q.SearchParam, companyTaxCode);
+                    int finished = Interlocked.Increment(ref finishedQueries);
+                    progress?.Report($"Đã xử lý {finished}/{work.Count} lượt; lượt này {result.Invoices.Count} HĐ.");
+                    return result;
                 }
                 finally { queryGate.Release(); }
             }).ToArray();
-            var results = (await Task.WhenAll(tasks)).SelectMany(x => x).ToArray();
+            var results = await Task.WhenAll(tasks);
+            if (includeLineDetails || (downloadXml && !string.IsNullOrWhiteSpace(storageDir)))
+            {
+                // Both endpoints may return one invoice. Enrich the last occurrence,
+                // matching the repository's final upsert while avoiding duplicate XML writes.
+                var duplicateGroups = results.SelectMany((result, index) => result.Invoices.Select(invoice =>
+                        (Invoice: invoice, work[index].DetailEp, work[index].XmlEp)))
+                    .GroupBy(item => (item.Invoice.InvoiceType.ToUpperInvariant(),
+                        item.Invoice.Khmshdon, (item.Invoice.Khhdon ?? "").ToUpperInvariant(), item.Invoice.Shdon))
+                    .ToArray();
+                var unique = duplicateGroups.Select(group => group.Last()).ToArray();
+                int enriched = 0;
+                progress?.Report($"Đang tải XML/chi tiết: 0/{unique.Length} HĐ...");
+                await Parallel.ForEachAsync(unique,
+                    new ParallelOptions { MaxDegreeOfParallelism = 2 },
+                    async (item, _) =>
+                    {
+                        if (downloadXml && !string.IsNullOrWhiteSpace(storageDir))
+                            await TryDownloadXmlAsync(item.XmlEp, item.Invoice, storageDir);
+                        if (includeLineDetails && item.Invoice.Lines.Count == 0)
+                            await TryFetchLineDetailsAsync(item.DetailEp, item.Invoice);
+                        int done = Interlocked.Increment(ref enriched);
+                        if (done == unique.Length || done % 10 == 0)
+                            progress?.Report($"Đang tải XML/chi tiết: {done}/{unique.Length} HĐ...");
+                    });
+                foreach (var group in duplicateGroups)
+                {
+                    var enrichedInvoice = group.Last().Invoice;
+                    foreach (var item in group.SkipLast(1))
+                    {
+                        var invoice = item.Invoice;
+                        if (enrichedInvoice.Lines.Count > 0) invoice.Lines = enrichedInvoice.Lines;
+                        if (!string.IsNullOrWhiteSpace(enrichedInvoice.FileName)) invoice.FileName = enrichedInvoice.FileName;
+                        if (!string.IsNullOrWhiteSpace(enrichedInvoice.FolderUrl)) invoice.FolderUrl = enrichedInvoice.FolderUrl;
+                        if (!string.IsNullOrWhiteSpace(enrichedInvoice.Thttoan)) invoice.Thttoan = enrichedInvoice.Thttoan;
+                        if (!string.IsNullOrWhiteSpace(enrichedInvoice.TraCuuUrl)) invoice.TraCuuUrl = enrichedInvoice.TraCuuUrl;
+                        if (!string.IsNullOrWhiteSpace(enrichedInvoice.TraCuuKey)) invoice.TraCuuKey = enrichedInvoice.TraCuuKey;
+                        if (!string.IsNullOrWhiteSpace(enrichedInvoice.Ngcnhat)) invoice.Ngcnhat = enrichedInvoice.Ngcnhat;
+                        if (!string.IsNullOrWhiteSpace(enrichedInvoice.Cqtcks)) invoice.Cqtcks = enrichedInvoice.Cqtcks;
+                        if (!string.IsNullOrWhiteSpace(enrichedInvoice.Nky)) invoice.Nky = enrichedInvoice.Nky;
+                    }
+                }
+            }
             return (results.SelectMany(r => r.Invoices).ToList(), results.SelectMany(r => r.Warnings).ToList());
         }
 
         private async Task<(List<FdiInvoiceEntity> Invoices, List<string> Warnings)> FetchQueryAsync(
-            string listEp, string detailEp, string xmlEp, string localType,
-            string fromStr, string toStr, string searchParam, string companyTaxCode,
-            bool includeLineDetails, bool downloadXml, string? storageDir, IProgress<string>? progress)
+            string listEp, string localType, string fromStr, string toStr,
+            string searchParam, string companyTaxCode)
         {
             var list = new List<FdiInvoiceEntity>();
             var warnings = new List<string>();
@@ -212,24 +244,6 @@ namespace FdiEInvoice.Core.Services
                     var inv = MapRow(row, companyTaxCode, localType);
                     if (inv == null) continue;
                     page.Add(inv);
-                }
-
-                if (page.Count > 0 && (downloadXml || includeLineDetails))
-                {
-                    int enriched = 0;
-                    progress?.Report($"Đang tải XML/chi tiết: 0/{page.Count} HĐ...");
-                    await Parallel.ForEachAsync(page,
-                        new ParallelOptions { MaxDegreeOfParallelism = 2 },
-                        async (inv, _) =>
-                        {
-                            if (downloadXml && !string.IsNullOrWhiteSpace(storageDir))
-                                await TryDownloadXmlAsync(xmlEp, inv, storageDir);
-                            if (includeLineDetails && inv.Lines.Count == 0)
-                                await TryFetchLineDetailsAsync(detailEp, inv);
-                            int done = Interlocked.Increment(ref enriched);
-                            if (done == page.Count || done % 10 == 0)
-                                progress?.Report($"Đang tải XML/chi tiết: {done}/{page.Count} HĐ...");
-                        });
                 }
 
                 list.AddRange(page);
