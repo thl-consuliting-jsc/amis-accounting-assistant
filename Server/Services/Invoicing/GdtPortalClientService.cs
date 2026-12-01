@@ -125,9 +125,10 @@ namespace AmisAssistant.Server.Services.Invoicing
             string invoiceType,
             bool includeLineDetails,
             bool downloadXml,
-            string? saveFolder)
+            string? saveFolder,
+            bool requireComplete = false)
         {
-            var client = CreateGdtClient(token);
+            using var client = CreateGdtClient(token);
             var list = new List<EInvoiceRecordDto>();
 
             var queries = new List<(string Endpoint, string DetailEndpoint, string XmlEndpoint, string LocalType)>();
@@ -164,11 +165,13 @@ namespace AmisAssistant.Server.Services.Invoicing
                         if (!string.IsNullOrEmpty(stateToken))
                             url += $"&state={Uri.EscapeDataString(stateToken)}";
 
-                        var res = await client.GetAsync(url);
+                        using var res = await client.GetAsync(url);
                         if (!res.IsSuccessStatusCode)
                         {
                             if (res.StatusCode == HttpStatusCode.Unauthorized)
                                 throw new UnauthorizedAccessException("Token cổng Hóa đơn điện tử đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.");
+                            if (requireComplete)
+                                throw new HttpRequestException($"Cổng TCT trả HTTP {(int)res.StatusCode} ở {q.Endpoint} ({cursor:dd/MM/yyyy}-{chunkEnd:dd/MM/yyyy}).");
                             break;
                         }
 
@@ -180,25 +183,34 @@ namespace AmisAssistant.Server.Services.Invoicing
                             : null;
 
                         if (!doc.RootElement.TryGetProperty("datas", out var datas) || datas.ValueKind != JsonValueKind.Array)
+                        {
+                            if (requireComplete) throw new InvalidDataException($"Cổng TCT không trả danh sách ở {q.Endpoint}.");
                             break;
+                        }
 
+                        var page = new List<EInvoiceRecordDto>();
                         foreach (var row in datas.EnumerateArray())
                         {
                             var dto = MapGdtJsonToDto(row, companyTaxCode, q.LocalType);
                             if (dto == null) continue;
-
-                            if (downloadXml && !string.IsNullOrWhiteSpace(saveFolder))
-                            {
-                                await TryDownloadXmlAsync(client, q.XmlEndpoint, dto, saveFolder);
-                            }
-
-                            if (includeLineDetails && dto.Items.Count == 0)
-                            {
-                                await TryFetchLineDetailsAsync(client, q.DetailEndpoint, dto);
-                            }
-
-                            list.Add(dto);
+                            page.Add(dto);
                         }
+
+                        await Parallel.ForEachAsync(page,
+                            new ParallelOptions { MaxDegreeOfParallelism = 2 },
+                            async (dto, _) =>
+                            {
+                                if (downloadXml && !string.IsNullOrWhiteSpace(saveFolder))
+                                {
+                                    await TryDownloadXmlAsync(client, q.XmlEndpoint, dto, saveFolder, requireComplete);
+                                }
+
+                                if (includeLineDetails && dto.Items.Count == 0)
+                                {
+                                    await TryFetchLineDetailsAsync(client, q.DetailEndpoint, dto, requireComplete);
+                                }
+                            });
+                        list.AddRange(page);
                     } while (!string.IsNullOrEmpty(stateToken));
                 }
 
@@ -296,7 +308,7 @@ namespace AmisAssistant.Server.Services.Invoicing
             };
         }
 
-        private static async Task TryFetchLineDetailsAsync(HttpClient client, string detailEndpoint, EInvoiceRecordDto dto)
+        private static async Task TryFetchLineDetailsAsync(HttpClient client, string detailEndpoint, EInvoiceRecordDto dto, bool requireComplete)
         {
             try
             {
@@ -306,13 +318,20 @@ namespace AmisAssistant.Server.Services.Invoicing
                     : dto.InvoiceSymbol;
 
                 string url = $"{GdtBaseUrl}/{detailEndpoint}?nbmst={Uri.EscapeDataString(nbmst)}&khhdon={Uri.EscapeDataString(khhdon)}&shdon={Uri.EscapeDataString(dto.InvoiceNo)}&khmshdon={Uri.EscapeDataString(dto.TemplateCode)}";
-                var res = await client.GetAsync(url);
-                if (!res.IsSuccessStatusCode) return;
+                using var res = await client.GetAsync(url);
+                if (!res.IsSuccessStatusCode)
+                {
+                    if (requireComplete) res.EnsureSuccessStatusCode();
+                    return;
+                }
 
                 string body = await res.Content.ReadAsStringAsync();
                 using var doc = JsonDocument.Parse(body);
                 if (!doc.RootElement.TryGetProperty("hdhhdvu", out var lines) || lines.ValueKind != JsonValueKind.Array)
+                {
+                    if (requireComplete) throw new InvalidDataException("Cổng TCT không trả chi tiết dòng hàng.");
                     return;
+                }
 
                 int idx = 1;
                 foreach (var l in lines.EnumerateArray())
@@ -349,13 +368,13 @@ namespace AmisAssistant.Server.Services.Invoicing
                     idx++;
                 }
             }
-            catch
+            catch when (!requireComplete)
             {
                 // Ignore individual detail failures
             }
         }
 
-        private async Task TryDownloadXmlAsync(HttpClient client, string xmlEndpoint, EInvoiceRecordDto dto, string saveFolder)
+        private async Task TryDownloadXmlAsync(HttpClient client, string xmlEndpoint, EInvoiceRecordDto dto, string saveFolder, bool requireComplete)
         {
             try
             {
@@ -365,11 +384,19 @@ namespace AmisAssistant.Server.Services.Invoicing
                     : dto.InvoiceSymbol;
 
                 string url = $"{GdtBaseUrl}/{xmlEndpoint}?nbmst={Uri.EscapeDataString(nbmst)}&khhdon={Uri.EscapeDataString(khhdon)}&shdon={Uri.EscapeDataString(dto.InvoiceNo)}&khmshdon={Uri.EscapeDataString(dto.TemplateCode)}";
-                var res = await client.GetAsync(url);
-                if (!res.IsSuccessStatusCode) return;
+                using var res = await client.GetAsync(url);
+                if (!res.IsSuccessStatusCode)
+                {
+                    if (requireComplete) res.EnsureSuccessStatusCode();
+                    return;
+                }
 
                 byte[] zipBytes = await res.Content.ReadAsByteArrayAsync();
-                if (zipBytes.Length == 0) return;
+                if (zipBytes.Length == 0)
+                {
+                    if (requireComplete) throw new InvalidDataException("Cổng TCT trả XML rỗng.");
+                    return;
+                }
 
                 using var ms = new MemoryStream(zipBytes);
                 var parsed = _xmlParser.ParseFromStream(ms, $"{dto.InvoiceSymbol}_{dto.InvoiceNo}.zip", dto.BuyerTaxCode ?? "", saveFolder, dto.InvoiceType);
@@ -381,8 +408,9 @@ namespace AmisAssistant.Server.Services.Invoicing
                         dto.Items = parsed[0].Items;
                     }
                 }
+                else if (requireComplete) throw new InvalidDataException("Không đọc được XML từ Cổng TCT.");
             }
-            catch
+            catch when (!requireComplete)
             {
                 // Ignore XML download failure when GDT omits zip
             }

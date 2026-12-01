@@ -172,6 +172,43 @@ namespace AmisAssistant.Server.Models
         public DateTime DateTo { get; set; }
         public bool IncludeLineDetails { get; set; } = true;
         public bool DownloadXml { get; set; } = false;
+        public int WindowDays { get; set; } = 7;
+        public bool ForceRefresh { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool RequireComplete { get; set; }
+    }
+
+    public class GdtSyncJobDto
+    {
+        public Guid Id { get; set; }
+        public int CompanyId { get; set; }
+        public string Status { get; set; } = "PENDING";
+        public DateTime DateFrom { get; set; }
+        public DateTime DateTo { get; set; }
+        public int WindowDays { get; set; }
+        public int TotalSteps { get; set; }
+        public int CompletedSteps { get; set; }
+        public int SkippedSteps { get; set; }
+        public int TotalFetched { get; set; }
+        public int InsertedCount { get; set; }
+        public int UpdatedCount { get; set; }
+        public string? Error { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public List<GdtSyncStepDto> Steps { get; set; } = new();
+    }
+
+    public class GdtSyncStepDto
+    {
+        public Guid Id { get; set; }
+        public Guid JobId { get; set; }
+        public string InvoiceType { get; set; } = "IN";
+        public DateTime DateFrom { get; set; }
+        public DateTime DateTo { get; set; }
+        public string Status { get; set; } = "PENDING";
+        public int TotalFetched { get; set; }
+        public int InsertedCount { get; set; }
+        public int UpdatedCount { get; set; }
+        public string? Error { get; set; }
     }
 
     public class SaveItemMappingRequest

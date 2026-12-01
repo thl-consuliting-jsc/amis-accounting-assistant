@@ -19,4 +19,17 @@ export interface FdiSyncRequest {
   dateTo: string;
   includeLineDetails: boolean;
   downloadXml: boolean;
+  windowDays: 5 | 7 | 10;
+  forceRefresh: boolean;
+}
+export interface FdiSyncStep {
+  id: string; invoiceType: FdiInvoiceType; dateFrom: string; dateTo: string;
+  status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'SKIPPED';
+  totalFetched: number; insertedCount: number; updatedCount: number; error?: string;
+}
+export interface FdiSyncJob {
+  id: string; companyId: number; status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+  dateFrom: string; dateTo: string; windowDays: number; totalSteps: number;
+  completedSteps: number; skippedSteps: number; totalFetched: number;
+  insertedCount: number; updatedCount: number; error?: string; steps: FdiSyncStep[];
 }

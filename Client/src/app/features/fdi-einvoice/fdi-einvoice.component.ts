@@ -1,8 +1,8 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, OnDestroy, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AccountingService } from '../accounting/services/accounting.service';
-import { FdiFlatLine, FdiInvoice, FdiInvoiceType, FdiSyncRequest } from './fdi-einvoice.models';
+import { FdiFlatLine, FdiInvoice, FdiInvoiceType, FdiSyncJob, FdiSyncRequest } from './fdi-einvoice.models';
 import { FdiEInvoiceService } from './fdi-einvoice.service';
 import { GdtSyncModalComponent } from './gdt-sync-modal.component';
 import { InvoicePreviewModalComponent } from './invoice-preview-modal.component';
@@ -10,7 +10,7 @@ import { InvoicePreviewModalComponent } from './invoice-preview-modal.component'
 @Component({ selector: 'app-fdi-einvoice', standalone: true,
   imports: [CommonModule, FormsModule, GdtSyncModalComponent, InvoicePreviewModalComponent],
   templateUrl: './fdi-einvoice.component.html', styleUrl: './fdi-einvoice.component.css' })
-export class FdiEInvoiceComponent {
+export class FdiEInvoiceComponent implements OnDestroy {
   readonly selectedMonth = input<number>(new Date().getMonth() + 1);
   readonly selectedYear = input<number>(new Date().getFullYear());
   readonly accounting = inject(AccountingService);
@@ -22,6 +22,10 @@ export class FdiEInvoiceComponent {
   readonly loading = signal(false); readonly busy = signal(false);
   readonly message = signal(''); readonly messageError = signal(false);
   readonly syncOpen = signal(false); readonly preview = signal<FdiInvoice | null>(null);
+  readonly syncJob = signal<FdiSyncJob | null>(null);
+  readonly syncType = signal<FdiInvoiceType>('OUT');
+  readonly syncSteps = computed(() => (this.syncJob()?.steps || []).filter(step => step.invoiceType === this.syncType()));
+  private pollHandle?: ReturnType<typeof setInterval>;
   readonly total = computed(() => this.summaryInvoices().reduce((sum, invoice) => sum + invoice.totalAmount, 0));
   readonly purchaseCount = computed(() => this.summaryInvoices().filter(x => x.invoiceType === 'IN').length);
   readonly soldCount = computed(() => this.summaryInvoices().filter(x => x.invoiceType === 'OUT').length);
@@ -33,7 +37,7 @@ export class FdiEInvoiceComponent {
       const month = this.selectedMonth(); const year = this.selectedYear();
       this.fromDate = `${year}-${String(month).padStart(2, '0')}-01`;
       this.toDate = new Date(year, month, 0).toLocaleDateString('sv-SE');
-      if (company?.id) untracked(() => this.load());
+      if (company?.id) untracked(() => { this.load(); this.loadLatestJob(company.id); });
     });
   }
 
@@ -78,10 +82,51 @@ export class FdiEInvoiceComponent {
   sync(payload: FdiSyncRequest) {
     const companyId = this.accounting.selectedCompany()?.id;
     if (!companyId) return;
-    this.syncOpen.set(false); this.busy.set(true); this.notice('Đang đồng bộ GDT. Vui lòng chờ…');
-    this.api.sync(companyId, payload).subscribe({ next: result => {
-      this.busy.set(false); this.notice(result.message || 'Đồng bộ hoàn tất.', !result.success); this.load();
-    }, error: () => { this.busy.set(false); this.notice('Đồng bộ GDT thất bại.', true); } });
+    this.busy.set(true);
+    this.api.startSyncJob(companyId, payload).subscribe({ next: result => {
+      this.busy.set(false); this.syncOpen.set(false);
+      this.syncJob.set(result.data); this.syncType.set(payload.invoiceType === 'IN' ? 'IN' : 'OUT');
+      this.notice(result.data.status === 'COMPLETED'
+        ? 'Các khoảng ngày đã được kéo xong trước đó. Bật “Kéo lại” nếu cần cập nhật.'
+        : 'Tác vụ đã chạy nền. Có thể chuyển tab hoặc đóng trang.');
+      this.beginPolling(companyId, result.data.id);
+    }, error: err => { this.busy.set(false); this.notice(err.error?.message || 'Không tạo được tác vụ đồng bộ.', true); } });
+  }
+  private loadLatestJob(companyId: number) {
+    this.stopPolling(); this.syncJob.set(null);
+    this.api.latestSyncJob(companyId).subscribe({
+      next: result => {
+        if (this.accounting.selectedCompany()?.id !== companyId) return;
+        this.syncJob.set(result.data);
+        this.syncType.set(result.data.steps[0]?.invoiceType || 'OUT');
+        this.beginPolling(companyId, result.data.id);
+      }, error: () => this.syncJob.set(null)
+    });
+  }
+  private beginPolling(companyId: number, jobId: string) {
+    this.stopPolling();
+    if (this.syncJob()?.status === 'COMPLETED' || this.syncJob()?.status === 'FAILED') return;
+    this.pollHandle = setInterval(() => this.api.syncJob(companyId, jobId).subscribe({
+      next: result => {
+        if (this.accounting.selectedCompany()?.id !== companyId) return;
+        this.syncJob.set(result.data);
+        if (result.data.status === 'COMPLETED' || result.data.status === 'FAILED') {
+          this.stopPolling(); this.load();
+          this.notice(result.data.status === 'COMPLETED'
+            ? `Đồng bộ xong ${result.data.totalFetched} hóa đơn; bỏ qua ${result.data.skippedSteps} khoảng đã có.`
+            : `Đồng bộ tạm dừng: ${result.data.error || 'Một khoảng ngày bị lỗi.'}`, result.data.status === 'FAILED');
+        }
+      }, error: () => { this.stopPolling(); this.notice('Mất kết nối theo dõi tác vụ. Mở lại trang để xem tiến độ.', true); }
+    }), 2000);
+  }
+  private stopPolling() { if (this.pollHandle) clearInterval(this.pollHandle); this.pollHandle = undefined; }
+  ngOnDestroy() { this.stopPolling(); }
+  hasSyncType(type: FdiInvoiceType) { return !!this.syncJob()?.steps.some(step => step.invoiceType === type); }
+  jobStatusLabel(status: FdiSyncJob['status']) {
+    return ({ PENDING: 'Đang chờ', RUNNING: 'Đang chạy', COMPLETED: 'Hoàn tất', FAILED: 'Tạm dừng' })[status];
+  }
+  stepStatusLabel(status: FdiSyncJob['steps'][number]['status']) {
+    return ({ PENDING: 'Chờ', RUNNING: 'Đang kéo', COMPLETED: 'Đã lưu', FAILED: 'Lỗi', SKIPPED: 'Đã có' })[status];
   }
   exportExcel() {
     const companyId = this.accounting.selectedCompany()?.id;

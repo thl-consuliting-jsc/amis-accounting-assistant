@@ -19,7 +19,10 @@ import { FdiSyncRequest } from './fdi-einvoice.models';
           <label>Token GDT<input [(ngModel)]="token" type="password" placeholder="Bearer token từ phiên đăng nhập hiện tại"></label>
           <div class="fields two"><label>Từ ngày<input [(ngModel)]="dateFrom" type="date"></label><label>Đến ngày<input [(ngModel)]="dateTo" type="date"></label></div>
           <label>Loại hóa đơn<select [(ngModel)]="invoiceType"><option value="ALL">Cả bán ra và mua vào</option><option value="OUT">Bán ra</option><option value="IN">Mua vào</option></select></label>
+          <label>Chia khoảng ngày<select [(ngModel)]="windowDays"><option [ngValue]="5">5 ngày</option><option [ngValue]="7">7 ngày</option><option [ngValue]="10">10 ngày</option></select></label>
           <label class="check"><input [(ngModel)]="downloadXml" type="checkbox"> Tải XML gốc khi đồng bộ</label>
+          <label class="check"><input [(ngModel)]="forceRefresh" type="checkbox"> Kéo lại cả các khoảng đã hoàn tất</label>
+          <p>Đồng bộ chạy nền. Mỗi khoảng được đánh dấu sau khi tải và lưu xong; bạn có thể đóng trang và xem lại tiến độ sau.</p>
           @if (message()) { <p class="message" [class.error]="error()">{{message()}}</p> }
         </div>
         <footer><button class="subtle" (click)="closed.emit()">Đóng</button><button class="primary" (click)="start()" [disabled]="busy() || !token.trim() || !dateFrom || !dateTo">{{busy() ? 'Đang xử lý…' : 'Bắt đầu đồng bộ'}}</button></footer>
@@ -40,6 +43,7 @@ export class GdtSyncModalComponent {
   readonly busy = signal(false); readonly message = signal(''); readonly error = signal(false);
   username = ''; password = ''; captchaKey = ''; captchaValue = ''; token = '';
   dateFrom = ''; dateTo = ''; invoiceType: FdiSyncRequest['invoiceType'] = 'ALL'; downloadXml = true;
+  windowDays: FdiSyncRequest['windowDays'] = 7; forceRefresh = false;
   ngOnInit() { this.username = this.taxCode(); this.dateFrom = this.initialFrom(); this.dateTo = this.initialTo(); this.refreshCaptcha(); }
   refreshCaptcha() {
     this.service.captcha().subscribe({ next: result => {
@@ -58,7 +62,7 @@ export class GdtSyncModalComponent {
   }
   start() {
     if (!this.token.trim() || this.dateFrom > this.dateTo) { this.show('Kiểm tra token và khoảng ngày.', true); return; }
-    this.synced.emit({ token: this.token.trim().replace(/^Bearer\s+/i, ''), invoiceType: this.invoiceType, dateFrom: this.dateFrom, dateTo: this.dateTo, includeLineDetails: true, downloadXml: this.downloadXml });
+    this.synced.emit({ token: this.token.trim().replace(/^Bearer\s+/i, ''), invoiceType: this.invoiceType, dateFrom: this.dateFrom, dateTo: this.dateTo, includeLineDetails: true, downloadXml: this.downloadXml, windowDays: this.windowDays, forceRefresh: this.forceRefresh });
   }
   private show(text: string, isError = false) { this.message.set(text); this.error.set(isError); }
 }

@@ -12,6 +12,26 @@
 
   <div class="workspace">
     <div class="workspace-top"><div><span class="eyebrow dark">DỮ LIỆU HÓA ĐƠN</span><h3>Tra cứu & xử lý</h3></div><div class="toolbar"><label class="button outline import">↑ <span>Import XML / ZIP</span><input type="file" accept=".xml,.zip" multiple (change)="importFiles($event)" hidden></label><button class="button outline" (click)="exportExcel()" [disabled]="busy()">↓ Xuất Excel</button><button class="button primary" (click)="syncOpen.set(true)" [disabled]="busy()">⟳ Đồng bộ GDT</button></div></div>
+    @if (syncJob(); as job) {
+      <section class="sync-board" aria-label="Tiến độ đồng bộ GDT">
+        <div class="sync-board-head"><div><strong>Đồng bộ theo khoảng {{job.windowDays}} ngày</strong><span>{{job.completedSteps + job.skippedSteps}}/{{job.totalSteps}} khoảng · {{job.totalFetched}} hóa đơn · Bỏ qua {{job.skippedSteps}} khoảng đã kéo</span></div><span class="sync-state" [class.failed]="job.status === 'FAILED'">{{jobStatusLabel(job.status)}}</span></div>
+        <div class="sync-progress"><span [style.width.%]="job.totalSteps ? (job.completedSteps + job.skippedSteps) * 100 / job.totalSteps : 100"></span></div>
+        <div class="sync-category-tabs" role="tablist" aria-label="Hạng mục đồng bộ">
+          @if (hasSyncType('OUT')) { <button role="tab" [attr.aria-selected]="syncType() === 'OUT'" [class.active]="syncType() === 'OUT'" (click)="syncType.set('OUT')">Bán ra</button> }
+          @if (hasSyncType('IN')) { <button role="tab" [attr.aria-selected]="syncType() === 'IN'" [class.active]="syncType() === 'IN'" (click)="syncType.set('IN')">Mua vào</button> }
+        </div>
+        <div class="sync-steps">
+          @for (step of syncSteps(); track step.id) {
+            <div class="sync-step" [class.done]="step.status === 'COMPLETED'" [class.skipped]="step.status === 'SKIPPED'" [class.failed]="step.status === 'FAILED'" [title]="step.error || ''">
+              <strong>{{step.dateFrom | date:'dd/MM'}}–{{step.dateTo | date:'dd/MM/yyyy'}}</strong>
+              <span>{{stepStatusLabel(step.status)}}</span>
+              @if (step.status === 'COMPLETED') { <small>{{step.totalFetched}} HĐ</small> }
+            </div>
+          }
+        </div>
+        @if (job.error) { <p class="sync-error">{{job.error}} · Chạy lại sẽ bỏ qua các khoảng đã hoàn tất.</p> }
+      </section>
+    }
     <div class="tabs" role="tablist" aria-label="Loại hóa đơn"><button role="tab" [attr.aria-selected]="tab() === 'OUT'" [class.active]="tab() === 'OUT'" (click)="setTab('OUT')">Hóa đơn bán ra</button><button role="tab" [attr.aria-selected]="tab() === 'IN'" [class.active]="tab() === 'IN'" (click)="setTab('IN')">Hóa đơn mua vào</button><button role="tab" [attr.aria-selected]="tab() === 'LINES'" [class.active]="tab() === 'LINES'" (click)="setTab('LINES')">Chi tiết hàng hóa</button></div>
     <div class="filters"><label class="company">Công ty<select [ngModel]="accounting.selectedCompany()?.id" (ngModelChange)="selectCompany($event)">@for (company of accounting.companies(); track company.id) { <option [value]="company.id">{{company.taxCode}} · {{company.companyName}}</option> }</select></label><label>Từ ngày<input type="date" [(ngModel)]="fromDate"></label><label>Đến ngày<input type="date" [(ngModel)]="toDate"></label><label class="search">Tìm hóa đơn<input type="search" [(ngModel)]="search" (keyup.enter)="load()" placeholder="MST, tên, ký hiệu, số HĐ…"></label><button class="button filter-button" (click)="load()">Lọc dữ liệu</button></div>
     @if (message()) { <div class="notice" [class.error]="messageError()"><span>{{message()}}</span><button (click)="message.set('')" aria-label="Đóng thông báo">×</button></div> }

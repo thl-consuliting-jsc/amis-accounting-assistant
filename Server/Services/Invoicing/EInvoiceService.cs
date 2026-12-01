@@ -141,7 +141,8 @@ namespace AmisAssistant.Server.Services.Invoicing
                     request.InvoiceType,
                     request.IncludeLineDetails,
                     request.DownloadXml,
-                    storageFolder);
+                    storageFolder,
+                    request.RequireComplete);
 
                 var (inserted, updated, missing) = await _repo.UpsertInvoicesAsync(companyId, fetched);
 

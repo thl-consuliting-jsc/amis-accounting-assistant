@@ -1,7 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
-import { FdiApiResult, FdiFlatLine, FdiInvoice, FdiSyncRequest, FdiSyncResult, GdtCaptcha, GdtLogin } from './fdi-einvoice.models';
+import { FdiApiResult, FdiFlatLine, FdiInvoice, FdiSyncJob, FdiSyncRequest, FdiSyncResult, GdtCaptcha, GdtLogin } from './fdi-einvoice.models';
 
 @Injectable({ providedIn: 'root' })
 export class FdiEInvoiceService {
@@ -27,6 +27,15 @@ export class FdiEInvoiceService {
   }
   sync(companyId: number, request: FdiSyncRequest) {
     return this.http.post<FdiApiResult<FdiSyncResult>>(`${this.base}/companies/${companyId}/einvoices/gdt/sync`, request);
+  }
+  startSyncJob(companyId: number, request: FdiSyncRequest) {
+    return this.http.post<FdiApiResult<FdiSyncJob>>(`${this.base}/companies/${companyId}/einvoices/gdt/jobs`, request);
+  }
+  latestSyncJob(companyId: number) {
+    return this.http.get<FdiApiResult<FdiSyncJob>>(`${this.base}/companies/${companyId}/einvoices/gdt/jobs/latest`);
+  }
+  syncJob(companyId: number, jobId: string) {
+    return this.http.get<FdiApiResult<FdiSyncJob>>(`${this.base}/companies/${companyId}/einvoices/gdt/jobs/${jobId}`);
   }
   importFiles(companyId: number, files: File[]) {
     const form = new FormData();

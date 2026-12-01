@@ -15,11 +15,13 @@ namespace AmisAssistant.Server.Controllers.Invoicing
     {
         private readonly IEInvoiceService _svc;
         private readonly FdiInvoiceDocumentService _documents;
+        private readonly GdtSyncJobService _syncJobs;
 
-        public EInvoiceController(IEInvoiceService svc, FdiInvoiceDocumentService documents)
+        public EInvoiceController(IEInvoiceService svc, FdiInvoiceDocumentService documents, GdtSyncJobService syncJobs)
         {
             _svc = svc;
             _documents = documents;
+            _syncJobs = syncJobs;
         }
 
         [HttpGet("companies/{companyId}/einvoices")]
@@ -139,6 +141,32 @@ namespace AmisAssistant.Server.Controllers.Invoicing
 
             var res = await _svc.SyncFromGdtAsync(companyId, request);
             return Ok(new { success = res.Success, data = res, message = res.Message });
+        }
+
+        [HttpPost("companies/{companyId}/einvoices/gdt/jobs")]
+        public async Task<IActionResult> StartGdtSyncJob(int companyId, [FromBody] GdtSyncRequest request)
+        {
+            try
+            {
+                var job = await _syncJobs.EnqueueAsync(companyId, request);
+                return Accepted(new { success = true, data = job, message = "Đã tạo tác vụ đồng bộ nền." });
+            }
+            catch (ArgumentException ex) { return BadRequest(new { success = false, message = ex.Message }); }
+            catch (InvalidOperationException ex) { return Conflict(new { success = false, message = ex.Message }); }
+        }
+
+        [HttpGet("companies/{companyId}/einvoices/gdt/jobs/latest")]
+        public async Task<IActionResult> GetLatestGdtSyncJob(int companyId)
+        {
+            var job = await _syncJobs.GetLatestJobAsync(companyId);
+            return job == null ? NotFound() : Ok(new { success = true, data = job });
+        }
+
+        [HttpGet("companies/{companyId}/einvoices/gdt/jobs/{jobId:guid}")]
+        public async Task<IActionResult> GetGdtSyncJob(int companyId, Guid jobId)
+        {
+            var job = await _syncJobs.GetJobAsync(companyId, jobId);
+            return job == null ? NotFound() : Ok(new { success = true, data = job });
         }
 
         [HttpPost("einvoices/{invoiceId}/items/{itemId}/mapping")]
