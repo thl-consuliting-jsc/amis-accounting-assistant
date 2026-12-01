@@ -27,9 +27,9 @@ namespace FdiEInvoice.Wpf
             InitializeComponent();
             _config = WpfConfigStore.Load();
 
-            Sold_DpFrom.SelectedDate = DateTime.Today.AddDays(-30);
+            Sold_DpFrom.SelectedDate = new DateTime(DateTime.Today.Year, 1, 1);
             Sold_DpTo.SelectedDate = DateTime.Today;
-            Pur_DpFrom.SelectedDate = DateTime.Today.AddDays(-30);
+            Pur_DpFrom.SelectedDate = new DateTime(DateTime.Today.Year, 1, 1);
             Pur_DpTo.SelectedDate = DateTime.Today;
 
             Loaded += async (_, _) => await InitializeStorageAsync();
@@ -252,7 +252,14 @@ namespace FdiEInvoice.Wpf
             if (_currentCompany == null) return;
             var dlg = new SyncWindow(_currentCompany, _repo) { Owner = this };
             dlg.ShowDialog();
-            if (dlg.SyncCompleted) await RefreshCurrentTabAsync();
+            if (dlg.SyncCompleted)
+            {
+                Sold_DpFrom.SelectedDate = dlg.SyncedFrom;
+                Sold_DpTo.SelectedDate = dlg.SyncedTo;
+                Pur_DpFrom.SelectedDate = dlg.SyncedFrom;
+                Pur_DpTo.SelectedDate = dlg.SyncedTo;
+                await RefreshCurrentTabAsync();
+            }
         }
 
         private void BtnExportPackage_Click(object sender, RoutedEventArgs e)

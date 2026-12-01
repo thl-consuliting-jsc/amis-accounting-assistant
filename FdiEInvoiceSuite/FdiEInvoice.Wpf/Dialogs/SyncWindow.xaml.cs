@@ -24,6 +24,8 @@ namespace FdiEInvoice.Wpf.Dialogs
         private bool _closed;
 
         public bool SyncCompleted { get; private set; }
+        public DateTime? SyncedFrom { get; private set; }
+        public DateTime? SyncedTo { get; private set; }
 
         public SyncWindow(CompanyAccountEntity company, IEInvoiceRepository repo)
         {
@@ -51,7 +53,7 @@ namespace FdiEInvoice.Wpf.Dialogs
                     AutomaticDecompression = DecompressionMethods.All
                 }));
 
-            DpFrom.SelectedDate = DateTime.Today.AddDays(-30);
+            DpFrom.SelectedDate = new DateTime(DateTime.Today.Year, 1, 1);
             DpTo.SelectedDate = DateTime.Today;
             TxtUser.Text = string.IsNullOrWhiteSpace(company.GdtUsername) ? company.TaxCode : company.GdtUsername;
             TxtPass.Password = CompanyCredentialStore.GetPassword(company.TaxCode);
@@ -294,6 +296,8 @@ namespace FdiEInvoice.Wpf.Dialogs
                 });
 
                 SyncCompleted = inserted + updated > 0;
+                SyncedFrom = from;
+                SyncedTo = to;
                 string outcome = hasEndpointError && invoices.Count == 0
                     ? "Chưa lấy được hóa đơn nào. Cổng TCT đã từ chối hoặc không phản hồi một số nhánh; xem chi tiết bên dưới."
                     : hasEndpointError
