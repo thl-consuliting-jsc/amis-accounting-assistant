@@ -29,7 +29,7 @@ namespace FdiEInvoice.Core.Services
 
         public static void ApplyStandardHeaders(HttpClient client)
         {
-            client.Timeout = TimeSpan.FromSeconds(30);
+            client.Timeout = TimeSpan.FromSeconds(60);
             client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json, text/plain, */*");
             client.DefaultRequestHeaders.TryAddWithoutValidation("Accept-Language", "vi");
             client.DefaultRequestHeaders.TryAddWithoutValidation("Origin", "https://hoadondientu.gdt.gov.vn");
@@ -170,7 +170,13 @@ namespace FdiEInvoice.Core.Services
                 if (!string.IsNullOrEmpty(stateToken))
                     url += $"&state={Uri.EscapeDataString(stateToken)}";
 
-                using var res = await _http.GetAsync(url);
+                var (response, requestError) = await GetInvoiceListResponseAsync(url);
+                if (response == null)
+                {
+                    warnings.Add($"{listEp} ({fromStr}-{toStr}): {requestError}");
+                    break;
+                }
+                using var res = response;
                 string body = await res.Content.ReadAsStringAsync();
                 if (!res.IsSuccessStatusCode)
                 {
@@ -181,7 +187,14 @@ namespace FdiEInvoice.Core.Services
                     break;
                 }
 
-                using var doc = JsonDocument.Parse(body);
+                JsonDocument doc;
+                try { doc = JsonDocument.Parse(body); }
+                catch (JsonException)
+                {
+                    warnings.Add($"{listEp} ({fromStr}-{toStr}): Cổng TCT trả dữ liệu JSON không hợp lệ.");
+                    break;
+                }
+                using var parsedDoc = doc;
 
                 stateToken = doc.RootElement.TryGetProperty("state", out var st) && st.ValueKind == JsonValueKind.String
                     ? st.GetString()
@@ -223,10 +236,38 @@ namespace FdiEInvoice.Core.Services
                 endpointCount += page.Count;
             } while (!string.IsNullOrEmpty(stateToken));
 
-            if (listEp.StartsWith("query/"))
+            if (listEp.StartsWith("query/") && warnings.Count == 0)
                 warnings.Add($"OK {listEp} ({fromStr}-{toStr}): {endpointCount} HĐ");
 
             return (list, warnings);
+        }
+
+        private async Task<(HttpResponseMessage? Response, string Error)> GetInvoiceListResponseAsync(string url)
+        {
+            for (int attempt = 1; attempt <= 2; attempt++)
+            {
+                try
+                {
+                    return (await _http.GetAsync(url), "");
+                }
+                catch (TaskCanceledException) when (attempt == 1)
+                {
+                    await Task.Delay(500);
+                }
+                catch (HttpRequestException) when (attempt == 1)
+                {
+                    await Task.Delay(500);
+                }
+                catch (TaskCanceledException)
+                {
+                    return (null, "Hết thời gian chờ 60 giây sau 2 lần thử; kết quả các trang trước đã được giữ lại.");
+                }
+                catch (HttpRequestException ex)
+                {
+                    return (null, $"Không kết nối được Cổng TCT sau 2 lần thử ({ex.GetType().Name}); kết quả các trang trước đã được giữ lại.");
+                }
+            }
+            return (null, "Không nhận được phản hồi từ Cổng TCT.");
         }
 
         public static FdiInvoiceEntity? MapRow(JsonElement row, string companyTaxCode, string localType)
