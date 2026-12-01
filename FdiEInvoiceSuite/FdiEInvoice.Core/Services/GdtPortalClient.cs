@@ -18,16 +18,19 @@ namespace FdiEInvoice.Core.Services
     {
         private const string GdtBaseUrl = "https://hoadondientu.gdt.gov.vn/api";
         private readonly HttpClient _http;
+        private readonly HttpClient _scoCaptchaHttp;
         private readonly XmlInvoiceParser _xmlParser;
         private readonly Func<string, Task<string>>? _scoCaptchaSolver;
 
         public GdtPortalClient(HttpClient httpClient, XmlInvoiceParser xmlParser,
-            Func<string, Task<string>>? scoCaptchaSolver = null)
+            Func<string, Task<string>>? scoCaptchaSolver = null, HttpClient? scoCaptchaClient = null)
         {
             _http = httpClient;
+            _scoCaptchaHttp = scoCaptchaClient ?? httpClient;
             _xmlParser = xmlParser;
             _scoCaptchaSolver = scoCaptchaSolver;
             ApplyStandardHeaders(_http);
+            if (!ReferenceEquals(_scoCaptchaHttp, _http)) ApplyStandardHeaders(_scoCaptchaHttp);
         }
 
         public static void ApplyStandardHeaders(HttpClient client)
@@ -49,8 +52,12 @@ namespace FdiEInvoice.Core.Services
 
         public async Task<(bool Success, string Key, string Svg, string Message)> GetCaptchaAsync(
             CancellationToken cancellationToken = default)
+            => await GetCaptchaAsync(_http, cancellationToken);
+
+        private static async Task<(bool Success, string Key, string Svg, string Message)> GetCaptchaAsync(
+            HttpClient client, CancellationToken cancellationToken)
         {
-            using var res = await _http.GetAsync($"{GdtBaseUrl}/captcha", cancellationToken);
+            using var res = await client.GetAsync($"{GdtBaseUrl}/captcha", cancellationToken);
             string body = await res.Content.ReadAsStringAsync();
             if (!res.IsSuccessStatusCode)
                 return (false, "", "", $"HTTP {(int)res.StatusCode}: {body}");
@@ -219,7 +226,10 @@ namespace FdiEInvoice.Core.Services
                 if (!res.IsSuccessStatusCode)
                 {
                     if (res.StatusCode == HttpStatusCode.Unauthorized)
-                        throw new UnauthorizedAccessException("Token Cổng TCT đã hết hạn (HTTP 401).");
+                    {
+                        warnings.Add($"{listEp} ({fromStr}-{toStr}): HTTP 401 - Cổng TCT từ chối token hoặc phiên đăng nhập; chưa thể kết luận token đã hết hạn.");
+                        break;
+                    }
                     string shortBody = body.Length > 160 ? body[..160] : body;
                     warnings.Add($"{listEp} ({fromStr}-{toStr}): HTTP {(int)res.StatusCode} {shortBody}");
                     break;
@@ -273,7 +283,7 @@ namespace FdiEInvoice.Core.Services
                 try
                 {
                     using var captchaTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                    var (success, key, svg, message) = await GetCaptchaAsync(captchaTimeout.Token);
+                    var (success, key, svg, message) = await GetCaptchaAsync(_scoCaptchaHttp, captchaTimeout.Token);
                     if (!success || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(svg))
                     {
                         lastError = string.IsNullOrWhiteSpace(message) ? "Cổng TCT không trả captcha SCO hợp lệ." : message;
@@ -290,7 +300,7 @@ namespace FdiEInvoice.Core.Services
                     string requestUrl = $"{url}&ckey={Uri.EscapeDataString(key)}&cvalue={Uri.EscapeDataString(answer)}";
                     var (response, requestError) = await GetInvoiceListResponseAsync(requestUrl);
                     if (response == null) return (null, requestError);
-                    if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.Unauthorized)
+                    if (response.IsSuccessStatusCode)
                         return (response, "");
 
                     string body = await response.Content.ReadAsStringAsync();

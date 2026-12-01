@@ -16,12 +16,14 @@ public class GdtScoCaptchaTests
     {
         using var handler = new ScoHandler();
         using var http = new HttpClient(handler);
+        using var captchaHandler = new CaptchaHandler();
+        using var captchaHttp = new HttpClient(captchaHandler);
         int solved = 0;
         var client = new GdtPortalClient(http, new XmlInvoiceParser(), _ =>
         {
             Interlocked.Increment(ref solved);
             return Task.FromResult("AB12");
-        });
+        }, captchaHttp);
 
         var (invoices, warnings) = await client.FetchInvoicesAsync("test-token", "0111154196",
             new DateTime(2026, 10, 1), new DateTime(2026, 10, 1), "SOLD",
@@ -30,9 +32,31 @@ public class GdtScoCaptchaTests
         Assert.Equal(2, invoices.Count);
         Assert.Contains(invoices, invoice => invoice.Shdon == 92);
         Assert.Equal(2, solved);
-        Assert.Equal(2, handler.CaptchaRequests);
+        Assert.Equal(0, handler.CaptchaRequests);
+        Assert.Equal(2, captchaHandler.Requests);
         Assert.Equal(2, handler.ScoRequests);
         Assert.DoesNotContain(warnings, warning => warning.StartsWith("sco-query/"));
+    }
+
+    [Fact]
+    public async Task ScoUnauthorizedWithoutCaptchaErrorKeepsRegularInvoicesAndNamesEndpoint()
+    {
+        using var handler = new ScoHandler(captchaError: false);
+        using var http = new HttpClient(handler);
+        using var captchaHandler = new CaptchaHandler();
+        using var captchaHttp = new HttpClient(captchaHandler);
+        var client = new GdtPortalClient(http, new XmlInvoiceParser(),
+            _ => Task.FromResult("AB12"), captchaHttp);
+
+        var (invoices, warnings) = await client.FetchInvoicesAsync("test-token", "0111154196",
+            new DateTime(2026, 10, 1), new DateTime(2026, 10, 1), "SOLD",
+            includeLineDetails: false, downloadXml: false, storageDir: null);
+
+        Assert.Single(invoices);
+        Assert.Equal(91, invoices[0].Shdon);
+        Assert.Equal(1, handler.ScoRequests);
+        Assert.Contains(warnings, warning => warning.StartsWith("sco-query/invoices/sold") &&
+            warning.Contains("HTTP 401") && warning.Contains("chưa thể kết luận"));
     }
 
     [Fact]
@@ -53,8 +77,10 @@ public class GdtScoCaptchaTests
 
     private sealed class ScoHandler : HttpMessageHandler
     {
+        private readonly bool _captchaError;
         private int _captchaRequests;
         private int _scoRequests;
+        public ScoHandler(bool captchaError = true) => _captchaError = captchaError;
         public int CaptchaRequests => _captchaRequests;
         public int ScoRequests => _scoRequests;
 
@@ -74,7 +100,9 @@ public class GdtScoCaptchaTests
                 Assert.Contains($"ckey=captcha-{number}", query);
                 Assert.Contains("cvalue=AB12", query);
                 return Task.FromResult(number == 1
-                    ? Json(HttpStatusCode.BadRequest, "{\"message\":\"Captcha incorrect\"}")
+                    ? _captchaError
+                        ? Json(HttpStatusCode.Unauthorized, "{\"message\":\"Captcha incorrect\"}")
+                        : Json(HttpStatusCode.Unauthorized, "{\"message\":\"Unauthorized\"}")
                     : Json(HttpStatusCode.OK,
                         "{\"datas\":[{\"shdon\":92,\"khmshdon\":1,\"khhdon\":\"C26TND\",\"nbmst\":\"0111154196\",\"tdlap\":\"2026-10-01\"}]}"));
             }
@@ -88,5 +116,23 @@ public class GdtScoCaptchaTests
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json")
         };
+    }
+
+    private sealed class CaptchaHandler : HttpMessageHandler
+    {
+        private int _requests;
+        public int Requests => _requests;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.EndsWith("/captcha", request.RequestUri!.AbsolutePath);
+            int number = Interlocked.Increment(ref _requests);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    $"{{\"key\":\"captcha-{number}\",\"content\":\"<svg/>\"}}",
+                    Encoding.UTF8, "application/json")
+            });
+        }
     }
 }

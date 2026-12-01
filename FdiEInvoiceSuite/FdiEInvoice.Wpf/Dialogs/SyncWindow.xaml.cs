@@ -45,7 +45,11 @@ namespace FdiEInvoice.Wpf.Dialogs
                         return CaptchaRecognitionService.CapturePng(canvas);
                     });
                     return await CaptchaRecognitionService.PredictScoAsync(image);
-                });
+                }, new HttpClient(new HttpClientHandler
+                {
+                    UseCookies = false,
+                    AutomaticDecompression = DecompressionMethods.All
+                }));
 
             DpFrom.SelectedDate = DateTime.Today.AddDays(-30);
             DpTo.SelectedDate = DateTime.Today;
@@ -279,9 +283,11 @@ namespace FdiEInvoice.Wpf.Dialogs
                 });
 
                 SyncCompleted = inserted + updated > 0;
-                string outcome = hasEndpointError
-                    ? $"Đồng bộ một phần: đã lưu {invoices.Count} hóa đơn ({inserted} mới, {updated} cập nhật). Một số nhánh Cổng Thuế bị lỗi nên chưa thể xác nhận đủ hóa đơn."
-                    : $"Đồng bộ hoàn tất: {invoices.Count} hóa đơn ({inserted} mới, {updated} cập nhật).";
+                string outcome = hasEndpointError && invoices.Count == 0
+                    ? "Chưa lấy được hóa đơn nào. Cổng TCT đã từ chối hoặc không phản hồi một số nhánh; xem chi tiết bên dưới."
+                    : hasEndpointError
+                        ? $"Đồng bộ một phần: đã lưu {invoices.Count} hóa đơn ({inserted} mới, {updated} cập nhật). Một số nhánh Cổng Thuế bị lỗi nên chưa thể xác nhận đủ hóa đơn."
+                        : $"Đồng bộ hoàn tất: {invoices.Count} hóa đơn ({inserted} mới, {updated} cập nhật).";
                 MessageBox.Show(outcome + diag,
                     hasEndpointError ? "Đồng bộ một phần" : invoices.Count > 0 ? "Thành công" : "Kết quả đồng bộ",
                     MessageBoxButton.OK,
