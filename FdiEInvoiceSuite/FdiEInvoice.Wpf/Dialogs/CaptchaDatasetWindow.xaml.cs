@@ -90,7 +90,7 @@ public partial class CaptchaDatasetWindow : Window
             }
             else
             {
-                TxtStatus.Text = "Chưa có model; nhập mã đúng hoặc lưu ảnh chưa gán nhãn.";
+                TxtStatus.Text = "Chưa có model đạt độ chính xác 80%; nhập mã đúng hoặc lưu ảnh chưa gán nhãn.";
             }
             return true;
         }

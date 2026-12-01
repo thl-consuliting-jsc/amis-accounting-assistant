@@ -84,7 +84,7 @@ namespace FdiEInvoice.Wpf.Dialogs
                     }
                     else
                     {
-                        CaptchaHint.Text = "Chưa có model captcha; nhập tay để lưu mẫu huấn luyện.";
+                        CaptchaHint.Text = "Chưa có model captcha đạt độ chính xác 80%; nhập tay để lưu mẫu huấn luyện.";
                     }
                 }
                 else

@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text.RegularExpressions;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -20,8 +21,26 @@ internal static class CaptchaRecognitionService
     public static string ModelDirectory => Environment.GetEnvironmentVariable("FDI_CAPTCHA_MODEL_DIR")
         ?? Path.Combine(DataRoot, "CaptchaModel");
 
-    public static bool HasModel => File.Exists(Path.Combine(ModelDirectory, "model.keras"))
-        && File.Exists(Path.Combine(ModelDirectory, "charset.json"));
+    public static bool HasModel
+    {
+        get
+        {
+            string model = Path.Combine(ModelDirectory, "model.keras");
+            string charset = Path.Combine(ModelDirectory, "charset.json");
+            if (!File.Exists(model) || !File.Exists(charset)) return false;
+            try
+            {
+                using var metadata = JsonDocument.Parse(File.ReadAllText(charset));
+                return metadata.RootElement.TryGetProperty("validation_exact", out var score)
+                    && score.ValueKind == JsonValueKind.Number
+                    && score.TryGetDouble(out double accuracy) && accuracy >= 0.80;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                return false;
+            }
+        }
+    }
 
     public static bool IsValidLabel(string label) =>
         Regex.IsMatch(label, "^[A-Za-z0-9]{4,12}$");

@@ -4,7 +4,13 @@ import argparse
 import json
 import random
 import re
+import sys
+from collections import Counter
 from pathlib import Path
+
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 import numpy as np
 from PIL import Image
@@ -13,15 +19,62 @@ import tensorflow as tf
 from predict import IMAGE_HEIGHT, IMAGE_WIDTH, decode_logits
 
 
-def load_samples(dataset: Path) -> list[tuple[Path, str]]:
+MIN_DEPLOY_ACCURACY = 0.80
+
+
+def load_samples(dataset: Path, min_samples: int) -> list[tuple[Path, str]]:
+    if not dataset.is_dir():
+        raise ValueError(f"Không tìm thấy thư mục ảnh: {dataset}")
+
     samples = []
+    skipped = 0
+    invalid = []
     for path in sorted(dataset.glob("*.png")):
         label = path.stem.split("--", 1)[0]
-        if re.fullmatch(r"[A-Za-z0-9]{4,12}", label):
-            samples.append((path, label))
-    if len(samples) < 20:
-        raise ValueError("Cần ít nhất 20 ảnh captcha có tên ANSWER--id.png để huấn luyện.")
+        if not re.fullmatch(r"[A-Za-z0-9]{4,12}", label):
+            skipped += 1
+            continue
+        try:
+            with Image.open(path) as image:
+                pixels = np.asarray(image.convert("L").resize((IMAGE_WIDTH, IMAGE_HEIGHT)))
+            if np.count_nonzero(pixels < 220) < 10:
+                invalid.append(path.name)
+            else:
+                samples.append((path, label))
+        except (OSError, ValueError):
+            invalid.append(path.name)
+
+    if invalid:
+        raise ValueError("Ảnh trống hoặc lỗi, hãy sửa/xóa trước khi train: " + ", ".join(invalid[:10]))
+    if skipped:
+        print(f"Bỏ qua {skipped} ảnh chưa có nhãn hợp lệ (ví dụ --001.png).", flush=True)
+    if len(samples) < min_samples:
+        raise ValueError(
+            f"Chỉ có {len(samples)} ảnh có nhãn; cần ít nhất {min_samples} ảnh để train. "
+            "Nên thu thập khoảng 450 ảnh đúng nhãn của Cổng TCT."
+        )
     return samples
+
+
+def split_samples(samples: list[tuple[Path, str]], seed: int):
+    shuffled = samples.copy()
+    random.Random(seed).shuffle(shuffled)
+    remaining = Counter(character for _, label in shuffled for character in label)
+    target = max(1, int(len(shuffled) * 0.2))
+    training = []
+    validation = []
+    for sample in shuffled:
+        label_counts = Counter(sample[1])
+        if len(validation) < target and all(remaining[char] > count for char, count in label_counts.items()):
+            validation.append(sample)
+            remaining.subtract(label_counts)
+        else:
+            training.append(sample)
+    if not validation:
+        raise ValueError("Không thể tách tập kiểm tra mà vẫn giữ đủ ký tự để học; hãy thu thập thêm ảnh.")
+    if len(validation) < target:
+        print(f"Chỉ tách được {len(validation)}/{target} ảnh kiểm tra vì ký tự còn quá hiếm.", flush=True)
+    return training, validation
 
 
 def image_array(path: Path) -> np.ndarray:
@@ -47,12 +100,14 @@ def make_model(number_of_characters: int) -> tf.keras.Model:
 
 def train(args: argparse.Namespace) -> None:
     tf.keras.utils.set_random_seed(args.seed)
-    samples = load_samples(args.dataset)
-    random.Random(args.seed).shuffle(samples)
-    split = max(1, int(len(samples) * 0.2))
-    validation = samples[:split]
-    training = samples[split:]
+    samples = load_samples(args.dataset, args.min_samples)
+    training, validation = split_samples(samples, args.seed)
     charset = "".join(sorted({character for _, label in samples for character in label}))
+    counts = Counter(character for _, label in training for character in label)
+    rare = [character for character in charset if counts[character] < 3]
+    if rare:
+        print("Cảnh báo: ký tự có dưới 3 mẫu trong tập train: " + ", ".join(rare), flush=True)
+    print(f"Train: {len(training)} ảnh; kiểm tra: {len(validation)} ảnh; {len(charset)} ký tự.", flush=True)
     char_to_index = {character: index + 1 for index, character in enumerate(charset)}
     max_length = max(len(label) for _, label in samples)
 
@@ -69,6 +124,8 @@ def train(args: argparse.Namespace) -> None:
     model = make_model(len(charset))
     optimizer = tf.keras.optimizers.Adam(learning_rate=args.learning_rate)
     args.output.mkdir(parents=True, exist_ok=True)
+    candidate_model = args.output / "model.candidate.keras"
+    candidate_charset = args.output / "charset.candidate.json"
     best_accuracy = -1.0
     best_loss = float("inf")
 
@@ -118,13 +175,23 @@ def train(args: argparse.Namespace) -> None:
         )
         if accuracy > best_accuracy or (accuracy == best_accuracy and mean_loss < best_loss):
             best_accuracy, best_loss = accuracy, mean_loss
-            model.save(args.output / "model.keras")
-            (args.output / "charset.json").write_text(
-                json.dumps({"characters": charset, "validation_exact": accuracy, "samples": len(samples)}),
+            model.save(candidate_model)
+            candidate_charset.write_text(
+                json.dumps({"characters": charset, "validation_exact": accuracy, "samples": len(samples),
+                            "validation_samples": len(validation)}),
                 encoding="utf-8",
             )
 
-    print(f"Saved {args.output} (best validation exact: {best_accuracy:.1%})")
+    if best_accuracy < MIN_DEPLOY_ACCURACY:
+        raise ValueError(
+            f"Model chỉ đạt {best_accuracy:.1%} trên tập kiểm tra (cần ít nhất {MIN_DEPLOY_ACCURACY:.0%}). "
+            f"Bản thử nghiệm ở {candidate_model}; model đang dùng không bị thay thế. "
+            "Hãy kiểm tra nhãn và thu thập thêm ảnh."
+        )
+
+    candidate_model.replace(args.output / "model.keras")
+    candidate_charset.replace(args.output / "charset.json")
+    print(f"Đã lưu model đạt {best_accuracy:.1%} vào {args.output}")
 
 
 def main() -> None:
@@ -135,7 +202,12 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--learning-rate", type=float, default=0.001)
     parser.add_argument("--seed", type=int, default=42)
-    train(parser.parse_args())
+    parser.add_argument("--min-samples", type=int, default=100)
+    try:
+        train(parser.parse_args())
+    except ValueError as error:
+        print(f"Không thể dùng model: {error}", file=sys.stderr)
+        raise SystemExit(2) from None
 
 
 if __name__ == "__main__":

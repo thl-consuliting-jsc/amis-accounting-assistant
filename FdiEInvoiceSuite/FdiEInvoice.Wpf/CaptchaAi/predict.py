@@ -2,7 +2,12 @@
 
 import argparse
 import json
+import sys
 from pathlib import Path
+
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 import numpy as np
 from PIL import Image
@@ -11,6 +16,7 @@ import tensorflow as tf
 
 IMAGE_WIDTH = 200
 IMAGE_HEIGHT = 40
+MIN_DEPLOY_ACCURACY = 0.80
 
 
 def prepare_image(path: Path) -> np.ndarray:
@@ -37,7 +43,11 @@ def main() -> None:
     parser.add_argument("--image", type=Path, required=True)
     args = parser.parse_args()
 
-    charset = json.loads((args.model_dir / "charset.json").read_text(encoding="utf-8"))["characters"]
+    metadata = json.loads((args.model_dir / "charset.json").read_text(encoding="utf-8"))
+    accuracy = float(metadata.get("validation_exact", 0))
+    if accuracy < MIN_DEPLOY_ACCURACY:
+        raise SystemExit(f"Model chỉ đạt {accuracy:.1%} trên tập kiểm tra; cần ít nhất {MIN_DEPLOY_ACCURACY:.0%}.")
+    charset = metadata["characters"]
     model = tf.keras.models.load_model(args.model_dir / "model.keras", compile=False)
     logits = model.predict(prepare_image(args.image), verbose=0)
     print(decode_logits(logits, charset))

@@ -14,7 +14,7 @@ Trong cửa sổ **Đồng bộ dữ liệu hóa đơn điện tử**, bấm **T
 
 ## Tạo model
 
-1. Dùng cửa sổ đồng bộ như bình thường để thu thập captcha có nhãn. Khoảng vài trăm ảnh đa dạng thường hữu ích hơn một bộ nhỏ; cần xem tỉ lệ đúng trên tập kiểm tra trước khi dùng model. Có thể bổ sung ảnh PNG tự gán nhãn theo mẫu `ANSWER--id.png`, với `ANSWER` là 4–12 chữ/số.
+1. Thu thập **ít nhất 100 ảnh đã gán nhãn đúng**, nên có khoảng 450 ảnh đa dạng trước khi train. Ảnh `--001.png` chưa có nhãn sẽ bị bỏ qua. Có thể bổ sung PNG tự gán nhãn theo mẫu `ANSWER--id.png`, với `ANSWER` là 4–12 chữ/số. Dataset quá nhỏ hoặc có ký tự chỉ xuất hiện một lần sẽ khó học và dễ cho kết quả 0%.
 2. Cài Python và các gói trong `requirements.txt` ở một môi trường riêng. Có thể train trên Google Colab: tải dataset lên Drive, cài requirements, rồi chạy `train.py` ở Colab. Model đầu ra gồm `model.keras` (kiến trúc và trọng số) cùng `charset.json` (bộ ký tự và độ chính xác kiểm tra).
 3. Ví dụ train trên Windows PowerShell, từ thư mục `CaptchaAi`:
 
@@ -22,6 +22,8 @@ Trong cửa sổ **Đồng bộ dữ liệu hóa đơn điện tử**, bấm **T
    python -m pip install -r requirements.txt
    python train.py --dataset "$env:LOCALAPPDATA\FdiEInvoice\CaptchaDataset" --output "$env:LOCALAPPDATA\FdiEInvoice\CaptchaModel" --epochs 60
    ```
+
+   **Chỉ dán từng dòng lệnh bên trong khối trên; không dán ba dấu nháy ngược bao quanh khối mã vào PowerShell.** Nếu thấy dấu nhắc `>>`, nhấn `Ctrl+C` rồi dán lại một dòng lệnh hoàn chỉnh.
 
    Với Colab: tải thư mục dataset và ba file `train.py`, `predict.py`, `requirements.txt` lên Drive. Mount Drive, cài gói và chạy train trong các cell:
 
@@ -35,6 +37,8 @@ Trong cửa sổ **Đồng bộ dữ liệu hóa đơn điện tử**, bấm **T
 
 4. Nếu train trên Colab, chép **cả hai** file đầu ra vào `%LOCALAPPDATA%\FdiEInvoice\CaptchaModel` trên máy chạy ứng dụng. Cài Python và requirements trên máy đó để chạy dự đoán. Có thể đặt `FDI_CAPTCHA_PYTHON` thành đường dẫn Python đầy đủ và `FDI_CAPTCHA_MODEL_DIR` thành thư mục model khác.
 
-Khi model đã có, mỗi lần tải captcha ứng dụng tự dự đoán và điền vào ô. Có thể sửa kết quả trước khi bấm đăng nhập; nếu cổng TCT từ chối, ứng dụng tải captcha mới. Khi chưa có model hoặc model không nhận diện được, ô vẫn cho nhập tay. Chỉ dùng model khi `val_exact` trong `charset.json` đạt mức phù hợp với dữ liệu thật; chỉ số này được đo trên 20% ảnh giữ lại theo nhãn đầy đủ, không tính theo từng ký tự.
+Script giữ 20% ảnh để kiểm tra theo **cả chuỗi**. Chỉ khi `val_exact` đạt ít nhất **80%** thì `model.keras` và `charset.json` mới được cập nhật để ứng dụng dùng. Model chưa đạt được giữ ở `model.candidate.keras` và `charset.candidate.json` để xem lại; model đang dùng không bị ghi đè. Ứng dụng bỏ qua model cũ có `val_exact` dưới 80%.
+
+Khi có model đạt yêu cầu, mỗi lần tải captcha ứng dụng tự dự đoán và điền vào ô. Có thể sửa kết quả trước khi bấm đăng nhập; nếu cổng TCT từ chối, ứng dụng tải captcha mới. Khi chưa có model đủ tốt hoặc model không nhận diện được, ô vẫn cho nhập tay.
 
 Model này chỉ xử lý captcha ký tự dạng SVG hiện dùng trên Cổng TCT. Khi giao diện captcha thay đổi, cần thu thập và train lại bằng ảnh mới.
