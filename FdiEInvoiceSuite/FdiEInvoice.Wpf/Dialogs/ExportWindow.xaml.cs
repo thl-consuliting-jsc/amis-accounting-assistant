@@ -139,8 +139,9 @@ namespace FdiEInvoice.Wpf.Dialogs
                             using var http = new System.Net.Http.HttpClient();
                             var gdt = new GdtPortalClient(http, new XmlInvoiceParser());
                             string storage = Path.Combine(AppContext.BaseDirectory, "XmlStorage", _companyTaxCode);
-                            foreach (var invoice in missing)
-                                await gdt.DownloadOriginalXmlAsync(token, invoice, storage);
+                            var downloadProgress = new Progress<int>(completed =>
+                                LblStatus.Text = $"Đang tải lại XML gốc: {completed}/{missing.Count} hóa đơn...");
+                            await gdt.DownloadOriginalXmlBatchAsync(token, missing, storage, downloadProgress);
                         }
                     }
                 }

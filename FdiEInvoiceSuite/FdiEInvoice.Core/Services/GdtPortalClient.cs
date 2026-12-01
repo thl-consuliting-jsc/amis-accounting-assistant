@@ -17,6 +17,7 @@ namespace FdiEInvoice.Core.Services
     public class GdtPortalClient
     {
         private const string GdtBaseUrl = "https://hoadondientu.gdt.gov.vn/api";
+        private const int MaxXmlRecoveryConcurrency = 3;
         private readonly HttpClient _http;
         private readonly HttpClient _scoCaptchaHttp;
         private readonly XmlInvoiceParser _xmlParser;
@@ -640,6 +641,35 @@ namespace FdiEInvoice.Core.Services
         {
             if (string.IsNullOrWhiteSpace(token)) return false;
             _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
+            return await DownloadOriginalXmlCoreAsync(invoice, storageDir);
+        }
+
+        public async Task<int> DownloadOriginalXmlBatchAsync(string token, IReadOnlyCollection<FdiInvoiceDto> invoices,
+            string storageDir, IProgress<int>? progress = null)
+        {
+            if (string.IsNullOrWhiteSpace(token) || invoices.Count == 0) return 0;
+            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
+            int recovered = 0;
+            int completed = 0;
+            await Parallel.ForEachAsync(invoices,
+                new ParallelOptions { MaxDegreeOfParallelism = MaxXmlRecoveryConcurrency },
+                async (invoice, _) =>
+                {
+                    try
+                    {
+                        if (await DownloadOriginalXmlCoreAsync(invoice, storageDir))
+                            Interlocked.Increment(ref recovered);
+                    }
+                    finally
+                    {
+                        progress?.Report(Interlocked.Increment(ref completed));
+                    }
+                });
+            return recovered;
+        }
+
+        private async Task<bool> DownloadOriginalXmlCoreAsync(FdiInvoiceDto invoice, string storageDir)
+        {
             var source = new FdiInvoiceEntity
             {
                 CompanyTaxCode = invoice.CompanyTaxCode,
@@ -651,7 +681,8 @@ namespace FdiEInvoice.Core.Services
                 Tdlap = invoice.Tdlap
             };
             if (!await TryDownloadXmlAsync("query/invoices/export-xml", source, storageDir) &&
-                !await TryDownloadXmlAsync("sco-query/invoices/export-xml", source, storageDir))
+                !await TryDownloadXmlAsync("sco-query/invoices/export-xml", source, storageDir,
+                    fallbackToRegular: false))
                 return false;
             invoice.FolderUrl = source.FolderUrl;
             invoice.FileName = source.FileName;
@@ -659,14 +690,15 @@ namespace FdiEInvoice.Core.Services
             return true;
         }
 
-        private async Task<bool> TryDownloadXmlAsync(string xmlEp, FdiInvoiceEntity inv, string storageDir)
+        private async Task<bool> TryDownloadXmlAsync(string xmlEp, FdiInvoiceEntity inv, string storageDir,
+            bool fallbackToRegular = true)
         {
             try
             {
                 string sellerMst = inv.Nbmst ?? inv.CompanyTaxCode;
                 string qs = $"nbmst={Uri.EscapeDataString(sellerMst)}&khhdon={Uri.EscapeDataString(inv.Khhdon)}&shdon={inv.Shdon}&khmshdon={inv.Khmshdon}";
                 var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{xmlEp}?{qs}");
-                if (!res.IsSuccessStatusCode && xmlEp.StartsWith("sco-query"))
+                if (!res.IsSuccessStatusCode && fallbackToRegular && xmlEp.StartsWith("sco-query"))
                 {
                     res.Dispose();
                     res = await GetWithRateLimitAsync($"{GdtBaseUrl}/query/invoices/export-xml?{qs}");
