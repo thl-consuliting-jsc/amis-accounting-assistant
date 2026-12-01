@@ -16,7 +16,7 @@ public class GdtTimeoutTests
     {
         using var handler = new ParallelBranchHandler();
         using var http = new HttpClient(handler);
-        var client = new GdtPortalClient(http, new XmlInvoiceParser());
+        var client = new GdtPortalClient(http, new XmlInvoiceParser(), _ => Task.FromResult("AB12"));
 
         var (invoices, warnings) = await client.FetchInvoicesAsync("test-token", "0111154196",
             new DateTime(2026, 11, 1), new DateTime(2026, 11, 5), "SOLD",
@@ -86,6 +86,8 @@ public class GdtTimeoutTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/captcha", StringComparison.Ordinal))
+                return JsonResponse("{\"key\":\"test-key\",\"content\":\"<svg/>\"}");
             if (path.EndsWith("/invoices/sold", StringComparison.Ordinal))
             {
                 if (Interlocked.Increment(ref _listRequests) == 2)

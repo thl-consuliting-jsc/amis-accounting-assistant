@@ -30,7 +30,17 @@ namespace FdiEInvoice.Wpf.Dialogs
                 UseCookies = true,
                 AutomaticDecompression = DecompressionMethods.All
             };
-            _gdt = new GdtPortalClient(new HttpClient(handler), new XmlInvoiceParser());
+            _gdt = new GdtPortalClient(new HttpClient(handler), new XmlInvoiceParser(),
+                async svg =>
+                {
+                    byte[] image = await Dispatcher.InvokeAsync(() =>
+                    {
+                        var canvas = new Canvas();
+                        CaptchaSvgRenderer.Render(svg, canvas);
+                        return CaptchaRecognitionService.CapturePng(canvas);
+                    });
+                    return await CaptchaRecognitionService.PredictScoAsync(image);
+                });
 
             DpFrom.SelectedDate = DateTime.Today.AddDays(-30);
             DpTo.SelectedDate = DateTime.Today;

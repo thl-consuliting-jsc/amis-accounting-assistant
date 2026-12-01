@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Text.Json;
 using System.Threading;
@@ -14,6 +16,8 @@ namespace FdiEInvoice.Wpf.Dialogs;
 
 internal static class CaptchaRecognitionService
 {
+    private static readonly HttpClient ScoOcrClient = new() { Timeout = TimeSpan.FromSeconds(5) };
+
     private static readonly string DataRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FdiEInvoice");
 
@@ -185,5 +189,35 @@ internal static class CaptchaRecognitionService
         {
             if (File.Exists(tempPath)) File.Delete(tempPath);
         }
+    }
+
+    public static async Task<string> PredictScoAsync(byte[] png)
+    {
+        if (HasMode)
+        {
+            try
+            {
+                string localAnswer = await PredictAsync(png);
+                if (IsValidLabel(localAnswer)) return localAnswer;
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException)
+            {
+                // Fall back to the OCR service used by the FDI app.
+            }
+        }
+
+        string image = "data:image/png;base64," + Convert.ToBase64String(png);
+        using var content = new StringContent(JsonSerializer.Serialize(new { image_base64 = image }),
+            Encoding.UTF8, "application/json");
+        using var response = await ScoOcrClient.PostAsync(
+            "https://captcha.thay-duc-ke-toan.com/api/v1/predict", content);
+        if (!response.IsSuccessStatusCode) return "";
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        if (!json.RootElement.TryGetProperty("data", out var data) ||
+            !data.TryGetProperty("captcha", out var captcha) ||
+            captcha.ValueKind != JsonValueKind.String)
+            return "";
+        string answer = captcha.GetString()?.Trim() ?? "";
+        return IsValidLabel(answer) ? answer : "";
     }
 }

@@ -19,11 +19,14 @@ namespace FdiEInvoice.Core.Services
         private const string GdtBaseUrl = "https://hoadondientu.gdt.gov.vn/api";
         private readonly HttpClient _http;
         private readonly XmlInvoiceParser _xmlParser;
+        private readonly Func<string, Task<string>>? _scoCaptchaSolver;
 
-        public GdtPortalClient(HttpClient httpClient, XmlInvoiceParser xmlParser)
+        public GdtPortalClient(HttpClient httpClient, XmlInvoiceParser xmlParser,
+            Func<string, Task<string>>? scoCaptchaSolver = null)
         {
             _http = httpClient;
             _xmlParser = xmlParser;
+            _scoCaptchaSolver = scoCaptchaSolver;
             ApplyStandardHeaders(_http);
         }
 
@@ -44,9 +47,10 @@ namespace FdiEInvoice.Core.Services
             }
         }
 
-        public async Task<(bool Success, string Key, string Svg, string Message)> GetCaptchaAsync()
+        public async Task<(bool Success, string Key, string Svg, string Message)> GetCaptchaAsync(
+            CancellationToken cancellationToken = default)
         {
-            var res = await _http.GetAsync($"{GdtBaseUrl}/captcha");
+            using var res = await _http.GetAsync($"{GdtBaseUrl}/captcha", cancellationToken);
             string body = await res.Content.ReadAsStringAsync();
             if (!res.IsSuccessStatusCode)
                 return (false, "", "", $"HTTP {(int)res.StatusCode}: {body}");
@@ -202,7 +206,9 @@ namespace FdiEInvoice.Core.Services
                 if (!string.IsNullOrEmpty(stateToken))
                     url += $"&state={Uri.EscapeDataString(stateToken)}";
 
-                var (response, requestError) = await GetInvoiceListResponseAsync(url);
+                var (response, requestError) = listEp.StartsWith("sco-query/", StringComparison.Ordinal)
+                    ? await GetScoInvoiceListResponseAsync(url)
+                    : await GetInvoiceListResponseAsync(url);
                 if (response == null)
                 {
                     warnings.Add($"{listEp} ({fromStr}-{toStr}): {requestError}");
@@ -254,6 +260,53 @@ namespace FdiEInvoice.Core.Services
                 warnings.Add($"OK {listEp} ({fromStr}-{toStr}): {endpointCount} HĐ");
 
             return (list, warnings);
+        }
+
+        private async Task<(HttpResponseMessage? Response, string Error)> GetScoInvoiceListResponseAsync(string url)
+        {
+            if (_scoCaptchaSolver == null)
+                return (null, "Chưa cấu hình nhận diện captcha cho nhánh SCO; chưa thể xác nhận đủ hóa đơn.");
+
+            string lastError = "Không nhận diện được captcha SCO.";
+            for (int attempt = 1; attempt <= 5; attempt++)
+            {
+                try
+                {
+                    using var captchaTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    var (success, key, svg, message) = await GetCaptchaAsync(captchaTimeout.Token);
+                    if (!success || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(svg))
+                    {
+                        lastError = string.IsNullOrWhiteSpace(message) ? "Cổng TCT không trả captcha SCO hợp lệ." : message;
+                        continue;
+                    }
+
+                    string answer = (await _scoCaptchaSolver(svg)).Trim();
+                    if (string.IsNullOrWhiteSpace(answer))
+                    {
+                        lastError = "Không nhận diện được captcha SCO.";
+                        continue;
+                    }
+
+                    string requestUrl = $"{url}&ckey={Uri.EscapeDataString(key)}&cvalue={Uri.EscapeDataString(answer)}";
+                    var (response, requestError) = await GetInvoiceListResponseAsync(requestUrl);
+                    if (response == null) return (null, requestError);
+                    if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.Unauthorized)
+                        return (response, "");
+
+                    string body = await response.Content.ReadAsStringAsync();
+                    if (!body.Contains("captcha", StringComparison.OrdinalIgnoreCase))
+                        return (response, "");
+
+                    response.Dispose();
+                    lastError = "Cổng TCT từ chối captcha SCO.";
+                }
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or
+                    InvalidOperationException or FormatException or ArgumentException or IOException)
+                {
+                    lastError = $"Không lấy/nhận diện được captcha SCO ({ex.GetType().Name}).";
+                }
+            }
+            return (null, $"{lastError} Đã thử 5 lần; chưa thể xác nhận đủ hóa đơn.");
         }
 
         private async Task<(HttpResponseMessage? Response, string Error)> GetInvoiceListResponseAsync(string url)

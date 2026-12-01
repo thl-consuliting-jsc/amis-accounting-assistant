@@ -39,8 +39,10 @@ public class GdtPortalConcurrencyTests
     public async Task FetchInvoicesAsync_OverlapsIndependentQueriesButCapsTheirConcurrency()
     {
         int active = 0, peak = 0, count = 0;
-        using var http = new HttpClient(new AsyncHandler(async (_, ct) =>
+        using var http = new HttpClient(new AsyncHandler(async (request, ct) =>
         {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/captcha", StringComparison.Ordinal))
+                return Json("{\"key\":\"test-key\",\"content\":\"<svg/>\"}");
             Interlocked.Increment(ref count);
             int now = Interlocked.Increment(ref active);
             RecordPeak(ref peak, now);
@@ -52,7 +54,7 @@ public class GdtPortalConcurrencyTests
             finally { Interlocked.Decrement(ref active); }
         }));
 
-        var client = new GdtPortalClient(http, new XmlInvoiceParser());
+        var client = new GdtPortalClient(http, new XmlInvoiceParser(), _ => Task.FromResult("AB12"));
         var (invoices, _) = await client.FetchInvoicesAsync("test-token", "0110030367",
             new DateTime(2026, 10, 1), new DateTime(2026, 11, 14), "SOLD",
             includeLineDetails: false, downloadXml: false, storageDir: null);
