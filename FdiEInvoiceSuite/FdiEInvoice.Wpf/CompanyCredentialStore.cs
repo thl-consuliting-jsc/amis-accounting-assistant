@@ -7,7 +7,8 @@ using System.Text.Json;
 
 namespace FdiEInvoice.Wpf
 {
-    // Windows DPAPI binds these credentials to the current Windows account and computer.
+    // The supplied seed is bound to this computer. Passwords saved by the app are
+    // bound to the Windows account running it.
     internal static class CompanyCredentialStore
     {
         private static readonly string StorePath = Path.Combine(
@@ -46,7 +47,17 @@ namespace FdiEInvoice.Wpf
             string seedPath = Path.Combine(AppContext.BaseDirectory, "Data", "company_passwords.dpapi");
             string path = File.Exists(StorePath) ? StorePath : seedPath;
             if (!File.Exists(path)) return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            byte[] json = ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser);
+            byte[] encrypted = File.ReadAllBytes(path);
+            byte[] json;
+            try
+            {
+                json = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.CurrentUser);
+            }
+            catch (CryptographicException) when (path == seedPath)
+            {
+                // Build tools can run under a different Windows account from the WPF app.
+                json = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.LocalMachine);
+            }
             var passwords = JsonSerializer.Deserialize<Dictionary<string, string>>(json)
                             ?? new Dictionary<string, string>();
             return new Dictionary<string, string>(passwords, StringComparer.OrdinalIgnoreCase);
