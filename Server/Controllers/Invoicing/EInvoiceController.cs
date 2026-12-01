@@ -14,10 +14,12 @@ namespace AmisAssistant.Server.Controllers.Invoicing
     public class EInvoiceController : ControllerBase
     {
         private readonly IEInvoiceService _svc;
+        private readonly FdiInvoiceDocumentService _documents;
 
-        public EInvoiceController(IEInvoiceService svc)
+        public EInvoiceController(IEInvoiceService svc, FdiInvoiceDocumentService documents)
         {
             _svc = svc;
+            _documents = documents;
         }
 
         [HttpGet("companies/{companyId}/einvoices")]
@@ -44,11 +46,48 @@ namespace AmisAssistant.Server.Controllers.Invoicing
         }
 
         [HttpGet("einvoices/{invoiceId}/html")]
-        public async Task<IActionResult> RenderHtml(int invoiceId)
+        public async Task<IActionResult> RenderHtml(int invoiceId, [FromQuery] string template = "legacy")
         {
-            var html = await _svc.RenderInvoiceHtmlAsync(invoiceId);
-            if (html == null) return NotFound("Không tìm thấy hóa đơn.");
-            return Content(html, "text/html; charset=utf-8");
+            if (template == "legacy")
+            {
+                var legacyHtml = await _svc.RenderInvoiceHtmlAsync(invoiceId);
+                return legacyHtml == null ? NotFound("Không tìm thấy hóa đơn.") : Content(legacyHtml, "text/html; charset=utf-8");
+            }
+            if (template != "fdi" && template != "gdt") return BadRequest("Mẫu bản in không hợp lệ.");
+            var result = await _documents.RenderAsync(invoiceId, template != "gdt");
+            if (result == null) return NotFound("Không tìm thấy hóa đơn.");
+            Response.Headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'none'";
+            return Content(result.Value.Html, "text/html; charset=utf-8");
+        }
+
+        [HttpGet("einvoices/{invoiceId}/pdf")]
+        public async Task<IActionResult> DownloadPdf(int invoiceId, [FromQuery] string template = "fdi", CancellationToken cancellationToken = default)
+        {
+            if (template != "fdi" && template != "gdt") return BadRequest("Mẫu bản in không hợp lệ.");
+            var result = await _documents.RenderAsync(invoiceId, template != "gdt");
+            if (result == null) return NotFound("Không tìm thấy hóa đơn.");
+            var pdf = await _documents.GeneratePdfAsync(result.Value.Html, cancellationToken);
+            if (pdf == null) return StatusCode(501, new { success = false, message = "Server chưa được cài Chromium/Edge để tạo PDF." });
+            return File(pdf, "application/pdf", $"HoaDon_{result.Value.Invoice.Id}.pdf");
+        }
+
+        [HttpGet("einvoices/{invoiceId}/xml")]
+        public async Task<IActionResult> DownloadXml(int invoiceId)
+        {
+            var invoice = await _svc.GetInvoiceDetailAsync(invoiceId);
+            if (invoice == null) return NotFound("Không tìm thấy hóa đơn.");
+            if (string.IsNullOrWhiteSpace(invoice.XmlFilePath) || !System.IO.File.Exists(invoice.XmlFilePath))
+                return NotFound("Hóa đơn chưa có tệp XML gốc.");
+            return PhysicalFile(invoice.XmlFilePath, "application/xml", $"HoaDon_{invoice.Id}.xml");
+        }
+
+        [HttpGet("companies/{companyId}/einvoices/export-fdi")]
+        public async Task<IActionResult> ExportFdiExcel(int companyId, [FromQuery] string type = "ALL", [FromQuery] DateTime? fromDate = null,
+            [FromQuery] DateTime? toDate = null, [FromQuery] bool details = false)
+        {
+            var bytes = await _documents.ExportExcelAsync(companyId, type, fromDate, toDate, details);
+            return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                $"FDI_{(details ? "ChiTiet" : "TongHop")}_{DateTime.Today:yyyyMMdd}.xlsx");
         }
 
         [HttpPost("companies/{companyId}/einvoices/import-xml")]

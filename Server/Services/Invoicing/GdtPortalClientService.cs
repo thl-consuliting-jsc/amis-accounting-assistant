@@ -261,6 +261,8 @@ namespace AmisAssistant.Server.Services.Invoicing
                 PartnerCode = localType == "IN" ? nbmst : nmMst,
                 PartnerName = localType == "IN" ? nbTen : nmTen,
                 TaxCode = localType == "IN" ? nbmst : nmMst,
+                SellerTaxCode = string.IsNullOrWhiteSpace(nbmst) && localType == "OUT" ? companyTaxCode : nbmst,
+                SellerName = nbTen,
                 SellerAddress = GetJsonStr(row, "nbdchi"),
                 SellerBankAccount = GetJsonStr(row, "nbstkhoan"),
                 SellerBankName = GetJsonStr(row, "nbtnhang"),
@@ -275,6 +277,7 @@ namespace AmisAssistant.Server.Services.Invoicing
                 FeeAmount = fee,
                 DiscountAmount = discount,
                 TotalAmount = total,
+                TotalAmountInWords = GetJsonStr(row, "tgtttbchu"),
                 PaymentMethod = GetJsonStr(row, "thtttoan"),
                 DebitAccount = localType == "IN" ? "6427" : "131",
                 CreditAccount = localType == "IN" ? "331" : "5111",
@@ -283,7 +286,10 @@ namespace AmisAssistant.Server.Services.Invoicing
                 Status = statusText,
                 IsNotForDeclaration = tthai == 4 || tthai == 6,
                 RelatedOriginalSymbol = $"{GetJsonStr(row, "khmshdgoc")}{GetJsonStr(row, "khhdgoc")}",
+                RelatedOriginalTemplateCode = GetJsonStr(row, "khmshdgoc"),
                 RelatedOriginalNo = GetJsonStr(row, "shdgoc"),
+                LookupKey = GetJsonStr(row, "traCuuKey"),
+                LookupUrl = GetJsonStr(row, "traCuuUrl"),
                 RawFileSource = "GDT_PORTAL",
                 Month = invDate.Month,
                 Year = invDate.Year
@@ -294,17 +300,10 @@ namespace AmisAssistant.Server.Services.Invoicing
         {
             try
             {
-                string nbmst = dto.InvoiceType == "IN" ? dto.TaxCode : (dto.BuyerTaxCode ?? "");
+                string nbmst = dto.SellerTaxCode ?? (dto.InvoiceType == "IN" ? dto.TaxCode : "");
                 string khhdon = dto.InvoiceSymbol.StartsWith(dto.TemplateCode) && dto.InvoiceSymbol.Length > dto.TemplateCode.Length
                     ? dto.InvoiceSymbol[dto.TemplateCode.Length..]
                     : dto.InvoiceSymbol;
-
-                // Nếu là OUT thì nbmst là MST người bán (cần lấy từ nbmst gốc hoặc PartnerCode khi không có)
-                if (dto.InvoiceType == "OUT" && !string.IsNullOrWhiteSpace(dto.GdtInvoiceId))
-                {
-                    var parts = dto.GdtInvoiceId.Split('_');
-                    if (parts.Length >= 1 && parts[0].Length >= 10) nbmst = parts[0];
-                }
 
                 string url = $"{GdtBaseUrl}/{detailEndpoint}?nbmst={Uri.EscapeDataString(nbmst)}&khhdon={Uri.EscapeDataString(khhdon)}&shdon={Uri.EscapeDataString(dto.InvoiceNo)}&khmshdon={Uri.EscapeDataString(dto.TemplateCode)}";
                 var res = await client.GetAsync(url);
@@ -360,12 +359,7 @@ namespace AmisAssistant.Server.Services.Invoicing
         {
             try
             {
-                string nbmst = dto.InvoiceType == "IN" ? dto.TaxCode : "";
-                if (dto.InvoiceType == "OUT" && !string.IsNullOrWhiteSpace(dto.GdtInvoiceId))
-                {
-                    var parts = dto.GdtInvoiceId.Split('_');
-                    if (parts.Length >= 1 && parts[0].Length >= 10) nbmst = parts[0];
-                }
+                string nbmst = dto.SellerTaxCode ?? (dto.InvoiceType == "IN" ? dto.TaxCode : "");
                 string khhdon = dto.InvoiceSymbol.StartsWith(dto.TemplateCode) && dto.InvoiceSymbol.Length > dto.TemplateCode.Length
                     ? dto.InvoiceSymbol[dto.TemplateCode.Length..]
                     : dto.InvoiceSymbol;

@@ -19,6 +19,8 @@ namespace AmisAssistant.Server.Models
         public string PartnerCode { get; set; } = "";
         public string PartnerName { get; set; } = "";
         public string TaxCode { get; set; } = ""; // Counterparty MST
+        public string? SellerTaxCode { get; set; }
+        public string? SellerName { get; set; }
         public string? SellerAddress { get; set; }
         public string? SellerBankAccount { get; set; }
         public string? SellerBankName { get; set; }
@@ -35,6 +37,7 @@ namespace AmisAssistant.Server.Models
         public decimal FeeAmount { get; set; }
         public decimal DiscountAmount { get; set; }
         public decimal TotalAmount { get; set; }
+        public string? TotalAmountInWords { get; set; }
         public string? PaymentMethod { get; set; }
 
         public string DebitAccount { get; set; } = "";
@@ -49,10 +52,13 @@ namespace AmisAssistant.Server.Models
         public bool IsErrorInvoice { get; set; }
 
         public string? RelatedOriginalSymbol { get; set; }
+        public string? RelatedOriginalTemplateCode { get; set; }
         public string? RelatedOriginalNo { get; set; }
         public string? RelatedGroupId { get; set; }
 
         public string? XmlFilePath { get; set; }
+        public string? LookupKey { get; set; }
+        public string? LookupUrl { get; set; }
         public string? PdfFileName { get; set; }
         public bool HasXml => !string.IsNullOrWhiteSpace(XmlFilePath);
         public string? RawFileSource { get; set; }

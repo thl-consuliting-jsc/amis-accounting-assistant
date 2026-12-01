@@ -253,6 +253,8 @@ namespace AmisAssistant.Server.Services.Invoicing
                 PartnerCode = invType == "IN" ? nbMst : nmMst,
                 PartnerName = invType == "IN" ? nbTen : nmTen,
                 TaxCode = invType == "IN" ? nbMst : nmMst,
+                SellerTaxCode = nbMst,
+                SellerName = nbTen,
                 SellerAddress = nbDchi,
                 SellerBankAccount = nbStk,
                 SellerBankName = nbBank,
@@ -267,6 +269,7 @@ namespace AmisAssistant.Server.Services.Invoicing
                 FeeAmount = feeAmt,
                 DiscountAmount = discountAmt,
                 TotalAmount = totalAmt,
+                TotalAmountInWords = GetVal(ttoan, "TgTTTBChu"),
                 PaymentMethod = paymentMethod,
                 DebitAccount = invType == "IN" ? "6427" : "131",
                 CreditAccount = invType == "IN" ? "331" : "5111",
@@ -274,7 +277,10 @@ namespace AmisAssistant.Server.Services.Invoicing
                 Status = statusText,
                 IsNotForDeclaration = invState == 4 || invState == 6,
                 RelatedOriginalSymbol = origSymbol,
+                RelatedOriginalTemplateCode = GetVal(tthdlquan, "KHMSHDonHDGoc"),
                 RelatedOriginalNo = origNo,
+                LookupKey = FindExtraText(ttkhac, "Mã tra cứu", "Ma tra cuu", "TraCuuKey"),
+                LookupUrl = FindExtraText(ttkhac, "Đường dẫn tra cứu", "Duong dan tra cuu", "TraCuuUrl"),
                 RawFileSource = Path.GetFileName(sourceName),
                 Month = invDate.Month,
                 Year = invDate.Year,
@@ -332,6 +338,18 @@ namespace AmisAssistant.Server.Services.Invoicing
                 }
             }
             return 0m;
+        }
+
+        private static string? FindExtraText(XElement? ttKhac, params string[] keys)
+        {
+            if (ttKhac == null) return null;
+            foreach (var info in FindDescendants(ttKhac, "TTin"))
+            {
+                var name = GetVal(info, "TTruong");
+                if (keys.Any(key => name.Contains(key, StringComparison.OrdinalIgnoreCase)))
+                    return GetVal(info, "DLieu");
+            }
+            return null;
         }
 
         private static decimal ParseDec(string? raw)

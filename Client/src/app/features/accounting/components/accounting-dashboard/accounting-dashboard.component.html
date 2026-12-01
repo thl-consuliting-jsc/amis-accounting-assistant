@@ -38,9 +38,9 @@
       </div>
 
       <div class="company-meta-badge">
-        <span class="meta-mst"><strong>MST:</strong> {{ svc.selectedCompany()?.taxCode || '0110080367' }}</span>
+        <span class="meta-mst"><strong>MST:</strong> {{ svc.selectedCompany()?.taxCode || 'Chưa chọn' }}</span>
         <span class="meta-dot">•</span>
-        <span class="meta-rep">{{ svc.selectedCompany()?.name || 'THL Consulting JSC' }}</span>
+        <span class="meta-rep">{{ svc.selectedCompany()?.name || svc.selectedCompany()?.companyName || 'Chọn công ty để làm việc' }}</span>
       </div>
     </div>
 
@@ -206,6 +206,10 @@
           [selectedMonth]="selectedMonth()"
           [selectedYear]="selectedYear()"
         />
+      }
+
+      @if (activeModule() === 'fdi-einvoice') {
+        <app-fdi-einvoice [selectedMonth]="selectedMonth()" [selectedYear]="selectedYear()" />
       }
 
       <!-- 7. CÔNG CỤ DỤNG CỤ (CCDC) -->

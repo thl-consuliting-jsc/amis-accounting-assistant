@@ -331,6 +331,12 @@ export interface EInvoiceRecord {
   partnerCode: string;
   partnerName: string;
   taxCode: string;
+  sellerTaxCode?: string;
+  sellerName?: string;
+  totalAmountInWords?: string;
+  lookupKey?: string;
+  lookupUrl?: string;
+  relatedOriginalTemplateCode?: string;
   sellerAddress?: string;
   buyerTaxCode?: string;
   buyerName?: string;

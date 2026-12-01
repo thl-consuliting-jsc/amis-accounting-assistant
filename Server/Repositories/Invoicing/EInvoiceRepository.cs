@@ -63,6 +63,8 @@ IF COL_LENGTH('Invoices', 'TemplateCode') IS NULL ALTER TABLE [Invoices] ADD [Te
 IF COL_LENGTH('Invoices', 'SignedDate') IS NULL ALTER TABLE [Invoices] ADD [SignedDate] DATETIME2 NULL;
 IF COL_LENGTH('Invoices', 'TaxAuthorityCode') IS NULL ALTER TABLE [Invoices] ADD [TaxAuthorityCode] NVARCHAR(100) NULL;
 IF COL_LENGTH('Invoices', 'SellerAddress') IS NULL ALTER TABLE [Invoices] ADD [SellerAddress] NVARCHAR(500) NULL;
+IF COL_LENGTH('Invoices', 'SellerTaxCode') IS NULL ALTER TABLE [Invoices] ADD [SellerTaxCode] NVARCHAR(30) NULL;
+IF COL_LENGTH('Invoices', 'SellerName') IS NULL ALTER TABLE [Invoices] ADD [SellerName] NVARCHAR(500) NULL;
 IF COL_LENGTH('Invoices', 'SellerBankAccount') IS NULL ALTER TABLE [Invoices] ADD [SellerBankAccount] NVARCHAR(100) NULL;
 IF COL_LENGTH('Invoices', 'SellerBankName') IS NULL ALTER TABLE [Invoices] ADD [SellerBankName] NVARCHAR(255) NULL;
 IF COL_LENGTH('Invoices', 'BuyerTaxCode') IS NULL ALTER TABLE [Invoices] ADD [BuyerTaxCode] NVARCHAR(30) NULL;
@@ -74,6 +76,7 @@ IF COL_LENGTH('Invoices', 'CurrencyCode') IS NULL ALTER TABLE [Invoices] ADD [Cu
 IF COL_LENGTH('Invoices', 'ExchangeRate') IS NULL ALTER TABLE [Invoices] ADD [ExchangeRate] DECIMAL(18,4) NOT NULL CONSTRAINT DF_Invoices_ExchangeRate DEFAULT 1;
 IF COL_LENGTH('Invoices', 'FeeAmount') IS NULL ALTER TABLE [Invoices] ADD [FeeAmount] DECIMAL(18,2) NOT NULL CONSTRAINT DF_Invoices_FeeAmount DEFAULT 0;
 IF COL_LENGTH('Invoices', 'DiscountAmount') IS NULL ALTER TABLE [Invoices] ADD [DiscountAmount] DECIMAL(18,2) NOT NULL CONSTRAINT DF_Invoices_DiscountAmount DEFAULT 0;
+IF COL_LENGTH('Invoices', 'TotalAmountInWords') IS NULL ALTER TABLE [Invoices] ADD [TotalAmountInWords] NVARCHAR(500) NULL;
 IF COL_LENGTH('Invoices', 'PaymentMethod') IS NULL ALTER TABLE [Invoices] ADD [PaymentMethod] NVARCHAR(100) NULL;
 IF COL_LENGTH('Invoices', 'InvoiceState') IS NULL ALTER TABLE [Invoices] ADD [InvoiceState] INT NOT NULL CONSTRAINT DF_Invoices_InvoiceState DEFAULT 1;
 IF COL_LENGTH('Invoices', 'ProcessingStatus') IS NULL ALTER TABLE [Invoices] ADD [ProcessingStatus] INT NOT NULL CONSTRAINT DF_Invoices_ProcessingStatus DEFAULT 5;
@@ -82,9 +85,12 @@ IF COL_LENGTH('Invoices', 'IsRejectedForDeclaration') IS NULL ALTER TABLE [Invoi
 IF COL_LENGTH('Invoices', 'IsNotDeductible') IS NULL ALTER TABLE [Invoices] ADD [IsNotDeductible] BIT NOT NULL CONSTRAINT DF_Invoices_IsNotDeduct DEFAULT 0;
 IF COL_LENGTH('Invoices', 'IsErrorInvoice') IS NULL ALTER TABLE [Invoices] ADD [IsErrorInvoice] BIT NOT NULL CONSTRAINT DF_Invoices_IsError DEFAULT 0;
 IF COL_LENGTH('Invoices', 'RelatedOriginalSymbol') IS NULL ALTER TABLE [Invoices] ADD [RelatedOriginalSymbol] NVARCHAR(50) NULL;
+IF COL_LENGTH('Invoices', 'RelatedOriginalTemplateCode') IS NULL ALTER TABLE [Invoices] ADD [RelatedOriginalTemplateCode] NVARCHAR(20) NULL;
 IF COL_LENGTH('Invoices', 'RelatedOriginalNo') IS NULL ALTER TABLE [Invoices] ADD [RelatedOriginalNo] NVARCHAR(50) NULL;
 IF COL_LENGTH('Invoices', 'RelatedGroupId') IS NULL ALTER TABLE [Invoices] ADD [RelatedGroupId] NVARCHAR(64) NULL;
 IF COL_LENGTH('Invoices', 'XmlFilePath') IS NULL ALTER TABLE [Invoices] ADD [XmlFilePath] NVARCHAR(1000) NULL;
+IF COL_LENGTH('Invoices', 'LookupKey') IS NULL ALTER TABLE [Invoices] ADD [LookupKey] NVARCHAR(255) NULL;
+IF COL_LENGTH('Invoices', 'LookupUrl') IS NULL ALTER TABLE [Invoices] ADD [LookupUrl] NVARCHAR(1000) NULL;
 IF COL_LENGTH('Invoices', 'PdfFileName') IS NULL ALTER TABLE [Invoices] ADD [PdfFileName] NVARCHAR(500) NULL;
 IF COL_LENGTH('Invoices', 'RawFileSource') IS NULL ALTER TABLE [Invoices] ADD [RawFileSource] NVARCHAR(255) NULL;
 IF COL_LENGTH('Invoices', 'UpdatedAt') IS NULL ALTER TABLE [Invoices] ADD [UpdatedAt] DATETIME2 NULL;
@@ -248,28 +254,28 @@ END";
                         INSERT INTO [Invoices] (
                             [CompanyId], [GdtInvoiceId], [InvoiceNo], [InvoiceSymbol], [TemplateCode],
                             [InvoiceDate], [SignedDate], [TaxAuthorityCode], [InvoiceType],
-                            [PartnerCode], [PartnerName], [TaxCode],
+                            [PartnerCode], [PartnerName], [TaxCode], [SellerTaxCode], [SellerName],
                             [SellerAddress], [SellerBankAccount], [SellerBankName],
                             [BuyerTaxCode], [BuyerName], [BuyerAddress], [BuyerBankAccount], [SellerTaxStatus],
-                            [CurrencyCode], [ExchangeRate], [PreTaxAmount], [TaxAmount], [FeeAmount], [DiscountAmount], [TotalAmount],
+                            [CurrencyCode], [ExchangeRate], [PreTaxAmount], [TaxAmount], [FeeAmount], [DiscountAmount], [TotalAmount], [TotalAmountInWords],
                             [PaymentMethod], [DebitAccount], [CreditAccount],
                             [InvoiceState], [ProcessingStatus], [Status],
                             [IsNotForDeclaration], [IsRejectedForDeclaration], [IsNotDeductible], [IsErrorInvoice],
-                            [RelatedOriginalSymbol], [RelatedOriginalNo], [RelatedGroupId],
-                            [XmlFilePath], [PdfFileName], [RawFileSource], [Note], [Month], [Year], [UpdatedAt]
+                            [RelatedOriginalSymbol], [RelatedOriginalTemplateCode], [RelatedOriginalNo], [RelatedGroupId],
+                            [XmlFilePath], [LookupKey], [LookupUrl], [PdfFileName], [RawFileSource], [Note], [Month], [Year], [UpdatedAt]
                         )
                         VALUES (
                             @CompanyId, @GdtInvoiceId, @InvoiceNo, @InvoiceSymbol, @TemplateCode,
                             @InvoiceDate, @SignedDate, @TaxAuthorityCode, @InvoiceType,
-                            @PartnerCode, @PartnerName, @TaxCode,
+                            @PartnerCode, @PartnerName, @TaxCode, @SellerTaxCode, @SellerName,
                             @SellerAddress, @SellerBankAccount, @SellerBankName,
                             @BuyerTaxCode, @BuyerName, @BuyerAddress, @BuyerBankAccount, @SellerTaxStatus,
-                            @CurrencyCode, @ExchangeRate, @PreTaxAmount, @TaxAmount, @FeeAmount, @DiscountAmount, @TotalAmount,
+                            @CurrencyCode, @ExchangeRate, @PreTaxAmount, @TaxAmount, @FeeAmount, @DiscountAmount, @TotalAmount, @TotalAmountInWords,
                             @PaymentMethod, @DebitAccount, @CreditAccount,
                             @InvoiceState, @ProcessingStatus, @Status,
                             @IsNotForDeclaration, @IsRejectedForDeclaration, @IsNotDeductible, @IsErrorInvoice,
-                            @RelatedOriginalSymbol, @RelatedOriginalNo, @RelatedGroupId,
-                            @XmlFilePath, @PdfFileName, @RawFileSource, @Note, @Month, @Year, SYSUTCDATETIME()
+                            @RelatedOriginalSymbol, @RelatedOriginalTemplateCode, @RelatedOriginalNo, @RelatedGroupId,
+                            @XmlFilePath, @LookupKey, @LookupUrl, @PdfFileName, @RawFileSource, @Note, @Month, @Year, SYSUTCDATETIME()
                         );
                         SELECT CAST(SCOPE_IDENTITY() AS INT);";
 
@@ -287,6 +293,8 @@ END";
                             [TaxAuthorityCode] = COALESCE(NULLIF(@TaxAuthorityCode, ''), [TaxAuthorityCode]),
                             [PartnerName] = COALESCE(NULLIF(@PartnerName, ''), [PartnerName]),
                             [TaxCode] = COALESCE(NULLIF(@TaxCode, ''), [TaxCode]),
+                            [SellerTaxCode] = COALESCE(NULLIF(@SellerTaxCode, ''), [SellerTaxCode]),
+                            [SellerName] = COALESCE(NULLIF(@SellerName, ''), [SellerName]),
                             [SellerAddress] = COALESCE(NULLIF(@SellerAddress, ''), [SellerAddress]),
                             [BuyerTaxCode] = COALESCE(NULLIF(@BuyerTaxCode, ''), [BuyerTaxCode]),
                             [BuyerName] = COALESCE(NULLIF(@BuyerName, ''), [BuyerName]),
@@ -296,14 +304,18 @@ END";
                             [FeeAmount] = @FeeAmount,
                             [DiscountAmount] = @DiscountAmount,
                             [TotalAmount] = @TotalAmount,
+                            [TotalAmountInWords] = COALESCE(NULLIF(@TotalAmountInWords, ''), [TotalAmountInWords]),
                             [PaymentMethod] = COALESCE(NULLIF(@PaymentMethod, ''), [PaymentMethod]),
                             [InvoiceState] = @InvoiceState,
                             [ProcessingStatus] = @ProcessingStatus,
                             [Status] = @Status,
                             [IsNotForDeclaration] = CASE WHEN @InvoiceState IN (4, 6) THEN 1 ELSE [IsNotForDeclaration] END,
                             [RelatedOriginalSymbol] = COALESCE(NULLIF(@RelatedOriginalSymbol, ''), [RelatedOriginalSymbol]),
+                            [RelatedOriginalTemplateCode] = COALESCE(NULLIF(@RelatedOriginalTemplateCode, ''), [RelatedOriginalTemplateCode]),
                             [RelatedOriginalNo] = COALESCE(NULLIF(@RelatedOriginalNo, ''), [RelatedOriginalNo]),
                             [XmlFilePath] = COALESCE(NULLIF(@XmlFilePath, ''), [XmlFilePath]),
+                            [LookupKey] = COALESCE(NULLIF(@LookupKey, ''), [LookupKey]),
+                            [LookupUrl] = COALESCE(NULLIF(@LookupUrl, ''), [LookupUrl]),
                             [PdfFileName] = COALESCE(NULLIF(@PdfFileName, ''), [PdfFileName]),
                             [RawFileSource] = COALESCE(NULLIF(@RawFileSource, ''), [RawFileSource]),
                             [UpdatedAt] = SYSUTCDATETIME()
@@ -482,8 +494,8 @@ END";
             }
             if (toDate.HasValue)
             {
-                sql.Append(" AND i.[InvoiceDate] <= @ToDate ");
-                p.Add("ToDate", toDate.Value.Date);
+                sql.Append(" AND i.[InvoiceDate] < @ToDateExclusive ");
+                p.Add("ToDateExclusive", toDate.Value.Date.AddDays(1));
             }
 
             if (!fromDate.HasValue && !toDate.HasValue && month.HasValue && year.HasValue)
@@ -865,8 +877,8 @@ END";
             }
             if (toDate.HasValue)
             {
-                sql.Append(" AND i.[InvoiceDate] <= @ToDate ");
-                p.Add("ToDate", toDate.Value.Date);
+                sql.Append(" AND i.[InvoiceDate] < @ToDateExclusive ");
+                p.Add("ToDateExclusive", toDate.Value.Date.AddDays(1));
             }
             if (!string.IsNullOrWhiteSpace(search))
             {

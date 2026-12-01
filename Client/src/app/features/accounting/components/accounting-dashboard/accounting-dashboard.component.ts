@@ -43,6 +43,7 @@ import { CustomerPortalTabComponent } from '../tabs/customer-portal/customer-por
 import { PurchasesTabComponent } from '../tabs/purchases/purchases-tab.component';
 import { SalesTabComponent } from '../tabs/sales/sales-tab.component';
 import { EInvoiceTabComponent } from '../tabs/einvoice/einvoice-tab.component';
+import { FdiEInvoiceComponent } from '../../../fdi-einvoice/fdi-einvoice.component';
 import { ToolsSuppliesTabComponent } from '../tabs/tools-supplies/tools-supplies-tab.component';
 import { VatTaxTabComponent } from '../tabs/vat-tax/vat-tax-tab.component';
 import { MasterDataTabComponent } from '../tabs/master-data/master-data-tab.component';
@@ -71,6 +72,7 @@ export type NavModule =
   | 'mua-hang'
   | 'ban-hang'
   | 'hoa-don'
+  | 'fdi-einvoice'
   | 'soan-thao'
   | 'du-kien-thu-chi'
   | 'khach-hang'
@@ -99,6 +101,7 @@ export type NavModule =
     PurchasesTabComponent,
     SalesTabComponent,
     EInvoiceTabComponent,
+    FdiEInvoiceComponent,
     ToolsSuppliesTabComponent,
     VatTaxTabComponent,
     MasterDataTabComponent,
@@ -156,6 +159,7 @@ export class AccountingDashboardComponent implements OnInit {
         { id: 'mua-hang', label: 'Mua hàng', sub: 'Bảng kê mua vào – chứng từ mua dịch vụ', icon: phosphorShoppingCart },
         { id: 'ban-hang', label: 'Bán hàng', sub: 'Bảng kê bán ra – chứng từ ghi nhận doanh thu', icon: phosphorTag },
         { id: 'hoa-don', label: 'Hóa đơn điện tử', sub: 'XML NĐ123, Cổng TCT & Map mã MISA', icon: phosphorFileText, badge: 'Mới' },
+        { id: 'fdi-einvoice', label: 'Hóa đơn điện tử (FDI)', sub: 'Bán ra, mua vào, bản in và dữ liệu GDT', icon: phosphorFileText, badge: 'FDI' },
         { id: 'soan-thao', label: 'Soạn thảo văn bản', sub: 'Sinh tự động HĐLĐ, Vay vốn, Thuê OS, HĐ đầu ra', icon: phosphorFileText },
         { id: 'du-kien-thu-chi', label: 'Dự kiến thu chi', sub: 'Báo cáo AMIS – Trình duyệt & sinh hợp đồng', icon: phosphorChartLine },
         { id: 'kho', label: 'Kho', sub: 'Nhập – xuất – tồn kho', icon: phosphorArchive },
@@ -199,8 +203,8 @@ export class AccountingDashboardComponent implements OnInit {
 
   // Period State
   protected isAutoPeriod = signal<boolean>(true);
-  protected selectedMonth = signal<number>(10);
-  protected selectedYear = signal<number>(2026);
+  protected selectedMonth = signal<number>(new Date().getMonth() + 1);
+  protected selectedYear = signal<number>(new Date().getFullYear());
   protected readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   protected readonly years = [2024, 2025, 2026, 2027];
 
@@ -263,6 +267,7 @@ export class AccountingDashboardComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    if (window.location.pathname === '/fdi-einvoice') this.activeModule.set('fdi-einvoice');
     const initSettings = this.svc.getDownloadFolderSettings();
     this.targetDownloadFolder.set(initSettings.folderPath);
     this.autoSavePreference.set(initSettings.autoSave);

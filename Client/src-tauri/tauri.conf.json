@@ -4,9 +4,9 @@
   "version": "2.5.0",
   "identifier": "com.mrk4tsu.amt-chat-internal",
   "build": {
-    "beforeDevCommand": "pnpm start",
+    "beforeDevCommand": "npm run start -- --port 1420",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist/amt-chat-internal/browser"
   },
   "app": {

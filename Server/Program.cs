@@ -34,6 +34,7 @@ builder.WebHost.UseUrls(urls);
 // Add services to the container.
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();
+builder.Services.AddScoped<FdiInvoiceDocumentService>();
 
 // Register OOP Repositories
 builder.Services.AddScoped<ICompanyRepository, CompanyRepository>();
