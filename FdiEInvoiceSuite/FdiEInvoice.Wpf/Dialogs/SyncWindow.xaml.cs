@@ -203,6 +203,7 @@ namespace FdiEInvoice.Wpf.Dialogs
                 LblStatus.Text = $"Đang lưu {invoices.Count} hóa đơn...";
                 var (inserted, updated) = await _repo.UpsertInvoicesAsync(_company.TaxCode, invoices);
                 string diag = warnings.Count > 0 ? "\n\nChi tiết gọi cổng TCT:\n- " + string.Join("\n- ", warnings) : "";
+                bool hasEndpointError = warnings.Any(w => !w.StartsWith("OK ", StringComparison.OrdinalIgnoreCase));
 
                 await _repo.AddSyncHistoryAsync(new SyncHistoryEntity
                 {
@@ -211,17 +212,20 @@ namespace FdiEInvoice.Wpf.Dialogs
                     CompanyTaxCode = _company.TaxCode,
                     TotalDocument = invoices.Count,
                     SyncedDocument = inserted + updated,
-                    Status = invoices.Count == 0 && warnings.Exists(w => w.Contains("HTTP 4") || w.Contains("HTTP 5")) ? "ERROR" : "COMPLETED",
+                    Status = hasEndpointError ? "ERROR" : "COMPLETED",
                     DocumentTye = invType == "SOLD" ? "SOLD_INVOICE" : "PURCHASE_INVOICE",
                     Type = "HDDT",
-                    Description = $"Đồng bộ Cổng TCT {invoices.Count} HĐ ({inserted} mới, {updated} cập nhật). {string.Join(" | ", warnings)}"
+                    Description = $"Đồng bộ Cổng TCT {(hasEndpointError ? "chưa đầy đủ" : "hoàn tất")}: {invoices.Count} HĐ ({inserted} mới, {updated} cập nhật). {string.Join(" | ", warnings)}"
                 });
 
-                SyncCompleted = true;
-                MessageBox.Show($"Đồng bộ hoàn tất: {invoices.Count} hóa đơn ({inserted} mới, {updated} cập nhật).{diag}",
-                    invoices.Count > 0 ? "Thành công" : "Kết quả đồng bộ",
+                SyncCompleted = inserted + updated > 0;
+                string outcome = hasEndpointError
+                    ? $"Đồng bộ một phần: đã lưu {invoices.Count} hóa đơn ({inserted} mới, {updated} cập nhật). Một số nhánh Cổng Thuế bị lỗi nên chưa thể xác nhận đủ hóa đơn."
+                    : $"Đồng bộ hoàn tất: {invoices.Count} hóa đơn ({inserted} mới, {updated} cập nhật).";
+                MessageBox.Show(outcome + diag,
+                    hasEndpointError ? "Đồng bộ một phần" : invoices.Count > 0 ? "Thành công" : "Kết quả đồng bộ",
                     MessageBoxButton.OK,
-                    invoices.Count > 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                    hasEndpointError || invoices.Count == 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
                 Close();
             }
             catch (Exception ex)
