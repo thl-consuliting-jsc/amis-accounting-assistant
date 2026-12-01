@@ -1,5 +1,6 @@
 param(
-    [string]$Runtime = 'win-x64'
+    [string]$Runtime = 'win-x64',
+    [switch]$StageOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,8 +20,10 @@ foreach ($target in @($publishRoot, $stage, $zip, $shaFile)) {
 
 New-Item -ItemType Directory -Force -Path $publishRoot | Out-Null
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
-if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
-if (Test-Path -LiteralPath $shaFile) { Remove-Item -LiteralPath $shaFile -Force }
+if (-not $StageOnly) {
+    if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+    if (Test-Path -LiteralPath $shaFile) { Remove-Item -LiteralPath $shaFile -Force }
+}
 
 $project = Join-Path $PSScriptRoot 'FdiEInvoice.Wpf/FdiEInvoice.Wpf.csproj'
 & dotnet publish $project -c Release -r $Runtime --self-contained true `
@@ -46,6 +49,11 @@ $leaks = @($files | Where-Object {
 })
 if ($leaks.Count -gt 0) {
     throw ('Gói chứa dữ liệu riêng tư hoặc tệp debug: ' + ($leaks.Name -join ', '))
+}
+
+if ($StageOnly) {
+    Write-Output "Đã dựng EXE: $stage"
+    return
 }
 
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
