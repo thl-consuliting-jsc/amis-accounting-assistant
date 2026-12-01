@@ -14,7 +14,9 @@ export class FdiEInvoiceComponent implements OnDestroy {
   readonly selectedMonth = input<number>(new Date().getMonth() + 1);
   readonly selectedYear = input<number>(new Date().getFullYear());
   readonly accounting = inject(AccountingService);
-  private readonly api = inject(FdiEInvoiceService);
+  readonly api = inject(FdiEInvoiceService);
+  readonly workspaceSection = signal<'EINVOICE' | 'SYNC_SCHEDULE' | 'DECLARATIONS'>('EINVOICE');
+  readonly declarationTab = signal<'DVC' | 'THUE_DT' | 'GNT'>('DVC');
   readonly tab = signal<FdiInvoiceType | 'LINES'>('OUT');
   readonly invoices = signal<FdiInvoice[]>([]);
   readonly summaryInvoices = signal<FdiInvoice[]>([]);
@@ -30,6 +32,15 @@ export class FdiEInvoiceComponent implements OnDestroy {
   readonly purchaseCount = computed(() => this.summaryInvoices().filter(x => x.invoiceType === 'IN').length);
   readonly soldCount = computed(() => this.summaryInvoices().filter(x => x.invoiceType === 'OUT').length);
   fromDate = ''; toDate = ''; search = '';
+  declTxCode = ''; declName = ''; declPeriod = ''; declType = ''; declPlace = '';
+
+  setWorkspaceSection(section: 'EINVOICE' | 'SYNC_SCHEDULE' | 'DECLARATIONS') {
+    this.workspaceSection.set(section);
+  }
+
+  setDeclarationTab(tab: 'DVC' | 'THUE_DT' | 'GNT') {
+    this.declarationTab.set(tab);
+  }
 
   constructor() {
     effect(() => {
@@ -144,5 +155,5 @@ export class FdiEInvoiceComponent implements OnDestroy {
   previewLine(line: FdiFlatLine) { this.showPreview({ id: line.invoiceId, invoiceNo: line.invoiceNo } as FdiInvoice); }
   readonly number = (value: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(value || 0);
   series(invoice: FdiInvoice) { return invoice.invoiceSymbol.startsWith(invoice.templateCode) ? invoice.invoiceSymbol.slice(invoice.templateCode.length) : invoice.invoiceSymbol; }
-  private notice(text: string, error = false) { this.message.set(text); this.messageError.set(error); }
+  notice(text: string, error = false) { this.message.set(text); this.messageError.set(error); }
 }

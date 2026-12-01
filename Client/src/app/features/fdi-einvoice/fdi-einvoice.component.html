@@ -1,54 +1,261 @@
 <section class="fdi-page">
+  <!-- Hero & Command Navigation -->
   <div class="hero">
-    <div class="hero-copy"><span class="eyebrow">FDI · HÓA ĐƠN ĐIỆN TỬ</span><h2>Trung tâm hóa đơn</h2><p>Tra cứu, đối chiếu và lưu trữ hóa đơn từ Cổng Tổng cục Thuế trong một nơi.</p></div>
-    <div class="hero-mark" aria-hidden="true"><span>FDI</span><small>E-INVOICE</small></div>
-  </div>
-
-  <div class="summary">
-    <div class="summary-card"><span class="metric-icon teal">↗</span><div><small>HÓA ĐƠN BÁN RA</small><strong>{{soldCount()}}</strong></div></div>
-    <div class="summary-card"><span class="metric-icon blue">↙</span><div><small>HÓA ĐƠN MUA VÀO</small><strong>{{purchaseCount()}}</strong></div></div>
-    <div class="summary-card"><span class="metric-icon gold">₫</span><div><small>TỔNG THANH TOÁN ĐANG XEM</small><strong>{{number(total())}} <em>VND</em></strong></div></div>
-  </div>
-
-  <div class="workspace">
-    <div class="workspace-top"><div><span class="eyebrow dark">DỮ LIỆU HÓA ĐƠN</span><h3>Tra cứu & xử lý</h3></div><div class="toolbar"><label class="button outline import">↑ <span>Import XML / ZIP</span><input type="file" accept=".xml,.zip" multiple (change)="importFiles($event)" hidden></label><button class="button outline" (click)="exportExcel()" [disabled]="busy()">↓ Xuất Excel</button><button class="button primary" (click)="syncOpen.set(true)" [disabled]="busy()">⟳ Đồng bộ GDT</button></div></div>
-    @if (syncJob(); as job) {
-      <section class="sync-board" aria-label="Tiến độ đồng bộ GDT">
-        <div class="sync-board-head"><div><strong>Đồng bộ theo khoảng {{job.windowDays}} ngày</strong><span>{{job.completedSteps + job.skippedSteps}}/{{job.totalSteps}} khoảng · {{job.totalFetched}} hóa đơn · Bỏ qua {{job.skippedSteps}} khoảng đã kéo</span></div><span class="sync-state" [class.failed]="job.status === 'FAILED'">{{jobStatusLabel(job.status)}}</span></div>
-        <div class="sync-progress"><span [style.width.%]="job.totalSteps ? (job.completedSteps + job.skippedSteps) * 100 / job.totalSteps : 100"></span></div>
-        <div class="sync-category-tabs" role="tablist" aria-label="Hạng mục đồng bộ">
-          @if (hasSyncType('OUT')) { <button role="tab" [attr.aria-selected]="syncType() === 'OUT'" [class.active]="syncType() === 'OUT'" (click)="syncType.set('OUT')">Bán ra</button> }
-          @if (hasSyncType('IN')) { <button role="tab" [attr.aria-selected]="syncType() === 'IN'" [class.active]="syncType() === 'IN'" (click)="syncType.set('IN')">Mua vào</button> }
-        </div>
-        <div class="sync-steps">
-          @for (step of syncSteps(); track step.id) {
-            <div class="sync-step" [class.done]="step.status === 'COMPLETED'" [class.skipped]="step.status === 'SKIPPED'" [class.failed]="step.status === 'FAILED'" [title]="step.error || ''">
-              <strong>{{step.dateFrom | date:'dd/MM'}}–{{step.dateTo | date:'dd/MM/yyyy'}}</strong>
-              <span>{{stepStatusLabel(step.status)}}</span>
-              @if (step.status === 'COMPLETED') { <small>{{step.totalFetched}} HĐ</small> }
-            </div>
+    <div class="hero-copy">
+      <span class="eyebrow">FDI TAX & E-INVOICE HUB</span>
+      <h2>Trung tâm điều hành FDI</h2>
+      <p>Quản lý hóa đơn điện tử, lịch đồng bộ GĐT và tờ khai thuế trên một không gian thống nhất.</p>
+    </div>
+    <div class="hero-right">
+      <div class="module-switcher" role="tablist" aria-label="Phân hệ FDI">
+        <button role="tab" [attr.aria-selected]="workspaceSection() === 'EINVOICE'" [class.active]="workspaceSection() === 'EINVOICE'" (click)="setWorkspaceSection('EINVOICE')">
+          <span class="ms-icon">🧾</span> Hóa đơn điện tử
+        </button>
+        <button role="tab" [attr.aria-selected]="workspaceSection() === 'SYNC_SCHEDULE'" [class.active]="workspaceSection() === 'SYNC_SCHEDULE'" (click)="setWorkspaceSection('SYNC_SCHEDULE')">
+          <span class="ms-icon">⏱</span> Lịch đồng bộ
+          @if (syncJob(); as job) {
+            <span class="ms-dot" [class.running]="job.status === 'RUNNING'"></span>
           }
-        </div>
-        @if (job.error) { <p class="sync-error">{{job.error}} · Chạy lại sẽ bỏ qua các khoảng đã hoàn tất.</p> }
-      </section>
-    }
-    <div class="tabs" role="tablist" aria-label="Loại hóa đơn"><button role="tab" [attr.aria-selected]="tab() === 'OUT'" [class.active]="tab() === 'OUT'" (click)="setTab('OUT')">Hóa đơn bán ra</button><button role="tab" [attr.aria-selected]="tab() === 'IN'" [class.active]="tab() === 'IN'" (click)="setTab('IN')">Hóa đơn mua vào</button><button role="tab" [attr.aria-selected]="tab() === 'LINES'" [class.active]="tab() === 'LINES'" (click)="setTab('LINES')">Chi tiết hàng hóa</button></div>
-    <div class="filters"><label class="company">Công ty<select [ngModel]="accounting.selectedCompany()?.id" (ngModelChange)="selectCompany($event)">@for (company of accounting.companies(); track company.id) { <option [value]="company.id">{{company.taxCode}} · {{company.companyName}}</option> }</select></label><label>Từ ngày<input type="date" [(ngModel)]="fromDate"></label><label>Đến ngày<input type="date" [(ngModel)]="toDate"></label><label class="search">Tìm hóa đơn<input type="search" [(ngModel)]="search" (keyup.enter)="load()" placeholder="MST, tên, ký hiệu, số HĐ…"></label><button class="button filter-button" (click)="load()">Lọc dữ liệu</button></div>
-    @if (message()) { <div class="notice" [class.error]="messageError()"><span>{{message()}}</span><button (click)="message.set('')" aria-label="Đóng thông báo">×</button></div> }
-    <div class="table-head"><div><strong>{{tab() === 'LINES' ? 'Dòng hàng hóa' : (tab() === 'OUT' ? 'Hóa đơn bán ra' : 'Hóa đơn mua vào')}}</strong><span>{{tab() === 'LINES' ? lines().length : invoices().length}} kết quả trong kỳ đã chọn</span></div>@if (loading()) { <span class="loading">Đang tải…</span> }</div>
-    <div class="table-scroll">
-      @if (tab() === 'LINES') {
-        <table><thead><tr><th>Hóa đơn</th><th>Ngày lập</th><th>Đối tác</th><th>STT</th><th>Hàng hóa / dịch vụ</th><th>ĐVT</th><th class="num">Số lượng</th><th class="num">Đơn giá</th><th class="num">Chưa thuế</th><th>Thuế suất</th><th class="num">Tiền thuế</th><th>Thao tác</th></tr></thead><tbody>
-          @for (line of lines(); track line.itemId) { <tr><td><strong>{{line.invoiceSymbol}} · {{line.invoiceNo}}</strong></td><td>{{line.invoiceDate | date:'dd/MM/yyyy'}}</td><td><div class="partner">{{line.partnerName}}</div><small>{{line.partnerTaxCode}}</small></td><td>{{line.lineNo}}</td><td>{{line.itemName}}</td><td>{{line.unit}}</td><td class="num">{{number(line.quantity)}}</td><td class="num">{{number(line.unitPrice)}}</td><td class="num">{{number(line.preTaxAmount)}}</td><td>{{line.taxRateLabel}}</td><td class="num">{{number(line.taxAmount)}}</td><td><button class="link" (click)="previewLine(line)">Bản in HTML</button></td></tr> }
-        </tbody></table>
-      } @else {
-        <table><thead><tr><th>Mẫu số</th><th>Ký hiệu HĐ</th><th>Số HĐ</th><th>Ngày lập</th><th>MST người bán</th><th>Tên người bán</th><th>MST người mua</th><th>Tên người mua</th><th class="num">Chưa thuế</th><th class="num">Tiền thuế</th><th class="num">Tổng tiền TT</th><th>Trạng thái HĐ</th><th>Không kê khai</th><th>Từ chối kê khai</th>@if (tab() === 'IN') { <th>Không đủ ĐK KT</th> }<th>Thao tác</th></tr></thead><tbody>
-          @for (invoice of invoices(); track invoice.id) { <tr><td>{{invoice.templateCode}}</td><td><strong>{{series(invoice)}}</strong></td><td class="invoice-no">{{invoice.invoiceNo}}</td><td>{{invoice.invoiceDate | date:'dd/MM/yyyy'}}</td><td>{{invoice.sellerTaxCode || (invoice.invoiceType === 'IN' ? invoice.taxCode : accounting.selectedCompany()?.taxCode)}}</td><td><div class="partner">{{invoice.sellerName || (invoice.invoiceType === 'IN' ? invoice.partnerName : accounting.selectedCompany()?.companyName)}}</div></td><td>{{invoice.buyerTaxCode || (invoice.invoiceType === 'OUT' ? invoice.taxCode : accounting.selectedCompany()?.taxCode)}}</td><td><div class="partner">{{invoice.buyerName || (invoice.invoiceType === 'OUT' ? invoice.partnerName : accounting.selectedCompany()?.companyName)}}</div></td><td class="num">{{number(invoice.preTaxAmount)}}</td><td class="num">{{number(invoice.taxAmount)}}</td><td class="num strong">{{number(invoice.totalAmount)}}</td><td><span class="status" [class.muted]="invoice.invoiceState === 4 || invoice.invoiceState === 6">{{invoice.status}}</span></td><td><input type="checkbox" [checked]="invoice.isNotForDeclaration" (change)="updateFlag(invoice, 'isNotForDeclaration', $any($event.target).checked)" aria-label="Không kê khai"></td><td><input type="checkbox" [checked]="invoice.isRejectedForDeclaration" (change)="updateFlag(invoice, 'isRejectedForDeclaration', $any($event.target).checked)" aria-label="Từ chối kê khai"></td>@if (tab() === 'IN') { <td><input type="checkbox" [checked]="invoice.isNotDeductible" (change)="updateFlag(invoice, 'isNotDeductible', $any($event.target).checked)" aria-label="Không đủ điều kiện khấu trừ"></td> }<td><button class="link" (click)="showPreview(invoice)">Bản in HTML</button></td></tr> }
-        </tbody></table>
-      }
-      @if (!loading() && (tab() === 'LINES' ? lines().length === 0 : invoices().length === 0)) { <div class="empty"><span>▤</span><strong>{{accounting.selectedCompany() ? 'Chưa có hóa đơn trong kỳ này' : 'Chưa chọn công ty'}}</strong><p>{{accounting.selectedCompany() ? 'Chọn kỳ khác, import XML/ZIP hoặc đồng bộ từ Cổng Tổng cục Thuế.' : 'Chọn công ty ở thanh bên để bắt đầu tra cứu hóa đơn.'}}</p></div> }
+        </button>
+        <button role="tab" [attr.aria-selected]="workspaceSection() === 'DECLARATIONS'" [class.active]="workspaceSection() === 'DECLARATIONS'" (click)="setWorkspaceSection('DECLARATIONS')">
+          <span class="ms-icon">📑</span> Tờ khai & Giấy nộp tiền
+        </button>
+      </div>
+      <div class="hero-mark" aria-hidden="true"><span>FDI</span><small>PRO SUITE</small></div>
     </div>
   </div>
+
+  <!-- Summary KPIs -->
+  <div class="summary">
+    <div class="summary-card">
+      <span class="metric-icon teal">↗</span>
+      <div><small>HÓA ĐƠN BÁN RA</small><strong>{{soldCount()}}</strong></div>
+    </div>
+    <div class="summary-card">
+      <span class="metric-icon blue">↙</span>
+      <div><small>HÓA ĐƠN MUA VÀO</small><strong>{{purchaseCount()}}</strong></div>
+    </div>
+    <div class="summary-card">
+      <span class="metric-icon gold">₫</span>
+      <div><small>TỔNG THANH TOÁN ĐANG XEM</small><strong>{{number(total())}} <em>VND</em></strong></div>
+    </div>
+  </div>
+
+  <!-- SECTION 1: HÓA ĐƠN ĐIỆN TỬ -->
+  @if (workspaceSection() === 'EINVOICE') {
+    <div class="workspace">
+      <div class="workspace-top">
+        <div>
+          <span class="eyebrow dark">DỮ LIỆU HÓA ĐƠN ĐIỆN TỬ</span>
+          <h3>Tra cứu, đối chiếu & xử lý</h3>
+        </div>
+        <div class="toolbar">
+          <label class="button outline import">↑ <span>Import XML / ZIP</span><input type="file" accept=".xml,.zip" multiple (change)="importFiles($event)" hidden></label>
+          <button class="button outline" (click)="exportExcel()" [disabled]="busy()">↓ Xuất Excel</button>
+          <button class="button primary" (click)="syncOpen.set(true)" [disabled]="busy()">⟳ Đồng bộ GDT</button>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Loại hóa đơn">
+        <button role="tab" [attr.aria-selected]="tab() === 'OUT'" [class.active]="tab() === 'OUT'" (click)="setTab('OUT')">Hóa đơn bán ra</button>
+        <button role="tab" [attr.aria-selected]="tab() === 'IN'" [class.active]="tab() === 'IN'" (click)="setTab('IN')">Hóa đơn mua vào</button>
+        <button role="tab" [attr.aria-selected]="tab() === 'LINES'" [class.active]="tab() === 'LINES'" (click)="setTab('LINES')">Chi tiết hàng hóa</button>
+      </div>
+
+      <div class="filters">
+        <label class="company">Công ty
+          <select [ngModel]="accounting.selectedCompany()?.id" (ngModelChange)="selectCompany($event)">
+            @for (company of accounting.companies(); track company.id) {
+              <option [value]="company.id">{{company.taxCode}} · {{company.companyName}}</option>
+            }
+          </select>
+        </label>
+        <label>Từ ngày<input type="date" [(ngModel)]="fromDate"></label>
+        <label>Đến ngày<input type="date" [(ngModel)]="toDate"></label>
+        <label class="search">Tìm hóa đơn<input type="search" [(ngModel)]="search" (keyup.enter)="load()" placeholder="MST, tên, ký hiệu, số HĐ…"></label>
+        <button class="button filter-button" (click)="load()">Lọc dữ liệu</button>
+      </div>
+
+      @if (message()) {
+        <div class="notice" [class.error]="messageError()"><span>{{message()}}</span><button (click)="message.set('')" aria-label="Đóng thông báo">×</button></div>
+      }
+
+      <div class="table-head">
+        <div>
+          <strong>{{tab() === 'LINES' ? 'Dòng hàng hóa' : (tab() === 'OUT' ? 'Hóa đơn bán ra' : 'Hóa đơn mua vào')}}</strong>
+          <span>{{tab() === 'LINES' ? lines().length : invoices().length}} kết quả trong kỳ đã chọn</span>
+        </div>
+        @if (loading()) { <span class="loading">Đang tải…</span> }
+      </div>
+
+      <div class="table-scroll">
+        @if (tab() === 'LINES') {
+          <table>
+            <thead><tr><th>Hóa đơn</th><th>Ngày lập</th><th>Đối tác</th><th>STT</th><th>Hàng hóa / dịch vụ</th><th>ĐVT</th><th class="num">Số lượng</th><th class="num">Đơn giá</th><th class="num">Chưa thuế</th><th>Thuế suất</th><th class="num">Tiền thuế</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              @for (line of lines(); track line.itemId) {
+                <tr>
+                  <td><strong>{{line.invoiceSymbol}} · {{line.invoiceNo}}</strong></td>
+                  <td>{{line.invoiceDate | date:'dd/MM/yyyy'}}</td>
+                  <td><div class="partner">{{line.partnerName}}</div><small>{{line.partnerTaxCode}}</small></td>
+                  <td>{{line.lineNo}}</td>
+                  <td>{{line.itemName}}</td>
+                  <td>{{line.unit}}</td>
+                  <td class="num">{{number(line.quantity)}}</td>
+                  <td class="num">{{number(line.unitPrice)}}</td>
+                  <td class="num">{{number(line.preTaxAmount)}}</td>
+                  <td>{{line.taxRateLabel}}</td>
+                  <td class="num">{{number(line.taxAmount)}}</td>
+                  <td><button class="link" (click)="previewLine(line)">Bản in HTML</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        } @else {
+          <table>
+            <thead><tr><th>Mẫu số</th><th>Ký hiệu HĐ</th><th>Số HĐ</th><th>Ngày lập</th><th>MST người bán</th><th>Tên người bán</th><th>MST người mua</th><th>Tên người mua</th><th class="num">Chưa thuế</th><th class="num">Tiền thuế</th><th class="num">Tổng tiền TT</th><th>Trạng thái HĐ</th><th>Không kê khai</th><th>Từ chối kê khai</th>@if (tab() === 'IN') { <th>Không đủ ĐK KT</th> }<th>Thao tác</th></tr></thead>
+            <tbody>
+              @for (invoice of invoices(); track invoice.id) {
+                <tr>
+                  <td>{{invoice.templateCode}}</td>
+                  <td><strong>{{series(invoice)}}</strong></td>
+                  <td class="invoice-no">{{invoice.invoiceNo}}</td>
+                  <td>{{invoice.invoiceDate | date:'dd/MM/yyyy'}}</td>
+                  <td>{{invoice.sellerTaxCode || (invoice.invoiceType === 'IN' ? invoice.taxCode : accounting.selectedCompany()?.taxCode)}}</td>
+                  <td><div class="partner">{{invoice.sellerName || (invoice.invoiceType === 'IN' ? invoice.partnerName : accounting.selectedCompany()?.companyName)}}</div></td>
+                  <td>{{invoice.buyerTaxCode || (invoice.invoiceType === 'OUT' ? invoice.taxCode : accounting.selectedCompany()?.taxCode)}}</td>
+                  <td><div class="partner">{{invoice.buyerName || (invoice.invoiceType === 'OUT' ? invoice.partnerName : accounting.selectedCompany()?.companyName)}}</div></td>
+                  <td class="num">{{number(invoice.preTaxAmount)}}</td>
+                  <td class="num">{{number(invoice.taxAmount)}}</td>
+                  <td class="num strong">{{number(invoice.totalAmount)}}</td>
+                  <td><span class="status" [class.muted]="invoice.invoiceState === 4 || invoice.invoiceState === 6">{{invoice.status}}</span></td>
+                  <td><input type="checkbox" [checked]="invoice.isNotForDeclaration" (change)="updateFlag(invoice, 'isNotForDeclaration', $any($event.target).checked)" aria-label="Không kê khai"></td>
+                  <td><input type="checkbox" [checked]="invoice.isRejectedForDeclaration" (change)="updateFlag(invoice, 'isRejectedForDeclaration', $any($event.target).checked)" aria-label="Từ chối kê khai"></td>
+                  @if (tab() === 'IN') { <td><input type="checkbox" [checked]="invoice.isNotDeductible" (change)="updateFlag(invoice, 'isNotDeductible', $any($event.target).checked)" aria-label="Không đủ điều kiện khấu trừ"></td> }
+                  <td><button class="link" (click)="showPreview(invoice)">Bản in HTML</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+        @if (!loading() && (tab() === 'LINES' ? lines().length === 0 : invoices().length === 0)) {
+          <div class="empty">
+            <span>▤</span>
+            <strong>{{accounting.selectedCompany() ? 'Chưa có hóa đơn trong kỳ này' : 'Chưa chọn công ty'}}</strong>
+            <p>{{accounting.selectedCompany() ? 'Chọn kỳ khác, import XML/ZIP hoặc đồng bộ từ Cổng Tổng cục Thuế.' : 'Chọn công ty ở thanh trên để bắt đầu tra cứu hóa đơn.'}}</p>
+          </div>
+        }
+      </div>
+    </div>
+  }
+
+  <!-- SECTION 2: LỊCH ĐỒNG BỘ HÓA ĐƠN -->
+  @if (workspaceSection() === 'SYNC_SCHEDULE') {
+    <div class="workspace">
+      <div class="workspace-top">
+        <div>
+          <span class="eyebrow dark">TỰ ĐỘNG HÓA DỮ LIỆU</span>
+          <h3>Lịch đồng bộ hóa đơn GĐT</h3>
+        </div>
+        <div class="toolbar">
+          <button class="button primary" (click)="syncOpen.set(true)" [disabled]="busy()">⟳ Tạo phiên đồng bộ mới</button>
+        </div>
+      </div>
+
+      @if (syncJob(); as job) {
+        <section class="sync-board" aria-label="Tiến độ đồng bộ GDT">
+          <div class="sync-board-head">
+            <div>
+              <strong>Đồng bộ theo khoảng {{job.windowDays}} ngày</strong>
+              <span>{{job.completedSteps + job.skippedSteps}}/{{job.totalSteps}} khoảng · {{job.totalFetched}} hóa đơn · Bỏ qua {{job.skippedSteps}} khoảng đã kéo</span>
+            </div>
+            <span class="sync-state" [class.failed]="job.status === 'FAILED'">{{jobStatusLabel(job.status)}}</span>
+          </div>
+          <div class="sync-progress"><span [style.width.%]="job.totalSteps ? (job.completedSteps + job.skippedSteps) * 100 / job.totalSteps : 100"></span></div>
+          <div class="sync-category-tabs" role="tablist" aria-label="Hạng mục đồng bộ">
+            @if (hasSyncType('OUT')) { <button role="tab" [attr.aria-selected]="syncType() === 'OUT'" [class.active]="syncType() === 'OUT'" (click)="syncType.set('OUT')">Bán ra</button> }
+            @if (hasSyncType('IN')) { <button role="tab" [attr.aria-selected]="syncType() === 'IN'" [class.active]="syncType() === 'IN'" (click)="syncType.set('IN')">Mua vào</button> }
+          </div>
+          <div class="sync-steps">
+            @for (step of syncSteps(); track step.id) {
+              <div class="sync-step" [class.done]="step.status === 'COMPLETED'" [class.skipped]="step.status === 'SKIPPED'" [class.failed]="step.status === 'FAILED'" [title]="step.error || ''">
+                <strong>{{step.dateFrom | date:'dd/MM'}}–{{step.dateTo | date:'dd/MM/yyyy'}}</strong>
+                <span>{{stepStatusLabel(step.status)}}</span>
+                @if (step.status === 'COMPLETED') { <small>{{step.totalFetched}} HĐ</small> }
+              </div>
+            }
+          </div>
+          @if (job.error) { <p class="sync-error">{{job.error}} · Chạy lại sẽ bỏ qua các khoảng đã hoàn tất.</p> }
+        </section>
+      } @else {
+        <div class="empty">
+          <span>⏱</span>
+          <strong>Chưa có phiên đồng bộ nào gần đây</strong>
+          <p>Nhấn "Tạo phiên đồng bộ mới" để kéo dữ liệu hóa đơn từ Cổng Tổng cục Thuế và theo dõi tiến trình theo từng khoảng ngày.</p>
+        </div>
+      }
+    </div>
+  }
+
+  <!-- SECTION 3: TỜ KHAI & GIẤY NỘP TIỀN -->
+  @if (workspaceSection() === 'DECLARATIONS') {
+    <div class="workspace">
+      <div class="workspace-top">
+        <div>
+          <span class="eyebrow dark">KÊ KHAI & NGHĨA VỤ THUẾ</span>
+          <h3>Tờ khai & Giấy nộp tiền</h3>
+        </div>
+        <div class="toolbar">
+          <button class="button outline" (click)="notice('Tính năng xuất file đối soát Dịch vụ công đang sẵn sàng kết nối API.')">↓ Xuất đối soát (Dịch vụ công)</button>
+          <button class="button primary" (click)="notice('Tính năng xuất file đối soát Thuế điện tử đang sẵn sàng kết nối API.')">↓ Xuất đối soát (Thuế điện tử)</button>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="Loại tờ khai">
+        <button role="tab" [attr.aria-selected]="declarationTab() === 'DVC'" [class.active]="declarationTab() === 'DVC'" (click)="setDeclarationTab('DVC')">Tờ khai (Dịch vụ công)</button>
+        <button role="tab" [attr.aria-selected]="declarationTab() === 'THUE_DT'" [class.active]="declarationTab() === 'THUE_DT'" (click)="setDeclarationTab('THUE_DT')">Tờ khai (Thuế điện tử)</button>
+        <button role="tab" [attr.aria-selected]="declarationTab() === 'GNT'" [class.active]="declarationTab() === 'GNT'" (click)="setDeclarationTab('GNT')">Giấy nộp tiền</button>
+      </div>
+
+      <div class="filters">
+        <label>Mã giao dịch<input type="text" [(ngModel)]="declTxCode" placeholder="Nhập mã giao dịch…"></label>
+        <label>Tờ khai<input type="text" [(ngModel)]="declName" placeholder="Nhập tên tờ khai…"></label>
+        <label>Kỳ tính thuế<input type="text" [(ngModel)]="declPeriod" placeholder="VD: Q4/2026, 12/2026…"></label>
+        <label>Nơi nộp<input type="text" [(ngModel)]="declPlace" placeholder="Nhập cơ quan thuế…"></label>
+        <button class="button filter-button" (click)="notice('Đã lọc dữ liệu tờ khai.')">Tìm kiếm</button>
+      </div>
+
+      @if (message()) {
+        <div class="notice" [class.error]="messageError()"><span>{{message()}}</span><button (click)="message.set('')" aria-label="Đóng thông báo">×</button></div>
+      }
+
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>STT</th>
+              <th>Mã giao dịch</th>
+              <th>Tên thủ tục hành chính</th>
+              <th>Tờ khai / Phụ lục</th>
+              <th>Kỳ tính thuế</th>
+              <th>Loại tờ khai</th>
+              <th>Lần nộp</th>
+              <th>Ngày nộp</th>
+              <th>Nơi nộp</th>
+              <th>Trạng thái</th>
+              <th>Tệp đính kèm</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div class="empty">
+          <span>📑</span>
+          <strong>Chưa có dữ liệu {{declarationTab() === 'DVC' ? 'Tờ khai Dịch vụ công' : (declarationTab() === 'THUE_DT' ? 'Tờ khai Thuế điện tử' : 'Giấy nộp tiền')}}</strong>
+          <p>Kết nối tài khoản Thuế điện tử hoặc đồng bộ dữ liệu công ty để tra cứu tờ khai và giấy nộp tiền.</p>
+        </div>
+      </div>
+    </div>
+  }
 </section>
 @if (syncOpen()) { <app-gdt-sync-modal [taxCode]="accounting.selectedCompany()?.taxCode || ''" [initialFrom]="fromDate" [initialTo]="toDate" (closed)="syncOpen.set(false)" (synced)="sync($event)" /> }
 @if (preview(); as invoice) { <app-invoice-preview-modal [invoiceId]="invoice.id" [invoiceNo]="invoice.invoiceNo" (closed)="preview.set(null)" /> }

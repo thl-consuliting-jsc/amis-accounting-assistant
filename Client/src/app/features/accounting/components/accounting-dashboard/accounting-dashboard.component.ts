@@ -140,53 +140,15 @@ export class AccountingDashboardComponent implements OnInit {
   protected readonly fileTextIcon = phosphorFileText;
   protected readonly windowsIcon = phosphorWindowsLogo;
 
-  // Navigation Groups
+  // Navigation Groups — Tập trung 100% vào phân hệ FDI
   protected readonly navGroups: {
     title: string;
     items: { id: NavModule; label: string; sub: string; icon: any; badge?: string }[];
   }[] = [
     {
-      title: 'TỔNG QUAN',
+      title: 'FDI TAX & E-INVOICE',
       items: [
-        { id: 'tong-quan', label: 'Tổng quan', sub: 'Tình hình chung của kỳ kế toán', icon: phosphorHouse }
-      ]
-    },
-    {
-      title: 'NGHIỆP VỤ PHÁT SINH',
-      items: [
-        { id: 'tien-mat', label: 'Tiền mặt', sub: 'Quỹ tiền mặt – thu chi tiền mặt', icon: phosphorMoney },
-        { id: 'tien-gui', label: 'Tiền gửi', sub: 'Sao kê ngân hàng – phiếu thu, chi, chuyển tiền', icon: phosphorBank, badge: '3 cần rà' },
-        { id: 'mua-hang', label: 'Mua hàng', sub: 'Bảng kê mua vào – chứng từ mua dịch vụ', icon: phosphorShoppingCart },
-        { id: 'ban-hang', label: 'Bán hàng', sub: 'Bảng kê bán ra – chứng từ ghi nhận doanh thu', icon: phosphorTag },
-        { id: 'hoa-don', label: 'Hóa đơn điện tử', sub: 'XML NĐ123, Cổng TCT & Map mã MISA', icon: phosphorFileText, badge: 'Mới' },
-        { id: 'fdi-einvoice', label: 'Hóa đơn điện tử (FDI)', sub: 'Bán ra, mua vào, bản in và dữ liệu GDT', icon: phosphorFileText, badge: 'FDI' },
-        { id: 'soan-thao', label: 'Soạn thảo văn bản', sub: 'Sinh tự động HĐLĐ, Vay vốn, Thuê OS, HĐ đầu ra', icon: phosphorFileText },
-        { id: 'du-kien-thu-chi', label: 'Dự kiến thu chi', sub: 'Báo cáo AMIS – Trình duyệt & sinh hợp đồng', icon: phosphorChartLine },
-        { id: 'kho', label: 'Kho', sub: 'Nhập – xuất – tồn kho', icon: phosphorArchive },
-        { id: 'ccdc', label: 'Công cụ dụng cụ', sub: 'Ghi tăng và phân bổ CCDC', icon: phosphorWrench },
-        { id: 'tscd', label: 'Tài sản cố định', sub: 'Ghi tăng và khấu hao TSCĐ', icon: phosphorBuildings },
-        { id: 'luong', label: 'Tiền lương', sub: 'Bảng lương – chứng từ nghiệp vụ khác', icon: phosphorUsers }
-      ]
-    },
-    {
-      title: 'KHÁCH HÀNG & DỊCH VỤ',
-      items: [
-        { id: 'khach-hang', label: 'Cổng Khách hàng', sub: 'Tra cứu Tồn kho, Công nợ & Hỏi đáp AI', icon: phosphorUsers }
-      ]
-    },
-    {
-      title: 'BÁO CÁO & LINK DATA',
-      items: [
-        { id: 'link-data', label: 'Link Data', sub: 'Báo cáo MISA AMIS & Dữ liệu đồng bộ trực tiếp', icon: phosphorArrowsClockwise, badge: 'Live MISA' },
-        { id: 'thue', label: 'Thuế GTGT', sub: 'Bảng kê VAT và số liệu tờ khai', icon: phosphorFileText },
-        { id: 'bao-cao', label: 'Báo cáo', sub: 'Báo cáo tháng gửi khách hàng', icon: phosphorChartLine }
-      ]
-    },
-    {
-      title: 'HỆ THỐNG',
-      items: [
-        { id: 'danh-muc', label: 'Danh mục', sub: 'Đối tượng khách hàng, NCC, nhân viên', icon: phosphorListBullets },
-        { id: 'nhat-ky', label: 'Nhật ký', sub: 'Toàn bộ quá trình chạy', icon: phosphorScroll }
+        { id: 'fdi-einvoice', label: 'Trung tâm FDI', sub: 'Hóa đơn điện tử, Lịch đồng bộ & Tờ khai', icon: phosphorFileText, badge: 'FDI' }
       ]
     }
   ];
@@ -197,7 +159,7 @@ export class AccountingDashboardComponent implements OnInit {
 
   // Shell State
   protected isSidebarCollapsed = signal<boolean>(false);
-  protected activeModule = signal<NavModule>('tong-quan');
+  protected activeModule = signal<NavModule>('fdi-einvoice');
   public readonly isMisaMode = computed<boolean>(() => false);
   protected toastMessage = signal<string>('');
 
