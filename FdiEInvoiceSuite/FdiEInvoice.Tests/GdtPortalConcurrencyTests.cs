@@ -103,4 +103,39 @@ public class GdtPortalConcurrencyTests
         Assert.All(invoices, i => Assert.Single(i.Lines));
         Assert.Equal(2, peakDetails);
     }
+
+    [Fact]
+    public async Task FetchInvoicesAsync_SerializesScoChallengesWhileRegularQueriesContinue()
+    {
+        int activeSco = 0, peakSco = 0, regularDuringSco = 0;
+        using var http = new HttpClient(new AsyncHandler(async (request, ct) =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/captcha", StringComparison.Ordinal))
+                return Json("{\"key\":\"test-key\",\"content\":\"<svg/>\"}");
+            if (path.Contains("/sco-query/invoices/", StringComparison.Ordinal))
+            {
+                int now = Interlocked.Increment(ref activeSco);
+                RecordPeak(ref peakSco, now);
+                try
+                {
+                    await Task.Delay(100, ct);
+                    return Json("{\"datas\":[]}");
+                }
+                finally { Interlocked.Decrement(ref activeSco); }
+            }
+            if (Volatile.Read(ref activeSco) > 0)
+                Interlocked.Increment(ref regularDuringSco);
+            await Task.Delay(5, ct);
+            return Json("{\"datas\":[]}");
+        }));
+
+        var client = new GdtPortalClient(http, new XmlInvoiceParser(), _ => Task.FromResult("AB12"));
+        await client.FetchInvoicesAsync("test-token", "0110030367",
+            new DateTime(2026, 10, 1), new DateTime(2026, 10, 1), "ALL",
+            includeLineDetails: false, downloadXml: false, storageDir: null);
+
+        Assert.Equal(1, peakSco);
+        Assert.True(regularDuringSco > 0);
+    }
 }

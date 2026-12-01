@@ -139,10 +139,15 @@ namespace FdiEInvoice.Core.Services
 
             int finishedQueries = 0;
             progress?.Report($"Đang tải danh sách: 0/{work.Count} lượt...");
-            using var queryGate = new SemaphoreSlim(2);
+            // Keep one regular request and one SCO request active at a time to avoid
+            // overlapping SCO captcha challenges while preserving the two streams.
+            using var regularGate = new SemaphoreSlim(1);
+            using var scoGate = new SemaphoreSlim(1);
             var tasks = work.Select(async q =>
             {
-                await queryGate.WaitAsync();
+                var gate = q.ListEp.StartsWith("sco-query/", StringComparison.Ordinal)
+                    ? scoGate : regularGate;
+                await gate.WaitAsync();
                 try
                 {
                     var result = await FetchQueryAsync(q.ListEp, q.LocalType,
@@ -151,7 +156,7 @@ namespace FdiEInvoice.Core.Services
                     progress?.Report($"Đã xử lý {finished}/{work.Count} lượt; lượt này {result.Invoices.Count} HĐ.");
                     return result;
                 }
-                finally { queryGate.Release(); }
+                finally { gate.Release(); }
             }).ToArray();
             var results = await Task.WhenAll(tasks);
             if (includeLineDetails || (downloadXml && !string.IsNullOrWhiteSpace(storageDir)))
@@ -278,6 +283,7 @@ namespace FdiEInvoice.Core.Services
                 return (null, "Chưa cấu hình nhận diện captcha cho nhánh SCO; chưa thể xác nhận đủ hóa đơn.");
 
             string lastError = "Không nhận diện được captcha SCO.";
+            int transportFailures = 0;
             for (int attempt = 1; attempt <= 5; attempt++)
             {
                 try
@@ -298,8 +304,17 @@ namespace FdiEInvoice.Core.Services
                     }
 
                     string requestUrl = $"{url}&ckey={Uri.EscapeDataString(key)}&cvalue={Uri.EscapeDataString(answer)}";
-                    var (response, requestError) = await GetInvoiceListResponseAsync(requestUrl);
-                    if (response == null) return (null, requestError);
+                    // A timed-out request may have consumed its captcha. Fetch a new
+                    // challenge for the retry instead of sending the same key twice.
+                    var (response, requestError) = await GetInvoiceListResponseAsync(requestUrl, maxAttempts: 1);
+                    if (response == null)
+                    {
+                        lastError = requestError;
+                        if (++transportFailures >= 2)
+                            return (null, $"Nhánh SCO: {lastError} Đã thử lại với captcha mới.");
+                        await Task.Delay(1000);
+                        continue;
+                    }
                     if (response.IsSuccessStatusCode)
                         return (response, "");
 
@@ -319,29 +334,30 @@ namespace FdiEInvoice.Core.Services
             return (null, $"{lastError} Đã thử 5 lần; chưa thể xác nhận đủ hóa đơn.");
         }
 
-        private async Task<(HttpResponseMessage? Response, string Error)> GetInvoiceListResponseAsync(string url)
+        private async Task<(HttpResponseMessage? Response, string Error)> GetInvoiceListResponseAsync(
+            string url, int maxAttempts = 2)
         {
-            for (int attempt = 1; attempt <= 2; attempt++)
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
                 try
                 {
                     return (await _http.GetAsync(url), "");
                 }
-                catch (TaskCanceledException) when (attempt == 1)
+                catch (TaskCanceledException) when (attempt < maxAttempts)
                 {
                     await Task.Delay(500);
                 }
-                catch (HttpRequestException) when (attempt == 1)
+                catch (HttpRequestException) when (attempt < maxAttempts)
                 {
                     await Task.Delay(500);
                 }
                 catch (TaskCanceledException)
                 {
-                    return (null, "Hết thời gian chờ 60 giây sau 2 lần thử; kết quả các trang trước đã được giữ lại.");
+                    return (null, $"Hết thời gian chờ 60 giây sau {maxAttempts} lần thử; kết quả các trang trước đã được giữ lại.");
                 }
                 catch (HttpRequestException ex)
                 {
-                    return (null, $"Không kết nối được Cổng TCT sau 2 lần thử ({ex.GetType().Name}); kết quả các trang trước đã được giữ lại.");
+                    return (null, $"Không kết nối được Cổng TCT sau {maxAttempts} lần thử ({ex.GetType().Name}); kết quả các trang trước đã được giữ lại.");
                 }
             }
             return (null, "Không nhận được phản hồi từ Cổng TCT.");

@@ -60,6 +60,26 @@ public class GdtScoCaptchaTests
     }
 
     [Fact]
+    public async Task ScoTimeoutRetriesWithFreshCaptcha()
+    {
+        using var handler = new ScoHandler(timeoutFirstRequest: true);
+        using var http = new HttpClient(handler);
+        using var captchaHandler = new CaptchaHandler();
+        using var captchaHttp = new HttpClient(captchaHandler);
+        var client = new GdtPortalClient(http, new XmlInvoiceParser(),
+            _ => Task.FromResult("AB12"), captchaHttp);
+
+        var (invoices, warnings) = await client.FetchInvoicesAsync("test-token", "0111154196",
+            new DateTime(2026, 10, 1), new DateTime(2026, 10, 1), "SOLD",
+            includeLineDetails: false, downloadXml: false, storageDir: null);
+
+        Assert.Equal(2, invoices.Count);
+        Assert.Equal(2, handler.ScoRequests);
+        Assert.Equal(2, captchaHandler.Requests);
+        Assert.DoesNotContain(warnings, warning => warning.StartsWith("sco-query/"));
+    }
+
+    [Fact]
     public async Task MissingScoSolverKeepsRegularInvoicesAndReportsIncompleteSync()
     {
         using var handler = new ScoHandler();
@@ -78,9 +98,14 @@ public class GdtScoCaptchaTests
     private sealed class ScoHandler : HttpMessageHandler
     {
         private readonly bool _captchaError;
+        private readonly bool _timeoutFirstRequest;
         private int _captchaRequests;
         private int _scoRequests;
-        public ScoHandler(bool captchaError = true) => _captchaError = captchaError;
+        public ScoHandler(bool captchaError = true, bool timeoutFirstRequest = false)
+        {
+            _captchaError = captchaError;
+            _timeoutFirstRequest = timeoutFirstRequest;
+        }
         public int CaptchaRequests => _captchaRequests;
         public int ScoRequests => _scoRequests;
 
@@ -99,6 +124,8 @@ public class GdtScoCaptchaTests
                 string query = request.RequestUri.Query;
                 Assert.Contains($"ckey=captcha-{number}", query);
                 Assert.Contains("cvalue=AB12", query);
+                if (_timeoutFirstRequest && number == 1)
+                    throw new TaskCanceledException("Simulated SCO timeout");
                 return Task.FromResult(number == 1
                     ? _captchaError
                         ? Json(HttpStatusCode.Unauthorized, "{\"message\":\"Captcha incorrect\"}")
