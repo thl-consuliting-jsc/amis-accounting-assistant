@@ -25,27 +25,6 @@ internal static class CaptchaRecognitionService
     public static string ModelDirectory => Environment.GetEnvironmentVariable("FDI_CAPTCHA_MODEL_DIR")
         ?? Path.Combine(DataRoot, "CaptchaModel");
 
-    public static bool HasMode
-    {
-        get
-        {
-            string model = Path.Combine(ModelDirectory, "model.keras");
-            string charset = Path.Combine(ModelDirectory, "charset.json");
-            if (!File.Exists(model) || !File.Exists(charset)) return false;
-            try
-            {
-                using var metadata = JsonDocument.Parse(File.ReadAllText(charset));
-                return metadata.RootElement.TryGetProperty("validation_exact", out var score)
-                    && score.ValueKind == JsonValueKind.Number
-                    && score.TryGetDouble(out double accuracy) && accuracy >= 0.80;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-            {
-                return false;
-            }
-        }
-    }
-
     public static bool IsValidLabel(string label) =>
         Regex.IsMatch(label, "^[A-Za-z0-9]{4,12}$");
 
@@ -193,17 +172,17 @@ internal static class CaptchaRecognitionService
 
     public static async Task<string> PredictScoAsync(byte[] png)
     {
-        if (HasMode)
+        // predict.py tries RapidOCR before the optional locally trained model.
+        // The model's validation score must not prevent SCO from using Python OCR.
+        try
         {
-            try
-            {
-                string localAnswer = await PredictAsync(png);
-                if (IsValidLabel(localAnswer)) return localAnswer;
-            }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException)
-            {
-                // Fall back to the OCR service used by the FDI app.
-            }
+            string localAnswer = await PredictAsync(png);
+            if (IsValidLabel(localAnswer)) return localAnswer;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException or
+            UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            // Fall back to the OCR service when local Python cannot run.
         }
 
         string image = "data:image/png;base64," + Convert.ToBase64String(png);
