@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<title>Hóa đơn {{KHMSHDON}}{{KHHDON}} - {{SHDON}}</title>
+<style>
+  @page { size: A4 portrait; margin: 10mm; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body {
+    font-family: 'Times New Roman', Georgia, serif;
+    background: #f1f5f9;
+    margin: 0;
+    padding: 16px;
+    color: #1a1a1a;
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+  .gLzYdG {
+    max-width: 840px;
+    margin: 0 auto;
+    background: #ffffff;
+    border: 2px solid #a67c52;
+    padding: 4px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.12);
+  }
+  .wrapper-content-vi.printSection {
+    border: 1px solid #c59b6d;
+    padding: 22px 28px 26px 28px;
+    position: relative;
+    overflow: hidden;
+    background: #fff;
+  }
+  .watermark-trongdong {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 480px;
+    height: 480px;
+    margin-left: -240px;
+    margin-top: -240px;
+    opacity: 0.08;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .heading-content, .vip-divide, .content-info, .ft-sign {
+    position: relative;
+    z-index: 1;
+  }
+  .top-content {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+  .code-content {
+    display: flex;
+    flex-direction: column;
+    min-width: 155px;
+    font-size: 13.5px;
+    line-height: 1.65;
+  }
+  .code-ms {
+    font-weight: bold;
+    color: #111;
+  }
+  .title-heading {
+    text-align: center;
+    margin-top: -12px;
+    margin-bottom: 12px;
+  }
+  .main-title {
+    font-size: 23px;
+    font-weight: bold;
+    color: #111;
+    margin: 0 0 8px 0;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+  .day-row {
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .idQXUd {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+  }
+  .mccqt-row {
+    display: flex;
+    justify-content: center;
+    margin-top: 8px;
+    font-size: 13.5px;
+  }
+  .vip-divide {
+    border-top: 1px solid #c59b6d;
+    margin: 10px 0;
+    height: 0;
+  }
+  .list-fill-out {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.7;
+  }
+  .list-fill-out li {
+    margin-bottom: 2px;
+  }
+  .cYOLAb {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+  }
+  .di-label {
+    white-space: nowrap;
+    color: #1a1a1a;
+  }
+  .di-value {
+    flex: 1;
+    color: #111;
+  }
+  .ant-row {
+    display: flex;
+    width: 100%;
+  }
+  .ant-col-12 {
+    width: 50%;
+  }
+  .res-tb {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 12px;
+    font-size: 12.5px;
+  }
+  .res-tb th, .res-tb td {
+    border: 1px solid #333;
+    padding: 6px 5px;
+    vertical-align: middle;
+  }
+  .res-tb th {
+    background: #fcfaf7;
+    font-weight: bold;
+    text-align: center;
+    color: #111;
+  }
+  .tx-center {
+    text-align: center;
+  }
+  .tx-right {
+    text-align: right;
+  }
+  .summary-flex {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-top: 10px;
+    gap: 12px;
+  }
+  .summary-left {
+    width: 42%;
+  }
+  .summary-right {
+    width: 58%;
+  }
+  .summary-left .res-tb, .summary-right .res-tb {
+    margin-top: 0;
+  }
+  .ft-sign {
+    margin-top: 14px;
+  }
+  .sign-dx {
+    display: flex;
+    justify-content: space-between;
+    text-align: center;
+  }
+  .sign-dx h3 {
+    width: 48%;
+    font-size: 13.5px;
+    font-weight: normal;
+    margin: 0;
+  }
+  .sign-dx h3 p {
+    margin: 2px 0;
+  }
+  .sign-dx h3 p:first-child {
+    font-weight: bold;
+    text-transform: uppercase;
+  }
+  .ftouUH {
+    display: flex;
+    justify-content: center;
+    margin-top: 10px;
+  }
+  .sign-box {
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    border: 1.5px solid #22c55e;
+    background: #f0fdf4;
+    padding: 8px 38px 8px 12px;
+    min-width: 245px;
+    font-size: 12px;
+    line-height: 1.55;
+    position: relative;
+    color: #14532d;
+  }
+  .sign-box span:first-child {
+    font-weight: bold;
+    color: #15803d;
+  }
+  .fd-end {
+    text-align: center;
+    margin-top: 26px;
+    font-size: 12.5px;
+    color: #333;
+  }
+  @media print {
+    body { background: #ffffff !important; padding: 0 !important; }
+    .gLzYdG { box-shadow: none !important; max-width: 100% !important; }
+  }
+</style>
+</head>
+<body>
+<div class="gLzYdG">
+  <div class="wrapper-content-vi printSection">
+    <div class="watermark-trongdong">
+      <svg viewBox="0 0 200 200" width="480" height="480">
+        <circle cx="100" cy="100" r="95" fill="none" stroke="#b48b52" stroke-width="2"/>
+        <circle cx="100" cy="100" r="82" fill="none" stroke="#b48b52" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <circle cx="100" cy="100" r="64" fill="none" stroke="#b48b52" stroke-width="1.5"/>
+        <circle cx="100" cy="100" r="42" fill="none" stroke="#b48b52" stroke-width="1"/>
+        <circle cx="100" cy="100" r="18" fill="#b48b52" fill-opacity="0.25" stroke="#b48b52" stroke-width="1.5"/>
+        <path d="M100,5 L100,195 M5,100 L195,100 M33,33 L167,167 M167,33 L33,167" stroke="#b48b52" stroke-width="0.8" stroke-dasharray="3,5"/>
+      </svg>
+    </div>
+
+    <div class="heading-content">
+      <div class="top-content">
+        {{QR_SVG}}
+        <div class="code-content">
+          <b class="code-ms">Mẫu số {{KHMSHDON}}</b>
+          <b class="code-ms">Ký hiệu: {{KHHDON}}</b>
+          <b class="code-ms">Số: {{SHDON}}</b>
+        </div>
+      </div>
+
+      <div class="title-heading">
+        <h2 class="main-title">{{TITLE}}</h2>
+        <div class="day-row">
+          <div class="idQXUd"><div class="di-label"><span>Ngày</span></div><div class="di-value">{{DAY}}</div></div>
+          <div class="idQXUd"><div class="di-label"><span>tháng</span></div><div class="di-value">{{MONTH}}</div></div>
+          <div class="idQXUd"><div class="di-label"><span>năm</span></div><div class="di-value">{{YEAR}}</div></div>
+        </div>
+        {{MCCQT_BLOCK}}
+      </div>
+    </div>
+
+    <div class="vip-divide"></div>
+
+    <div class="content-info">
+      <ul class="list-fill-out">
+        <li><div class="cYOLAb"><div class="di-label"><span>Tên người bán:</span></div><div class="di-value">{{NBTEN}}</div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Mã số thuế:</span></div><div class="di-value">{{NBMST}}</div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Mã cửa hàng:</span></div><div class="di-value"></div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Tên cửa hàng:</span></div><div class="di-value"></div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Địa chỉ:</span></div><div class="di-value">{{NBDCHI}}</div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Điện thoại:</span></div><div class="di-value">{{NBSDTHOAI}}</div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Số tài khoản:</span></div><div class="di-value">{{NBSTKHOAN}}</div></div></li>
+        <li><div class="vip-divide" style="margin: 6px 0;"></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Tên người mua:</span></div><div class="di-value">{{NMTEN}}</div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Họ tên người mua hàng:</span></div><div class="di-value">{{NMTNMUA}}</div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Mã số thuế:</span></div><div class="di-value">{{NMMST}}</div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Mã ĐVCQHVNSNN:</span></div><div class="di-value"></div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>CCCD người mua:</span></div><div class="di-value">{{NMCMND}}</div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Số hộ chiếu:</span></div><div class="di-value"></div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Địa chỉ:</span></div><div class="di-value">{{NMDCHI}}</div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Điện thoại:</span></div><div class="di-value"></div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Số tài khoản:</span></div><div class="di-value">{{NMSTKHOAN}}</div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Hình thức thanh toán:</span></div><div class="di-value">{{THTTOAN}}</div></div></li>
+        <li><div class="cYOLAb"><div class="di-label"><span>Đơn vị tiền tệ:</span></div><div class="di-value">{{DVTTE}}</div></div></li>
+        <li>
+          <div class="ant-row">
+            <div class="ant-col-12"><div class="cYOLAb"><div class="di-label"><span>Số bảng kê:</span></div><div class="di-value"></div></div></div>
+            <div class="ant-col-12"><div class="cYOLAb"><div class="di-label"><span>Ngày bảng kê:</span></div><div class="di-value"></div></div></div>
+          </div>
+        </li>
+      </ul>
+
+      <table class="res-tb">
+        <thead>
+          <tr>
+            <th style="width:34px;">STT</th>
+            <th style="width:72px;">Tính chất</th>
+            <th style="width:75px;">Loại hàng hoá đặc trưng</th>
+            <th>Tên hàng hóa, dịch vụ</th>
+            <th style="width:55px;">Đơn vị tính</th>
+            <th style="width:55px;">Số lượng</th>
+            <th style="width:80px;">Đơn giá</th>
+            <th style="width:62px;">Chiết khấu</th>
+            <th style="width:56px;">Thuế suất</th>
+            <th style="width:105px;">Thành tiền chưa có thuế GTGT</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ITEMS_ROWS}}
+        </tbody>
+      </table>
+
+      <div class="summary-flex">
+        <div class="summary-left">
+          <table class="res-tb">
+            <thead>
+              <tr>
+                <th>Thuế suất</th>
+                <th>Tổng tiền chưa thuế</th>
+                <th>Tổng tiền thuế</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{TAX_SUMMARY_ROWS}}
+            </tbody>
+          </table>
+        </div>
+        <div class="summary-right">
+          <table class="res-tb">
+            <tbody>
+              <tr>
+                <td class="tx-center">Tổng tiền chưa thuế<br>(Tổng cộng thành tiền chưa có thuế)</td>
+                <td class="tx-center" style="width:125px;">{{TGTCTHUE}}</td>
+              </tr>
+              <tr>
+                <td class="tx-center">Tổng tiền thuế (Tổng cộng tiền thuế)</td>
+                <td class="tx-center">{{TGTTHUE}}</td>
+              </tr>
+              <tr>
+                <td class="tx-center">Tổng tiền phí</td>
+                <td class="tx-center">{{TGTPHI}}</td>
+              </tr>
+              <tr>
+                <td class="tx-center">Tổng tiền chiết khấu thương mại</td>
+                <td class="tx-center">{{TTCKTMAI}}</td>
+              </tr>
+              <tr>
+                <td class="tx-center">Tổng tiền thanh toán bằng số</td>
+                <td class="tx-center"><strong>{{TGTTTBSO}}</strong></td>
+              </tr>
+              <tr>
+                <td class="tx-center">Tổng tiền thanh toán bằng chữ</td>
+                <td class="tx-center">{{TGTTTBCHU}}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="vip-divide"></div>
+
+    <div class="ft-sign">
+      <div class="sign-dx">
+        <h3>
+          <p>NGƯỜI MUA HÀNG</p>
+          <p><i>(Chữ ký số (nếu có))</i></p>
+        </h3>
+        <h3>
+          <p>NGƯỜI BÁN HÀNG</p>
+          <p><i>(Chữ ký điện tử, chữ ký số)</i></p>
+          <div class="ftouUH">
+            <div class="sign-box">
+              <span>Signature Valid</span>
+              <span>Ký bởi {{SIGN_BY}}</span>
+              <span>Ký ngày: {{SIGN_DATE}}</span>
+              <svg viewBox="0 0 24 24" width="32" height="32" style="position:absolute; right:6px; top:8px;">
+                <path fill="#16a34a" d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
+              </svg>
+            </div>
+          </div>
+        </h3>
+      </div>
+      <div class="fd-end">
+        <p><i>(Cần kiểm tra, đối chiếu khi lập, nhận hóa đơn)</i></p>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

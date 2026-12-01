@@ -266,10 +266,8 @@ namespace FdiEInvoice.Wpf
         {
             if ((sender as FrameworkElement)?.DataContext is not FdiInvoiceEntity row) return;
             var full = await _repo.GetInvoiceByIdAsync(row.Id) ?? row;
-            string html = new ExcelAndRenderService().RenderInvoiceHtml(full);
-            string tmp = Path.Combine(Path.GetTempPath(), $"fdi_inv_{full.Khmshdon}_{full.Khhdon}_{full.Shdon}.html");
-            await File.WriteAllTextAsync(tmp, html);
-            Process.Start(new ProcessStartInfo(tmp) { UseShellExecute = true });
+            var dlg = new InvoicePreviewWindow(full) { Owner = this };
+            dlg.ShowDialog();
         }
 
         private void GridInvoiceSummary_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)

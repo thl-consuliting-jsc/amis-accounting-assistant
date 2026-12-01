@@ -191,5 +191,46 @@ namespace FdiEInvoice.Tests
             Assert.True(invoices.Count >= 1);
             Assert.Single(invoices[0].Lines);
         }
+
+        [Fact]
+        public void ParseSingleXml_RealInvoice90Xml_ExtractsExactFieldsAndRendersStandardTemplate()
+        {
+            string xmlPath = @"C:\Users\ADMIN\.gemini\antigravity\brain\b7fdd039-b617-4d4a-b736-fc6f62e378f2\.user_uploaded\media_1796028140045_ecbfa458.xml";
+            if (!File.Exists(xmlPath)) return;
+
+            var parser = new XmlInvoiceParser();
+            using var fs = File.OpenRead(xmlPath);
+            var inv = parser.ParseSingleXml(fs, "0111154196");
+
+            Assert.NotNull(inv);
+            Assert.Equal(1, inv!.Khmshdon);
+            Assert.Equal("C26TND", inv.Khhdon);
+            Assert.Equal(90, inv.Shdon);
+            Assert.Equal("004DFDCC4C1DD7474C8C777797F4191579", inv.Mhdon);
+            Assert.Equal("0111154196", inv.Nbmst);
+            Assert.Equal("CÔNG TY CỔ PHẦN ZFUND", inv.Nbten);
+            Assert.Equal("1201689310", inv.Nmmst);
+            Assert.Equal("CÔNG TY CỔ PHẦN COROCHTI", inv.Nmten);
+            Assert.Equal(5095890, inv.Tgtcthue);
+            Assert.Equal(0, inv.Tgtthue);
+            Assert.Equal(5095890, inv.Tgtttbso);
+            Assert.Equal("Năm triệu không trăm chín mươi lăm nghìn tám trăm chín mươi đồng chẵn", inv.Tgtttbchu);
+            Assert.Single(inv.Lines);
+            Assert.Equal("KCT", inv.Lines[0].Ltsuat);
+            Assert.Equal("Lãi vay tháng 10/2026 theo hợp đồng số 0106/2026/HĐVV/ZFUND-COROCHTI ký ngày 01 tháng 06 năm 2026", inv.Lines[0].Ten);
+
+            var render = new ExcelAndRenderService();
+            string htmlStandard = render.RenderInvoiceHtml(inv, useStandardFdiTemplate: true);
+            Assert.Contains("Signature Valid", htmlStandard);
+            Assert.Contains("00000090", htmlStandard);
+            Assert.Contains("1C26TND", htmlStandard);
+            Assert.Contains("004DFDCC4C1DD7474C8C777797F4191579", htmlStandard);
+            Assert.Contains("CÔNG TY CỔ PHẦN ZFUND", htmlStandard);
+            Assert.Contains("CÔNG TY CỔ PHẦN COROCHTI", htmlStandard);
+
+            string htmlGdt = render.RenderInvoiceHtml(inv, useStandardFdiTemplate: false);
+            Assert.Contains("004DFDCC4C1DD7474C8C777797F4191579", htmlGdt);
+            Assert.Contains("C26TND", htmlGdt);
+        }
     }
 }

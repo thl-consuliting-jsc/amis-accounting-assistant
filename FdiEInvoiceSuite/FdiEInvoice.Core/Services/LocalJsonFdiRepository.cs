@@ -194,6 +194,11 @@ namespace FdiEInvoice.Core.Services
                         existing.Shdgoc = inv.Shdgoc ?? existing.Shdgoc;
                         existing.FileName = NullIfEmpty(inv.FileName) ?? existing.FileName;
                         existing.FolderUrl = NullIfEmpty(inv.FolderUrl) ?? existing.FolderUrl;
+                        existing.Thttoan = NullIfEmpty(inv.Thttoan) ?? existing.Thttoan;
+                        existing.TraCuuUrl = NullIfEmpty(inv.TraCuuUrl) ?? existing.TraCuuUrl;
+                        existing.TraCuuKey = NullIfEmpty(inv.TraCuuKey) ?? existing.TraCuuKey;
+                        existing.Ngcnhat = NullIfEmpty(inv.Ngcnhat) ?? existing.Ngcnhat;
+                        existing.Cqtcks = NullIfEmpty(inv.Cqtcks) ?? existing.Cqtcks;
                         if (inv.Tthai == 4 || inv.Tthai == 6) existing.IsNotForDeclaration = true;
                         if (inv.Lines.Count > 0) existing.Lines = inv.Lines;
                         existing.UpdatedAt = DateTime.UtcNow;
@@ -236,7 +241,7 @@ namespace FdiEInvoice.Core.Services
                 if (f.Shdon.HasValue) q = q.Where(i => i.Shdon == f.Shdon.Value);
                 if (f.OnlyUyNhiem == true) q = q.Where(i => i.Tchat == 2);
 
-                var ordered = q.OrderByDescending(i => i.Tdlap).ThenByDescending(i => i.Shdon).ToList();
+                var ordered = q.OrderByDescending(i => i.Tdlap).ThenByDescending(i => i.Shdon).ThenByDescending(i => i.Id).ToList();
                 int total = ordered.Count;
                 var page = ordered.Skip(Math.Max(0, f.Offset)).Take(f.Limit > 0 ? f.Limit : 50).ToList();
                 return (page, total);

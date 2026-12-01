@@ -13,7 +13,7 @@ namespace FdiEInvoice.Core.Services
 {
     public class ExcelAndRenderService
     {
-        public string RenderInvoiceHtml(FdiInvoiceEntity inv)
+        public string RenderInvoiceHtml(FdiInvoiceEntity inv, bool useStandardFdiTemplate = true)
         {
             static string E(string? s) => (s ?? "")
                 .Replace("&", "&amp;")
@@ -21,94 +21,320 @@ namespace FdiEInvoice.Core.Services
                 .Replace(">", "&gt;")
                 .Replace("\"", "&quot;")
                 .Replace("'", "&#39;");
-            string stateLabel = InvoiceStateMachine.GetStatusText(inv.Tthai);
-            var sb = new StringBuilder();
-            sb.Append($@"<!DOCTYPE html>
-<html lang=""vi"">
-<head>
-<meta charset=""utf-8"">
-<title>Hóa đơn {E(inv.Khmshdon.ToString())}{E(inv.Khhdon)} - {inv.Shdon}</title>
-<style>
-  body {{ font-family: 'Times New Roman', serif; margin: 20px auto; max-width: 820px; color: #111827; font-size: 13px; }}
-  .box {{ border: 2px solid #1e3a8a; padding: 20px 24px; }}
-  .head {{ display: flex; justify-content: space-between; border-bottom: 1.5px solid #1e3a8a; padding-bottom: 10px; margin-bottom: 12px; gap: 16px; }}
-  .title {{ text-align: center; font-size: 18px; font-weight: bold; color: #1e3a8a; text-transform: uppercase; margin: 8px 0 4px; }}
-  .sub {{ text-align: center; font-style: italic; margin-bottom: 12px; }}
-  .info {{ line-height: 1.6; margin-bottom: 12px; border-bottom: 1px dashed #94a3b8; padding-bottom: 10px; }}
-  table {{ width: 100%; border-collapse: collapse; margin-top: 8px; }}
-  th, td {{ border: 1px solid #475569; padding: 5px 8px; }}
-  th {{ background: #eff6ff; text-align: center; font-weight: bold; }}
-  .r {{ text-align: right; }}
-  .c {{ text-align: center; }}
-  .totals td {{ border: none; padding: 3px 6px; }}
-  .sign {{ display: flex; justify-content: space-between; margin-top: 28px; text-align: center; }}
-  @media print {{ .no-print {{ display: none; }} body {{ margin: 0; }} }}
-</style>
-</head>
-<body>
-<div class=""box"">
-  <div class=""head"">
-    <div>
-      <strong style=""font-size:15px;"">{E(inv.Nbten)}</strong><br>
-      Mã số thuế: <strong>{E(inv.Nbmst)}</strong><br>
-      Địa chỉ: {E(inv.Nbdchi)}<br>
-      {(string.IsNullOrWhiteSpace(inv.Nbstkhoan) ? "" : $"Số tài khoản: {E(inv.Nbstkhoan)} {E(inv.Nbtnhang)}<br>")}
-    </div>
-    <div style=""text-align:right;min-width:170px;line-height:1.6;"">
-      Mẫu số: <strong>{inv.Khmshdon}</strong><br>
-      Ký hiệu: <strong>{E(inv.Khhdon)}</strong><br>
-      Số: <strong style=""color:#b91c1c;font-size:16px;"">{inv.Shdon}</strong>
-    </div>
-  </div>
-  <div class=""title"">HÓA ĐƠN GIÁ TRỊ GIA TĂNG</div>
-  <div class=""sub"">Ngày {(inv.Tdlap ?? DateTime.Today):dd} tháng {(inv.Tdlap ?? DateTime.Today):MM} năm {(inv.Tdlap ?? DateTime.Today):yyyy} {(string.IsNullOrWhiteSpace(inv.Mhdon) ? "" : $"— Mã CQT: {E(inv.Mhdon)}")}</div>
-  <div class=""info"">
-    <div>Đơn vị mua hàng: <strong>{E(string.IsNullOrWhiteSpace(inv.Nmten) ? inv.Nmtnmua : inv.Nmten)}</strong></div>
-    <div>Mã số thuế: <strong>{E(inv.Nmmst)}</strong> {(string.IsNullOrWhiteSpace(inv.Nmcmnd) ? "" : $" | CCCD: {E(inv.Nmcmnd)}")}</div>
-    <div>Địa chỉ: {E(inv.Nmdchi)}</div>
-    <div>Hình thức thanh toán: {E(inv.Thttoan)} &nbsp;|&nbsp; Trạng thái: <strong>{E(stateLabel)}</strong></div>
-  </div>
-  <table>
-    <thead>
-      <tr>
-        <th style=""width:36px;"">STT</th>
-        <th>Tên hàng hóa, dịch vụ</th>
-        <th style=""width:60px;"">ĐVT</th>
-        <th style=""width:65px;"">SL</th>
-        <th style=""width:95px;"">Đơn giá</th>
-        <th style=""width:105px;"">Thành tiền</th>
-        <th style=""width:55px;"">TS</th>
-        <th style=""width:95px;"">Tiền thuế</th>
-      </tr>
-    </thead>
-    <tbody>");
 
-            foreach (var l in inv.Lines)
+            static string N(double? v) => (v ?? 0).ToString("#,##0.##", System.Globalization.CultureInfo.GetCultureInfo("vi-VN"));
+
+            DateTime docDate = inv.Tdlap ?? DateTime.Today;
+
+            string signDateStr = "";
+            string signDateFormatted = "";
+            if (!string.IsNullOrWhiteSpace(inv.Nky) && DateTime.TryParse(inv.Nky, out var dtSig))
             {
-                sb.Append($@"
-      <tr>
-        <td class=""c"">{l.Stt}</td>
-        <td>{E(l.Ten)}</td>
-        <td class=""c"">{E(l.Dvtinh)}</td>
-        <td class=""r"">{(l.Sluong ?? 0):N2}</td>
-        <td class=""r"">{(l.Dgia ?? 0):N0}</td>
-        <td class=""r"">{(l.Thtien ?? 0):N0}</td>
-        <td class=""c"">{E(l.Ltsuat)}</td>
-        <td class=""r"">{(l.Tthue ?? 0):N0}</td>
-      </tr>");
+                signDateStr = dtSig.ToLocalTime().ToString("yyyy-MM-ddTHH:mm:ss");
+                signDateFormatted = dtSig.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss");
+            }
+            else if (inv.Tdlap.HasValue)
+            {
+                signDateStr = inv.Tdlap.Value.ToString("yyyy-MM-ddTHH:mm:ss");
+                signDateFormatted = inv.Tdlap.Value.ToString("dd/MM/yyyy HH:mm:ss");
             }
 
-            sb.Append($@"
-    </tbody>
-  </table>
-  <table class=""totals"" style=""margin-top:10px;width:100%;"">
-    <tr><td class=""r"">Cộng tiền hàng chưa thuế:</td><td class=""r"" style=""width:160px;""><strong>{(inv.Tgtcthue ?? 0):N0} {E(inv.Dvtte)}</strong></td></tr>
-    <tr><td class=""r"">Tiền thuế GTGT:</td><td class=""r""><strong>{(inv.Tgtthue ?? 0):N0} {E(inv.Dvtte)}</strong></td></tr>
-    <tr><td class=""r"" style=""font-size:15px;"">Tổng cộng tiền thanh toán:</td><td class=""r"" style=""font-size:15px;color:#b91c1c;""><strong>{(inv.Tgtttbso ?? 0):N0} {E(inv.Dvtte)}</strong></td></tr>
-  </table>
-</div>
-</body>
-</html>");
+            string qrSvg = BuildDeterministicQrSvg($"{inv.Nbmst}|{inv.Khmshdon}|{inv.Khhdon}|{inv.Shdon}|{inv.Mhdon}");
+            string shdonPad = inv.Shdon > 0 ? inv.Shdon.ToString("D8") : "00000000";
+            string seri = $"{inv.Khmshdon}{inv.Khhdon}";
+
+            string sellerBank = string.IsNullOrWhiteSpace(inv.Nbstkhoan)
+                ? ""
+                : $"{E(inv.Nbstkhoan)}{(string.IsNullOrWhiteSpace(inv.Nbtnhang) ? "" : $" - {E(inv.Nbtnhang)}")}";
+
+            string buyerBank = string.IsNullOrWhiteSpace(inv.Nmstkhoan) ? "" : E(inv.Nmstkhoan);
+
+            // Ghi chú thay thế / điều chỉnh nếu có
+            string replaceNote = "";
+            if (inv.Tthai == 2 || inv.Shdgoc.HasValue)
+            {
+                replaceNote = $@"<div class=""replace-note"">Thay thế cho hóa đơn mẫu số {inv.Khmshdgoc ?? "1"}, ký hiệu {E(inv.Khhdgoc ?? inv.Khhdon)}, số {(inv.Shdgoc.HasValue ? inv.Shdgoc.Value.ToString("D8") : ".........")}:</div>";
+            }
+            else if (inv.Tthai == 3)
+            {
+                replaceNote = $@"<div class=""replace-note"">Điều chỉnh cho hóa đơn mẫu số {inv.Khmshdgoc ?? "1"}, ký hiệu {E(inv.Khhdgoc ?? inv.Khhdon)}, số {(inv.Shdgoc.HasValue ? inv.Shdgoc.Value.ToString("D8") : ".........")}:</div>";
+            }
+
+            if (useStandardFdiTemplate)
+            {
+                // ==================== MẪU CHUẨN FDI / DOANH NGHIỆP (SONG NGỮ, HOA VĂN XANH NGỌC, TRỐNG ĐỒNG) ====================
+                string tplPath = Path.Combine(AppContext.BaseDirectory, "Templates", "FdiStandardInvoiceTemplate.html");
+                if (!File.Exists(tplPath))
+                {
+                    // Fallback nếu chưa copy
+                    string fallbackPath = Path.Combine(AppContext.BaseDirectory, "Templates", "WebGdtInvoiceTemplate.html");
+                    if (File.Exists(fallbackPath)) return RenderInvoiceHtml(inv, false);
+                    throw new FileNotFoundException($"Không tìm thấy file template: {tplPath}");
+                }
+
+                string template = File.ReadAllText(tplPath, Encoding.UTF8);
+
+                string title = inv.Khmshdon == 2 ? "HÓA ĐƠN BÁN HÀNG" : "HÓA ĐƠN GIÁ TRỊ GIA TĂNG";
+                string titleEn = inv.Khmshdon == 2 ? "SALES INVOICE" : "VAT INVOICE";
+
+                string mccqtBlock = string.IsNullOrWhiteSpace(inv.Mhdon)
+                    ? ""
+                    : $@"<div class=""mccqt-line"">Mã CQT<span class=""lbl-en"">(Code)</span>: <strong>{E(inv.Mhdon)}</strong></div>";
+
+                var itemsSb = new StringBuilder();
+                int sttItem = 1;
+                foreach (var l in inv.Lines)
+                {
+                    itemsSb.Append($@"
+            <tr>
+              <td class=""tx-center"">{l.Stt ?? sttItem}</td>
+              <td>{E(l.Ten)}</td>
+              <td class=""tx-center"">{E(l.Dvtinh)}</td>
+              <td class=""tx-center"">{N(l.Sluong)}</td>
+              <td class=""tx-right"">{N(l.Dgia)}</td>
+              <td class=""tx-right"">{N(l.Thtien)}</td>
+            </tr>");
+                    sttItem++;
+                }
+
+                if (inv.Lines.Count == 0)
+                {
+                    itemsSb.Append($@"
+            <tr>
+              <td class=""tx-center"">1</td>
+              <td>Hàng hóa, dịch vụ theo hóa đơn</td>
+              <td class=""tx-center""></td>
+              <td class=""tx-center"">1</td>
+              <td class=""tx-right"">{N(inv.Tgtcthue)}</td>
+              <td class=""tx-right"">{N(inv.Tgtcthue)}</td>
+            </tr>");
+                }
+
+                // Tổng hợp thuế suất
+                var taxRates = inv.Lines
+                    .Select(x => string.IsNullOrWhiteSpace(x.Ltsuat) ? "KCT" : x.Ltsuat.Trim())
+                    .Distinct()
+                    .ToList();
+                string taxRateSummary = taxRates.Count switch
+                {
+                    0 => (inv.Tgtthue > 0 ? "10%" : "KCT"),
+                    1 => taxRates[0],
+                    _ => string.Join(", ", taxRates)
+                };
+
+                return template
+                    .Replace("{{TITLE}}", title)
+                    .Replace("{{TITLE_EN}}", titleEn)
+                    .Replace("{{DAY}}", docDate.Day.ToString("D2"))
+                    .Replace("{{MONTH}}", docDate.Month.ToString("D2"))
+                    .Replace("{{YEAR}}", docDate.Year.ToString())
+                    .Replace("{{MCCQT_BLOCK}}", mccqtBlock)
+                    .Replace("{{SERI}}", E(seri))
+                    .Replace("{{SHDON_PAD}}", E(shdonPad))
+                    .Replace("{{QR_SVG}}", qrSvg)
+                    .Replace("{{NBTEN}}", E(inv.Nbten))
+                    .Replace("{{NBMST}}", E(inv.Nbmst))
+                    .Replace("{{NBDCHI}}", E(inv.Nbdchi))
+                    .Replace("{{NBSDTHOAI}}", E(inv.Nbsdthoai))
+                    .Replace("{{NBSTKHOAN}}", sellerBank)
+                    .Replace("{{NMTNMUA}}", E(inv.Nmtnmua))
+                    .Replace("{{NMTEN}}", E(inv.Nmten))
+                    .Replace("{{NMMST}}", E(inv.Nmmst))
+                    .Replace("{{NMDCHI}}", E(inv.Nmdchi))
+                    .Replace("{{THTTOAN}}", E(string.IsNullOrWhiteSpace(inv.Thttoan) ? "TM/CK" : inv.Thttoan))
+                    .Replace("{{DVTTE}}", E(string.IsNullOrWhiteSpace(inv.Dvtte) ? "VND" : inv.Dvtte))
+                    .Replace("{{NMSTKHOAN}}", buyerBank)
+                    .Replace("{{REPLACE_NOTE}}", replaceNote)
+                    .Replace("{{ITEMS_ROWS}}", itemsSb.ToString())
+                    .Replace("{{TGTCTHUE}}", N(inv.Tgtcthue))
+                    .Replace("{{TSUAT_SUMMARY}}", E(taxRateSummary))
+                    .Replace("{{TGTTHUE}}", N(inv.Tgtthue))
+                    .Replace("{{TGTTTBSO}}", N(inv.Tgtttbso))
+                    .Replace("{{TGTTTBCHU}}", E(string.IsNullOrWhiteSpace(inv.Tgtttbchu) ? "—" : inv.Tgtttbchu))
+                    .Replace("{{SIGN_BY}}", E(inv.Nbten))
+                    .Replace("{{SIGN_DATE}}", E(string.IsNullOrWhiteSpace(signDateFormatted) ? signDateStr : signDateFormatted));
+            }
+            else
+            {
+                // ==================== MẪU GIAO DIỆN CỔNG THUẾ GDT (10 CỘT BẢNG WEB MODAL) ====================
+                string templatePath = Path.Combine(AppContext.BaseDirectory, "Templates", "WebGdtInvoiceTemplate.html");
+                string template = File.Exists(templatePath)
+                    ? File.ReadAllText(templatePath, Encoding.UTF8)
+                    : throw new FileNotFoundException($"Không tìm thấy file template hóa đơn: {templatePath}");
+
+                string title = inv.Khmshdon == 2 ? "HOÁ ĐƠN BÁN HÀNG" : "HOÁ ĐƠN GIÁ TRỊ GIA TĂNG";
+
+                string mccqtBlock = string.IsNullOrWhiteSpace(inv.Mhdon)
+                    ? ""
+                    : $@"<div class=""mccqt-row""><div class=""idQXUd""><div class=""di-label""><span>MCCQT:</span></div><div class=""di-value"">{E(inv.Mhdon)}</div></div></div>";
+
+                var itemsSb = new StringBuilder();
+                int sttItem = 1;
+                foreach (var l in inv.Lines)
+                {
+                    string tchatText = (l.Tchat ?? 1) switch
+                    {
+                        1 => "Hàng hóa, dịch vụ",
+                        2 => "Khuyến mại",
+                        3 => "Chiết khấu",
+                        4 => "Ghi chú",
+                        _ => "Hàng hóa, dịch vụ"
+                    };
+                    itemsSb.Append($@"
+          <tr>
+            <td class=""tx-center"">{l.Stt ?? sttItem}</td>
+            <td>{E(tchatText)}</td>
+            <td style=""max-width: 200px;""></td>
+            <td>{E(l.Ten)}</td>
+            <td>{E(l.Dvtinh)}</td>
+            <td class=""tx-center"">{N(l.Sluong)}</td>
+            <td class=""tx-center"">{N(l.Dgia)}</td>
+            <td class=""tx-center"">{N(l.Stckhau)}</td>
+            <td class=""tx-center"">{E(l.Ltsuat)}</td>
+            <td class=""tx-center"">{N(l.Thtien)}</td>
+          </tr>");
+                    sttItem++;
+                }
+
+                if (inv.Lines.Count == 0)
+                {
+                    itemsSb.Append($@"
+          <tr>
+            <td class=""tx-center"">1</td>
+            <td>Hàng hóa, dịch vụ</td>
+            <td style=""max-width: 200px;""></td>
+            <td>Hàng hóa, dịch vụ theo hóa đơn</td>
+            <td></td>
+            <td class=""tx-center"">1</td>
+            <td class=""tx-center"">{N(inv.Tgtcthue)}</td>
+            <td class=""tx-center"">0</td>
+            <td class=""tx-center"">{(inv.Tgtthue > 0 ? "10%" : "KCT")}</td>
+            <td class=""tx-center"">{N(inv.Tgtcthue)}</td>
+          </tr>");
+                }
+
+                var taxSummarySb = new StringBuilder();
+                var taxGroups = inv.Lines
+                    .GroupBy(l => string.IsNullOrWhiteSpace(l.Ltsuat) ? "KCT" : l.Ltsuat.Trim())
+                    .Select(g => new { Rate = g.Key, PreTax = g.Sum(x => x.Thtien ?? 0), Tax = g.Sum(x => x.Tthue ?? 0) })
+                    .ToList();
+
+                if (taxGroups.Count > 0)
+                {
+                    foreach (var tg in taxGroups)
+                    {
+                        taxSummarySb.Append($@"
+              <tr>
+                <td class=""tx-center"">{E(tg.Rate)}</td>
+                <td class=""tx-center"">{N(tg.PreTax)}</td>
+                <td class=""tx-center"">{N(tg.Tax)}</td>
+              </tr>");
+                    }
+                }
+                else
+                {
+                    taxSummarySb.Append($@"
+              <tr>
+                <td class=""tx-center"">{(inv.Tgtthue > 0 ? "10%" : "KCT")}</td>
+                <td class=""tx-center"">{N(inv.Tgtcthue)}</td>
+                <td class=""tx-center"">{N(inv.Tgtthue)}</td>
+              </tr>");
+                }
+
+                return template
+                    .Replace("{{TITLE}}", title)
+                    .Replace("{{QR_SVG}}", qrSvg)
+                    .Replace("{{KHMSHDON}}", E(inv.Khmshdon.ToString()))
+                    .Replace("{{KHHDON}}", E(inv.Khhdon))
+                    .Replace("{{SHDON}}", E(inv.Shdon.ToString()))
+                    .Replace("{{DAY}}", docDate.Day.ToString("D2"))
+                    .Replace("{{MONTH}}", docDate.Month.ToString("D2"))
+                    .Replace("{{YEAR}}", docDate.Year.ToString())
+                    .Replace("{{MCCQT_BLOCK}}", mccqtBlock)
+                    .Replace("{{NBTEN}}", E(inv.Nbten))
+                    .Replace("{{NBMST}}", E(inv.Nbmst))
+                    .Replace("{{NBDCHI}}", E(inv.Nbdchi))
+                    .Replace("{{NBSDTHOAI}}", E(inv.Nbsdthoai))
+                    .Replace("{{NBSTKHOAN}}", sellerBank)
+                    .Replace("{{NMTEN}}", E(inv.Nmten))
+                    .Replace("{{NMTNMUA}}", E(inv.Nmtnmua))
+                    .Replace("{{NMMST}}", E(inv.Nmmst))
+                    .Replace("{{NMCMND}}", E(inv.Nmcmnd))
+                    .Replace("{{NMDCHI}}", E(inv.Nmdchi))
+                    .Replace("{{NMSTKHOAN}}", buyerBank)
+                    .Replace("{{THTTOAN}}", E(string.IsNullOrWhiteSpace(inv.Thttoan) ? "TM/CK" : inv.Thttoan))
+                    .Replace("{{DVTTE}}", E(string.IsNullOrWhiteSpace(inv.Dvtte) ? "VND" : inv.Dvtte))
+                    .Replace("{{ITEMS_ROWS}}", itemsSb.ToString())
+                    .Replace("{{TAX_SUMMARY_ROWS}}", taxSummarySb.ToString())
+                    .Replace("{{TGTCTHUE}}", N(inv.Tgtcthue))
+                    .Replace("{{TGTTHUE}}", N(inv.Tgtthue))
+                    .Replace("{{TGTPHI}}", inv.Tgtphi.HasValue && inv.Tgtphi.Value != 0 ? N(inv.Tgtphi) : "")
+                    .Replace("{{TTCKTMAI}}", N(inv.Ttcktmai))
+                    .Replace("{{TGTTTBSO}}", N(inv.Tgtttbso))
+                    .Replace("{{TGTTTBCHU}}", E(string.IsNullOrWhiteSpace(inv.Tgtttbchu) ? "—" : inv.Tgtttbchu))
+                    .Replace("{{SIGN_BY}}", E(inv.Nbten))
+                    .Replace("{{SIGN_DATE}}", E(signDateStr));
+            }
+        }
+
+        private static string BuildDeterministicQrSvg(string seedText)
+        {
+            const int size = 21;
+            bool[,] m = new bool[size, size];
+
+            void DrawFinder(int r0, int c0)
+            {
+                for (int r = 0; r < 7; r++)
+                {
+                    for (int c = 0; c < 7; c++)
+                    {
+                        bool border = r == 0 || r == 6 || c == 0 || c == 6;
+                        bool inner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+                        m[r0 + r, c0 + c] = border || inner;
+                    }
+                }
+            }
+
+            DrawFinder(0, 0);
+            DrawFinder(0, size - 7);
+            DrawFinder(size - 7, 0);
+
+            for (int i = 8; i < size - 8; i++)
+            {
+                m[6, i] = i % 2 == 0;
+                m[i, 6] = i % 2 == 0;
+            }
+
+            uint hash = 2166136261u;
+            foreach (char ch in seedText)
+            {
+                hash ^= ch;
+                hash *= 16777619u;
+            }
+
+            for (int r = 0; r < size; r++)
+            {
+                for (int c = 0; c < size; c++)
+                {
+                    bool inFinder = (r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8);
+                    if (inFinder || r == 6 || c == 6) continue;
+                    hash ^= (uint)(r * 31 + c * 17);
+                    hash *= 16777619u;
+                    m[r, c] = (hash & 1) == 1;
+                }
+            }
+
+            var sb = new StringBuilder();
+            sb.Append(@"<svg viewBox=""0 0 21 21"" width=""82"" height=""82"" shape-rendering=""crispEdges""><rect width=""21"" height=""21"" fill=""#fff""/>");
+            for (int r = 0; r < size; r++)
+            {
+                for (int c = 0; c < size; c++)
+                {
+                    if (m[r, c])
+                        sb.Append($@"<rect x=""{c}"" y=""{r}"" width=""1"" height=""1"" fill=""#111""/>");
+                }
+            }
+            sb.Append("</svg>");
             return sb.ToString();
         }
 
@@ -311,6 +537,21 @@ namespace FdiEInvoice.Core.Services
                 @"C:\Program Files\Google\Chrome\Application\chrome.exe"
             };
             return paths.FirstOrDefault(File.Exists);
+        }
+
+        public async Task<string?> GeneratePdfInvoiceAsync(FdiInvoiceEntity inv, string? targetPdfPath = null, bool useStandardTemplate = true)
+        {
+            string? exe = FindChromiumExecutable();
+            if (string.IsNullOrEmpty(exe)) return null;
+
+            string html = RenderInvoiceHtml(inv, useStandardTemplate);
+            string tmpHtml = Path.Combine(Path.GetTempPath(), $"inv_{Guid.NewGuid():N}.html");
+            await File.WriteAllTextAsync(tmpHtml, html, Encoding.UTF8);
+
+            string outPdf = targetPdfPath ?? Path.Combine(Path.GetTempPath(), $"HD_{inv.Khmshdon}_{inv.Khhdon}_{inv.Shdon}.pdf");
+            bool ok = await ConvertHtmlToPdfAsync(exe, tmpHtml, outPdf);
+            try { File.Delete(tmpHtml); } catch { }
+            return ok && File.Exists(outPdf) ? outPdf : null;
         }
 
         private static async Task<bool> ConvertHtmlToPdfAsync(string exe, string htmlPath, string pdfPath)

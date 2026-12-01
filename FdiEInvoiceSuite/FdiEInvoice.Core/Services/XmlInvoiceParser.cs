@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Xml.Linq;
+using System.Text.Json;
 using FdiEInvoice.Core.Models;
 
 namespace FdiEInvoice.Core.Services
@@ -104,13 +105,17 @@ namespace FdiEInvoice.Core.Services
             if (tthdlquan != null)
             {
                 string lq = GetVal(tthdlquan, "TChat");
+                if (string.IsNullOrWhiteSpace(lq)) lq = GetVal(tthdlquan, "TCHDon");
                 if (lq == "1") tthai = 2;
                 else if (lq == "2") tthai = 3;
 
                 khmshdgoc = GetVal(tthdlquan, "KHMSHDonHDGoc");
+                if (string.IsNullOrWhiteSpace(khmshdgoc)) khmshdgoc = GetVal(tthdlquan, "KHMSHDCLQuan");
                 khhdgoc = GetVal(tthdlquan, "KHHDonHDGoc");
+                if (string.IsNullOrWhiteSpace(khhdgoc)) khhdgoc = GetVal(tthdlquan, "KHHDCLQuan");
                 if (string.IsNullOrWhiteSpace(khhdgoc)) khhdgoc = GetVal(tthdlquan, "KHHDon");
                 int origNo = InvoiceStateMachine.ParseInvoiceNumber(GetVal(tthdlquan, "SHDonHDGoc"));
+                if (origNo <= 0) origNo = InvoiceStateMachine.ParseInvoiceNumber(GetVal(tthdlquan, "SHDCLQuan"));
                 if (origNo <= 0) origNo = InvoiceStateMachine.ParseInvoiceNumber(GetVal(tthdlquan, "SHDon"));
                 if (origNo > 0) shdgoc = origNo;
             }
@@ -125,7 +130,8 @@ namespace FdiEInvoice.Core.Services
 
             double tgtcthue = ParseDouble(GetVal(ttoan, "TgTCThue"));
             double tgtthue = ParseDouble(GetVal(ttoan, "TgTThue"));
-            double ttcktmai = ParseDouble(GetVal(ttoan, "TTCKTMai"));
+            string ttcktmaiText = GetVal(ttoan, "TTCKTMai");
+            double? ttcktmai = string.IsNullOrWhiteSpace(ttcktmaiText) ? null : ParseDouble(ttcktmaiText);
             double tgtttbso = ParseDouble(GetVal(ttoan, "TgTTTBSo"));
             double tgtphi = 0;
             var dslphi = FindDescendant(ttoan, "DSLPhi");
@@ -162,10 +168,10 @@ namespace FdiEInvoice.Core.Services
                         Dvtinh = GetVal(item, "DVTinh"),
                         Sluong = ParseDouble(GetVal(item, "SLuong")),
                         Dgia = ParseDouble(GetVal(item, "DGia")),
-                        Tlckhau = ParseDouble(GetVal(item, "TLCKhau")),
+                        Tlckhau = ParseNullableDouble(GetVal(item, "TLCKhau")),
                         Stckhau = ParseDouble(GetVal(item, "STCKhau")),
                         Ltsuat = label,
-                        Tsuat = rate,
+                        Tsuat = label is "KCT" or "KKKNT" or "KHAC" ? null : rate / 100.0,
                         Thtien = thtien,
                         Tthue = tthue,
                         Dvtte = dvtte,
@@ -181,11 +187,32 @@ namespace FdiEInvoice.Core.Services
             if (tgtthue == 0 && lines.Count > 0)
                 tgtthue = lines.Where(x => x.Tchat != 4).Sum(x => x.Tthue ?? 0);
             if (tgtttbso == 0)
-                tgtttbso = tgtcthue + tgtthue + tgtphi - ttcktmai;
+                tgtttbso = tgtcthue + tgtthue + tgtphi - (ttcktmai ?? 0);
 
             string nmten = GetVal(nmua, "Ten");
             string nmtnmua = GetVal(nmua, "HVTNMHang");
             if (string.IsNullOrWhiteSpace(nmten)) nmten = nmtnmua;
+
+            var commonExtras = FindDescendant(ttchung, "TTKhac");
+            var invoiceExtras = dlhdon.Elements().FirstOrDefault(e => e.Name.LocalName == "TTKhac");
+            string lookupCode = FindExtraText(commonExtras, "Mã tra cứu", "Mã tra cứu hóa đơn", "SearchKey", "MTCCU");
+            if (string.IsNullOrWhiteSpace(lookupCode))
+                lookupCode = FindExtraText(invoiceExtras, "Mã tra cứu", "Mã tra cứu hóa đơn", "SearchKey", "MTCCU");
+            string lookupUrl = FindExtraText(commonExtras, "PortalLink", "Trangtracuu", "ĐCTC", "DC TC");
+            if (string.IsNullOrWhiteSpace(lookupUrl))
+                lookupUrl = FindExtraText(invoiceExtras, "PortalLink", "Trangtracuu", "ĐCTC", "DC TC");
+            string providerTaxCode = GetVal(ttchung, "MSTTCGP");
+            string provider = providerTaxCode is "0106870211" or "0312303803" ? "tvan_wintech" : "";
+            if (string.IsNullOrWhiteSpace(lookupUrl) && provider == "tvan_wintech")
+                lookupUrl = "https://tracuuhoadon.vietinvoice.vn/";
+            if (providerTaxCode == "0101243150")
+            {
+                provider = "tvan_misa";
+                if (string.IsNullOrWhiteSpace(lookupUrl)) lookupUrl = "https://www.meinvoice.vn/tra-cuu";
+                if (string.IsNullOrWhiteSpace(lookupCode)) lookupCode = dlhdon.Attribute("Id")?.Value ?? "";
+            }
+            var cqtSignature = FindDescendant(hdon, "CQT");
+            string cqtSigningTime = GetVal(cqtSignature, "SigningTime");
 
             return new FdiInvoiceEntity
             {
@@ -196,6 +223,10 @@ namespace FdiEInvoice.Core.Services
                 Shdon = shdon,
                 Tdlap = tdlap,
                 Nky = GetVal(hdon, "SigningTime"),
+                Cqtcks = string.IsNullOrWhiteSpace(cqtSigningTime) ? null : JsonSerializer.Serialize(new { SigningTime = cqtSigningTime }),
+                TraCuuKey = lookupCode,
+                TraCuuUrl = lookupUrl,
+                Ngcnhat = provider,
                 Mhdon = GetVal(hdon, "MCCQT"),
                 Dvtte = dvtte,
                 Tgia = tgia,
@@ -224,6 +255,12 @@ namespace FdiEInvoice.Core.Services
                 Khmshdgoc = khmshdgoc,
                 Khhdgoc = khhdgoc,
                 Shdgoc = shdgoc,
+                RelativeInvoices = shdgoc.HasValue ? new List<FdiRelativeInvoiceRefDto>
+                {
+                    new() { Shdon = shdgoc.Value,
+                        Tdlap = ParseDate(GetVal(tthdlquan, "NLHDCLQuan"))
+                            ?? ParseDate(GetVal(tthdlquan, "NLapHDGoc")) }
+                } : new List<FdiRelativeInvoiceRefDto>(),
                 IsNotForDeclaration = tthai == 4 || tthai == 6,
                 Lines = lines
             };
@@ -279,8 +316,23 @@ namespace FdiEInvoice.Core.Services
             return 0;
         }
 
+        private static string FindExtraText(XElement? extras, params string[] keys)
+        {
+            if (extras == null) return "";
+            foreach (var ttin in FindDescendants(extras, "TTin"))
+            {
+                string name = GetVal(ttin, "TTruong");
+                if (keys.Any(k => name.Equals(k, StringComparison.OrdinalIgnoreCase)))
+                    return GetVal(ttin, "DLieu");
+            }
+            return "";
+        }
+
         private static double ParseDouble(string? raw) =>
             !string.IsNullOrWhiteSpace(raw) && double.TryParse(raw.Trim(), NumberStyles.Any, CultureInfo.InvariantCulture, out var v) ? v : 0;
+
+        private static double? ParseNullableDouble(string? raw) =>
+            string.IsNullOrWhiteSpace(raw) ? null : ParseDouble(raw);
 
         private static DateTime? ParseDate(string? raw)
         {

@@ -320,6 +320,10 @@ namespace FdiEInvoice.Core.Services
                 Shdon = shdon,
                 Tdlap = tdlap,
                 Nky = GetStr(row, "nky"),
+                TraCuuUrl = GetStr(row, "traCuuUrl"),
+                TraCuuKey = GetStr(row, "traCuuKey"),
+                Ngcnhat = GetStr(row, "ngcnhat"),
+                Cqtcks = GetStr(row, "cqtcks"),
                 Mhdon = GetStr(row, "mhdon"),
                 Dvtte = dvtte,
                 Tgia = tgia,
@@ -407,7 +411,30 @@ namespace FdiEInvoice.Core.Services
             catch { }
         }
 
-        private async Task TryDownloadXmlAsync(string xmlEp, FdiInvoiceEntity inv, string storageDir)
+        public async Task<bool> DownloadOriginalXmlAsync(string token, FdiInvoiceDto invoice, string storageDir)
+        {
+            if (string.IsNullOrWhiteSpace(token)) return false;
+            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
+            var source = new FdiInvoiceEntity
+            {
+                CompanyTaxCode = invoice.CompanyTaxCode,
+                InvoiceType = invoice.InvoiceType,
+                Khmshdon = invoice.Khmshdon,
+                Khhdon = invoice.Khhdon,
+                Shdon = invoice.Shdon,
+                Nbmst = invoice.Nbmst,
+                Tdlap = invoice.Tdlap
+            };
+            if (!await TryDownloadXmlAsync("query/invoices/export-xml", source, storageDir) &&
+                !await TryDownloadXmlAsync("sco-query/invoices/export-xml", source, storageDir))
+                return false;
+            invoice.FolderUrl = source.FolderUrl;
+            invoice.FileName = source.FileName;
+            invoice.SourceXmlPath = Path.Combine(source.FolderUrl!, source.FileName!);
+            return true;
+        }
+
+        private async Task<bool> TryDownloadXmlAsync(string xmlEp, FdiInvoiceEntity inv, string storageDir)
         {
             try
             {
@@ -416,22 +443,32 @@ namespace FdiEInvoice.Core.Services
                 var res = await _http.GetAsync($"{GdtBaseUrl}/{xmlEp}?{qs}");
                 if (!res.IsSuccessStatusCode && xmlEp.StartsWith("sco-query"))
                     res = await _http.GetAsync($"{GdtBaseUrl}/query/invoices/export-xml?{qs}");
-                if (!res.IsSuccessStatusCode) return;
+                if (!res.IsSuccessStatusCode) return false;
 
                 byte[] zipBytes = await res.Content.ReadAsByteArrayAsync();
-                if (zipBytes.Length == 0) return;
+                if (zipBytes.Length == 0) return false;
 
                 using var ms = new MemoryStream(zipBytes);
                 var parsed = _xmlParser.ParseFromStream(ms, $"{inv.Khmshdon}_{inv.Khhdon}_{inv.Shdon}.zip", inv.CompanyTaxCode, storageDir, inv.InvoiceType);
-                if (parsed.Count > 0)
+                if (parsed.Count > 0 && parsed[0].Khmshdon == inv.Khmshdon &&
+                    parsed[0].Khhdon == inv.Khhdon && parsed[0].Shdon == inv.Shdon &&
+                    string.Equals(parsed[0].Nbmst, inv.Nbmst, StringComparison.OrdinalIgnoreCase))
                 {
                     inv.FileName = parsed[0].FileName;
                     inv.FolderUrl = parsed[0].FolderUrl;
+                    if (string.IsNullOrWhiteSpace(inv.Thttoan)) inv.Thttoan = parsed[0].Thttoan;
+                    if (string.IsNullOrWhiteSpace(inv.TraCuuUrl)) inv.TraCuuUrl = parsed[0].TraCuuUrl;
+                    if (string.IsNullOrWhiteSpace(inv.TraCuuKey)) inv.TraCuuKey = parsed[0].TraCuuKey;
+                    if (string.IsNullOrWhiteSpace(inv.Ngcnhat)) inv.Ngcnhat = parsed[0].Ngcnhat;
+                    if (string.IsNullOrWhiteSpace(inv.Cqtcks)) inv.Cqtcks = parsed[0].Cqtcks;
+                    if (string.IsNullOrWhiteSpace(inv.Nky)) inv.Nky = parsed[0].Nky;
                     if (inv.Lines.Count == 0 && parsed[0].Lines.Count > 0)
                         inv.Lines = parsed[0].Lines;
+                    return true;
                 }
             }
             catch { }
+            return false;
         }
 
         private static string GetStr(JsonElement el, string prop)

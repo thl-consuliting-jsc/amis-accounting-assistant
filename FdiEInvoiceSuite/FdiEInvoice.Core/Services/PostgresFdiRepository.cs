@@ -144,7 +144,7 @@ namespace FdiEInvoice.Core.Services
                             ""tthai"", ""ttxly"", ""tchat"", ""tgtttbso"", ""tgtphi"", ""ttcktmai"", ""thtttoan"",
                             ""tgtthue"", ""tgtcthue"", ""tgia"", ""ladhddt"", ""nbsdthoai"", ""nbwebsite"", ""tgtttbchu"",
                             ""khmshdgoc"", ""khhdgoc"", ""shdgoc"", ""cqt"", ""nbstkhoan"", ""nbtnhang"", ""nmstkhoan"", ""nmcmnd"",
-                            ""fileName"", ""folderUrl"", ""trangThaiHoatDongNNT"",
+                            ""fileName"", ""folderUrl"", ""trangThaiHoatDongNNT"", ""traCuuUrl"", ""traCuuKey"", ""ngcnhat"", ""cqtcks"",
                             ""isTuChoiKeKhai"", ""isKhongDuDieuKienKhauTru"", ""isNotForDeclaration"", ""isErrorInvoice"",
                             ""createdAt"", ""updatedAt"", ""companyTaxCode""
                         ) VALUES (
@@ -153,7 +153,7 @@ namespace FdiEInvoice.Core.Services
                             @Tthai, @Ttxly, @Tchat, @Tgtttbso, @Tgtphi, @Ttcktmai, @Thttoan,
                             @Tgtthue, @Tgtcthue, @Tgia, @Ladhddt, @Nbsdthoai, @Nbwebsite, @Tgtttbchu,
                             @Khmshdgoc, @Khhdgoc, @Shdgoc, @Cqt, @Nbstkhoan, @Nbtnhang, @Nmstkhoan, @Nmcmnd,
-                            @FileName, @FolderUrl, @TrangThaiHoatDongNNT,
+                            @FileName, @FolderUrl, @TrangThaiHoatDongNNT, @TraCuuUrl, @TraCuuKey, @Ngcnhat, @Cqtcks,
                             @IsTuChoiKeKhai, @IsKhongDuDieuKienKhauTru, @IsNotForDeclaration, @IsErrorInvoice,
                             NOW(), NOW(), @CompanyTaxCode
                         );", inv, transaction: tx);
@@ -187,6 +187,11 @@ namespace FdiEInvoice.Core.Services
                             ""shdgoc"" = COALESCE(@Shdgoc, ""shdgoc""),
                             ""fileName"" = COALESCE(NULLIF(@FileName, ''), ""fileName""),
                             ""folderUrl"" = COALESCE(NULLIF(@FolderUrl, ''), ""folderUrl""),
+                            ""thtttoan"" = COALESCE(NULLIF(@Thttoan, ''), ""thtttoan""),
+                            ""traCuuUrl"" = COALESCE(NULLIF(@TraCuuUrl, ''), ""traCuuUrl""),
+                            ""traCuuKey"" = COALESCE(NULLIF(@TraCuuKey, ''), ""traCuuKey""),
+                            ""ngcnhat"" = COALESCE(NULLIF(@Ngcnhat, ''), ""ngcnhat""),
+                            ""cqtcks"" = COALESCE(NULLIF(@Cqtcks, ''), ""cqtcks""),
                             ""isNotForDeclaration"" = CASE WHEN @Tthai IN (4, 6) THEN TRUE ELSE ""isNotForDeclaration"" END,
                             ""updatedAt"" = NOW()
                         WHERE ""id"" = @Id;", inv, transaction: tx);
@@ -270,8 +275,8 @@ namespace FdiEInvoice.Core.Services
             }
             if (f.DateTo.HasValue)
             {
-                where.Append(" AND \"tdlap\" <= @DateTo ");
-                p.Add("DateTo", f.DateTo.Value.Date.AddDays(1).AddSeconds(-1));
+                where.Append(" AND \"tdlap\" < @DateToExclusive ");
+                p.Add("DateToExclusive", f.DateTo.Value.Date.AddDays(1));
             }
             if (!string.IsNullOrWhiteSpace(f.PartnerMst))
             {
@@ -326,12 +331,12 @@ namespace FdiEInvoice.Core.Services
                        ""tgtttbso"", ""tgtphi"", ""ttcktmai"", ""thtttoan"", ""tgtthue"", ""tgtcthue"", ""tgia"",
                        ""ladhddt"", ""nbsdthoai"", ""nbwebsite"", ""tgtttbchu"", ""khmshdgoc"", ""khhdgoc"", ""shdgoc"",
                        ""cqt"", ""nbstkhoan"", ""nbtnhang"", ""nmstkhoan"", ""nmcmnd"", ""fileName"", ""folderUrl"",
-                       ""trangThaiHoatDongNNT"", ""relativeInvoiceGroupId"",
+                       ""trangThaiHoatDongNNT"", ""relativeInvoiceGroupId"", ""traCuuUrl"", ""traCuuKey"", ""ngcnhat"", ""cqtcks"",
                        COALESCE(""isTuChoiKeKhai"", FALSE) AS IsTuChoiKeKhai,
                        COALESCE(""isKhongDuDieuKienKhauTru"", FALSE) AS IsKhongDuDieuKienKhauTru,
                        ""isNotForDeclaration"", ""isErrorInvoice"", ""createdAt"", ""updatedAt"", ""companyTaxCode""
                 FROM ""Invoice"" {where}
-                ORDER BY ""tdlap"" DESC NULLS LAST, ""shdon"" DESC
+                ORDER BY ""tdlap"" DESC NULLS LAST, ""shdon"" DESC, ""id"" DESC
                 LIMIT @Limit OFFSET @Offset;";
 
             var items = (await conn.QueryAsync<FdiInvoiceEntity>(sql, p)).ToList();

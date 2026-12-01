@@ -79,6 +79,11 @@ namespace FdiEInvoice.Core.Models
         public string? Khhdgoc { get; set; }
         public int? Shdgoc { get; set; }
         public string? RelativeInvoiceGroupId { get; set; }
+        public string? TraCuuUrl { get; set; }
+        public string? TraCuuKey { get; set; }
+        public string? Ngcnhat { get; set; }
+        public string? Cqtcks { get; set; }
+        public List<FdiRelativeInvoiceRefDto> RelativeInvoices { get; set; } = new();
 
         // Trạng thái file & Nghiệp vụ kế toán FDI
         public string? FileName { get; set; }
@@ -118,6 +123,8 @@ namespace FdiEInvoice.Core.Models
         public string? Dvtte { get; set; }
         public double? Tgia { get; set; }
         public int? Sxep { get; set; }
+        public List<FdiOtherFieldDto> Ttkhac { get; set; } = new();
+        public List<FdiOtherFieldDto> Tthhdtrung { get; set; } = new();
     }
 
     public class FlatInvoiceLineDto

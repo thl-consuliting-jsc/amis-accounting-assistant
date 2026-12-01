@@ -21,7 +21,7 @@ internal static class CaptchaRecognitionService
     public static string ModelDirectory => Environment.GetEnvironmentVariable("FDI_CAPTCHA_MODEL_DIR")
         ?? Path.Combine(DataRoot, "CaptchaModel");
 
-    public static bool HasModel
+    public static bool HasMode
     {
         get
         {
