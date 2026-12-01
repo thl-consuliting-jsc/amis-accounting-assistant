@@ -158,7 +158,8 @@ namespace FdiEInvoice.Core.Services
                         x.InvoiceType.Equals(inv.InvoiceType, StringComparison.OrdinalIgnoreCase) &&
                         x.Khmshdon == inv.Khmshdon &&
                         string.Equals(x.Khhdon ?? "", inv.Khhdon ?? "", StringComparison.OrdinalIgnoreCase) &&
-                        x.Shdon == inv.Shdon);
+                        x.Shdon == inv.Shdon &&
+                        string.Equals(x.Nbmst ?? "", inv.Nbmst ?? "", StringComparison.OrdinalIgnoreCase));
 
                     if (existing == null)
                     {
@@ -199,6 +200,8 @@ namespace FdiEInvoice.Core.Services
                         existing.TraCuuKey = NullIfEmpty(inv.TraCuuKey) ?? existing.TraCuuKey;
                         existing.Ngcnhat = NullIfEmpty(inv.Ngcnhat) ?? existing.Ngcnhat;
                         existing.Cqtcks = NullIfEmpty(inv.Cqtcks) ?? existing.Cqtcks;
+                        existing.RelativeInvoiceGroupId = NullIfEmpty(inv.RelativeInvoiceGroupId) ?? existing.RelativeInvoiceGroupId;
+                        if (inv.RelativeInvoices.Count > 0) existing.RelativeInvoices = inv.RelativeInvoices;
                         if (inv.Tthai == 4 || inv.Tthai == 6) existing.IsNotForDeclaration = true;
                         if (inv.Lines.Count > 0) existing.Lines = inv.Lines;
                         existing.UpdatedAt = DateTime.UtcNow;
@@ -245,6 +248,33 @@ namespace FdiEInvoice.Core.Services
                 int total = ordered.Count;
                 var page = ordered.Skip(Math.Max(0, f.Offset)).Take(f.Limit > 0 ? f.Limit : 50).ToList();
                 return (page, total);
+            }
+            finally { _lock.Release(); }
+        }
+
+        public async Task<List<FdiInvoiceEntity>> QueryRelatedInvoicesAsync(string companyTaxCode,
+            string invoiceType, IReadOnlyCollection<string> anchorIds)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var anchors = _db.Invoices.Where(x => anchorIds.Contains(x.Id) &&
+                    x.CompanyTaxCode.Equals(companyTaxCode, StringComparison.OrdinalIgnoreCase) &&
+                    x.InvoiceType.Equals(invoiceType, StringComparison.OrdinalIgnoreCase)).ToList();
+                return _db.Invoices.Where(x =>
+                    x.CompanyTaxCode.Equals(companyTaxCode, StringComparison.OrdinalIgnoreCase) &&
+                    x.InvoiceType.Equals(invoiceType, StringComparison.OrdinalIgnoreCase) &&
+                    anchors.Any(a =>
+                        (!string.IsNullOrWhiteSpace(a.RelativeInvoiceGroupId) &&
+                         a.RelativeInvoiceGroupId == x.RelativeInvoiceGroupId) ||
+                        (a.Nbmst == x.Nbmst &&
+                         ((x.Shdgoc == a.Shdon &&
+                           (string.IsNullOrWhiteSpace(x.Khmshdgoc) || x.Khmshdgoc == a.Khmshdon.ToString()) &&
+                           (string.IsNullOrWhiteSpace(x.Khhdgoc) || x.Khhdgoc == a.Khhdon)) ||
+                          (a.Shdgoc == x.Shdon &&
+                           (string.IsNullOrWhiteSpace(a.Khmshdgoc) || a.Khmshdgoc == x.Khmshdon.ToString()) &&
+                           (string.IsNullOrWhiteSpace(a.Khhdgoc) || a.Khhdgoc == x.Khhdon))))))
+                    .OrderBy(x => x.Tdlap).ThenBy(x => x.Shdon).ToList();
             }
             finally { _lock.Release(); }
         }

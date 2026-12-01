@@ -41,7 +41,8 @@ namespace FdiEInvoice.Core.Services
             {
                 string groupId = !string.IsNullOrWhiteSpace(incoming.RelativeInvoiceGroupId)
                     ? incoming.RelativeInvoiceGroupId
-                    : $"{incoming.CompanyTaxCode}_{incoming.Khhdgoc}_{incoming.Shdgoc}";
+                    : ($"{incoming.CompanyTaxCode}|{incoming.InvoiceType}|{incoming.Nbmst}|" +
+                       $"{incoming.Khmshdgoc ?? incoming.Khmshdon.ToString()}|{incoming.Khhdgoc}|{incoming.Shdgoc}").ToUpperInvariant();
 
                 incoming.RelativeInvoiceGroupId = groupId;
 
@@ -50,6 +51,9 @@ namespace FdiEInvoice.Core.Services
                     string.Equals(o.CompanyTaxCode, incoming.CompanyTaxCode, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(o.InvoiceType, incoming.InvoiceType, StringComparison.OrdinalIgnoreCase) &&
                     o.Shdon == incoming.Shdgoc.Value &&
+                    string.Equals(o.Nbmst, incoming.Nbmst, StringComparison.OrdinalIgnoreCase) &&
+                    (string.IsNullOrWhiteSpace(incoming.Khmshdgoc) ||
+                     o.Khmshdon.ToString() == incoming.Khmshdgoc) &&
                     (string.IsNullOrWhiteSpace(incoming.Khhdgoc) ||
                      string.Equals(o.Khhdon, incoming.Khhdgoc, StringComparison.OrdinalIgnoreCase)));
 

@@ -159,12 +159,14 @@ namespace FdiEInvoice.Core.Services
                 finally { gate.Release(); }
             }).ToArray();
             var results = await Task.WhenAll(tasks);
+            var related = await FetchRelatedInvoicesAsync(results, work, companyTaxCode);
             if (includeLineDetails || (downloadXml && !string.IsNullOrWhiteSpace(storageDir)))
             {
                 // Both endpoints may return one invoice. Enrich the last occurrence,
                 // matching the repository's final upsert while avoiding duplicate XML writes.
                 var duplicateGroups = results.SelectMany((result, index) => result.Invoices.Select(invoice =>
                         (Invoice: invoice, work[index].DetailEp, work[index].XmlEp)))
+                    .Concat(related.Invoices)
                     .GroupBy(item => (item.Invoice.InvoiceType.ToUpperInvariant(),
                         item.Invoice.Khmshdon, (item.Invoice.Khhdon ?? "").ToUpperInvariant(), item.Invoice.Shdon))
                     .ToArray();
@@ -201,8 +203,101 @@ namespace FdiEInvoice.Core.Services
                     }
                 }
             }
-            return (results.SelectMany(r => r.Invoices).ToList(), results.SelectMany(r => r.Warnings).ToList());
+            return (results.SelectMany(r => r.Invoices).Concat(related.Invoices.Select(x => x.Invoice)).ToList(),
+                results.SelectMany(r => r.Warnings).Concat(related.Warnings).ToList());
         }
+
+        private async Task<(List<(FdiInvoiceEntity Invoice, string DetailEp, string XmlEp)> Invoices,
+            List<string> Warnings)> FetchRelatedInvoicesAsync(
+            (List<FdiInvoiceEntity> Invoices, List<string> Warnings)[] results,
+            List<(string ListEp, string DetailEp, string XmlEp, string LocalType,
+                string FromStr, string ToStr, string SearchParam)> work,
+            string companyTaxCode)
+        {
+            var discovered = new List<(FdiInvoiceEntity Invoice, string DetailEp, string XmlEp)>();
+            var warnings = new List<string>();
+            var known = results.SelectMany(r => r.Invoices)
+                .GroupBy(InvoiceKey, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(x => x.Key, x => x.Last(), StringComparer.OrdinalIgnoreCase);
+            var checkedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < results.Length; i++)
+            {
+                foreach (var invoice in results[i].Invoices.Where(x => x.Tthai is 2 or 3 or 4 or 5))
+                {
+                    string key = InvoiceKey(invoice);
+                    if (!checkedKeys.Add(key)) continue;
+                    string mode = work[i].ListEp.StartsWith("sco-query/", StringComparison.Ordinal)
+                        ? "sco-query" : "query";
+                    string qs = $"nbmst={Uri.EscapeDataString(invoice.Nbmst ?? "")}" +
+                        $"&khhdon={Uri.EscapeDataString(invoice.Khhdon)}" +
+                        $"&shdon={invoice.Shdon}&khmshdon={invoice.Khmshdon}";
+                    try
+                    {
+                        using var response = await _http.GetAsync($"{GdtBaseUrl}/{mode}/invoices/relative?{qs}");
+                        if (!response.IsSuccessStatusCode)
+                        {
+                            warnings.Add($"Không tra cứu được hóa đơn liên quan {invoice.Khhdon}/{invoice.Shdon}: HTTP {(int)response.StatusCode}.");
+                            continue;
+                        }
+
+                        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                        var rows = doc.RootElement.ValueKind == JsonValueKind.Array
+                            ? doc.RootElement
+                            : doc.RootElement.TryGetProperty("datas", out var data) ? data : default;
+                        if (rows.ValueKind != JsonValueKind.Array)
+                        {
+                            warnings.Add($"Dữ liệu hóa đơn liên quan {invoice.Khhdon}/{invoice.Shdon} không hợp lệ.");
+                            continue;
+                        }
+
+                        var group = new List<FdiInvoiceEntity> { invoice };
+                        foreach (var row in rows.EnumerateArray())
+                        {
+                            if (row.ValueKind != JsonValueKind.Object || string.IsNullOrWhiteSpace(GetStr(row, "tdlap")))
+                                continue;
+                            var member = MapRow(row, companyTaxCode, invoice.InvoiceType);
+                            if (member == null || !string.Equals(member.Nbmst, invoice.Nbmst, StringComparison.OrdinalIgnoreCase) ||
+                                (invoice.InvoiceType == "PURCHASE" &&
+                                 !string.Equals(member.Nmmst, companyTaxCode, StringComparison.OrdinalIgnoreCase)))
+                                continue;
+                            string memberKey = InvoiceKey(member);
+                            if (known.TryGetValue(memberKey, out var existing)) member = existing;
+                            else
+                            {
+                                known.Add(memberKey, member);
+                                discovered.Add((member, work[i].DetailEp, work[i].XmlEp));
+                            }
+                            if (!group.Any(x => InvoiceKey(x).Equals(memberKey, StringComparison.OrdinalIgnoreCase)))
+                                group.Add(member);
+                        }
+
+                        var original = group.FirstOrDefault(x => x.Shdgoc is null or 0);
+                        if (original == null) continue;
+                        string groupId = ($"{companyTaxCode}|{invoice.InvoiceType}|{original.Nbmst}|" +
+                            $"{original.Khmshdon}|{original.Khhdon}|{original.Shdon}").ToUpperInvariant();
+                        foreach (var member in group)
+                        {
+                            member.RelativeInvoiceGroupId = groupId;
+                            member.RelativeInvoices = group.Where(x => !ReferenceEquals(x, member))
+                                .Select(x => new FdiRelativeInvoiceRefDto
+                                {
+                                    Id = x.Id, Shdon = x.Shdon, Shdgoc = x.Shdgoc,
+                                    Tdlap = x.Tdlap, Tthai = x.Tthai
+                                }).ToList();
+                        }
+                    }
+                    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+                    {
+                        warnings.Add($"Không tra cứu được hóa đơn liên quan {invoice.Khhdon}/{invoice.Shdon}: {ex.GetType().Name}.");
+                    }
+                }
+            }
+            return (discovered, warnings);
+        }
+
+        private static string InvoiceKey(FdiInvoiceEntity invoice) =>
+            $"{invoice.InvoiceType}|{invoice.Khmshdon}|{invoice.Khhdon}|{invoice.Shdon}|{invoice.Nbmst}";
 
         private async Task<(List<FdiInvoiceEntity> Invoices, List<string> Warnings)> FetchQueryAsync(
             string listEp, string localType, string fromStr, string toStr,

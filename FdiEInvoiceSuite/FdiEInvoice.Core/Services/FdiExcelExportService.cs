@@ -89,12 +89,37 @@ namespace FdiEInvoice.Core.Services
             return (new List<string> { summaryFile, detailFile }, fileNames);
         }
 
-        private static void BuildSummaryWorkbook(List<FdiInvoiceDto> invoices, string normType, string dFrom, string dTo, string outPath)
+        public (List<string> CreatedFiles, List<string> FileNames) ExportRelatedInvoiceType(
+            List<FdiInvoiceDto> invoices, string companyTaxCode, string invoiceType,
+            DateTime dateFrom, DateTime dateTo, string outputCompanyDir)
+        {
+            Directory.CreateDirectory(outputCompanyDir);
+            string normType = invoiceType.Trim().ToUpperInvariant();
+            string range = $"{dateFrom:dd-MM-yyyy}_{dateTo:dd-MM-yyyy}";
+            string direction = normType == "PURCHASE" ? "mua_vao" : "ban_ra";
+            string summaryFile = Path.Combine(outputCompanyDir,
+                $"{companyTaxCode}_Hoa_don_lien_quan_ngoai_ky_{direction}_{range}.xlsx");
+            string detailFile = Path.Combine(outputCompanyDir,
+                $"Chi_tiet_hoa_don_lien_quan_ngoai_ky_{direction}_{range}.xlsx");
+            BuildSummaryWorkbook(invoices, normType, dateFrom.ToString("dd-MM-yyyy"),
+                dateTo.ToString("dd-MM-yyyy"), summaryFile, relatedOutsidePeriod: true);
+            var detailRows = FdiInvoiceAuditEngine.ConvertInvoicesToDetailRows(
+                invoices, normType, dateFrom, dateTo);
+            BuildDetailWorkbook(detailRows, normType, detailFile);
+            return (new List<string> { summaryFile, detailFile }, invoices
+                .Select(x => x.FileName).Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x!).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        }
+
+        private static void BuildSummaryWorkbook(List<FdiInvoiceDto> invoices, string normType, string dFrom, string dTo,
+            string outPath, bool relatedOutsidePeriod = false)
         {
             using var wb = OpenTemplate(normType == "PURCHASE" ? "SummaryPurchase.xlsx" : "SummarySold.xlsx");
             var ws = wb.Worksheet("Danh sách hóa đơn");
             string[] headers = normType == "PURCHASE" ? SummaryHeadersPurchase : SummaryHeadersSold;
-            ws.Cell(4, 1).Value = $"Từ ngày {dFrom} đến ngày {dTo}";
+            ws.Cell(4, 1).Value = relatedOutsidePeriod
+                ? $"Hóa đơn liên quan ngoài kỳ {dFrom} đến {dTo}; không cộng vào phát sinh trong kỳ"
+                : $"Từ ngày {dFrom} đến ngày {dTo}";
             int headerRowIdx = 6;
             string[] expectedTokens = normType == "PURCHASE" ? SummaryTokensPurchase : SummaryTokensSold;
             string[] columnTokens = ReadColumnTokens(ws, 7, expectedTokens);

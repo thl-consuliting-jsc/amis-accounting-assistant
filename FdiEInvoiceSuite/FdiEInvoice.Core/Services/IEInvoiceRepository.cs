@@ -14,6 +14,8 @@ namespace FdiEInvoice.Core.Services
 
         Task<(int Inserted, int Updated)> UpsertInvoicesAsync(string companyTaxCode, IEnumerable<FdiInvoiceEntity> incoming);
         Task<(List<FdiInvoiceEntity> Items, int TotalCount)> QueryInvoicesAsync(InvoiceFilter f, bool includeLines = false);
+        Task<List<FdiInvoiceEntity>> QueryRelatedInvoicesAsync(string companyTaxCode, string invoiceType,
+            IReadOnlyCollection<string> anchorIds);
         Task<FdiInvoiceEntity?> GetInvoiceByIdAsync(string id);
         Task<List<FlatInvoiceLineDto>> QueryFlatLinesAsync(InvoiceFilter f);
         Task<bool> UpdateInvoiceFlagsAsync(string invoiceId, bool? isTuChoiKeKhai, bool? isKhongDuDkKhauTru, bool? isNotForDeclaration);

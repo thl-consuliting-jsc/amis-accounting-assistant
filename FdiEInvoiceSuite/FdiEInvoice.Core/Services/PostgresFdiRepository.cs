@@ -122,6 +122,10 @@ namespace FdiEInvoice.Core.Services
                     inv.TrangThaiHoatDongNNT = st;
                     inv.IsErrorInvoice = IsRiskyStatus(st);
                 }
+                if (!string.IsNullOrWhiteSpace(inv.RelativeInvoiceGroupId))
+                    await conn.ExecuteAsync(
+                        "INSERT INTO \"RelativeInvoiceGroup\" (\"id\") VALUES (@Id) ON CONFLICT (\"id\") DO NOTHING;",
+                        new { Id = inv.RelativeInvoiceGroupId }, transaction: tx);
 
                 string? existingId = await conn.ExecuteScalarAsync<string?>(@"
                     SELECT ""id"" FROM ""Invoice""
@@ -130,8 +134,9 @@ namespace FdiEInvoice.Core.Services
                       AND ""khmshdon"" = @Khmshdon
                       AND COALESCE(""khhdon"", '') = COALESCE(@Khhdon, '')
                       AND ""shdon"" = @Shdon
+                      AND COALESCE(""nbmst"", '') = COALESCE(@Nbmst, '')
                     LIMIT 1;",
-                    new { inv.CompanyTaxCode, inv.InvoiceType, inv.Khmshdon, inv.Khhdon, inv.Shdon },
+                    new { inv.CompanyTaxCode, inv.InvoiceType, inv.Khmshdon, inv.Khhdon, inv.Shdon, inv.Nbmst },
                     transaction: tx);
 
                 if (existingId == null)
@@ -146,7 +151,7 @@ namespace FdiEInvoice.Core.Services
                             ""khmshdgoc"", ""khhdgoc"", ""shdgoc"", ""cqt"", ""nbstkhoan"", ""nbtnhang"", ""nmstkhoan"", ""nmcmnd"",
                             ""fileName"", ""folderUrl"", ""trangThaiHoatDongNNT"", ""traCuuUrl"", ""traCuuKey"", ""ngcnhat"", ""cqtcks"",
                             ""isTuChoiKeKhai"", ""isKhongDuDieuKienKhauTru"", ""isNotForDeclaration"", ""isErrorInvoice"",
-                            ""createdAt"", ""updatedAt"", ""companyTaxCode""
+                            ""createdAt"", ""updatedAt"", ""companyTaxCode"", ""relativeInvoiceGroupId""
                         ) VALUES (
                             @Id, CAST(@InvoiceType AS ""InvoiceType""), @GhiChu, @Khmshdon, @Khhdon, @Shdon, @Tdlap, @Nky, @Mhdon,
                             @Dvtte, @Nbten, @Nbmst, @Nbdchi, @Nmten, @Nmtnmua, @Nmmst, @Nmdchi,
@@ -155,7 +160,7 @@ namespace FdiEInvoice.Core.Services
                             @Khmshdgoc, @Khhdgoc, @Shdgoc, @Cqt, @Nbstkhoan, @Nbtnhang, @Nmstkhoan, @Nmcmnd,
                             @FileName, @FolderUrl, @TrangThaiHoatDongNNT, @TraCuuUrl, @TraCuuKey, @Ngcnhat, @Cqtcks,
                             @IsTuChoiKeKhai, @IsKhongDuDieuKienKhauTru, @IsNotForDeclaration, @IsErrorInvoice,
-                            NOW(), NOW(), @CompanyTaxCode
+                            NOW(), NOW(), @CompanyTaxCode, @RelativeInvoiceGroupId
                         );", inv, transaction: tx);
                     inserted++;
                 }
@@ -192,6 +197,7 @@ namespace FdiEInvoice.Core.Services
                             ""traCuuKey"" = COALESCE(NULLIF(@TraCuuKey, ''), ""traCuuKey""),
                             ""ngcnhat"" = COALESCE(NULLIF(@Ngcnhat, ''), ""ngcnhat""),
                             ""cqtcks"" = COALESCE(NULLIF(@Cqtcks, ''), ""cqtcks""),
+                            ""relativeInvoiceGroupId"" = COALESCE(NULLIF(@RelativeInvoiceGroupId, ''), ""relativeInvoiceGroupId""),
                             ""isNotForDeclaration"" = CASE WHEN @Tthai IN (4, 6) THEN TRUE ELSE ""isNotForDeclaration"" END,
                             ""updatedAt"" = NOW()
                         WHERE ""id"" = @Id;", inv, transaction: tx);
@@ -201,7 +207,8 @@ namespace FdiEInvoice.Core.Services
                 // Liên kết RelativeInvoiceGroup khi là HĐ Thay thế (2) hoặc Điều chỉnh (3)
                 if (inv.Shdgoc is > 0 && (inv.Tthai == 2 || inv.Tthai == 3))
                 {
-                    string groupId = $"{compMst}_{inv.Khhdgoc}_{inv.Shdgoc}";
+                    string groupId = inv.RelativeInvoiceGroupId ??
+                        $"{compMst}|{inv.InvoiceType}|{inv.Nbmst}|{inv.Khmshdgoc ?? inv.Khmshdon.ToString()}|{inv.Khhdgoc}|{inv.Shdgoc}".ToUpperInvariant();
                     await conn.ExecuteAsync(
                         "INSERT INTO \"RelativeInvoiceGroup\" (\"id\") VALUES (@Id) ON CONFLICT (\"id\") DO NOTHING;",
                         new { Id = groupId }, transaction: tx);
@@ -219,6 +226,8 @@ namespace FdiEInvoice.Core.Services
                         WHERE ""companyTaxCode"" = @CompanyTaxCode
                           AND ""invoiceType"" = CAST(@InvoiceType AS ""InvoiceType"")
                           AND ""shdon"" = @Shdgoc
+                          AND ""nbmst"" = @Nbmst
+                          AND (@Khmshdgoc IS NULL OR @Khmshdgoc = '' OR ""khmshdon""::text = @Khmshdgoc)
                           AND (@Khhdgoc IS NULL OR @Khhdgoc = '' OR ""khhdon"" = @Khhdgoc)
                           AND ""id"" <> @Id;",
                         new
@@ -228,6 +237,8 @@ namespace FdiEInvoice.Core.Services
                             CompanyTaxCode = compMst,
                             inv.InvoiceType,
                             inv.Shdgoc,
+                            inv.Nbmst,
+                            inv.Khmshdgoc,
                             inv.Khhdgoc,
                             inv.Id
                         }, transaction: tx);
@@ -354,6 +365,48 @@ namespace FdiEInvoice.Core.Services
             }
 
             return (items, total);
+        }
+
+        public async Task<List<FdiInvoiceEntity>> QueryRelatedInvoicesAsync(string companyTaxCode,
+            string invoiceType, IReadOnlyCollection<string> anchorIds)
+        {
+            if (anchorIds.Count == 0) return new List<FdiInvoiceEntity>();
+            await using var conn = new NpgsqlConnection(_connectionString);
+            const string sql = @"
+                WITH anchors AS (
+                    SELECT * FROM ""Invoice""
+                    WHERE ""id"" = ANY(@AnchorIds)
+                      AND ""companyTaxCode"" = @CompanyTaxCode
+                      AND ""invoiceType"" = CAST(@InvoiceType AS ""InvoiceType"")
+                )
+                SELECT i.""id"", CAST(i.""invoiceType"" AS TEXT) AS InvoiceType, i.*
+                FROM ""Invoice"" i
+                WHERE i.""companyTaxCode"" = @CompanyTaxCode
+                  AND i.""invoiceType"" = CAST(@InvoiceType AS ""InvoiceType"")
+                  AND EXISTS (
+                    SELECT 1 FROM anchors a
+                    WHERE (a.""relativeInvoiceGroupId"" IS NOT NULL
+                           AND i.""relativeInvoiceGroupId"" = a.""relativeInvoiceGroupId"")
+                       OR (i.""nbmst"" = a.""nbmst"" AND
+                           ((i.""shdgoc"" = a.""shdon"" AND
+                             (i.""khmshdgoc"" IS NULL OR i.""khmshdgoc"" = '' OR
+                              i.""khmshdgoc"" = a.""khmshdon""::text) AND
+                             (i.""khhdgoc"" IS NULL OR i.""khhdgoc"" = a.""khhdon""))
+                            OR (a.""shdgoc"" = i.""shdon"" AND
+                                (a.""khmshdgoc"" IS NULL OR a.""khmshdgoc"" = '' OR
+                                 a.""khmshdgoc"" = i.""khmshdon""::text) AND
+                                (a.""khhdgoc"" IS NULL OR a.""khhdgoc"" = i.""khhdon""))))
+                  )
+                ORDER BY i.""tdlap"", i.""shdon"";";
+            var invoices = (await conn.QueryAsync<FdiInvoiceEntity>(sql,
+                new { CompanyTaxCode = companyTaxCode.Trim(), InvoiceType = invoiceType,
+                    AnchorIds = anchorIds.ToArray() })).ToList();
+            if (invoices.Count == 0) return invoices;
+            var lines = (await conn.QueryAsync<HdHhdVuEntity>(
+                "SELECT * FROM \"HdHhdVu\" WHERE \"invoiceId\" = ANY(@Ids) ORDER BY \"stt\" ASC;",
+                new { Ids = invoices.Select(x => x.Id).ToArray() })).ToLookup(x => x.InvoiceId);
+            foreach (var invoice in invoices) invoice.Lines = lines[invoice.Id].ToList();
+            return invoices;
         }
 
         public async Task<FdiInvoiceEntity?> GetInvoiceByIdAsync(string id)

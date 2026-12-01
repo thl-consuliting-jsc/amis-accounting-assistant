@@ -91,6 +91,15 @@ namespace FdiEInvoice.Wpf.Dialogs
                     ? await LoadAllInvoicesAsync("PURCHASE", from, to)
                     : new List<FdiInvoiceEntity>();
 
+                var relatedSoldEntities = wantSold
+                    ? await _repo.QueryRelatedInvoicesAsync(_companyTaxCode, "SOLD",
+                        soldEntities.Select(x => x.Id).ToArray())
+                    : new List<FdiInvoiceEntity>();
+                var relatedPurchaseEntities = wantPurchase
+                    ? await _repo.QueryRelatedInvoicesAsync(_companyTaxCode, "PURCHASE",
+                        purchaseEntities.Select(x => x.Id).ToArray())
+                    : new List<FdiInvoiceEntity>();
+
                 if (soldEntities.Count == 0 && purchaseEntities.Count == 0)
                 {
                     MessageBox.Show(
@@ -103,6 +112,10 @@ namespace FdiEInvoice.Wpf.Dialogs
                 // Chuyển đổi sang FdiInvoiceDto với đầy đủ dòng hàng
                 var soldDtos = soldEntities.Select(x => x.ToDto()).ToList();
                 var purchaseDtos = purchaseEntities.Select(x => x.ToDto()).ToList();
+                var relatedSoldDtos = relatedSoldEntities.Select(x => x.ToDto()).ToList();
+                var relatedPurchaseDtos = relatedPurchaseEntities.Select(x => x.ToDto()).ToList();
+                AttachRelatedRefs(soldDtos, relatedSoldDtos);
+                AttachRelatedRefs(purchaseDtos, relatedPurchaseDtos);
 
                 // Đọc trước trạng thái UI trên luồng chính (tránh lỗi The calling thread cannot access this object)
                 bool incHtml = ChkHtml.IsChecked == true;
@@ -155,7 +168,9 @@ namespace FdiEInvoice.Wpf.Dialogs
                         incPdf,
                         purchaseDtos,
                         soldDtos,
-                        progress);
+                        progress,
+                        relatedPurchaseInvoices: relatedPurchaseDtos,
+                        relatedSoldInvoices: relatedSoldDtos);
                 });
 
                 string excelListStr = string.Join("\n• ", result.ExcelFiles.Select(Path.GetFileName));
@@ -212,6 +227,22 @@ namespace FdiEInvoice.Wpf.Dialogs
                     throw new InvalidOperationException($"Truy vấn hóa đơn {invoiceType} dừng ở {all.Count}/{totalCount}; không thể xuất thiếu dữ liệu.");
             }
             return all;
+        }
+
+        private static void AttachRelatedRefs(List<FdiInvoiceDto> period, List<FdiInvoiceDto> related)
+        {
+            var all = period.Concat(related)
+                .GroupBy(x => x.Id, StringComparer.OrdinalIgnoreCase).Select(x => x.First()).ToList();
+            foreach (var invoice in all.Where(x => !string.IsNullOrWhiteSpace(x.RelativeInvoiceGroupId)))
+            {
+                invoice.RelativeInvoices = all.Where(x => x.Id != invoice.Id &&
+                        x.RelativeInvoiceGroupId == invoice.RelativeInvoiceGroupId)
+                    .Select(x => new FdiRelativeInvoiceRefDto
+                    {
+                        Id = x.Id, Shdon = x.Shdon, Shdgoc = x.Shdgoc,
+                        Tdlap = x.Tdlap, Tthai = x.Tthai
+                    }).ToList();
+            }
         }
 
         private async Task EnrichOriginalInvoiceRefsAsync(IEnumerable<FdiInvoiceDto> invoices)

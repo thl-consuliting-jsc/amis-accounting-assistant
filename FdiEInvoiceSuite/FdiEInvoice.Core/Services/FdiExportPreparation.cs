@@ -10,7 +10,7 @@ namespace FdiEInvoice.Core.Services
     {
         public static List<FdiInvoiceDto> Prepare(
             IEnumerable<FdiInvoiceDto> invoices, string companyTaxCode, string invoiceType,
-            DateTime dateFrom, DateTime dateTo)
+            DateTime dateFrom, DateTime dateTo, bool relatedOutsidePeriod = false)
         {
             var parser = new XmlInvoiceParser();
             var result = new List<FdiInvoiceDto>();
@@ -27,8 +27,10 @@ namespace FdiEInvoice.Core.Services
 
                 string localDate = FdiInvoiceAuditEngine.SafeDate(invoice.Tdlap);
                 if (!DateTime.TryParseExact(localDate, "dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture,
-                        System.Globalization.DateTimeStyles.None, out var issueDate) ||
-                    issueDate.Date < dateFrom.Date || issueDate.Date > dateTo.Date)
+                        System.Globalization.DateTimeStyles.None, out var issueDate))
+                    continue;
+                bool insidePeriod = issueDate.Date >= dateFrom.Date && issueDate.Date <= dateTo.Date;
+                if (insidePeriod == relatedOutsidePeriod)
                     continue;
 
                 string? original = null;
