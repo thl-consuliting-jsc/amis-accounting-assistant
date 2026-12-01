@@ -194,6 +194,7 @@ namespace FdiEInvoice.Wpf.Dialogs
             {
                 await _repo.SaveCompanyTokenAsync(_company.TaxCode, token);
                 string storageDir = Path.Combine(AppContext.BaseDirectory, "XmlStorage", _company.TaxCode);
+                var progress = new Progress<string>(message => LblStatus.Text = message);
 
                 var (invoices, warnings) = await _gdt.FetchInvoicesAsync(
                     token,
@@ -203,8 +204,10 @@ namespace FdiEInvoice.Wpf.Dialogs
                     invType,
                     ChkLines.IsChecked == true,
                     ChkXml.IsChecked == true,
-                    storageDir);
+                    storageDir,
+                    progress);
 
+                LblStatus.Text = $"Đang lưu {invoices.Count} hóa đơn...";
                 var (inserted, updated) = await _repo.UpsertInvoicesAsync(_company.TaxCode, invoices);
                 string diag = warnings.Count > 0 ? "\n\nChi tiết gọi cổng TCT:\n- " + string.Join("\n- ", warnings) : "";
 

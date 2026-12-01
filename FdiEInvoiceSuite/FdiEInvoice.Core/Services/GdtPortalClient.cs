@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using FdiEInvoice.Core.Models;
 
@@ -85,11 +87,10 @@ namespace FdiEInvoice.Core.Services
             string invoiceType,
             bool includeLineDetails,
             bool downloadXml,
-            string? storageDir)
+            string? storageDir,
+            IProgress<string>? progress = null)
         {
             _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
-            var list = new List<FdiInvoiceEntity>();
-            var warnings = new List<string>();
 
             var queries = new List<(string ListEp, string DetailEp, string XmlEp, string LocalType)>();
             bool wantSold = invoiceType is "ALL" or "SOLD";
@@ -106,7 +107,9 @@ namespace FdiEInvoice.Core.Services
                 queries.Add(("sco-query/invoices/purchase", "sco-query/invoices/detail", "sco-query/invoices/export-xml", "PURCHASE"));
             }
 
-            // Cổng TCT giới hạn tối đa 30 ngày mỗi lượt query
+            // Cổng TCT giới hạn tối đa 30 ngày mỗi lượt query.
+            var work = new List<(string ListEp, string DetailEp, string XmlEp, string LocalType,
+                string FromStr, string ToStr, string SearchParam)>();
             var cursor = dateFrom.Date;
             while (cursor <= dateTo.Date)
             {
@@ -118,60 +121,110 @@ namespace FdiEInvoice.Core.Services
                 string searchParam = Uri.EscapeDataString($"tdlap=ge={fromStr}T00:00:00;tdlap=le={toStr}T23:59:59");
 
                 foreach (var q in queries)
-                {
-                    string? stateToken = null;
-                    int endpointCount = 0;
-                    do
-                    {
-                        string url = $"{GdtBaseUrl}/{q.ListEp}?sort=tdlap:desc&size=50&search={searchParam}";
-                        if (!string.IsNullOrEmpty(stateToken))
-                            url += $"&state={Uri.EscapeDataString(stateToken)}";
-
-                        var res = await _http.GetAsync(url);
-                        string body = await res.Content.ReadAsStringAsync();
-                        if (!res.IsSuccessStatusCode)
-                        {
-                            if (res.StatusCode == HttpStatusCode.Unauthorized)
-                                throw new UnauthorizedAccessException("Token Cổng TCT đã hết hạn (HTTP 401).");
-                            string shortBody = body.Length > 160 ? body[..160] : body;
-                            warnings.Add($"{q.ListEp} ({fromStr}-{toStr}): HTTP {(int)res.StatusCode} {shortBody}");
-                            break;
-                        }
-
-                        using var doc = JsonDocument.Parse(body);
-
-                        stateToken = doc.RootElement.TryGetProperty("state", out var st) && st.ValueKind == JsonValueKind.String
-                            ? st.GetString()
-                            : null;
-
-                        if (!doc.RootElement.TryGetProperty("datas", out var datas) || datas.ValueKind != JsonValueKind.Array)
-                        {
-                            warnings.Add($"{q.ListEp} ({fromStr}-{toStr}): Không có trường datas.");
-                            break;
-                        }
-
-                        foreach (var row in datas.EnumerateArray())
-                        {
-                            var inv = MapRow(row, companyTaxCode, q.LocalType);
-                            if (inv == null) continue;
-
-                            if (downloadXml && !string.IsNullOrWhiteSpace(storageDir))
-                                await TryDownloadXmlAsync(q.XmlEp, inv, storageDir);
-
-                            if (includeLineDetails && inv.Lines.Count == 0)
-                                await TryFetchLineDetailsAsync(q.DetailEp, inv);
-
-                            list.Add(inv);
-                            endpointCount++;
-                        }
-                    } while (!string.IsNullOrEmpty(stateToken));
-
-                    if (q.ListEp.StartsWith("query/"))
-                        warnings.Add($"OK {q.ListEp} ({fromStr}-{toStr}): {endpointCount} HĐ");
-                }
+                    work.Add((q.ListEp, q.DetailEp, q.XmlEp, q.LocalType, fromStr, toStr, searchParam));
 
                 cursor = chunkEnd.AddDays(1);
             }
+
+            int finishedQueries = 0;
+            progress?.Report($"Đang tải danh sách: 0/{work.Count} lượt...");
+            using var queryGate = new SemaphoreSlim(2);
+            // The regular and SCO endpoints can return the same invoice. Keep them
+            // sequential within a company/type/date group to avoid writing one XML twice.
+            var groups = work.GroupBy(q => (q.LocalType, q.FromStr, q.ToStr)).ToArray();
+            var tasks = groups.Select(async group =>
+            {
+                await queryGate.WaitAsync();
+                try
+                {
+                    var groupResults = new List<(List<FdiInvoiceEntity> Invoices, List<string> Warnings)>();
+                    foreach (var q in group)
+                    {
+                        var result = await FetchQueryAsync(q.ListEp, q.DetailEp, q.XmlEp, q.LocalType,
+                            q.FromStr, q.ToStr, q.SearchParam, companyTaxCode,
+                            includeLineDetails, downloadXml, storageDir, progress);
+                        groupResults.Add(result);
+                        int finished = Interlocked.Increment(ref finishedQueries);
+                        progress?.Report($"Đã xử lý {finished}/{work.Count} lượt; lượt này {result.Invoices.Count} HĐ.");
+                    }
+                    return groupResults;
+                }
+                finally { queryGate.Release(); }
+            }).ToArray();
+            var results = (await Task.WhenAll(tasks)).SelectMany(x => x).ToArray();
+            return (results.SelectMany(r => r.Invoices).ToList(), results.SelectMany(r => r.Warnings).ToList());
+        }
+
+        private async Task<(List<FdiInvoiceEntity> Invoices, List<string> Warnings)> FetchQueryAsync(
+            string listEp, string detailEp, string xmlEp, string localType,
+            string fromStr, string toStr, string searchParam, string companyTaxCode,
+            bool includeLineDetails, bool downloadXml, string? storageDir, IProgress<string>? progress)
+        {
+            var list = new List<FdiInvoiceEntity>();
+            var warnings = new List<string>();
+            string? stateToken = null;
+            int endpointCount = 0;
+            do
+            {
+                string url = $"{GdtBaseUrl}/{listEp}?sort=tdlap:desc&size=50&search={searchParam}";
+                if (!string.IsNullOrEmpty(stateToken))
+                    url += $"&state={Uri.EscapeDataString(stateToken)}";
+
+                using var res = await _http.GetAsync(url);
+                string body = await res.Content.ReadAsStringAsync();
+                if (!res.IsSuccessStatusCode)
+                {
+                    if (res.StatusCode == HttpStatusCode.Unauthorized)
+                        throw new UnauthorizedAccessException("Token Cổng TCT đã hết hạn (HTTP 401).");
+                    string shortBody = body.Length > 160 ? body[..160] : body;
+                    warnings.Add($"{listEp} ({fromStr}-{toStr}): HTTP {(int)res.StatusCode} {shortBody}");
+                    break;
+                }
+
+                using var doc = JsonDocument.Parse(body);
+
+                stateToken = doc.RootElement.TryGetProperty("state", out var st) && st.ValueKind == JsonValueKind.String
+                    ? st.GetString()
+                    : null;
+
+                if (!doc.RootElement.TryGetProperty("datas", out var datas) || datas.ValueKind != JsonValueKind.Array)
+                {
+                    warnings.Add($"{listEp} ({fromStr}-{toStr}): Không có trường datas.");
+                    break;
+                }
+
+                var page = new List<FdiInvoiceEntity>();
+                foreach (var row in datas.EnumerateArray())
+                {
+                    var inv = MapRow(row, companyTaxCode, localType);
+                    if (inv == null) continue;
+                    page.Add(inv);
+                }
+
+                if (page.Count > 0 && (downloadXml || includeLineDetails))
+                {
+                    int enriched = 0;
+                    progress?.Report($"Đang tải XML/chi tiết: 0/{page.Count} HĐ...");
+                    await Parallel.ForEachAsync(page,
+                        new ParallelOptions { MaxDegreeOfParallelism = 2 },
+                        async (inv, _) =>
+                        {
+                            if (downloadXml && !string.IsNullOrWhiteSpace(storageDir))
+                                await TryDownloadXmlAsync(xmlEp, inv, storageDir);
+                            if (includeLineDetails && inv.Lines.Count == 0)
+                                await TryFetchLineDetailsAsync(detailEp, inv);
+                            int done = Interlocked.Increment(ref enriched);
+                            if (done == page.Count || done % 10 == 0)
+                                progress?.Report($"Đang tải XML/chi tiết: {done}/{page.Count} HĐ...");
+                        });
+                }
+
+                list.AddRange(page);
+                endpointCount += page.Count;
+            } while (!string.IsNullOrEmpty(stateToken));
+
+            if (listEp.StartsWith("query/"))
+                warnings.Add($"OK {listEp} ({fromStr}-{toStr}): {endpointCount} HĐ");
 
             return (list, warnings);
         }
