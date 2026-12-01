@@ -1,7 +1,7 @@
 import { Injectable, inject, signal, computed } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, tap, catchError, of, firstValueFrom } from 'rxjs';
-import { environment } from '../../../../environments/environment';
+import { apiBaseUrl } from '../../../core/api-base-url';
 import {
   Company,
   BankAccount,
@@ -39,7 +39,7 @@ export interface ApiResponse<T> {
 export class AccountingService {
   private readonly http = inject(HttpClient);
   
-  private readonly localAgentUrl = 'http://127.0.0.1:9093/api/accounting';
+  private localAgentUrl = 'http://127.0.0.1:9193/api/accounting';
   readonly isLocalAgentConnected = signal<boolean>(false);
 
   get isRemoteHost(): boolean {
@@ -55,11 +55,19 @@ export class AccountingService {
       this.isLocalAgentConnected.set(true);
       return;
     }
-    this.http.get<any>(`${this.localAgentUrl}/status`).subscribe({
-      next: () => this.isLocalAgentConnected.set(true),
+    const bundledAgentUrl = 'http://127.0.0.1:9193/api/accounting';
+    const legacyAgentUrl = 'http://localhost:9093/api/accounting';
+    this.http.get<any>(`${bundledAgentUrl}/status`).subscribe({
+      next: () => {
+        this.localAgentUrl = bundledAgentUrl;
+        this.isLocalAgentConnected.set(true);
+      },
       error: () => {
-        this.http.get<any>('http://localhost:9093/api/accounting/status').subscribe({
-          next: () => this.isLocalAgentConnected.set(true),
+        this.http.get<any>(`${legacyAgentUrl}/status`).subscribe({
+          next: () => {
+            this.localAgentUrl = legacyAgentUrl;
+            this.isLocalAgentConnected.set(true);
+          },
           error: () => this.isLocalAgentConnected.set(false)
         });
       }
@@ -74,14 +82,7 @@ export class AccountingService {
   }
 
   private get baseUrl(): string {
-    if (typeof window !== 'undefined' && window.location && window.location.hostname) {
-      if (window.location.hostname.includes('tauri')) {
-        return 'http://localhost:9093/api/accounting';
-      }
-      const port = window.location.port === '9092' ? '9093' : (window.location.port === '4200' ? '5005' : '9093');
-      return `${window.location.protocol}//${window.location.hostname}:${port}/api/accounting`;
-    }
-    return 'http://localhost:9093/api/accounting';
+    return `${apiBaseUrl()}/accounting`;
   }
 
   // Signals

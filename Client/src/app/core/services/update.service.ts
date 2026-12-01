@@ -2,7 +2,7 @@ import { Injectable, inject, signal, computed } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { check, Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
-import { environment } from '../../../environments/environment';
+import { apiBaseUrl, desktopInstallerUrl } from '../api-base-url';
 
 export type UpdateState =
     | 'idle'
@@ -21,12 +21,12 @@ export interface AppVersionInfo {
 }
 
 export const PRE_UPDATE_BACKUP_KEY = 'ACCOUNTING_PRE_UPDATE_BACKUP_V1';
-export const CURRENT_CLIENT_VERSION = '2.5.0';
+export const CURRENT_CLIENT_VERSION = '2.6.0';
 
 @Injectable({ providedIn: 'root' })
 export class UpdateService {
     private readonly http = inject(HttpClient);
-    private readonly apiUrl = environment.apiUrl || 'http://localhost:9093/api';
+    private readonly apiUrl = apiBaseUrl();
 
     // State signals
     readonly state = signal<UpdateState>('idle');
@@ -82,15 +82,16 @@ export class UpdateService {
         try {
             this.http.get<any>(`${this.apiUrl}/accounting/version`).subscribe({
                 next: (res) => {
-                    if (res?.success && res.data?.version) {
-                        const srvVer = res.data.version;
+                    const versionInfo = res?.data?.version ? res.data : res;
+                    if (res?.success && versionInfo?.version) {
+                        const srvVer = versionInfo.version;
                         const dismissed = typeof localStorage !== 'undefined' ? localStorage.getItem('DISMISSED_UPDATE_VERSION') : null;
                         if (dismissed === srvVer) {
                             this.state.set('idle');
                             return;
                         }
                         if (this.isNewerVersion(srvVer, activeVersion)) {
-                            this.webUpdate.set(res.data);
+                            this.webUpdate.set(versionInfo);
                             this.state.set('available');
                             return;
                         }
@@ -176,7 +177,7 @@ export class UpdateService {
             // Desktop fallback: Tải trực tiếp file cài đặt chuẩn TroLyKeToan_Setup.exe
             this.state.set('downloading');
             this.progress.set(50);
-            const downloadUrl = `${environment.domainApi || 'http://localhost:9093'}/assets/downloads/TroLyKeToan_Setup.exe`;
+            const downloadUrl = desktopInstallerUrl();
 
             try {
                 const { openUrl } = await import('@tauri-apps/plugin-opener');

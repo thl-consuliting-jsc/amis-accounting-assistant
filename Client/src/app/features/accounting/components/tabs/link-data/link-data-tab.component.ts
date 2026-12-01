@@ -3,6 +3,7 @@ import { Component, OnInit, inject, signal, computed, Input, Output, EventEmitte
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { AccountingService } from '../../../services/accounting.service';
+import { apiBaseUrl } from '../../../../../core/api-base-url';
 
 export interface MisaReportItem {
   id?: string;
@@ -944,7 +945,7 @@ export class LinkDataTabComponent implements OnInit {
         this.processLoadedData(res);
       },
       error: () => {
-        this.http.get<any>('http://localhost:9093/api/accounting/misa-reports/full').subscribe({
+        this.http.get<any>(`${apiBaseUrl()}/accounting/misa-reports/full`).subscribe({
           next: (res) => this.processLoadedData(res),
           error: (err) => console.error('Failed to load MISA report data:', err)
         });

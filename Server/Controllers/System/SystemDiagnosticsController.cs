@@ -44,10 +44,13 @@ namespace AmisAssistant.Server.Controllers.SystemDomain
         [HttpGet("version")]
         public ActionResult GetVersion()
         {
+            const string version = "2.6.0";
+            const string notes = "Bổ sung hóa đơn điện tử FDI và sửa kết nối API trên desktop.";
             return Ok(new
             {
                 success = true,
-                version = "2.5.0-oop",
+                version,
+                data = new { version, releaseDate = "2026-12-01", notes, mandatory = false },
                 architecture = "Clean Modular Architecture (SOLID / Domain-Driven)",
                 features = new[]
                 {

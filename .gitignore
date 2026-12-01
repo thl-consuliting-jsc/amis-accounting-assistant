@@ -40,6 +40,7 @@ node_modules/
 
 # Rust / Tauri Build Artifacts (Rất nặng ~3GB)
 Client/src-tauri/target/
+Client/src-tauri/resources/server/
 src-tauri/target/
 
 # .NET / C# Build Artifacts

@@ -1,12 +1,12 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { environment } from '../../../environments/environment';
+import { apiBaseUrl } from '../../core/api-base-url';
 import { FdiApiResult, FdiFlatLine, FdiInvoice, FdiSyncJob, FdiSyncRequest, FdiSyncResult, GdtCaptcha, GdtLogin } from './fdi-einvoice.models';
 
 @Injectable({ providedIn: 'root' })
 export class FdiEInvoiceService {
   private readonly http = inject(HttpClient);
-  private readonly base = `${environment.apiUrl}/accounting`;
+  private readonly base = `${apiBaseUrl()}/accounting`;
 
   list(companyId: number, type: string, fromDate: string, toDate: string, search: string) {
     const q = new URLSearchParams({ type, fromDate, toDate });

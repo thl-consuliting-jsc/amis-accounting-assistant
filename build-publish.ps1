@@ -19,6 +19,12 @@ $StagingDir = Join-Path $ScriptDir "publish_staging"
 $ClientPublishDir = Join-Path $StagingDir "Client"
 $ServerPublishDir = Join-Path $StagingDir "Server"
 $ZipOutputPath = Join-Path $ScriptDir "publish.zip"
+$DesktopConfig = Get-Content (Join-Path $ScriptDir "Client\src-tauri\tauri.conf.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$DesktopVersion = $DesktopConfig.version
+$ExeSource = Join-Path $ScriptDir "Client\src-tauri\target\release\bundle\nsis\$($DesktopConfig.productName)_${DesktopVersion}_x64-setup.exe"
+if (-not (Test-Path $ExeSource)) {
+    throw "Khong tim thay bo cai desktop $DesktopVersion. Chay Client\build-desktop.ps1 truoc khi dong goi publish.zip."
+}
 
 if (Test-Path $StagingDir) {
     Write-Host "[1/6] Don dep thu muc staging cu..." -ForegroundColor Yellow
@@ -90,11 +96,6 @@ if (Test-Path $AppSource) {
 }
 
 # Dam bao co file App Desktop (Tauri build moi) trong thu muc assets/downloads
-$TauriNsisExe = Join-Path $ScriptDir "Client\src-tauri\target\release\bundle\nsis\Trợ lý kế toán_2.5.0_x64-setup.exe"
-if (-not (Test-Path $TauriNsisExe)) {
-    $TauriNsisExe = Get-ChildItem -Path (Join-Path $ScriptDir "Client\src-tauri\target\release\bundle\nsis") -Filter "*.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
-}
-$ExeSource = if ($TauriNsisExe -and (Test-Path $TauriNsisExe)) { $TauriNsisExe } else { Join-Path $ScriptDir "Client\src\assets\downloads\TroLyKeToan_Setup.exe" }
 $DownloadsDest = Join-Path $ClientPublishDir "assets\downloads"
 if (Test-Path $ExeSource) {
     $null = New-Item -ItemType Directory -Path $DownloadsDest -Force

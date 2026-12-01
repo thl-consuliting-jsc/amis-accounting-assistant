@@ -2,7 +2,11 @@ use serde::Serialize;
 use std::{
     fs::{self, File},
     io::{Cursor, copy},
+    net::{SocketAddr, TcpStream},
     path::PathBuf,
+    process::{Child, Command},
+    sync::Mutex,
+    time::Duration,
 };
 use tauri::{
     AppHandle, Manager,
@@ -190,6 +194,53 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+struct DesktopBackend(Mutex<Option<Child>>);
+
+fn backend_ready() -> bool {
+    let address: SocketAddr = "127.0.0.1:9193".parse().expect("valid local API address");
+    TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_ok()
+}
+
+fn start_desktop_backend(app: &AppHandle) -> std::io::Result<Option<Child>> {
+    if backend_ready() {
+        return Ok(None);
+    }
+
+    let server_dir = app.path().resource_dir()
+        .map_err(std::io::Error::other)?
+        .join("server");
+    let server_exe = server_dir.join("AmisAssistant.Server.exe");
+    if !server_exe.is_file() {
+        if cfg!(debug_assertions) {
+            return Ok(None);
+        }
+        return Err(std::io::Error::new(std::io::ErrorKind::NotFound,
+            format!("Desktop API is missing: {}", server_exe.display())));
+    }
+
+    let mut command = Command::new(server_exe);
+    command.current_dir(server_dir)
+        .env("ASPNETCORE_URLS", "http://127.0.0.1:9193");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = command.spawn()?;
+    for _ in 0..80 {
+        if backend_ready() {
+            return Ok(Some(child));
+        }
+        if let Some(status) = child.try_wait()? {
+            return Err(std::io::Error::other(format!("Desktop API exited: {status}")));
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "Desktop API did not start within 20 seconds"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -205,6 +256,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            app.manage(DesktopBackend(Mutex::new(start_desktop_backend(app.handle())?)));
             // Khởi tạo system tray
             setup_tray(app.handle())?;
             let handle = app.handle().clone();
@@ -247,6 +299,16 @@ pub fn run() {
             save_and_open_file,
             pick_folder
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Ok(mut backend) = app.state::<DesktopBackend>().0.lock() {
+                    if let Some(mut child) = backend.take() {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
+                }
+            }
+        });
 }
