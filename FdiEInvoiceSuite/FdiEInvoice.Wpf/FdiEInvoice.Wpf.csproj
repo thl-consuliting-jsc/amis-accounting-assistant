@@ -19,4 +19,8 @@
     <Content Include="Data\company_passwords.dpapi" CopyToOutputDirectory="PreserveNewest" Condition="Exists('Data\company_passwords.dpapi')" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
+  </ItemGroup>
+
 </Project>
