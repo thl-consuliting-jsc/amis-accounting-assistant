@@ -306,7 +306,8 @@ namespace FdiEInvoice.Wpf.Dialogs
                         ? $"Đồng bộ một phần: đã lưu {invoices.Count} hóa đơn ({inserted} mới, {updated} cập nhật). Một số nhánh Cổng Thuế bị lỗi nên chưa thể xác nhận đủ hóa đơn."
                         : $"Đồng bộ hoàn tất: {invoices.Count} hóa đơn ({inserted} mới, {updated} cập nhật).";
                 if (hasEndpointError)
-                    new SyncResultWindow(outcome, warnings, issues.ToArray()) { Owner = this }.ShowDialog();
+                    new SyncResultWindow(outcome, warnings, issues.ToArray(),
+                        TxtUser.Text.Trim(), TxtPass.Password) { Owner = this }.ShowDialog();
                 else
                     MessageBox.Show(outcome,
                         invoices.Count > 0 ? "Thành công" : "Kết quả đồng bộ",

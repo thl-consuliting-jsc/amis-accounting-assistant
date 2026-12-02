@@ -13,9 +13,17 @@ public partial class SyncResultWindow : Window
     private readonly IReadOnlyList<GdtInvoiceSyncIssue> _issues;
 
     public SyncResultWindow(string summary, IReadOnlyList<string> warnings,
-        IReadOnlyList<GdtInvoiceSyncIssue> issues)
+        IReadOnlyList<GdtInvoiceSyncIssue> issues, string loginUser, string loginPassword)
     {
         InitializeComponent();
+        TxtLoginUser.Text = loginUser;
+        TxtLoginPassword.Text = loginPassword;
+        if (string.IsNullOrEmpty(loginPassword))
+        {
+            TxtLoginPassword.Visibility = Visibility.Collapsed;
+            TxtPasswordStatus.Visibility = Visibility.Visible;
+        }
+        Closed += (_, _) => TxtLoginPassword.Clear();
         _issues = issues.OrderBy(x => x.InvoiceType).ThenBy(x => x.InvoiceDate)
             .ThenBy(x => x.InvoiceSymbol).ThenBy(x => x.InvoiceNumber)
             .ThenBy(x => x.Operation).ToArray();

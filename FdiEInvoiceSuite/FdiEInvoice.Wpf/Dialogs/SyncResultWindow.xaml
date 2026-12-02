@@ -17,16 +17,40 @@
         </StackPanel>
 
         <Grid x:Name="DetailsPanel" Grid.Row="1" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="280"/>
                 <ColumnDefinition Width="12"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <GroupBox Header="Hóa đơn lỗi" Grid.Column="0">
+            <Border Grid.Row="0" Grid.ColumnSpan="3" Background="#FFFFFF" BorderBrush="#CBD5E1"
+                    BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Tên đăng nhập cổng HĐĐT" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                        <TextBox x:Name="TxtLoginUser" Height="32" IsReadOnly="True" Padding="7,3"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="Mật khẩu tài khoản này (chỉ hiện khi kiểm tra)" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                        <TextBox x:Name="TxtLoginPassword" Height="32" IsReadOnly="True" Padding="7,3"/>
+                        <TextBlock x:Name="TxtPasswordStatus" Foreground="#9A3412" Visibility="Collapsed"
+                                   Text="Phiên này chỉ có token, chưa có mật khẩu để hiển thị."/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <GroupBox Header="Hóa đơn lỗi" Grid.Row="1" Grid.Column="0">
                 <ListBox x:Name="LstIssues" DisplayMemberPath="DisplayName"
                          SelectionChanged="LstIssues_SelectionChanged"/>
             </GroupBox>
-            <TabControl Grid.Column="2">
+            <TabControl Grid.Row="1" Grid.Column="2">
                 <TabItem Header="Thông tin và cách kiểm tra">
                     <TextBox x:Name="TxtIssueDetails" IsReadOnly="True" TextWrapping="Wrap"
                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
