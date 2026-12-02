@@ -33,6 +33,9 @@ internal static class CaptchaRecognitionService
         string? configured = Environment.GetEnvironmentVariable("FDI_CAPTCHA_PYTHON");
         if (!string.IsNullOrWhiteSpace(configured)) return configured;
 
+        string bundled = Path.Combine(AppContext.BaseDirectory, "CaptchaAi", "Python", "python.exe");
+        if (File.Exists(bundled)) return bundled;
+
         string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs", "Python");
         for (int minor = 20; minor >= 8; minor--)
@@ -123,17 +126,25 @@ internal static class CaptchaRecognitionService
 
     public static async Task<string> PredictAsync(byte[] png)
     {
+        var local = await TryPredictLocalAsync(png);
+        return local.Available ? local.Answer : await PredictOnlineAsync(png);
+    }
+
+    private static async Task<(bool Available, string Answer)> TryPredictLocalAsync(byte[] png)
+    {
         try
         {
-            string localAnswer = await PredictLocalAsync(png);
-            if (IsValidLabel(localAnswer)) return localAnswer;
+            return (true, await PredictLocalAsync(png));
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException or
             UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            // A portable release must still work when Python or its OCR packages are absent.
+            return (false, "");
         }
+    }
 
+    private static async Task<string> PredictOnlineAsync(byte[] png)
+    {
         try
         {
             string image = "data:image/png;base64," + Convert.ToBase64String(png);
@@ -206,5 +217,9 @@ internal static class CaptchaRecognitionService
         }
     }
 
-    public static Task<string> PredictScoAsync(byte[] png) => PredictAsync(png);
+    public static async Task<string> PredictScoAsync(byte[] png)
+    {
+        var local = await TryPredictLocalAsync(png);
+        return IsValidLabel(local.Answer) ? local.Answer : await PredictOnlineAsync(png);
+    }
 }

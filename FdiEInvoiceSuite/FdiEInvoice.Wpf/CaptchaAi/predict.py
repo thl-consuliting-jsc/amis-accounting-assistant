@@ -87,8 +87,14 @@ def main() -> None:
 
     metadata = custom_model_metadata(args.model_dir)
     if metadata is not None:
-        import tensorflow as tf
+        try:
+            import tensorflow as tf
+        except ImportError:
+            # The portable OCR bundle uses RapidOCR; a custom Keras model
+            # remains available when FDI_CAPTCHA_PYTHON points to TensorFlow.
+            metadata = None
 
+    if metadata is not None:
         model = tf.keras.models.load_model(args.model_dir / "model.keras", compile=False)
         logits = model.predict(prepare_image(args.image), verbose=0)
         print(decode_logits(logits, metadata["characters"]))

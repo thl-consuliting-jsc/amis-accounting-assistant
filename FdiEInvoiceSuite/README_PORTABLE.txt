@@ -10,4 +10,4 @@ Gói phát hành không chứa hóa đơn, XML, token, mật khẩu, danh sách 
 Dữ liệu mới được ứng dụng lưu trong thư mục Data cạnh tệp EXE; mật khẩu Cổng HĐĐT được Windows bảo vệ trong tài khoản người dùng hiện tại.
 Để sao lưu, hãy đóng ứng dụng rồi sao chép thư mục Data và XmlStorage do ứng dụng tạo ra.
 
-Đồng bộ và tải XML cần Internet. Ứng dụng thử OCR Python trên máy trước; nếu máy chưa có Python hoặc thiếu thư viện OCR, ứng dụng dùng dịch vụ OCR trực tuyến đã cấu hình. Nếu dịch vụ không dùng được, bạn có thể nhập captcha đăng nhập bằng tay.
+Đồng bộ và tải XML cần Internet. Gói đã kèm Python, Pillow, RapidOCR, ONNX Runtime và model nhận diện captcha; không cần cài Python hoặc thư viện OCR trên máy sử dụng. Nếu OCR cục bộ không chạy được, ứng dụng thử dịch vụ OCR trực tuyến; bạn vẫn có thể nhập captcha bằng tay.

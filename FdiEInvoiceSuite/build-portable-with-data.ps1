@@ -20,7 +20,11 @@ $source = [IO.Path]::GetFullPath($SourceDirectory)
 $sourceDb = Join-Path $source 'Data/fdi_local_db.json'
 $sourceConfig = Join-Path $source 'wpf_config.json'
 $sourceXml = Join-Path $source 'XmlStorage'
-foreach ($required in @((Join-Path $cleanStage 'FdiEInvoiceWpf.exe'), $sourceDb, $sourceConfig, $sourceXml)) {
+foreach ($required in @(
+    (Join-Path $cleanStage 'FdiEInvoiceWpf.exe'),
+    (Join-Path $cleanStage 'CaptchaAi/Python/python.exe'),
+    (Join-Path $cleanStage 'CaptchaAi/Python/Lib/site-packages/rapidocr/models/PP-OCRv6_rec_small.onnx'),
+    $sourceDb, $sourceConfig, $sourceXml)) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Thiếu nguồn: $required" }
 }
 
@@ -68,7 +72,7 @@ FDI E-Invoice Pro - Windows x64, kèm bản sao dữ liệu hiện tại
 2. Chạy FdiEInvoiceWpf.exe. Không cần cài .NET hoặc PostgreSQL.
 3. Dữ liệu đã kèm theo: danh sách công ty, hóa đơn, lịch sử đồng bộ và XML gốc đang lưu trên máy tạo gói.
 4. Muốn đồng bộ thêm từ Cổng HĐĐT, hãy đăng nhập lại trên máy mới trong cửa sổ Đồng bộ.
-5. Nếu máy mới thiếu Python hoặc thư viện OCR, ứng dụng sẽ thử dịch vụ OCR trực tuyến. Nếu dịch vụ không dùng được, hãy nhập captcha bằng tay.
+5. Gói đã kèm Python, Pillow, RapidOCR, ONNX Runtime và model nhận diện captcha. Máy mới không cần cài Python; nếu OCR cục bộ không chạy được, ứng dụng thử dịch vụ OCR trực tuyến hoặc bạn có thể nhập captcha bằng tay.
 
 Để gói an toàn khi chuyển cho người khác, mật khẩu PostgreSQL, mật khẩu Cổng HĐĐT và token đăng nhập đã được xóa khỏi BẢN SAO. Dữ liệu trên máy gốc không bị thay đổi.
 Kho dữ liệu nằm tại Data\fdi_local_db.json cạnh EXE. Chỉ dữ liệu đã có trong kho ở thời điểm tạo gói được sao chép.

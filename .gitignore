@@ -105,5 +105,6 @@ FdiPostgresConnectorCSharp/bin/
 FdiPostgresConnectorCSharp/obj/
 FdiEInvoiceSuite/**/bin/
 FdiEInvoiceSuite/**/obj/
+FdiEInvoiceSuite/.build/
 FdiEInvoiceSuite/FdiEInvoice.Wpf/Data/company_passwords.dpapi
 
