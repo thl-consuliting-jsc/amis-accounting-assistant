@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -181,6 +182,7 @@ namespace FdiEInvoice.Core.Services
                 int enriched = 0;
                 int xmlFailures = 0;
                 int detailFailures = 0;
+                var xmlFailureDetails = new ConcurrentBag<(string Invoice, string Reason)>();
                 progress?.Report($"Đang tải XML/chi tiết: 0/{unique.Length} HĐ...");
                 await Parallel.ForEachAsync(unique,
                     new ParallelOptions { MaxDegreeOfParallelism = 2 },
@@ -188,8 +190,12 @@ namespace FdiEInvoice.Core.Services
                     {
                         if (downloadXml && !string.IsNullOrWhiteSpace(storageDir))
                         {
-                            if (!await TryDownloadXmlAsync(item.XmlEp, item.Invoice, storageDir))
+                            var xmlResult = await DownloadXmlWithFallbackAsync(item.XmlEp, item.Invoice, storageDir);
+                            if (!xmlResult.Success)
+                            {
                                 Interlocked.Increment(ref xmlFailures);
+                                xmlFailureDetails.Add(($"{item.Invoice.Khhdon}/{item.Invoice.Shdon}", xmlResult.Reason));
+                            }
                         }
                         if (includeLineDetails && item.Invoice.Lines.Count == 0)
                         {
@@ -218,7 +224,11 @@ namespace FdiEInvoice.Core.Services
                     }
                 }
                 if (xmlFailures > 0)
+                {
                     related.Warnings.Add($"Không tải được XML gốc của {xmlFailures}/{unique.Length} hóa đơn; dữ liệu chưa đầy đủ.");
+                    foreach (var group in xmlFailureDetails.GroupBy(x => x.Reason).OrderByDescending(x => x.Count()).Take(5))
+                        related.Warnings.Add($"XML gốc: {group.Count()} HĐ gặp {group.Key}. Ví dụ: {string.Join(", ", group.Take(3).Select(x => x.Invoice))}.");
+                }
                 if (detailFailures > 0)
                     related.Warnings.Add($"Không tải được chi tiết dòng hàng của {detailFailures}/{unique.Length} hóa đơn; dữ liệu chưa đầy đủ.");
             }
@@ -680,9 +690,7 @@ namespace FdiEInvoice.Core.Services
                 Nbmst = invoice.Nbmst,
                 Tdlap = invoice.Tdlap
             };
-            if (!await TryDownloadXmlAsync("query/invoices/export-xml", source, storageDir) &&
-                !await TryDownloadXmlAsync("sco-query/invoices/export-xml", source, storageDir,
-                    fallbackToRegular: false))
+            if (!(await DownloadXmlWithFallbackAsync("query/invoices/export-xml", source, storageDir)).Success)
                 return false;
             invoice.FolderUrl = source.FolderUrl;
             invoice.FileName = source.FileName;
@@ -690,46 +698,56 @@ namespace FdiEInvoice.Core.Services
             return true;
         }
 
-        private async Task<bool> TryDownloadXmlAsync(string xmlEp, FdiInvoiceEntity inv, string storageDir,
-            bool fallbackToRegular = true)
+        private async Task<(bool Success, string Reason)> DownloadXmlWithFallbackAsync(
+            string preferredEp, FdiInvoiceEntity inv, string storageDir)
+        {
+            string alternateEp = preferredEp.StartsWith("sco-query/", StringComparison.Ordinal)
+                ? "query/invoices/export-xml" : "sco-query/invoices/export-xml";
+            var first = await TryDownloadXmlAsync(preferredEp, inv, storageDir);
+            if (first.Success) return first;
+            var second = await TryDownloadXmlAsync(alternateEp, inv, storageDir);
+            return second.Success ? second : (false, $"{preferredEp}: {first.Reason}; {alternateEp}: {second.Reason}");
+        }
+
+        private async Task<(bool Success, string Reason)> TryDownloadXmlAsync(
+            string xmlEp, FdiInvoiceEntity inv, string storageDir)
         {
             try
             {
                 string sellerMst = inv.Nbmst ?? inv.CompanyTaxCode;
                 string qs = $"nbmst={Uri.EscapeDataString(sellerMst)}&khhdon={Uri.EscapeDataString(inv.Khhdon)}&shdon={inv.Shdon}&khmshdon={inv.Khmshdon}";
-                var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{xmlEp}?{qs}");
-                if (!res.IsSuccessStatusCode && fallbackToRegular && xmlEp.StartsWith("sco-query"))
-                {
-                    res.Dispose();
-                    res = await GetWithRateLimitAsync($"{GdtBaseUrl}/query/invoices/export-xml?{qs}");
-                }
-                using var response = res;
-                if (!res.IsSuccessStatusCode) return false;
+                using var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{xmlEp}?{qs}");
+                if (!res.IsSuccessStatusCode) return (false, $"HTTP {(int)res.StatusCode}");
 
                 byte[] zipBytes = await res.Content.ReadAsByteArrayAsync();
-                if (zipBytes.Length == 0) return false;
+                if (zipBytes.Length == 0) return (false, "phản hồi rỗng");
 
                 using var ms = new MemoryStream(zipBytes);
                 var parsed = _xmlParser.ParseFromStream(ms, $"{inv.Khmshdon}_{inv.Khhdon}_{inv.Shdon}.zip", inv.CompanyTaxCode, storageDir, inv.InvoiceType);
-                if (parsed.Count > 0 && parsed[0].Khmshdon == inv.Khmshdon &&
-                    parsed[0].Khhdon == inv.Khhdon && parsed[0].Shdon == inv.Shdon &&
-                    string.Equals(parsed[0].Nbmst, inv.Nbmst, StringComparison.OrdinalIgnoreCase))
-                {
-                    inv.FileName = parsed[0].FileName;
-                    inv.FolderUrl = parsed[0].FolderUrl;
-                    if (string.IsNullOrWhiteSpace(inv.Thttoan)) inv.Thttoan = parsed[0].Thttoan;
-                    if (string.IsNullOrWhiteSpace(inv.TraCuuUrl)) inv.TraCuuUrl = parsed[0].TraCuuUrl;
-                    if (string.IsNullOrWhiteSpace(inv.TraCuuKey)) inv.TraCuuKey = parsed[0].TraCuuKey;
-                    if (string.IsNullOrWhiteSpace(inv.Ngcnhat)) inv.Ngcnhat = parsed[0].Ngcnhat;
-                    if (string.IsNullOrWhiteSpace(inv.Cqtcks)) inv.Cqtcks = parsed[0].Cqtcks;
-                    if (string.IsNullOrWhiteSpace(inv.Nky)) inv.Nky = parsed[0].Nky;
-                    if (inv.Lines.Count == 0 && parsed[0].Lines.Count > 0)
-                        inv.Lines = parsed[0].Lines;
-                    return true;
-                }
+                var match = parsed.FirstOrDefault(x => x.Khmshdon == inv.Khmshdon &&
+                    x.Khhdon == inv.Khhdon && x.Shdon == inv.Shdon &&
+                    string.Equals(x.Nbmst, inv.Nbmst, StringComparison.OrdinalIgnoreCase));
+                if (match == null) return (false, parsed.Count == 0 ? "ZIP không có XML hóa đơn" : "XML không khớp hóa đơn");
+                if (string.IsNullOrWhiteSpace(match.FolderUrl) || string.IsNullOrWhiteSpace(match.FileName) ||
+                    !File.Exists(Path.Combine(match.FolderUrl, match.FileName)))
+                    return (false, "không lưu được XML");
+
+                inv.FileName = match.FileName;
+                inv.FolderUrl = match.FolderUrl;
+                if (string.IsNullOrWhiteSpace(inv.Thttoan)) inv.Thttoan = match.Thttoan;
+                if (string.IsNullOrWhiteSpace(inv.TraCuuUrl)) inv.TraCuuUrl = match.TraCuuUrl;
+                if (string.IsNullOrWhiteSpace(inv.TraCuuKey)) inv.TraCuuKey = match.TraCuuKey;
+                if (string.IsNullOrWhiteSpace(inv.Ngcnhat)) inv.Ngcnhat = match.Ngcnhat;
+                if (string.IsNullOrWhiteSpace(inv.Cqtcks)) inv.Cqtcks = match.Cqtcks;
+                if (string.IsNullOrWhiteSpace(inv.Nky)) inv.Nky = match.Nky;
+                if (inv.Lines.Count == 0 && match.Lines.Count > 0)
+                    inv.Lines = match.Lines;
+                return (true, "");
             }
-            catch { }
-            return false;
+            catch (Exception ex)
+            {
+                return (false, $"lỗi đọc hoặc tải XML ({ex.GetType().Name})");
+            }
         }
 
         private static string GetStr(JsonElement el, string prop)
