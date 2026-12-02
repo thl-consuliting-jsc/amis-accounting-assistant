@@ -20,12 +20,22 @@ namespace FdiEInvoice.Wpf
 
         public static async Task ImportAsync(IEInvoiceRepository repository)
         {
+            var existing = await repository.GetCompaniesAsync();
+            var zfund = existing.FirstOrDefault(c =>
+                c.TaxCode.Equals("0111154196", StringComparison.OrdinalIgnoreCase));
+            if (repository is LocalJsonFdiRepository && zfund != null &&
+                string.Equals(zfund.CompanyName, "zd", StringComparison.OrdinalIgnoreCase))
+                await repository.UpsertCompanyAsync(new CompanyAccountEntity
+                {
+                    TaxCode = zfund.TaxCode,
+                    CompanyName = "ZFund"
+                });
+
             string path = Path.Combine(AppContext.BaseDirectory, "Data", "company_catalog.json");
             if (!File.Exists(path)) return;
 
             var catalog = JsonSerializer.Deserialize<List<CatalogCompany>>(File.ReadAllText(path))
                           ?? new List<CatalogCompany>();
-            var existing = await repository.GetCompaniesAsync();
             var knownTaxCodes = existing.Select(c => c.TaxCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             foreach (var company in catalog)
