@@ -232,11 +232,11 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Margin="0,0,6,0">
                                                 <TextBlock Text="Từ ngày lập" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
-                                                <DatePicker x:Name="Sold_DpFrom" SelectedDateFormat="Short" Height="36"/>
+                                                <DatePicker x:Name="Sold_DpFrom" Language="vi-VN" SelectedDateFormat="Short" Height="36"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="1">
                                                 <TextBlock Text="Đến ngày lập" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
-                                                <DatePicker x:Name="Sold_DpTo" SelectedDateFormat="Short" Height="36"/>
+                                                <DatePicker x:Name="Sold_DpTo" Language="vi-VN" SelectedDateFormat="Short" Height="36"/>
                                             </StackPanel>
                                         </Grid>
                                         <Grid Margin="0,10,0,0">
@@ -455,11 +455,11 @@
                                             </Grid.ColumnDefinitions>
                                             <StackPanel Margin="0,0,6,0">
                                                 <TextBlock Text="Từ ngày lập" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
-                                                <DatePicker x:Name="Pur_DpFrom" SelectedDateFormat="Short" Height="36"/>
+                                                <DatePicker x:Name="Pur_DpFrom" Language="vi-VN" SelectedDateFormat="Short" Height="36"/>
                                             </StackPanel>
                                             <StackPanel Grid.Column="1">
                                                 <TextBlock Text="Đến ngày lập" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
-                                                <DatePicker x:Name="Pur_DpTo" SelectedDateFormat="Short" Height="36"/>
+                                                <DatePicker x:Name="Pur_DpTo" Language="vi-VN" SelectedDateFormat="Short" Height="36"/>
                                             </StackPanel>
                                         </Grid>
                                         <Grid Margin="0,10,0,0">

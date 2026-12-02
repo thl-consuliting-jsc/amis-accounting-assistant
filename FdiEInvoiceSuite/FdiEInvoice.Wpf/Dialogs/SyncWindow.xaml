@@ -24,11 +24,11 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel Margin="0,0,8,0">
                     <TextBlock Text="Từ ngày" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                    <DatePicker x:Name="DpFrom"/>
+                    <DatePicker x:Name="DpFrom" Language="vi-VN" SelectedDateFormat="Short"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Margin="0,0,8,0">
                     <TextBlock Text="Đến ngày" FontWeight="SemiBold" Margin="0,0,0,3"/>
-                    <DatePicker x:Name="DpTo"/>
+                    <DatePicker x:Name="DpTo" Language="vi-VN" SelectedDateFormat="Short"/>
                 </StackPanel>
                 <StackPanel Grid.Column="2">
                     <TextBlock Text="Loại hóa đơn" FontWeight="SemiBold" Margin="0,0,0,3"/>
