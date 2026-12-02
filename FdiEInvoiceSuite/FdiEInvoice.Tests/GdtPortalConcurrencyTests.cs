@@ -61,7 +61,7 @@ public class GdtPortalConcurrencyTests
 
         Assert.Empty(invoices);
         Assert.Equal(6, count); // 2 endpoints x 3 calendar-month chunks
-        Assert.Equal(2, peak);
+        Assert.InRange(peak, 2, 4);
     }
 
     [Fact]
@@ -307,6 +307,174 @@ public class GdtPortalConcurrencyTests
         Assert.All(invoices, invoice => Assert.Single(invoice.Lines));
         Assert.Equal(0, missingAuthorization);
         Assert.Equal(20, peakTotal);
+    }
+
+    [Fact]
+    public async Task FetchInvoicesAsync_StartsEnrichmentBeforeLaterListRangesFinish()
+    {
+        var releaseLaterList = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var xmlStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var detailStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int regularLists = 0;
+        using var http = new HttpClient(new AsyncHandler(async (request, ct) =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/query/invoices/sold", StringComparison.Ordinal))
+            {
+                if (Interlocked.Increment(ref regularLists) == 1)
+                    return Json("{\"datas\":[{\"shdon\":7,\"khmshdon\":1,\"khhdon\":\"C26TND\",\"nbmst\":\"0110030367\",\"tdlap\":\"2026-11-01\"}]}");
+                await releaseLaterList.Task.WaitAsync(ct);
+                return Json("{\"datas\":[]}");
+            }
+            if (path.EndsWith("/invoices/export-xml", StringComparison.Ordinal))
+            {
+                xmlStarted.TrySetResult();
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+            if (path.EndsWith("/invoices/detail", StringComparison.Ordinal))
+            {
+                detailStarted.TrySetResult();
+                return Json("{\"hdhhdvu\":[{\"stt\":1,\"ten\":\"Dịch vụ\"}]}");
+            }
+            return Json("{\"datas\":[]}");
+        }));
+
+        var client = new GdtPortalClient(http, new XmlInvoiceParser());
+        var fetch = client.FetchInvoicesAsync("test-token", "0110030367",
+            new DateTime(2026, 11, 1), new DateTime(2026, 12, 1), "SOLD",
+            includeLineDetails: true, downloadXml: true, storageDir: System.IO.Path.GetTempPath());
+        try
+        {
+            await Task.WhenAll(xmlStarted.Task, detailStarted.Task).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(fetch.IsCompleted);
+        }
+        finally { releaseLaterList.TrySetResult(); }
+
+        var (invoices, _) = await fetch;
+        Assert.Equal(2, regularLists);
+        Assert.Single(invoices);
+        Assert.Single(invoices[0].Lines);
+    }
+
+    [Fact]
+    public async Task FetchInvoicesAsync_StartsEnrichmentBeforeNextListPageFinishes()
+    {
+        var releaseNextPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var xmlStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var detailStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var http = new HttpClient(new AsyncHandler(async (request, ct) =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/query/invoices/sold", StringComparison.Ordinal))
+            {
+                if (request.RequestUri.Query.Contains("state=", StringComparison.Ordinal))
+                {
+                    await releaseNextPage.Task.WaitAsync(ct);
+                    return Json("{\"datas\":[]}");
+                }
+                return Json("{\"state\":\"next\",\"datas\":[{\"shdon\":7,\"khmshdon\":1,\"khhdon\":\"C26TND\",\"nbmst\":\"0110030367\",\"tdlap\":\"2026-11-01\"}]}");
+            }
+            if (path.EndsWith("/invoices/export-xml", StringComparison.Ordinal))
+            {
+                xmlStarted.TrySetResult();
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+            if (path.EndsWith("/invoices/detail", StringComparison.Ordinal))
+            {
+                detailStarted.TrySetResult();
+                return Json("{\"hdhhdvu\":[{\"stt\":1,\"ten\":\"Dịch vụ\"}]}");
+            }
+            return Json("{\"datas\":[]}");
+        }));
+
+        var client = new GdtPortalClient(http, new XmlInvoiceParser());
+        var fetch = client.FetchInvoicesAsync("test-token", "0110030367",
+            new DateTime(2026, 11, 1), new DateTime(2026, 11, 1), "SOLD",
+            includeLineDetails: true, downloadXml: true, storageDir: System.IO.Path.GetTempPath());
+        try
+        {
+            await Task.WhenAll(xmlStarted.Task, detailStarted.Task).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(fetch.IsCompleted);
+        }
+        finally { releaseNextPage.TrySetResult(); }
+
+        var (invoices, _) = await fetch;
+        Assert.Single(invoices);
+        Assert.Single(invoices[0].Lines);
+    }
+
+    [Fact]
+    public async Task FetchInvoicesAsync_LooksUpRelatedInvoicesInParallel()
+    {
+        int active = 0, peak = 0, calls = 0;
+        string rows = JsonSerializer.Serialize(new
+        {
+            datas = Enumerable.Range(1, 6).Select(n => new
+            {
+                nbmst = "0110030367", khmshdon = 1, khhdon = "C26TND",
+                shdon = n, tdlap = "2026-11-01", tthai = 4
+            })
+        });
+        using var http = new HttpClient(new AsyncHandler(async (request, ct) =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/query/invoices/sold", StringComparison.Ordinal)) return Json(rows);
+            if (path.EndsWith("/invoices/relative", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref calls);
+                RecordPeak(ref peak, Interlocked.Increment(ref active));
+                try
+                {
+                    await Task.Delay(50, ct);
+                    return Json("[]");
+                }
+                finally { Interlocked.Decrement(ref active); }
+            }
+            return Json("{\"datas\":[]}");
+        }));
+
+        var client = new GdtPortalClient(http, new XmlInvoiceParser());
+        var (invoices, _) = await client.FetchInvoicesAsync("test-token", "0110030367",
+            new DateTime(2026, 11, 1), new DateTime(2026, 11, 1), "SOLD",
+            includeLineDetails: false, downloadXml: false, storageDir: null);
+
+        Assert.Equal(6, invoices.Count);
+        Assert.Equal(6, calls);
+        Assert.InRange(peak, 2, 4);
+    }
+
+    [Fact]
+    public async Task FetchInvoicesAsync_TriesAlternateDetailEndpointWhenFirstSourceFails()
+    {
+        int regularDetails = 0, scoDetails = 0;
+        using var http = new HttpClient(new AsyncHandler((request, _) =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/query/invoices/sold", StringComparison.Ordinal))
+                return Task.FromResult(Json("{\"datas\":[{\"shdon\":7,\"khmshdon\":1,\"khhdon\":\"C26TND\",\"nbmst\":\"0110030367\",\"tdlap\":\"2026-11-01\"}]}"));
+            if (path.EndsWith("/query/invoices/detail", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref regularDetails);
+                return Task.FromResult(Json("{\"datas\":[]}"));
+            }
+            if (path.EndsWith("/sco-query/invoices/detail", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref scoDetails);
+                return Task.FromResult(Json("{\"hdhhdvu\":[{\"stt\":1,\"ten\":\"Dịch vụ\"}]}"));
+            }
+            return Task.FromResult(Json("{\"datas\":[]}"));
+        }));
+
+        var client = new GdtPortalClient(http, new XmlInvoiceParser());
+        var (invoices, warnings) = await client.FetchInvoicesAsync("test-token", "0110030367",
+            new DateTime(2026, 11, 1), new DateTime(2026, 11, 1), "SOLD",
+            includeLineDetails: true, downloadXml: false, storageDir: null);
+
+        Assert.Single(invoices);
+        Assert.Single(invoices[0].Lines);
+        Assert.Equal(1, regularDetails);
+        Assert.Equal(1, scoDetails);
+        Assert.DoesNotContain(warnings, x => x.Contains("Không tải được chi tiết dòng hàng"));
     }
 
     [Fact]

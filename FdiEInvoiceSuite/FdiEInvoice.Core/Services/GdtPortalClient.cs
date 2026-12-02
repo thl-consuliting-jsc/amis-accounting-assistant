@@ -21,6 +21,8 @@ namespace FdiEInvoice.Core.Services
         private const int MaxXmlRecoveryConcurrency = 3;
         private const int MaxXmlSyncConcurrency = 10;
         private const int MaxDetailSyncConcurrency = 10;
+        private const int MaxRelatedConcurrency = 4;
+        private const int MaxRegularListConcurrency = 4;
         private readonly HttpClient _http;
         private readonly HttpClient _scoCaptchaHttp;
         private readonly XmlInvoiceParser _xmlParser;
@@ -148,10 +150,96 @@ namespace FdiEInvoice.Core.Services
             }
 
             int finishedQueries = 0;
-            progress?.Report($"Đang tải danh sách: 0/{work.Count} lượt...");
-            // Keep one regular request and one SCO request active at a time to avoid
-            // overlapping SCO captcha challenges while preserving the two streams.
-            using var regularGate = new SemaphoreSlim(1);
+            int scheduledCount = 0;
+            int xmlCompleted = 0;
+            int detailCompleted = 0;
+            int xmlFailures = 0;
+            int detailFailures = 0;
+            bool fetchXml = downloadXml && !string.IsNullOrWhiteSpace(storageDir);
+            var xmlFailureDetails = new ConcurrentBag<(string Invoice, string Reason)>();
+            var enrichmentTasks = new ConcurrentBag<Task>();
+            var enrichment = new ConcurrentDictionary<(string Type, int Model, string Symbol, int Number),
+                (FdiInvoiceEntity Invoice, string DetailEp, string XmlEp)>();
+            var detailLines = new ConcurrentDictionary<(string Type, int Model, string Symbol, int Number),
+                List<HdHhdVuEntity>>();
+            using var xmlGate = new SemaphoreSlim(MaxXmlSyncConcurrency);
+            using var detailGate = new SemaphoreSlim(MaxDetailSyncConcurrency);
+
+            static (string Type, int Model, string Symbol, int Number) EnrichmentKey(FdiInvoiceEntity invoice) =>
+                (invoice.InvoiceType.ToUpperInvariant(), invoice.Khmshdon,
+                    (invoice.Khhdon ?? "").ToUpperInvariant(), invoice.Shdon);
+
+            void ReportSyncProgress() => progress?.Report(
+                $"Danh sách: {Volatile.Read(ref finishedQueries)}/{work.Count} lượt; " +
+                $"XML: {Volatile.Read(ref xmlCompleted)}/{(fetchXml ? Volatile.Read(ref scheduledCount) : 0)} HĐ; " +
+                $"chi tiết: {Volatile.Read(ref detailCompleted)}/{(includeLineDetails ? Volatile.Read(ref scheduledCount) : 0)} HĐ...");
+
+            async Task LoadXmlAsync((FdiInvoiceEntity Invoice, string DetailEp, string XmlEp) item)
+            {
+                await xmlGate.WaitAsync();
+                try
+                {
+                    var result = await DownloadXmlWithFallbackAsync(item.XmlEp, item.Invoice, storageDir!);
+                    if (!result.Success)
+                    {
+                        Interlocked.Increment(ref xmlFailures);
+                        xmlFailureDetails.Add(($"{item.Invoice.Khhdon}/{item.Invoice.Shdon}", result.Reason));
+                    }
+                }
+                finally
+                {
+                    xmlGate.Release();
+                    int done = Interlocked.Increment(ref xmlCompleted);
+                    if (done % 10 == 0 || done == Volatile.Read(ref scheduledCount)) ReportSyncProgress();
+                }
+            }
+
+            async Task LoadDetailsAsync((string Type, int Model, string Symbol, int Number) key,
+                (FdiInvoiceEntity Invoice, string DetailEp, string XmlEp) item)
+            {
+                await detailGate.WaitAsync();
+                try
+                {
+                    // Keep detail parsing separate from XML's invoice object until both finish.
+                    var detailInvoice = new FdiInvoiceEntity
+                    {
+                        Nbmst = item.Invoice.Nbmst,
+                        CompanyTaxCode = item.Invoice.CompanyTaxCode,
+                        Khhdon = item.Invoice.Khhdon,
+                        Shdon = item.Invoice.Shdon,
+                        Khmshdon = item.Invoice.Khmshdon,
+                        Dvtte = item.Invoice.Dvtte,
+                        Tgia = item.Invoice.Tgia
+                    };
+                    if (await TryFetchLineDetailsAsync(item.DetailEp, detailInvoice))
+                        detailLines.TryAdd(key, detailInvoice.Lines);
+                }
+                finally
+                {
+                    detailGate.Release();
+                    int done = Interlocked.Increment(ref detailCompleted);
+                    if (done % 10 == 0 || done == Volatile.Read(ref scheduledCount)) ReportSyncProgress();
+                }
+            }
+
+            void ScheduleEnrichment(IEnumerable<(FdiInvoiceEntity Invoice, string DetailEp, string XmlEp)> items)
+            {
+                if (!fetchXml && !includeLineDetails) return;
+                foreach (var group in items.GroupBy(item => EnrichmentKey(item.Invoice)))
+                {
+                    var item = group.Last();
+                    if (!enrichment.TryAdd(group.Key, item)) continue;
+                    Interlocked.Increment(ref scheduledCount);
+                    if (fetchXml) enrichmentTasks.Add(LoadXmlAsync(item));
+                    if (includeLineDetails) enrichmentTasks.Add(LoadDetailsAsync(group.Key, item));
+                }
+                ReportSyncProgress();
+            }
+
+            ReportSyncProgress();
+            // Independent date ranges can use separate regular requests. SCO list
+            // requests stay serialized because each one consumes a captcha challenge.
+            using var regularGate = new SemaphoreSlim(MaxRegularListConcurrency);
             using var scoGate = new SemaphoreSlim(1);
             var tasks = work.Select(async q =>
             {
@@ -161,93 +249,38 @@ namespace FdiEInvoice.Core.Services
                 try
                 {
                     var result = await FetchQueryAsync(q.ListEp, q.LocalType,
-                        q.FromStr, q.ToStr, q.SearchParam, companyTaxCode);
-                    int finished = Interlocked.Increment(ref finishedQueries);
-                    progress?.Report($"Đã xử lý {finished}/{work.Count} lượt; lượt này {result.Invoices.Count} HĐ.");
+                        q.FromStr, q.ToStr, q.SearchParam, companyTaxCode,
+                        page => ScheduleEnrichment(page.Select(invoice =>
+                            (invoice, q.DetailEp, q.XmlEp))));
+                    Interlocked.Increment(ref finishedQueries);
+                    ReportSyncProgress();
                     return result;
                 }
                 finally { gate.Release(); }
             }).ToArray();
             var results = await Task.WhenAll(tasks);
             var related = await FetchRelatedInvoicesAsync(results, work, companyTaxCode);
-            if (includeLineDetails || (downloadXml && !string.IsNullOrWhiteSpace(storageDir)))
+            ScheduleEnrichment(related.Invoices);
+            await Task.WhenAll(enrichmentTasks.ToArray());
+            if (fetchXml || includeLineDetails)
             {
-                // Both endpoints may return one invoice. Enrich the last occurrence,
-                // matching the repository's final upsert while avoiding duplicate XML writes.
+                // Propagate enriched data to every copy returned by the two list endpoints.
                 var duplicateGroups = results.SelectMany((result, index) => result.Invoices.Select(invoice =>
                         (Invoice: invoice, work[index].DetailEp, work[index].XmlEp)))
                     .Concat(related.Invoices)
-                    .GroupBy(item => (item.Invoice.InvoiceType.ToUpperInvariant(),
-                        item.Invoice.Khmshdon, (item.Invoice.Khhdon ?? "").ToUpperInvariant(), item.Invoice.Shdon))
-                    .ToArray();
-                var unique = duplicateGroups.Select(group => group.Last()).ToArray();
-                bool fetchXml = downloadXml && !string.IsNullOrWhiteSpace(storageDir);
-                int xmlCompleted = 0;
-                int detailCompleted = 0;
-                int xmlFailures = 0;
-                int detailFailures = 0;
-                var xmlFailureDetails = new ConcurrentBag<(string Invoice, string Reason)>();
-                var detailLines = new List<HdHhdVuEntity>?[unique.Length];
-                void ReportEnrichmentProgress() => progress?.Report(
-                    $"Đang tải XML: {Volatile.Read(ref xmlCompleted)}/{(fetchXml ? unique.Length : 0)} HĐ; " +
-                    $"chi tiết: {Volatile.Read(ref detailCompleted)}/{(includeLineDetails ? unique.Length : 0)} HĐ...");
-                ReportEnrichmentProgress();
-
-                // Run two independent bounded streams so slow XML downloads do not
-                // consume the detail stream's ten available slots (or vice versa).
-                Task xmlTask = fetchXml
-                    ? Parallel.ForEachAsync(unique,
-                        new ParallelOptions { MaxDegreeOfParallelism = MaxXmlSyncConcurrency },
-                        async (item, _) =>
-                        {
-                            var xmlResult = await DownloadXmlWithFallbackAsync(item.XmlEp, item.Invoice, storageDir!);
-                            if (!xmlResult.Success)
-                            {
-                                Interlocked.Increment(ref xmlFailures);
-                                xmlFailureDetails.Add(($"{item.Invoice.Khhdon}/{item.Invoice.Shdon}", xmlResult.Reason));
-                            }
-                            int done = Interlocked.Increment(ref xmlCompleted);
-                            if (done == unique.Length || done % 10 == 0) ReportEnrichmentProgress();
-                        })
-                    : Task.CompletedTask;
-                Task detailTask = includeLineDetails
-                    ? Parallel.ForEachAsync(Enumerable.Range(0, unique.Length),
-                        new ParallelOptions { MaxDegreeOfParallelism = MaxDetailSyncConcurrency },
-                        async (index, _) =>
-                        {
-                            var item = unique[index];
-                            // Fetch into a separate object so XML and detail workers never
-                            // mutate the same Lines collection concurrently.
-                            var detailInvoice = new FdiInvoiceEntity
-                            {
-                                Nbmst = item.Invoice.Nbmst,
-                                CompanyTaxCode = item.Invoice.CompanyTaxCode,
-                                Khhdon = item.Invoice.Khhdon,
-                                Shdon = item.Invoice.Shdon,
-                                Khmshdon = item.Invoice.Khmshdon,
-                                Dvtte = item.Invoice.Dvtte,
-                                Tgia = item.Invoice.Tgia
-                            };
-                            if (await TryFetchLineDetailsAsync(item.DetailEp, detailInvoice))
-                                detailLines[index] = detailInvoice.Lines;
-                            int done = Interlocked.Increment(ref detailCompleted);
-                            if (done == unique.Length || done % 10 == 0) ReportEnrichmentProgress();
-                        })
-                    : Task.CompletedTask;
-                await Task.WhenAll(xmlTask, detailTask);
-                for (int index = 0; index < unique.Length; index++)
-                {
-                    if (unique[index].Invoice.Lines.Count == 0 && detailLines[index] != null)
-                        unique[index].Invoice.Lines = detailLines[index]!;
-                    if (includeLineDetails && detailLines[index] == null && unique[index].Invoice.Lines.Count == 0)
-                        detailFailures++;
-                }
+                    .GroupBy(item => EnrichmentKey(item.Invoice));
                 foreach (var group in duplicateGroups)
                 {
-                    var enrichedInvoice = group.Last().Invoice;
-                    foreach (var item in group.SkipLast(1))
+                    var enrichedInvoice = enrichment.TryGetValue(group.Key, out var scheduled)
+                        ? scheduled.Invoice : group.Last().Invoice;
+                    if (enrichedInvoice.Lines.Count == 0 && detailLines.TryGetValue(group.Key, out var lines))
+                        enrichedInvoice.Lines = lines;
+                    if (includeLineDetails && enrichedInvoice.Lines.Count == 0 && !detailLines.ContainsKey(group.Key))
+                        detailFailures++;
+                    foreach (var item in group)
                     {
                         var invoice = item.Invoice;
+                        if (ReferenceEquals(invoice, enrichedInvoice)) continue;
                         if (enrichedInvoice.Lines.Count > 0) invoice.Lines = enrichedInvoice.Lines;
                         if (!string.IsNullOrWhiteSpace(enrichedInvoice.FileName)) invoice.FileName = enrichedInvoice.FileName;
                         if (!string.IsNullOrWhiteSpace(enrichedInvoice.FolderUrl)) invoice.FolderUrl = enrichedInvoice.FolderUrl;
@@ -261,12 +294,12 @@ namespace FdiEInvoice.Core.Services
                 }
                 if (xmlFailures > 0)
                 {
-                    related.Warnings.Add($"Không tải được XML gốc của {xmlFailures}/{unique.Length} hóa đơn; dữ liệu chưa đầy đủ.");
+                    related.Warnings.Add($"Không tải được XML gốc của {xmlFailures}/{enrichment.Count} hóa đơn; dữ liệu chưa đầy đủ.");
                     foreach (var group in xmlFailureDetails.GroupBy(x => x.Reason).OrderByDescending(x => x.Count()).Take(5))
                         related.Warnings.Add($"XML gốc: {group.Count()} HĐ gặp {group.Key}. Ví dụ: {string.Join(", ", group.Take(3).Select(x => x.Invoice))}.");
                 }
                 if (detailFailures > 0)
-                    related.Warnings.Add($"Không tải được chi tiết dòng hàng của {detailFailures}/{unique.Length} hóa đơn; dữ liệu chưa đầy đủ.");
+                    related.Warnings.Add($"Không tải được chi tiết dòng hàng của {detailFailures}/{enrichment.Count} hóa đơn; dữ liệu chưa đầy đủ.");
             }
             return (results.SelectMany(r => r.Invoices).Concat(related.Invoices.Select(x => x.Invoice)).ToList(),
                 results.SelectMany(r => r.Warnings).Concat(related.Warnings).ToList());
@@ -285,25 +318,39 @@ namespace FdiEInvoice.Core.Services
                 .GroupBy(InvoiceKey, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(x => x.Key, x => x.Last(), StringComparer.OrdinalIgnoreCase);
             var checkedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
+            var candidates = new List<(FdiInvoiceEntity Invoice, string DetailEp, string XmlEp, string Mode)>();
             for (int i = 0; i < results.Length; i++)
             {
                 foreach (var invoice in results[i].Invoices.Where(x => x.Tthai is 2 or 3 or 4 or 5))
                 {
-                    string key = InvoiceKey(invoice);
-                    if (!checkedKeys.Add(key)) continue;
+                    if (!checkedKeys.Add(InvoiceKey(invoice))) continue;
                     string mode = work[i].ListEp.StartsWith("sco-query/", StringComparison.Ordinal)
                         ? "sco-query" : "query";
+                    candidates.Add((invoice, work[i].DetailEp, work[i].XmlEp, mode));
+                }
+            }
+
+            // Fetch independent related groups concurrently, then apply them in the
+            // original order so shared invoice links and warnings remain deterministic.
+            var relatedRows = new List<FdiInvoiceEntity>?[candidates.Count];
+            var errors = new string?[candidates.Count];
+            await Parallel.ForEachAsync(Enumerable.Range(0, candidates.Count),
+                new ParallelOptions { MaxDegreeOfParallelism = MaxRelatedConcurrency },
+                async (index, _) =>
+                {
+                    var candidate = candidates[index];
+                    var invoice = candidate.Invoice;
                     string qs = $"nbmst={Uri.EscapeDataString(invoice.Nbmst ?? "")}" +
                         $"&khhdon={Uri.EscapeDataString(invoice.Khhdon)}" +
                         $"&shdon={invoice.Shdon}&khmshdon={invoice.Khmshdon}";
                     try
                     {
-                        using var response = await GetWithRateLimitAsync($"{GdtBaseUrl}/{mode}/invoices/relative?{qs}");
+                        using var response = await GetWithRateLimitAsync(
+                            $"{GdtBaseUrl}/{candidate.Mode}/invoices/relative?{qs}");
                         if (!response.IsSuccessStatusCode)
                         {
-                            warnings.Add($"Không tra cứu được hóa đơn liên quan {invoice.Khhdon}/{invoice.Shdon}: HTTP {(int)response.StatusCode}.");
-                            continue;
+                            errors[index] = $"Không tra cứu được hóa đơn liên quan {invoice.Khhdon}/{invoice.Shdon}: HTTP {(int)response.StatusCode}.";
+                            return;
                         }
 
                         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -312,11 +359,11 @@ namespace FdiEInvoice.Core.Services
                             : doc.RootElement.TryGetProperty("datas", out var data) ? data : default;
                         if (rows.ValueKind != JsonValueKind.Array)
                         {
-                            warnings.Add($"Dữ liệu hóa đơn liên quan {invoice.Khhdon}/{invoice.Shdon} không hợp lệ.");
-                            continue;
+                            errors[index] = $"Dữ liệu hóa đơn liên quan {invoice.Khhdon}/{invoice.Shdon} không hợp lệ.";
+                            return;
                         }
 
-                        var group = new List<FdiInvoiceEntity> { invoice };
+                        var members = new List<FdiInvoiceEntity>();
                         foreach (var row in rows.EnumerateArray())
                         {
                             if (row.ValueKind != JsonValueKind.Object || string.IsNullOrWhiteSpace(GetStr(row, "tdlap")))
@@ -326,36 +373,50 @@ namespace FdiEInvoice.Core.Services
                                 (invoice.InvoiceType == "PURCHASE" &&
                                  !string.Equals(member.Nmmst, companyTaxCode, StringComparison.OrdinalIgnoreCase)))
                                 continue;
-                            string memberKey = InvoiceKey(member);
-                            if (known.TryGetValue(memberKey, out var existing)) member = existing;
-                            else
-                            {
-                                known.Add(memberKey, member);
-                                discovered.Add((member, work[i].DetailEp, work[i].XmlEp));
-                            }
-                            if (!group.Any(x => InvoiceKey(x).Equals(memberKey, StringComparison.OrdinalIgnoreCase)))
-                                group.Add(member);
+                            members.Add(member);
                         }
-
-                        var original = group.FirstOrDefault(x => x.Shdgoc is null or 0);
-                        if (original == null) continue;
-                        string groupId = ($"{companyTaxCode}|{invoice.InvoiceType}|{original.Nbmst}|" +
-                            $"{original.Khmshdon}|{original.Khhdon}|{original.Shdon}").ToUpperInvariant();
-                        foreach (var member in group)
-                        {
-                            member.RelativeInvoiceGroupId = groupId;
-                            member.RelativeInvoices = group.Where(x => !ReferenceEquals(x, member))
-                                .Select(x => new FdiRelativeInvoiceRefDto
-                                {
-                                    Id = x.Id, Shdon = x.Shdon, Shdgoc = x.Shdgoc,
-                                    Tdlap = x.Tdlap, Tthai = x.Tthai
-                                }).ToList();
-                        }
+                        relatedRows[index] = members;
                     }
                     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
                     {
-                        warnings.Add($"Không tra cứu được hóa đơn liên quan {invoice.Khhdon}/{invoice.Shdon}: {ex.GetType().Name}.");
+                        errors[index] = $"Không tra cứu được hóa đơn liên quan {invoice.Khhdon}/{invoice.Shdon}: {ex.GetType().Name}.";
                     }
+                });
+
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                if (errors[i] != null) warnings.Add(errors[i]!);
+                if (relatedRows[i] == null) continue;
+                var invoice = candidates[i].Invoice;
+                var group = new List<FdiInvoiceEntity> { invoice };
+                foreach (var row in relatedRows[i]!)
+                {
+                    string memberKey = InvoiceKey(row);
+                    FdiInvoiceEntity member;
+                    if (known.TryGetValue(memberKey, out var existing)) member = existing;
+                    else
+                    {
+                        member = row;
+                        known.Add(memberKey, member);
+                        discovered.Add((member, candidates[i].DetailEp, candidates[i].XmlEp));
+                    }
+                    if (!group.Any(x => InvoiceKey(x).Equals(memberKey, StringComparison.OrdinalIgnoreCase)))
+                        group.Add(member);
+                }
+
+                var original = group.FirstOrDefault(x => x.Shdgoc is null or 0);
+                if (original == null) continue;
+                string groupId = ($"{companyTaxCode}|{invoice.InvoiceType}|{original.Nbmst}|" +
+                    $"{original.Khmshdon}|{original.Khhdon}|{original.Shdon}").ToUpperInvariant();
+                foreach (var member in group)
+                {
+                    member.RelativeInvoiceGroupId = groupId;
+                    member.RelativeInvoices = group.Where(x => !ReferenceEquals(x, member))
+                        .Select(x => new FdiRelativeInvoiceRefDto
+                        {
+                            Id = x.Id, Shdon = x.Shdon, Shdgoc = x.Shdgoc,
+                            Tdlap = x.Tdlap, Tthai = x.Tthai
+                        }).ToList();
                 }
             }
             return (discovered, warnings);
@@ -366,7 +427,8 @@ namespace FdiEInvoice.Core.Services
 
         private async Task<(List<FdiInvoiceEntity> Invoices, List<string> Warnings)> FetchQueryAsync(
             string listEp, string localType, string fromStr, string toStr,
-            string searchParam, string companyTaxCode)
+            string searchParam, string companyTaxCode,
+            Action<IReadOnlyList<FdiInvoiceEntity>>? onPage = null)
         {
             var list = new List<FdiInvoiceEntity>();
             var warnings = new List<string>();
@@ -428,6 +490,7 @@ namespace FdiEInvoice.Core.Services
                 }
 
                 list.AddRange(page);
+                onPage?.Invoke(page);
                 endpointCount += page.Count;
             } while (!string.IsNullOrEmpty(stateToken));
 
@@ -628,17 +691,19 @@ namespace FdiEInvoice.Core.Services
 
         private async Task<bool> TryFetchLineDetailsAsync(string detailEp, FdiInvoiceEntity inv)
         {
+            if (await TryFetchLineDetailsFromEndpointAsync(detailEp, inv)) return true;
+            string alternateEp = detailEp.StartsWith("sco-query/", StringComparison.Ordinal)
+                ? "query/invoices/detail" : "sco-query/invoices/detail";
+            return await TryFetchLineDetailsFromEndpointAsync(alternateEp, inv);
+        }
+
+        private async Task<bool> TryFetchLineDetailsFromEndpointAsync(string detailEp, FdiInvoiceEntity inv)
+        {
             try
             {
                 string sellerMst = inv.Nbmst ?? inv.CompanyTaxCode;
                 string qs = $"nbmst={Uri.EscapeDataString(sellerMst)}&khhdon={Uri.EscapeDataString(inv.Khhdon)}&shdon={inv.Shdon}&khmshdon={inv.Khmshdon}";
-                var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{detailEp}?{qs}");
-                if (!res.IsSuccessStatusCode && detailEp.StartsWith("sco-query"))
-                {
-                    res.Dispose();
-                    res = await GetWithRateLimitAsync($"{GdtBaseUrl}/query/invoices/detail?{qs}");
-                }
-                using var response = res;
+                using var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{detailEp}?{qs}");
                 if (!res.IsSuccessStatusCode) return false;
 
                 string body = await res.Content.ReadAsStringAsync();
@@ -646,6 +711,7 @@ namespace FdiEInvoice.Core.Services
                 if (!doc.RootElement.TryGetProperty("hdhhdvu", out var lines) || lines.ValueKind != JsonValueKind.Array)
                     return false;
 
+                var parsedLines = new List<HdHhdVuEntity>();
                 int idx = 1;
                 foreach (var l in lines.EnumerateArray())
                 {
@@ -657,7 +723,7 @@ namespace FdiEInvoice.Core.Services
                     if (tthue == 0 && rate > 0 && tchat != 4)
                         tthue = (double)Math.Round((decimal)thtien * (decimal)rate / 100m, 0, MidpointRounding.AwayFromZero);
 
-                    inv.Lines.Add(new HdHhdVuEntity
+                    parsedLines.Add(new HdHhdVuEntity
                     {
                         Stt = stt,
                         Tchat = tchat,
@@ -678,6 +744,7 @@ namespace FdiEInvoice.Core.Services
                     });
                     idx++;
                 }
+                inv.Lines = parsedLines;
                 return true;
             }
             catch { return false; }
