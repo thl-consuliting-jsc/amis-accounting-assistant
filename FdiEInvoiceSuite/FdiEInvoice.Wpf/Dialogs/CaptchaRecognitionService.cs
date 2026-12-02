@@ -123,6 +123,42 @@ internal static class CaptchaRecognitionService
 
     public static async Task<string> PredictAsync(byte[] png)
     {
+        try
+        {
+            string localAnswer = await PredictLocalAsync(png);
+            if (IsValidLabel(localAnswer)) return localAnswer;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException or
+            UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            // A portable release must still work when Python or its OCR packages are absent.
+        }
+
+        try
+        {
+            string image = "data:image/png;base64," + Convert.ToBase64String(png);
+            using var content = new StringContent(JsonSerializer.Serialize(new { image_base64 = image }),
+                Encoding.UTF8, "application/json");
+            using var response = await ScoOcrClient.PostAsync(
+                "https://captcha.thay-duc-ke-toan.com/api/v1/predict", content);
+            response.EnsureSuccessStatusCode();
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (!json.RootElement.TryGetProperty("data", out var data) ||
+                !data.TryGetProperty("captcha", out var captcha) ||
+                captcha.ValueKind != JsonValueKind.String)
+                return "";
+            string answer = captcha.GetString()?.Trim() ?? "";
+            return IsValidLabel(answer) ? answer : "";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            throw new InvalidOperationException(
+                "Không dùng được OCR trên máy và dịch vụ OCR trực tuyến. Bạn có thể nhập captcha bằng tay.", ex);
+        }
+    }
+
+    private static async Task<string> PredictLocalAsync(byte[] png)
+    {
         string tempPath = Path.Combine(Path.GetTempPath(), $"fdi-captcha-{Guid.NewGuid():N}.png");
         try
         {
@@ -170,33 +206,5 @@ internal static class CaptchaRecognitionService
         }
     }
 
-    public static async Task<string> PredictScoAsync(byte[] png)
-    {
-        // predict.py tries RapidOCR before the optional locally trained model.
-        // The model's validation score must not prevent SCO from using Python OCR.
-        try
-        {
-            string localAnswer = await PredictAsync(png);
-            if (IsValidLabel(localAnswer)) return localAnswer;
-        }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException or
-            UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        {
-            // Fall back to the OCR service when local Python cannot run.
-        }
-
-        string image = "data:image/png;base64," + Convert.ToBase64String(png);
-        using var content = new StringContent(JsonSerializer.Serialize(new { image_base64 = image }),
-            Encoding.UTF8, "application/json");
-        using var response = await ScoOcrClient.PostAsync(
-            "https://captcha.thay-duc-ke-toan.com/api/v1/predict", content);
-        if (!response.IsSuccessStatusCode) return "";
-        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        if (!json.RootElement.TryGetProperty("data", out var data) ||
-            !data.TryGetProperty("captcha", out var captcha) ||
-            captcha.ValueKind != JsonValueKind.String)
-            return "";
-        string answer = captcha.GetString()?.Trim() ?? "";
-        return IsValidLabel(answer) ? answer : "";
-    }
+    public static Task<string> PredictScoAsync(byte[] png) => PredictAsync(png);
 }

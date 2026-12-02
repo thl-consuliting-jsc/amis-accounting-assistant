@@ -68,6 +68,7 @@ FDI E-Invoice Pro - Windows x64, kèm bản sao dữ liệu hiện tại
 2. Chạy FdiEInvoiceWpf.exe. Không cần cài .NET hoặc PostgreSQL.
 3. Dữ liệu đã kèm theo: danh sách công ty, hóa đơn, lịch sử đồng bộ và XML gốc đang lưu trên máy tạo gói.
 4. Muốn đồng bộ thêm từ Cổng HĐĐT, hãy đăng nhập lại trên máy mới trong cửa sổ Đồng bộ.
+5. Nếu máy mới thiếu Python hoặc thư viện OCR, ứng dụng sẽ thử dịch vụ OCR trực tuyến. Nếu dịch vụ không dùng được, hãy nhập captcha bằng tay.
 
 Để gói an toàn khi chuyển cho người khác, mật khẩu PostgreSQL, mật khẩu Cổng HĐĐT và token đăng nhập đã được xóa khỏi BẢN SAO. Dữ liệu trên máy gốc không bị thay đổi.
 Kho dữ liệu nằm tại Data\fdi_local_db.json cạnh EXE. Chỉ dữ liệu đã có trong kho ở thời điểm tạo gói được sao chép.

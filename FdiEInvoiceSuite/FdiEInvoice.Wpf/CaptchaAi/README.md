@@ -4,7 +4,7 @@
 
 ## Tự điền mã bằng OCR Python
 
-Cài gói bằng `python -m pip install -r requirements.txt` từ thư mục `CaptchaAi`, sau đó đóng và mở lại ứng dụng WPF. Ứng dụng tự tìm Python cài trong `%LOCALAPPDATA%\Programs\Python`; nếu cài ở nơi khác, đặt biến môi trường `FDI_CAPTCHA_PYTHON` thành đường dẫn `python.exe`.
+Để chạy OCR cục bộ, cài gói bằng `python -m pip install -r requirements.txt` từ thư mục `CaptchaAi`, sau đó đóng và mở lại ứng dụng WPF. Ứng dụng tự tìm Python cài trong `%LOCALAPPDATA%\Programs\Python`; nếu cài ở nơi khác, đặt biến môi trường `FDI_CAPTCHA_PYTHON` thành đường dẫn `python.exe`. Trên máy không có Python hoặc thiếu thư viện OCR, bản portable tự dùng dịch vụ OCR trực tuyến đã cấu hình; nếu dịch vụ không dùng được, nhập captcha bằng tay.
 
 Khi ảnh captcha mới xuất hiện, Python dùng model RapidOCR có sẵn để đọc chuỗi 6 ký tự. Nếu ảnh gốc chưa cho kết quả đủ chắc chắn, Python thử lại với ảnh đen trắng để làm rõ nét chữ. Kết quả chỉ được tự điền nếu điểm tin cậy đạt **0,97** trở lên; nếu không, ô mã để trống để bạn nhập hoặc đổi ảnh. Trong phép thử 100 ảnh mới ngày 2026-12-01, chương trình tự điền 88 ảnh và để trống 12 ảnh. Bộ 100 ảnh này không có đáp án từ cổng, nên đó là **tỷ lệ tự điền, không phải độ chính xác**. Trên 30 ảnh có nhãn gốc để đối chiếu, chương trình đọc đúng 29, sai 0 và để trống 1; mẫu kiểm tra này vẫn còn nhỏ. Hãy nhìn lại mã trước khi nhấn Enter hoặc đăng nhập. Model tự train đạt chuẩn vẫn được dùng khi RapidOCR không đủ chắc chắn. [Tài liệu RapidOCR](https://rapidai.github.io/RapidOCRDocs/main/en/install_usage/rapidocr/usage/).
 

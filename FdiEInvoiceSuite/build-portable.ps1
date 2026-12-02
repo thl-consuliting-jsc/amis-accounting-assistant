@@ -1,6 +1,7 @@
 ﻿param(
     [string]$Runtime = 'win-x64',
-    [switch]$StageOnly
+    [switch]$StageOnly,
+    [switch]$NoRestore
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,13 +27,16 @@ if (-not $StageOnly) {
 }
 
 $project = Join-Path $PSScriptRoot 'FdiEInvoice.Wpf/FdiEInvoice.Wpf.csproj'
-& dotnet publish $project -c Release -r $Runtime --self-contained true `
-    -p:PublishSingleFile=true `
-    -p:IncludeNativeLibrariesForSelfExtract=true `
-    -p:EnableCompressionInSingleFile=true `
-    -p:DebugType=None `
-    -p:DebugSymbols=false `
-    -o $stage
+$publishArgs = @('publish', $project, '-c', 'Release', '-r', $Runtime,
+    '--self-contained', 'true',
+    '-p:PublishSingleFile=true',
+    '-p:IncludeNativeLibrariesForSelfExtract=true',
+    '-p:EnableCompressionInSingleFile=true',
+    '-p:DebugType=None',
+    '-p:DebugSymbols=false',
+    '-o', $stage)
+if ($NoRestore) { $publishArgs += '--no-restore' }
+& dotnet @publishArgs
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish thất bại: $LASTEXITCODE" }
 
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README_PORTABLE.txt') -Destination (Join-Path $stage 'README_PORTABLE.txt')

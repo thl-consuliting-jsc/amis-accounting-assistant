@@ -10,4 +10,4 @@ Gói phát hành không chứa hóa đơn, XML, token, mật khẩu, danh sách 
 Dữ liệu mới được ứng dụng lưu trong thư mục Data cạnh tệp EXE; mật khẩu Cổng HĐĐT được Windows bảo vệ trong tài khoản người dùng hiện tại.
 Để sao lưu, hãy đóng ứng dụng rồi sao chép thư mục Data và XmlStorage do ứng dụng tạo ra.
 
-Đồng bộ và tải XML cần Internet. Nếu máy chưa có Python/model captcha, có thể nhập captcha đăng nhập bằng tay; nhận diện SCO dùng dịch vụ OCR được cấu hình sẵn trong ứng dụng.
+Đồng bộ và tải XML cần Internet. Ứng dụng thử OCR Python trên máy trước; nếu máy chưa có Python hoặc thiếu thư viện OCR, ứng dụng dùng dịch vụ OCR trực tuyến đã cấu hình. Nếu dịch vụ không dùng được, bạn có thể nhập captcha đăng nhập bằng tay.

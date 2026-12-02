@@ -76,7 +76,7 @@ public partial class CaptchaDatasetWindow : Window
 
             try
             {
-                TxtStatus.Text = "Đang nhận diện mã bằng Python...";
+                TxtStatus.Text = "Đang nhận diện mã...";
                 string prediction = await CaptchaRecognitionService.PredictAsync(_currentImage);
                 if (!_closed && version == _captchaVersion)
                 {
@@ -96,7 +96,7 @@ public partial class CaptchaDatasetWindow : Window
             catch (Exception ex)
             {
                 if (!_closed && version == _captchaVersion)
-                    TxtStatus.Text = "Không chạy được OCR Python: " + ex.Message;
+                    TxtStatus.Text = "Không nhận diện được mã: " + ex.Message;
             }
             return !_closed && version == _captchaVersion;
         }

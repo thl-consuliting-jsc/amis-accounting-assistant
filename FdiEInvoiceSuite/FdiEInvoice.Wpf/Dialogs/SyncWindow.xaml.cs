@@ -100,7 +100,7 @@ namespace FdiEInvoice.Wpf.Dialogs
                         CaptchaHint.Text = "Captcha không có nét chữ; hãy bấm Đổi mã.";
                         return;
                     }
-                    CaptchaHint.Text = "Đang nhận diện captcha bằng Python...";
+                    CaptchaHint.Text = "Đang nhận diện captcha...";
                     byte[] image = CaptchaRecognitionService.CapturePng(CaptchaCanvas);
                     string answer;
                     try
@@ -110,7 +110,7 @@ namespace FdiEInvoice.Wpf.Dialogs
                     catch (Exception ex)
                     {
                         if (!_closed && version == _captchaVersion && !refresh.IsCancellationRequested)
-                            CaptchaHint.Text = "Không chạy được OCR Python: " + ex.Message;
+                            CaptchaHint.Text = "Không nhận diện được captcha: " + ex.Message;
                         return;
                     }
 
