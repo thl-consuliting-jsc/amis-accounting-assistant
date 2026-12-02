@@ -189,6 +189,61 @@ public class GdtPortalConcurrencyTests
     }
 
     [Fact]
+    public async Task FetchInvoicesAsync_LoadsDetailsWhileXmlDownloadsAreStillWaiting()
+    {
+        var releaseXml = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var detailsFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int xmlActive = 0, xmlPeak = 0, detailCount = 0;
+        string rows = JsonSerializer.Serialize(new
+        {
+            datas = Enumerable.Range(1, 4).Select(n => new
+            {
+                nbmst = "0110030367", khmshdon = 1, khhdon = "C26TND",
+                shdon = n, tdlap = "2026-11-01T00:00:00"
+            })
+        });
+        using var http = new HttpClient(new AsyncHandler(async (request, ct) =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/query/invoices/sold", StringComparison.Ordinal)) return Json(rows);
+            if (path.EndsWith("/invoices/detail", StringComparison.Ordinal))
+            {
+                if (Interlocked.Increment(ref detailCount) == 4) detailsFinished.TrySetResult();
+                return Json("{\"hdhhdvu\":[{\"stt\":1,\"ten\":\"Dịch vụ\"}]}");
+            }
+            if (path.EndsWith("/invoices/export-xml", StringComparison.Ordinal))
+            {
+                int active = Interlocked.Increment(ref xmlActive);
+                RecordPeak(ref xmlPeak, active);
+                try
+                {
+                    await releaseXml.Task.WaitAsync(ct);
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+                }
+                finally { Interlocked.Decrement(ref xmlActive); }
+            }
+            return Json("{\"datas\":[]}");
+        }));
+
+        var client = new GdtPortalClient(http, new XmlInvoiceParser());
+        var fetch = client.FetchInvoicesAsync("test-token", "0110030367",
+            new DateTime(2026, 11, 1), new DateTime(2026, 11, 1), "SOLD",
+            includeLineDetails: true, downloadXml: true, storageDir: System.IO.Path.GetTempPath());
+        try
+        {
+            await detailsFinished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(fetch.IsCompleted);
+        }
+        finally { releaseXml.TrySetResult(); }
+
+        var (invoices, warnings) = await fetch;
+        Assert.Equal(4, invoices.Count);
+        Assert.All(invoices, invoice => Assert.Single(invoice.Lines));
+        Assert.InRange(xmlPeak, 2, 3);
+        Assert.DoesNotContain(warnings, warning => warning.Contains("Không tải được chi tiết dòng hàng"));
+    }
+
+    [Fact]
     public async Task FetchInvoicesAsync_SerializesScoChallengesWhileRegularQueriesContinue()
     {
         int activeSco = 0, peakSco = 0, regularDuringSco = 0;
