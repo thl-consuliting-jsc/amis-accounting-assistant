@@ -185,7 +185,7 @@ public class GdtPortalConcurrencyTests
 
         Assert.Equal(Enumerable.Range(1, 6), invoices.Select(i => i.Shdon));
         Assert.All(invoices, i => Assert.Single(i.Lines));
-        Assert.Equal(2, peakDetails);
+        Assert.InRange(peakDetails, 2, 6);
     }
 
     [Fact]
@@ -239,8 +239,74 @@ public class GdtPortalConcurrencyTests
         var (invoices, warnings) = await fetch;
         Assert.Equal(4, invoices.Count);
         Assert.All(invoices, invoice => Assert.Single(invoice.Lines));
-        Assert.InRange(xmlPeak, 2, 3);
+        Assert.InRange(xmlPeak, 2, 4);
         Assert.DoesNotContain(warnings, warning => warning.Contains("Không tải được chi tiết dòng hàng"));
+    }
+
+    [Fact]
+    public async Task FetchInvoicesAsync_RunsTenBoundedEnrichmentRequestsWithOneToken()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tenStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int activeXml = 0, peakXml = 0, activeDetails = 0, peakDetails = 0;
+        int activeTotal = 0, peakTotal = 0, missingAuthorization = 0;
+        string rows = JsonSerializer.Serialize(new
+        {
+            datas = Enumerable.Range(1, 12).Select(n => new
+            {
+                nbmst = "0110030367", khmshdon = 1, khhdon = "C26TND",
+                shdon = n, tdlap = "2026-11-01T00:00:00"
+            })
+        });
+        using var http = new HttpClient(new AsyncHandler(async (request, ct) =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/query/invoices/sold", StringComparison.Ordinal)) return Json(rows);
+            if (!path.EndsWith("/invoices/detail", StringComparison.Ordinal) &&
+                !path.EndsWith("/invoices/export-xml", StringComparison.Ordinal))
+                return Json("{\"datas\":[]}");
+
+            if (request.Headers.Authorization?.Parameter != "test-token")
+                Interlocked.Increment(ref missingAuthorization);
+            bool isXml = path.EndsWith("/invoices/export-xml", StringComparison.Ordinal);
+            if (isXml) RecordPeak(ref peakXml, Interlocked.Increment(ref activeXml));
+            else RecordPeak(ref peakDetails, Interlocked.Increment(ref activeDetails));
+            int total = Interlocked.Increment(ref activeTotal);
+            RecordPeak(ref peakTotal, total);
+            if (total == 10) tenStarted.TrySetResult();
+            try
+            {
+                await release.Task.WaitAsync(ct);
+                return isXml
+                    ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                    : Json("{\"hdhhdvu\":[{\"stt\":1,\"ten\":\"Dịch vụ\"}]}");
+            }
+            finally
+            {
+                Interlocked.Decrement(ref activeTotal);
+                if (isXml) Interlocked.Decrement(ref activeXml);
+                else Interlocked.Decrement(ref activeDetails);
+            }
+        }));
+
+        var client = new GdtPortalClient(http, new XmlInvoiceParser());
+        var fetch = client.FetchInvoicesAsync("test-token", "0110030367",
+            new DateTime(2026, 11, 1), new DateTime(2026, 11, 1), "SOLD",
+            includeLineDetails: true, downloadXml: true, storageDir: System.IO.Path.GetTempPath());
+        try
+        {
+            await tenStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(5, peakXml);
+            Assert.Equal(5, peakDetails);
+            Assert.Equal(10, peakTotal);
+        }
+        finally { release.TrySetResult(); }
+
+        var (invoices, _) = await fetch;
+        Assert.Equal(12, invoices.Count);
+        Assert.All(invoices, invoice => Assert.Single(invoice.Lines));
+        Assert.Equal(0, missingAuthorization);
+        Assert.Equal(10, peakTotal);
     }
 
     [Fact]

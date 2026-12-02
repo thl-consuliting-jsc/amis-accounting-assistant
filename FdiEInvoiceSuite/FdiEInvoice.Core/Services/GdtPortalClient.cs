@@ -19,6 +19,7 @@ namespace FdiEInvoice.Core.Services
     {
         private const string GdtBaseUrl = "https://hoadondientu.gdt.gov.vn/api";
         private const int MaxXmlRecoveryConcurrency = 3;
+        private const int MaxSyncConcurrency = 10;
         private readonly HttpClient _http;
         private readonly HttpClient _scoCaptchaHttp;
         private readonly XmlInvoiceParser _xmlParser;
@@ -191,12 +192,21 @@ namespace FdiEInvoice.Core.Services
                     $"chi tiết: {Volatile.Read(ref detailCompleted)}/{(includeLineDetails ? unique.Length : 0)} HĐ...");
                 ReportEnrichmentProgress();
 
-                // XML downloads and line details have separate bounded queues. A slow
-                // XML response must not hold up the detail requests for other invoices.
-                Task xmlTask = fetchXml
-                    ? Parallel.ForEachAsync(unique,
-                        new ParallelOptions { MaxDegreeOfParallelism = MaxXmlRecoveryConcurrency },
-                        async (item, _) =>
+                // Alternate independent XML and detail jobs. Each completed job frees
+                // one of the ten slots for whichever type still has work remaining.
+                var jobs = new List<(int Index, bool IsXml)>(unique.Length *
+                    ((fetchXml ? 1 : 0) + (includeLineDetails ? 1 : 0)));
+                for (int index = 0; index < unique.Length; index++)
+                {
+                    if (fetchXml) jobs.Add((index, true));
+                    if (includeLineDetails) jobs.Add((index, false));
+                }
+                await Parallel.ForEachAsync(jobs,
+                    new ParallelOptions { MaxDegreeOfParallelism = MaxSyncConcurrency },
+                    async (job, _) =>
+                    {
+                        var item = unique[job.Index];
+                        if (job.IsXml)
                         {
                             var xmlResult = await DownloadXmlWithFallbackAsync(item.XmlEp, item.Invoice, storageDir!);
                             if (!xmlResult.Success)
@@ -206,14 +216,9 @@ namespace FdiEInvoice.Core.Services
                             }
                             int done = Interlocked.Increment(ref xmlCompleted);
                             if (done == unique.Length || done % 10 == 0) ReportEnrichmentProgress();
-                        })
-                    : Task.CompletedTask;
-                Task detailTask = includeLineDetails
-                    ? Parallel.ForEachAsync(Enumerable.Range(0, unique.Length),
-                        new ParallelOptions { MaxDegreeOfParallelism = 2 },
-                        async (index, _) =>
+                        }
+                        else
                         {
-                            var item = unique[index];
                             // Fetch into a separate object so XML and detail workers never
                             // mutate the same Lines collection concurrently.
                             var detailInvoice = new FdiInvoiceEntity
@@ -227,12 +232,11 @@ namespace FdiEInvoice.Core.Services
                                 Tgia = item.Invoice.Tgia
                             };
                             if (await TryFetchLineDetailsAsync(item.DetailEp, detailInvoice))
-                                detailLines[index] = detailInvoice.Lines;
+                                detailLines[job.Index] = detailInvoice.Lines;
                             int done = Interlocked.Increment(ref detailCompleted);
                             if (done == unique.Length || done % 10 == 0) ReportEnrichmentProgress();
-                        })
-                    : Task.CompletedTask;
-                await Task.WhenAll(xmlTask, detailTask);
+                        }
+                    });
                 for (int index = 0; index < unique.Length; index++)
                 {
                     if (unique[index].Invoice.Lines.Count == 0 && detailLines[index] != null)
