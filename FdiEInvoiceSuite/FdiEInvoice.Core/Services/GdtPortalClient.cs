@@ -106,7 +106,8 @@ namespace FdiEInvoice.Core.Services
             bool includeLineDetails,
             bool downloadXml,
             string? storageDir,
-            IProgress<string>? progress = null)
+            IProgress<string>? progress = null,
+            ConcurrentBag<GdtInvoiceSyncIssue>? issues = null)
         {
             _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
 
@@ -157,17 +158,19 @@ namespace FdiEInvoice.Core.Services
             int detailFailures = 0;
             bool fetchXml = downloadXml && !string.IsNullOrWhiteSpace(storageDir);
             var xmlFailureDetails = new ConcurrentBag<(string Invoice, string Reason)>();
+            var detailFailureDetails = new ConcurrentDictionary<(string Type, int Model, string Symbol, int Number, string Seller), string>();
             var enrichmentTasks = new ConcurrentBag<Task>();
-            var enrichment = new ConcurrentDictionary<(string Type, int Model, string Symbol, int Number),
+            var enrichment = new ConcurrentDictionary<(string Type, int Model, string Symbol, int Number, string Seller),
                 (FdiInvoiceEntity Invoice, string DetailEp, string XmlEp)>();
-            var detailLines = new ConcurrentDictionary<(string Type, int Model, string Symbol, int Number),
+            var detailLines = new ConcurrentDictionary<(string Type, int Model, string Symbol, int Number, string Seller),
                 List<HdHhdVuEntity>>();
             using var xmlGate = new SemaphoreSlim(MaxXmlSyncConcurrency);
             using var detailGate = new SemaphoreSlim(MaxDetailSyncConcurrency);
 
-            static (string Type, int Model, string Symbol, int Number) EnrichmentKey(FdiInvoiceEntity invoice) =>
+            static (string Type, int Model, string Symbol, int Number, string Seller) EnrichmentKey(FdiInvoiceEntity invoice) =>
                 (invoice.InvoiceType.ToUpperInvariant(), invoice.Khmshdon,
-                    (invoice.Khhdon ?? "").ToUpperInvariant(), invoice.Shdon);
+                    (invoice.Khhdon ?? "").ToUpperInvariant(), invoice.Shdon,
+                    (invoice.Nbmst ?? "").ToUpperInvariant());
 
             void ReportSyncProgress() => progress?.Report(
                 $"Danh sách: {Volatile.Read(ref finishedQueries)}/{work.Count} lượt; " +
@@ -184,6 +187,10 @@ namespace FdiEInvoice.Core.Services
                     {
                         Interlocked.Increment(ref xmlFailures);
                         xmlFailureDetails.Add(($"{item.Invoice.Khhdon}/{item.Invoice.Shdon}", result.Reason));
+                        issues?.Add(GdtInvoiceSyncIssue.FromInvoice(item.Invoice, "XML gốc", result.Reason,
+                            item.XmlEp.StartsWith("sco-query/", StringComparison.Ordinal)
+                                ? "sco-query/invoices/export-xml, query/invoices/export-xml"
+                                : "query/invoices/export-xml, sco-query/invoices/export-xml"));
                     }
                 }
                 finally
@@ -194,7 +201,7 @@ namespace FdiEInvoice.Core.Services
                 }
             }
 
-            async Task LoadDetailsAsync((string Type, int Model, string Symbol, int Number) key,
+            async Task LoadDetailsAsync((string Type, int Model, string Symbol, int Number, string Seller) key,
                 (FdiInvoiceEntity Invoice, string DetailEp, string XmlEp) item)
             {
                 await detailGate.WaitAsync();
@@ -211,8 +218,11 @@ namespace FdiEInvoice.Core.Services
                         Dvtte = item.Invoice.Dvtte,
                         Tgia = item.Invoice.Tgia
                     };
-                    if (await TryFetchLineDetailsAsync(item.DetailEp, detailInvoice))
+                    var detailResult = await TryFetchLineDetailsAsync(item.DetailEp, detailInvoice);
+                    if (detailResult.Success)
                         detailLines.TryAdd(key, detailInvoice.Lines);
+                    else
+                        detailFailureDetails.TryAdd(key, detailResult.Reason);
                 }
                 finally
                 {
@@ -259,7 +269,7 @@ namespace FdiEInvoice.Core.Services
                 finally { gate.Release(); }
             }).ToArray();
             var results = await Task.WhenAll(tasks);
-            var related = await FetchRelatedInvoicesAsync(results, work, companyTaxCode);
+            var related = await FetchRelatedInvoicesAsync(results, work, companyTaxCode, issues);
             ScheduleEnrichment(related.Invoices);
             await Task.WhenAll(enrichmentTasks.ToArray());
             if (fetchXml || includeLineDetails)
@@ -276,7 +286,12 @@ namespace FdiEInvoice.Core.Services
                     if (enrichedInvoice.Lines.Count == 0 && detailLines.TryGetValue(group.Key, out var lines))
                         enrichedInvoice.Lines = lines;
                     if (includeLineDetails && enrichedInvoice.Lines.Count == 0 && !detailLines.ContainsKey(group.Key))
+                    {
                         detailFailures++;
+                        if (detailFailureDetails.TryGetValue(group.Key, out var reason))
+                            issues?.Add(GdtInvoiceSyncIssue.FromInvoice(enrichedInvoice, "Chi tiết dòng hàng", reason,
+                                "query/invoices/detail, sco-query/invoices/detail"));
+                    }
                     foreach (var item in group)
                     {
                         var invoice = item.Invoice;
@@ -310,7 +325,8 @@ namespace FdiEInvoice.Core.Services
             (List<FdiInvoiceEntity> Invoices, List<string> Warnings)[] results,
             List<(string ListEp, string DetailEp, string XmlEp, string LocalType,
                 string FromStr, string ToStr, string SearchParam)> work,
-            string companyTaxCode)
+            string companyTaxCode,
+            ConcurrentBag<GdtInvoiceSyncIssue>? issues)
         {
             var discovered = new List<(FdiInvoiceEntity Invoice, string DetailEp, string XmlEp)>();
             var warnings = new List<string>();
@@ -385,7 +401,13 @@ namespace FdiEInvoice.Core.Services
 
             for (int i = 0; i < candidates.Count; i++)
             {
-                if (errors[i] != null) warnings.Add(errors[i]!);
+                if (errors[i] != null)
+                {
+                    warnings.Add(errors[i]!);
+                    issues?.Add(GdtInvoiceSyncIssue.FromInvoice(candidates[i].Invoice,
+                        "Hóa đơn liên quan", errors[i]!,
+                        $"{candidates[i].Mode}/invoices/relative"));
+                }
                 if (relatedRows[i] == null) continue;
                 var invoice = candidates[i].Invoice;
                 var group = new List<FdiInvoiceEntity> { invoice };
@@ -689,27 +711,31 @@ namespace FdiEInvoice.Core.Services
             };
         }
 
-        private async Task<bool> TryFetchLineDetailsAsync(string detailEp, FdiInvoiceEntity inv)
+        private async Task<(bool Success, string Reason)> TryFetchLineDetailsAsync(string detailEp, FdiInvoiceEntity inv)
         {
-            if (await TryFetchLineDetailsFromEndpointAsync(detailEp, inv)) return true;
+            var first = await TryFetchLineDetailsFromEndpointAsync(detailEp, inv);
+            if (first.Success) return first;
             string alternateEp = detailEp.StartsWith("sco-query/", StringComparison.Ordinal)
                 ? "query/invoices/detail" : "sco-query/invoices/detail";
-            return await TryFetchLineDetailsFromEndpointAsync(alternateEp, inv);
+            var second = await TryFetchLineDetailsFromEndpointAsync(alternateEp, inv);
+            return second.Success ? second : (false,
+                $"{detailEp}: {first.Reason}; {alternateEp}: {second.Reason}");
         }
 
-        private async Task<bool> TryFetchLineDetailsFromEndpointAsync(string detailEp, FdiInvoiceEntity inv)
+        private async Task<(bool Success, string Reason)> TryFetchLineDetailsFromEndpointAsync(
+            string detailEp, FdiInvoiceEntity inv)
         {
             try
             {
                 string sellerMst = inv.Nbmst ?? inv.CompanyTaxCode;
                 string qs = $"nbmst={Uri.EscapeDataString(sellerMst)}&khhdon={Uri.EscapeDataString(inv.Khhdon)}&shdon={inv.Shdon}&khmshdon={inv.Khmshdon}";
                 using var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{detailEp}?{qs}");
-                if (!res.IsSuccessStatusCode) return false;
+                if (!res.IsSuccessStatusCode) return (false, $"HTTP {(int)res.StatusCode}");
 
                 string body = await res.Content.ReadAsStringAsync();
                 using var doc = JsonDocument.Parse(body);
                 if (!doc.RootElement.TryGetProperty("hdhhdvu", out var lines) || lines.ValueKind != JsonValueKind.Array)
-                    return false;
+                    return (false, "phản hồi không có danh sách dòng hàng");
 
                 var parsedLines = new List<HdHhdVuEntity>();
                 int idx = 1;
@@ -745,9 +771,9 @@ namespace FdiEInvoice.Core.Services
                     idx++;
                 }
                 inv.Lines = parsedLines;
-                return true;
+                return (true, "");
             }
-            catch { return false; }
+            catch (Exception ex) { return (false, ex.GetType().Name); }
         }
 
         public async Task<bool> DownloadOriginalXmlAsync(string token, FdiInvoiceDto invoice, string storageDir)

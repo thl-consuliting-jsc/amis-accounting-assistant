@@ -70,12 +70,77 @@ public class GdtXmlRecoveryBatchTests
                 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.NotFound);
         }));
         var client = new GdtPortalClient(http, new XmlInvoiceParser(), _ => Task.FromResult("AB12"));
+        var issues = new ConcurrentBag<GdtInvoiceSyncIssue>();
         var (_, warnings) = await client.FetchInvoicesAsync("test-token", "0111154196",
             new DateTime(2026, 10, 2), new DateTime(2026, 10, 2), "PURCHASE",
-            includeLineDetails: false, downloadXml: true, storageDir: Path.GetTempPath());
+            includeLineDetails: false, downloadXml: true, storageDir: Path.GetTempPath(), issues: issues);
         Assert.Contains(warnings, x => x.Contains("1/1 hóa đơn", StringComparison.Ordinal));
         Assert.Contains(warnings, x => x.Contains("K26TTD/74351", StringComparison.Ordinal) &&
             x.Contains("HTTP 404", StringComparison.Ordinal) && x.Contains("HTTP 503", StringComparison.Ordinal));
+        var issue = Assert.Single(issues);
+        Assert.Equal("XML gốc", issue.Operation);
+        Assert.Equal(74351, issue.InvoiceNumber);
+        Assert.Equal("K26TTD", issue.InvoiceSymbol);
+        Assert.Equal("0100233583", issue.SellerTaxCode);
+        Assert.Equal("0111154196", issue.BuyerTaxCode);
+        Assert.Contains("HTTP 404", issue.FullDetails);
+        Assert.Contains("HTTP 503", issue.FullDetails);
+        Assert.Contains("02/10/2026", issue.ManualTestGuide);
+        Assert.Contains("https://hoadondientu.gdt.gov.vn/", issue.ManualTestGuide);
+    }
+
+    [Fact]
+    public async Task SyncIssues_ContainEveryFailedInvoiceInsteadOfOnlyWarningExamples()
+    {
+        using var http = new HttpClient(new DelegateHandler(request =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/captcha", StringComparison.Ordinal))
+                return Json("{\"key\":\"key\",\"content\":\"<svg/>\"}");
+            if (path.EndsWith("/invoices/purchase", StringComparison.Ordinal))
+                return Json(path.Contains("/sco-query/", StringComparison.Ordinal)
+                    ? "{\"datas\":[]}"
+                    : "{\"datas\":[" + string.Join(",", Enumerable.Range(1, 6).Select(n =>
+                        $"{{\"shdon\":{n},\"khmshdon\":1,\"khhdon\":\"K26TTD\",\"nbmst\":\"0100233583\",\"nmmst\":\"0111154196\",\"tdlap\":\"2026-10-02\"}}")) + "]}");
+            return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+        }));
+        var client = new GdtPortalClient(http, new XmlInvoiceParser(), _ => Task.FromResult("AB12"));
+        var issues = new ConcurrentBag<GdtInvoiceSyncIssue>();
+
+        await client.FetchInvoicesAsync("test-token", "0111154196",
+            new DateTime(2026, 10, 2), new DateTime(2026, 10, 2), "PURCHASE",
+            includeLineDetails: false, downloadXml: true, storageDir: Path.GetTempPath(), issues: issues);
+
+        Assert.Equal(6, issues.Count);
+        Assert.Equal(Enumerable.Range(1, 6), issues.Select(x => x.InvoiceNumber).Order());
+        Assert.All(issues, x => Assert.Contains("HTTP 500", x.Reason));
+    }
+
+    [Fact]
+    public async Task SyncIssues_KeepInvoicesWithSameNumberButDifferentSellersSeparate()
+    {
+        using var http = new HttpClient(new DelegateHandler(request =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/captcha", StringComparison.Ordinal))
+                return Json("{\"key\":\"key\",\"content\":\"<svg/>\"}");
+            if (path.EndsWith("/invoices/purchase", StringComparison.Ordinal))
+                return Json(path.Contains("/sco-query/", StringComparison.Ordinal)
+                    ? "{\"datas\":[]}"
+                    : "{\"datas\":[{\"shdon\":7,\"khmshdon\":1,\"khhdon\":\"K26TTD\",\"nbmst\":\"0100000001\",\"nmmst\":\"0111154196\",\"tdlap\":\"2026-10-02\"}," +
+                      "{\"shdon\":7,\"khmshdon\":1,\"khhdon\":\"K26TTD\",\"nbmst\":\"0100000002\",\"nmmst\":\"0111154196\",\"tdlap\":\"2026-10-02\"}]}");
+            return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+        }));
+        var client = new GdtPortalClient(http, new XmlInvoiceParser(), _ => Task.FromResult("AB12"));
+        var issues = new ConcurrentBag<GdtInvoiceSyncIssue>();
+
+        await client.FetchInvoicesAsync("test-token", "0111154196",
+            new DateTime(2026, 10, 2), new DateTime(2026, 10, 2), "PURCHASE",
+            includeLineDetails: false, downloadXml: true, storageDir: Path.GetTempPath(), issues: issues);
+
+        Assert.Equal(2, issues.Count);
+        Assert.Equal(new[] { "0100000001", "0100000002" },
+            issues.Select(x => x.SellerTaxCode).Order());
     }
 
     private static void WriteXml(ZipArchive zip, string name, int number)

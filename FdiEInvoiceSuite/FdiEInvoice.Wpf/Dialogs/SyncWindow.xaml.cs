@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -265,6 +266,7 @@ namespace FdiEInvoice.Wpf.Dialogs
                 await _repo.SaveCompanyTokenAsync(_company.TaxCode, token);
                 string storageDir = Path.Combine(AppContext.BaseDirectory, "XmlStorage", _company.TaxCode);
                 var progress = new Progress<string>(message => LblStatus.Text = message);
+                var issues = new ConcurrentBag<GdtInvoiceSyncIssue>();
 
                 var (invoices, warnings) = await _gdt.FetchInvoicesAsync(
                     token,
@@ -275,11 +277,11 @@ namespace FdiEInvoice.Wpf.Dialogs
                     ChkLines.IsChecked == true,
                     ChkXml.IsChecked == true,
                     storageDir,
-                    progress);
+                    progress,
+                    issues);
 
                 LblStatus.Text = $"Đang lưu {invoices.Count} hóa đơn...";
                 var (inserted, updated) = await _repo.UpsertInvoicesAsync(_company.TaxCode, invoices);
-                string diag = warnings.Count > 0 ? "\n\nChi tiết gọi cổng TCT:\n- " + string.Join("\n- ", warnings) : "";
                 bool hasEndpointError = warnings.Any(w => !w.StartsWith("OK ", StringComparison.OrdinalIgnoreCase));
 
                 await _repo.AddSyncHistoryAsync(new SyncHistoryEntity
@@ -303,10 +305,13 @@ namespace FdiEInvoice.Wpf.Dialogs
                     : hasEndpointError
                         ? $"Đồng bộ một phần: đã lưu {invoices.Count} hóa đơn ({inserted} mới, {updated} cập nhật). Một số nhánh Cổng Thuế bị lỗi nên chưa thể xác nhận đủ hóa đơn."
                         : $"Đồng bộ hoàn tất: {invoices.Count} hóa đơn ({inserted} mới, {updated} cập nhật).";
-                MessageBox.Show(outcome + diag,
-                    hasEndpointError ? "Đồng bộ một phần" : invoices.Count > 0 ? "Thành công" : "Kết quả đồng bộ",
-                    MessageBoxButton.OK,
-                    hasEndpointError || invoices.Count == 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+                if (hasEndpointError)
+                    new SyncResultWindow(outcome, warnings, issues.ToArray()) { Owner = this }.ShowDialog();
+                else
+                    MessageBox.Show(outcome,
+                        invoices.Count > 0 ? "Thành công" : "Kết quả đồng bộ",
+                        MessageBoxButton.OK,
+                        invoices.Count == 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
                 Close();
             }
             catch (Exception ex)

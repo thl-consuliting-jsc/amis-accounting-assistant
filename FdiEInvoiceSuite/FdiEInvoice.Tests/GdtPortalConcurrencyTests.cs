@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -6,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using FdiEInvoice.Core.Models;
 using FdiEInvoice.Core.Services;
 using Xunit;
 
@@ -140,12 +142,18 @@ public class GdtPortalConcurrencyTests
         }));
 
         var client = new GdtPortalClient(http, new XmlInvoiceParser(), _ => Task.FromResult("AB12"));
+        var issues = new ConcurrentBag<GdtInvoiceSyncIssue>();
         var (invoices, warnings) = await client.FetchInvoicesAsync("test-token", "0110030367",
             new DateTime(2026, 11, 1), new DateTime(2026, 11, 1), "SOLD",
-            includeLineDetails: true, downloadXml: false, storageDir: null);
+            includeLineDetails: true, downloadXml: false, storageDir: null, issues: issues);
 
         Assert.Single(invoices);
         Assert.Contains(warnings, x => x.Contains("Không tải được chi tiết dòng hàng của 1/1"));
+        var issue = Assert.Single(issues);
+        Assert.Equal("Chi tiết dòng hàng", issue.Operation);
+        Assert.Equal(7, issue.InvoiceNumber);
+        Assert.Contains("query/invoices/detail: HTTP 500", issue.Reason);
+        Assert.Contains("xem các dòng hàng/dịch vụ", issue.ManualTestGuide);
     }
 
     [Fact]
