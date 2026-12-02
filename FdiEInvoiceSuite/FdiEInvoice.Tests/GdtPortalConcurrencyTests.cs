@@ -244,10 +244,10 @@ public class GdtPortalConcurrencyTests
     }
 
     [Fact]
-    public async Task FetchInvoicesAsync_RunsTenBoundedEnrichmentRequestsWithOneToken()
+    public async Task FetchInvoicesAsync_RunsTenXmlAndTenDetailRequestsIndependentlyWithOneToken()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var tenStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var twentyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int activeXml = 0, peakXml = 0, activeDetails = 0, peakDetails = 0;
         int activeTotal = 0, peakTotal = 0, missingAuthorization = 0;
         string rows = JsonSerializer.Serialize(new
@@ -273,7 +273,7 @@ public class GdtPortalConcurrencyTests
             else RecordPeak(ref peakDetails, Interlocked.Increment(ref activeDetails));
             int total = Interlocked.Increment(ref activeTotal);
             RecordPeak(ref peakTotal, total);
-            if (total == 10) tenStarted.TrySetResult();
+            if (total == 20) twentyStarted.TrySetResult();
             try
             {
                 await release.Task.WaitAsync(ct);
@@ -295,10 +295,10 @@ public class GdtPortalConcurrencyTests
             includeLineDetails: true, downloadXml: true, storageDir: System.IO.Path.GetTempPath());
         try
         {
-            await tenStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Equal(5, peakXml);
-            Assert.Equal(5, peakDetails);
-            Assert.Equal(10, peakTotal);
+            await twentyStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(10, peakXml);
+            Assert.Equal(10, peakDetails);
+            Assert.Equal(20, peakTotal);
         }
         finally { release.TrySetResult(); }
 
@@ -306,7 +306,7 @@ public class GdtPortalConcurrencyTests
         Assert.Equal(12, invoices.Count);
         Assert.All(invoices, invoice => Assert.Single(invoice.Lines));
         Assert.Equal(0, missingAuthorization);
-        Assert.Equal(10, peakTotal);
+        Assert.Equal(20, peakTotal);
     }
 
     [Fact]

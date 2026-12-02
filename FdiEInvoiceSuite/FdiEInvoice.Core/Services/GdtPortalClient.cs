@@ -19,7 +19,8 @@ namespace FdiEInvoice.Core.Services
     {
         private const string GdtBaseUrl = "https://hoadondientu.gdt.gov.vn/api";
         private const int MaxXmlRecoveryConcurrency = 3;
-        private const int MaxSyncConcurrency = 10;
+        private const int MaxXmlSyncConcurrency = 10;
+        private const int MaxDetailSyncConcurrency = 10;
         private readonly HttpClient _http;
         private readonly HttpClient _scoCaptchaHttp;
         private readonly XmlInvoiceParser _xmlParser;
@@ -192,21 +193,12 @@ namespace FdiEInvoice.Core.Services
                     $"chi tiết: {Volatile.Read(ref detailCompleted)}/{(includeLineDetails ? unique.Length : 0)} HĐ...");
                 ReportEnrichmentProgress();
 
-                // Alternate independent XML and detail jobs. Each completed job frees
-                // one of the ten slots for whichever type still has work remaining.
-                var jobs = new List<(int Index, bool IsXml)>(unique.Length *
-                    ((fetchXml ? 1 : 0) + (includeLineDetails ? 1 : 0)));
-                for (int index = 0; index < unique.Length; index++)
-                {
-                    if (fetchXml) jobs.Add((index, true));
-                    if (includeLineDetails) jobs.Add((index, false));
-                }
-                await Parallel.ForEachAsync(jobs,
-                    new ParallelOptions { MaxDegreeOfParallelism = MaxSyncConcurrency },
-                    async (job, _) =>
-                    {
-                        var item = unique[job.Index];
-                        if (job.IsXml)
+                // Run two independent bounded streams so slow XML downloads do not
+                // consume the detail stream's ten available slots (or vice versa).
+                Task xmlTask = fetchXml
+                    ? Parallel.ForEachAsync(unique,
+                        new ParallelOptions { MaxDegreeOfParallelism = MaxXmlSyncConcurrency },
+                        async (item, _) =>
                         {
                             var xmlResult = await DownloadXmlWithFallbackAsync(item.XmlEp, item.Invoice, storageDir!);
                             if (!xmlResult.Success)
@@ -216,9 +208,14 @@ namespace FdiEInvoice.Core.Services
                             }
                             int done = Interlocked.Increment(ref xmlCompleted);
                             if (done == unique.Length || done % 10 == 0) ReportEnrichmentProgress();
-                        }
-                        else
+                        })
+                    : Task.CompletedTask;
+                Task detailTask = includeLineDetails
+                    ? Parallel.ForEachAsync(Enumerable.Range(0, unique.Length),
+                        new ParallelOptions { MaxDegreeOfParallelism = MaxDetailSyncConcurrency },
+                        async (index, _) =>
                         {
+                            var item = unique[index];
                             // Fetch into a separate object so XML and detail workers never
                             // mutate the same Lines collection concurrently.
                             var detailInvoice = new FdiInvoiceEntity
@@ -232,11 +229,12 @@ namespace FdiEInvoice.Core.Services
                                 Tgia = item.Invoice.Tgia
                             };
                             if (await TryFetchLineDetailsAsync(item.DetailEp, detailInvoice))
-                                detailLines[job.Index] = detailInvoice.Lines;
+                                detailLines[index] = detailInvoice.Lines;
                             int done = Interlocked.Increment(ref detailCompleted);
                             if (done == unique.Length || done % 10 == 0) ReportEnrichmentProgress();
-                        }
-                    });
+                        })
+                    : Task.CompletedTask;
+                await Task.WhenAll(xmlTask, detailTask);
                 for (int index = 0; index < unique.Length; index++)
                 {
                     if (unique[index].Invoice.Lines.Count == 0 && detailLines[index] != null)
