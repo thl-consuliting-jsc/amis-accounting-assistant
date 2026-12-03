@@ -18,6 +18,7 @@ IMAGE_WIDTH = 200
 IMAGE_HEIGHT = 40
 MIN_DEPLOY_ACCURACY = 0.80
 MIN_BOOTSTRAP_CONFIDENCE = 0.97
+MIN_DVC_CONFIDENCE = 0.97
 
 
 def prepare_image(path: Path) -> np.ndarray:
@@ -38,19 +39,23 @@ def decode_logits(logits: np.ndarray, charset: str) -> str:
     return "".join(answer)
 
 
-def pretrained_ocr(path: Path, engine=None) -> str:
+def pretrained_ocr(path: Path, engine=None, profile: str = "tct") -> str:
     if engine is None:
         from rapidocr import RapidOCR
 
         engine = RapidOCR(params={"Global.log_level": "error"})
 
     def accepted_text(result) -> str:
-        text = re.sub(r"\s+", "", (result.txts or ("",))[0]).upper()
+        text = re.sub(r"\s+", "", (result.txts or ("",))[0])
         confidence = float((result.scores or (0,))[0])
+        if profile == "dvc":
+            text = text.lower()
+            return text if re.fullmatch(r"[a-z0-9]{5}", text) and confidence >= MIN_DVC_CONFIDENCE else ""
+        text = text.upper()
         return text if re.fullmatch(r"[A-Z0-9]{6}", text) and confidence >= MIN_BOOTSTRAP_CONFIDENCE else ""
 
     answer = accepted_text(engine(str(path), use_det=False, use_cls=False))
-    if answer:
+    if answer or profile == "dvc":
         return answer
 
     # A second pass can reveal strokes obscured by the thin SVG strike lines.
@@ -74,16 +79,23 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--model-dir", type=Path, required=True)
     parser.add_argument("--image", type=Path, required=True)
+    parser.add_argument("--profile", choices=("tct", "dvc"), default="tct")
     args = parser.parse_args()
 
     ocr_error = None
     try:
-        answer = pretrained_ocr(args.image)
+        answer = pretrained_ocr(args.image, profile=args.profile)
         if answer:
             print(answer)
             return
     except (ImportError, OSError, RuntimeError) as error:
         ocr_error = error
+
+    if args.profile == "dvc":
+        if ocr_error is not None:
+            raise SystemExit(f"Không chạy được RapidOCR: {ocr_error}. Cài bằng: pip install rapidocr onnxruntime")
+        print("")
+        return
 
     metadata = custom_model_metadata(args.model_dir)
     if metadata is not None:

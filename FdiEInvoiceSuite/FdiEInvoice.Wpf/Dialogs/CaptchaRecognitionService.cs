@@ -130,6 +130,8 @@ internal static class CaptchaRecognitionService
         return local.Available ? local.Answer : await PredictOnlineAsync(png);
     }
 
+    public static Task<string> PredictDvcAsync(byte[] png) => PredictLocalAsync(png, "dvc");
+
     private static async Task<(bool Available, string Answer)> TryPredictLocalAsync(byte[] png)
     {
         try
@@ -168,7 +170,7 @@ internal static class CaptchaRecognitionService
         }
     }
 
-    private static async Task<string> PredictLocalAsync(byte[] png)
+    private static async Task<string> PredictLocalAsync(byte[] png, string profile = "tct")
     {
         string tempPath = Path.Combine(Path.GetTempPath(), $"fdi-captcha-{Guid.NewGuid():N}.png");
         try
@@ -187,6 +189,8 @@ internal static class CaptchaRecognitionService
             start.ArgumentList.Add(ModelDirectory);
             start.ArgumentList.Add("--image");
             start.ArgumentList.Add(tempPath);
+            start.ArgumentList.Add("--profile");
+            start.ArgumentList.Add(profile);
 
             using var process = Process.Start(start)
                 ?? throw new InvalidOperationException("Không khởi động được Python.");
