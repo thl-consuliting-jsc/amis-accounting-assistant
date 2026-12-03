@@ -22,6 +22,7 @@ internal static class CaptchaRecognitionService
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FdiEInvoice");
 
     public static string DatasetDirectory => Path.Combine(DataRoot, "CaptchaDataset");
+    public static string DvcDatasetDirectory => Path.Combine(DataRoot, "DvcCaptchaDataset");
     public static string ModelDirectory => Environment.GetEnvironmentVariable("FDI_CAPTCHA_MODEL_DIR")
         ?? Path.Combine(DataRoot, "CaptchaModel");
 
@@ -85,6 +86,18 @@ internal static class CaptchaRecognitionService
         if (png.Length == 0 || !IsValidLabel(label)) return;
         Directory.CreateDirectory(DatasetDirectory);
         File.WriteAllBytes(Path.Combine(DatasetDirectory, $"{label}--{Guid.NewGuid():N}.png"), png);
+    }
+
+    public static string SaveDvcSample(byte[] image, string? verifiedAnswer = null)
+    {
+        if (image.Length == 0) throw new ArgumentException("Ảnh captcha đang trống.", nameof(image));
+        string label = verifiedAnswer?.Trim().ToLowerInvariant() ?? "";
+        if (label.Length > 0 && !Regex.IsMatch(label, "^[a-z0-9]{5}$"))
+            throw new ArgumentException("Mã captcha Dịch vụ công phải có 5 chữ hoặc số.", nameof(verifiedAnswer));
+        Directory.CreateDirectory(DvcDatasetDirectory);
+        string path = Path.Combine(DvcDatasetDirectory, $"{label}--{Guid.NewGuid():N}.png");
+        File.WriteAllBytes(path, image);
+        return path;
     }
 
     public static string SaveNumberedSample(byte[] png, string? answer)

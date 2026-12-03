@@ -4,7 +4,7 @@
 
 ## Tự điền mã bằng OCR Python
 
-Trong cửa sổ **Đồng bộ dữ liệu thuế điện tử**, captcha của `dichvucong.gdt.gov.vn` được gửi tới RapidOCR bằng chế độ riêng `--profile dvc`. Chế độ này chỉ tự điền kết quả gồm 5 chữ thường hoặc số khi độ tin cậy từ **0,97**; mã không chắc được để trống để người dùng nhập hoặc sửa trước khi đăng nhập. Model Cổng hóa đơn 6 ký tự không được dùng cho captcha Dịch vụ công. Cổng Dịch vụ công có thể giới hạn tần suất đổi ảnh, nên ứng dụng không tự tải hàng loạt mã mới tại đây.
+Trong cửa sổ **Đồng bộ dữ liệu thuế điện tử**, captcha của `dichvucong.gdt.gov.vn` được gửi tới RapidOCR bằng chế độ riêng `--profile dvc`. Chế độ này chỉ tự điền kết quả gồm 5 chữ thường hoặc số khi độ tin cậy từ **0,97**. Nếu OCR chưa chắc chắn, ứng dụng lưu ảnh chưa gán nhãn vào `%LOCALAPPDATA%\FdiEInvoice\DvcCaptchaDataset`, chờ 5 giây rồi đổi mã; tối đa 6 lượt để tránh gọi dồn dập khi cổng giới hạn tần suất. Sau 6 lượt vẫn chưa đọc được thì có thể nhập tay. Khi đăng nhập thành công, ảnh và mã đã được cổng xác thực được lưu trong cùng thư mục. Model Cổng hóa đơn 6 ký tự không được dùng cho captcha Dịch vụ công. Ảnh chưa gán nhãn không thể tự train thành model đọc chữ vì không có đáp án đúng.
 
 Bản portable đã kèm Python và thư viện OCR cục bộ; máy sử dụng không cần cài thêm. Khi chạy từ mã nguồn, cài gói bằng `python -m pip install -r requirements.txt` từ thư mục `CaptchaAi`, rồi đóng và mở lại ứng dụng WPF. Ứng dụng ưu tiên Python đi kèm bản portable, sau đó tìm Python trong `%LOCALAPPDATA%\Programs\Python`. Đặt `FDI_CAPTCHA_PYTHON` thành đường dẫn `python.exe` để dùng Python riêng, ví dụ khi chạy model TensorFlow tự train. Nếu OCR cục bộ không chạy được, ứng dụng thử dịch vụ OCR trực tuyến; nếu dịch vụ không dùng được, nhập captcha bằng tay.
 
