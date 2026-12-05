@@ -17,12 +17,16 @@ namespace FdiEInvoice.Wpf.Dialogs;
 internal static class CaptchaRecognitionService
 {
     private static readonly HttpClient ScoOcrClient = new() { Timeout = TimeSpan.FromSeconds(5) };
+    private static readonly SemaphoreSlim OcrGate = new(1, 1);
+    private static Process? _ocrWorker;
 
     private static readonly string DataRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FdiEInvoice");
 
     public static string DatasetDirectory => Path.Combine(DataRoot, "CaptchaDataset");
     public static string DvcDatasetDirectory => Path.Combine(DataRoot, "DvcCaptchaDataset");
+    public static string ThueDienTuDatasetDirectory => Path.Combine(DataRoot, "ThueDienTuCaptchaDataset");
+    public static string CaNhanDatasetDirectory => Path.Combine(DataRoot, "CaNhanCaptchaDataset");
     public static string ModelDirectory => Environment.GetEnvironmentVariable("FDI_CAPTCHA_MODEL_DIR")
         ?? Path.Combine(DataRoot, "CaptchaModel");
 
@@ -100,6 +104,30 @@ internal static class CaptchaRecognitionService
         return path;
     }
 
+    public static string SaveTaxPortalSample(byte[] image, string profile, string? verifiedAnswer = null)
+    {
+        if (image.Length == 0) throw new ArgumentException("Ảnh captcha đang trống.", nameof(image));
+        string directory = profile switch
+        {
+            "thuedientu" => ThueDienTuDatasetDirectory,
+            "canhan" => CaNhanDatasetDirectory,
+            _ => throw new ArgumentException("Cổng thuế không hợp lệ.", nameof(profile))
+        };
+        string label = verifiedAnswer?.Trim().ToUpperInvariant() ?? "";
+        if (label.Length > 0 && !Regex.IsMatch(label, "^[A-Z0-9]{5}$"))
+            throw new ArgumentException("Mã captcha cổng thuế phải có 5 chữ hoặc số.", nameof(verifiedAnswer));
+        using var source = new MemoryStream(image);
+        var frame = BitmapFrame.Create(source, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(frame);
+        using var png = new MemoryStream();
+        encoder.Save(png);
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, $"{label}--{Guid.NewGuid():N}.png");
+        File.WriteAllBytes(path, png.ToArray());
+        return path;
+    }
+
     public static string SaveNumberedSample(byte[] png, string? answer)
     {
         if (png.Length == 0)
@@ -144,6 +172,16 @@ internal static class CaptchaRecognitionService
     }
 
     public static Task<string> PredictDvcAsync(byte[] png) => PredictLocalAsync(png, "dvc");
+    public static Task<string> PredictTaxPortalAsync(byte[] png, string profile) =>
+        profile is "thuedientu" or "canhan"
+            ? PredictLocalAsync(png, profile)
+            : throw new ArgumentException("Cổng thuế không hợp lệ.", nameof(profile));
+
+    public static async Task WarmUpAsync()
+    {
+        try { await SendWorkerRequestAsync(new { command = "warmup" }); }
+        catch (Exception) { /* The first prediction can retry starting the worker. */ }
+    }
 
     private static async Task<(bool Available, string Answer)> TryPredictLocalAsync(byte[] png)
     {
@@ -189,48 +227,81 @@ internal static class CaptchaRecognitionService
         try
         {
             await File.WriteAllBytesAsync(tempPath, png);
-            var start = new ProcessStartInfo
-            {
-                FileName = PythonExecutable(),
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            };
-            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "CaptchaAi", "predict.py"));
-            start.ArgumentList.Add("--model-dir");
-            start.ArgumentList.Add(ModelDirectory);
-            start.ArgumentList.Add("--image");
-            start.ArgumentList.Add(tempPath);
-            start.ArgumentList.Add("--profile");
-            start.ArgumentList.Add(profile);
-
-            using var process = Process.Start(start)
-                ?? throw new InvalidOperationException("Không khởi động được Python.");
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-            Task<string> stdout = process.StandardOutput.ReadToEndAsync();
-            Task<string> stderr = process.StandardError.ReadToEndAsync();
-            try
-            {
-                await process.WaitForExitAsync(timeout.Token);
-            }
-            catch (OperationCanceledException)
-            {
-                if (!process.HasExited)
-                    process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync();
-                throw new TimeoutException("Model captcha phản hồi quá 60 giây.");
-            }
-
-            string answer = (await stdout).Trim();
-            string error = (await stderr).Trim();
-            if (process.ExitCode != 0)
-                throw new InvalidOperationException(error.Length > 300 ? error[^300..] : error);
+            using JsonDocument response = await SendWorkerRequestAsync(new { image = tempPath, profile });
+            string answer = response.RootElement.TryGetProperty("answer", out var value)
+                ? value.GetString()?.Trim() ?? ""
+                : "";
             return IsValidLabel(answer) ? answer : "";
         }
         finally
         {
             if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
+    }
+
+    private static async Task<JsonDocument> SendWorkerRequestAsync(object request)
+    {
+        await OcrGate.WaitAsync();
+        try
+        {
+            if (_ocrWorker == null || _ocrWorker.HasExited)
+            {
+                StopWorker();
+                var start = new ProcessStartInfo
+                {
+                    FileName = PythonExecutable(),
+                    UseShellExecute = false,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                };
+                start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "CaptchaAi", "predict.py"));
+                start.ArgumentList.Add("--model-dir");
+                start.ArgumentList.Add(ModelDirectory);
+                start.ArgumentList.Add("--serve");
+                _ocrWorker = Process.Start(start)
+                    ?? throw new InvalidOperationException("Không khởi động được Python.");
+                _ocrWorker.ErrorDataReceived += (_, _) => { };
+                _ocrWorker.BeginErrorReadLine();
+            }
+
+            await _ocrWorker.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request));
+            await _ocrWorker.StandardInput.FlushAsync();
+            string? line = await _ocrWorker.StandardOutput.ReadLineAsync()
+                .WaitAsync(TimeSpan.FromSeconds(60));
+            if (line == null) throw new InvalidOperationException("Tiến trình OCR đã dừng.");
+            var response = JsonDocument.Parse(line);
+            if (response.RootElement.TryGetProperty("error", out var error))
+            {
+                string message = error.GetString() ?? "Lỗi OCR không xác định.";
+                response.Dispose();
+                throw new InvalidOperationException(message);
+            }
+            return response;
+        }
+        catch (TimeoutException)
+        {
+            StopWorker();
+            throw new TimeoutException("Model captcha phản hồi quá 60 giây.");
+        }
+        catch
+        {
+            StopWorker();
+            throw;
+        }
+        finally { OcrGate.Release(); }
+    }
+
+    private static void StopWorker()
+    {
+        if (_ocrWorker == null) return;
+        try { if (!_ocrWorker.HasExited) _ocrWorker.Kill(entireProcessTree: true); }
+        catch (InvalidOperationException) { }
+        finally
+        {
+            _ocrWorker.Dispose();
+            _ocrWorker = null;
         }
     }
 
