@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FdiEInvoice.Tests", "FdiEIn
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FdiEInvoice.Wpf", "FdiEInvoice.Wpf\FdiEInvoice.Wpf.csproj", "{D967CAF9-ABE4-484B-B805-D40BDDC6E3EB}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FdiEInvoice.Migrate", "FdiEInvoice.Migrate\FdiEInvoice.Migrate.csproj", "{4F4D3831-251B-488E-AA02-D23FB4FFE46A}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -55,6 +57,18 @@ Global
 		{D967CAF9-ABE4-484B-B805-D40BDDC6E3EB}.Release|x64.Build.0 = Release|Any CPU
 		{D967CAF9-ABE4-484B-B805-D40BDDC6E3EB}.Release|x86.ActiveCfg = Release|Any CPU
 		{D967CAF9-ABE4-484B-B805-D40BDDC6E3EB}.Release|x86.Build.0 = Release|Any CPU
+		{4F4D3831-251B-488E-AA02-D23FB4FFE46A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4F4D3831-251B-488E-AA02-D23FB4FFE46A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4F4D3831-251B-488E-AA02-D23FB4FFE46A}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{4F4D3831-251B-488E-AA02-D23FB4FFE46A}.Debug|x64.Build.0 = Debug|Any CPU
+		{4F4D3831-251B-488E-AA02-D23FB4FFE46A}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{4F4D3831-251B-488E-AA02-D23FB4FFE46A}.Debug|x86.Build.0 = Debug|Any CPU
+		{4F4D3831-251B-488E-AA02-D23FB4FFE46A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4F4D3831-251B-488E-AA02-D23FB4FFE46A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4F4D3831-251B-488E-AA02-D23FB4FFE46A}.Release|x64.ActiveCfg = Release|Any CPU
+		{4F4D3831-251B-488E-AA02-D23FB4FFE46A}.Release|x64.Build.0 = Release|Any CPU
+		{4F4D3831-251B-488E-AA02-D23FB4FFE46A}.Release|x86.ActiveCfg = Release|Any CPU
+		{4F4D3831-251B-488E-AA02-D23FB4FFE46A}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
