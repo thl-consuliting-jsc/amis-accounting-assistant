@@ -73,8 +73,40 @@
                 <!-- Right profile, company switcher and settings -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="Công ty:" Foreground="#CBD5E1" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" FontWeight="SemiBold"/>
-                    <ComboBox x:Name="CbCompany" Width="250" Height="34" DisplayMemberPath="DisplayLabel" SelectedValuePath="TaxCode"
-                              SelectionChanged="CbCompany_SelectionChanged" Margin="0,0,8,0" VerticalContentAlignment="Center"/>
+                    <StackPanel Margin="0,0,8,0">
+                        <Grid Width="260" Height="28" Margin="0,0,0,4">
+                            <TextBox x:Name="TxtCompanySearch" Padding="9,4" Background="White" BorderBrush="#93C5FD"
+                                     TextChanged="TxtCompanySearch_TextChanged" KeyDown="TxtCompanySearch_KeyDown"
+                                     ToolTip="Tìm doanh nghiệp theo tên hoặc mã số thuế"/>
+                            <TextBlock Text="Tìm tên công ty hoặc MST..." Margin="10,0,0,0" VerticalAlignment="Center"
+                                       Foreground="#64748B" IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=TxtCompanySearch}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                        <ComboBox x:Name="CbCompany" Width="260" Height="36" DisplayMemberPath="DisplayLabel" SelectedValuePath="TaxCode"
+                                  SelectionChanged="CbCompany_SelectionChanged" VerticalContentAlignment="Center"/>
+                        <Popup x:Name="CompanySearchPopup" PlacementTarget="{Binding ElementName=TxtCompanySearch}"
+                               Placement="Bottom" VerticalOffset="2" StaysOpen="False" AllowsTransparency="True">
+                            <Border Width="260" Background="White" BorderBrush="#93C5FD" BorderThickness="1"
+                                    CornerRadius="6" Padding="4" Effect="{x:Null}">
+                                <StackPanel>
+                                    <ListBox x:Name="LbCompanySearchResults" MaxHeight="280" DisplayMemberPath="DisplayLabel"
+                                             SelectionChanged="LbCompanySearchResults_SelectionChanged" BorderThickness="0"/>
+                                    <TextBlock x:Name="LblCompanyNoResults" Text="Không tìm thấy công ty" Visibility="Collapsed"
+                                               Foreground="#64748B" Padding="8,7"/>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                    </StackPanel>
                     <Button Style="{StaticResource HeaderGhostBtn}" Click="BtnAddCompany_Click">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <ui:SymbolIcon Symbol="AddCircle20" Foreground="#FFFFFF" FontSize="15" Margin="0,0,5,0"/>

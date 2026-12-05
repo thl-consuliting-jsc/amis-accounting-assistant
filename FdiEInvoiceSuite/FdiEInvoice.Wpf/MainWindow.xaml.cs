@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using FdiEInvoice.Core.Data;
 using FdiEInvoice.Core.Models;
 using FdiEInvoice.Core.Services;
@@ -80,11 +81,60 @@ namespace FdiEInvoice.Wpf
             await CompanyCatalog.ImportAsync(_repo);
             _companies = await _repo.GetCompaniesAsync();
             CbCompany.ItemsSource = _companies;
+            UpdateCompanySearchResults();
             if (_currentCompany == null && _companies.Count > 0)
             {
                 CbCompany.SelectedIndex = 0;
                 _currentCompany = _companies[0];
             }
+        }
+
+        private void TxtCompanySearch_TextChanged(object sender, TextChangedEventArgs e) => UpdateCompanySearchResults();
+
+        private void UpdateCompanySearchResults()
+        {
+            if (TxtCompanySearch == null || LbCompanySearchResults == null || CompanySearchPopup == null) return;
+
+            string query = TxtCompanySearch.Text.Trim();
+            if (query.Length == 0)
+            {
+                CompanySearchPopup.IsOpen = false;
+                LbCompanySearchResults.ItemsSource = null;
+                return;
+            }
+
+            var matches = _companies.Where(c =>
+                c.DisplayLabel.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+            LbCompanySearchResults.ItemsSource = matches;
+            LblCompanyNoResults.Visibility = matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            CompanySearchPopup.IsOpen = true;
+        }
+
+        private void TxtCompanySearch_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                TxtCompanySearch.Clear();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter && LbCompanySearchResults.Items.Count > 0)
+            {
+                SelectCompanyFromSearch((CompanyAccountEntity)LbCompanySearchResults.Items[0]);
+                e.Handled = true;
+            }
+        }
+
+        private void LbCompanySearchResults_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (LbCompanySearchResults.SelectedItem is CompanyAccountEntity company)
+                SelectCompanyFromSearch(company);
+        }
+
+        private void SelectCompanyFromSearch(CompanyAccountEntity company)
+        {
+            CompanySearchPopup.IsOpen = false;
+            CbCompany.SelectedItem = company;
+            TxtCompanySearch.Clear();
         }
 
         private async void CbCompany_SelectionChanged(object sender, SelectionChangedEventArgs e)
