@@ -2,6 +2,9 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -14,6 +17,7 @@ internal static class PortablePostgresRuntime
     private const string Version = "18.7";
     private const string DownloadUrl = "https://get.enterprisedb.com/postgresql/postgresql-18.7-3-windows-x64-binaries.zip";
     private const string DownloadSha256 = "94467cc84fef454fd38706fe22596065bf3deab6e45e3514e8aeae5111db6523";
+    private const long DownloadLength = 389502595;
 
     public static void EnsureRunning(WpfAppConfig appConfig)
     {
@@ -22,9 +26,10 @@ internal static class PortablePostgresRuntime
         int port = config.Port > 0 ? config.Port : 5432;
         if (IsListening(port)) return;
 
+        string runtimeFolder = port == 5432 ? Version : Version + "-p" + port;
         string root = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FdiEInvoice", "PostgreSQL", Version);
+            "FdiEInvoice", "PostgreSQL", runtimeFolder);
         string bin = Path.Combine(root, "pgsql", "bin");
         string data = Path.Combine(root, "pgdata");
         if (string.IsNullOrWhiteSpace(config.Password))
@@ -93,16 +98,15 @@ internal static class PortablePostgresRuntime
         string zipPath = Path.Combine(root, "postgres-download.tmp");
         try
         {
-            using (var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromMinutes(20) })
-            using (var source = http.GetStreamAsync(DownloadUrl).GetAwaiter().GetResult())
-            using (var destination = File.Create(zipPath))
-                source.CopyTo(destination);
+            DownloadPackage(zipPath);
 
+            string actual;
             using (var stream = File.OpenRead(zipPath))
+                actual = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            if (!string.Equals(actual, DownloadSha256, StringComparison.Ordinal))
             {
-                string actual = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-                if (!string.Equals(actual, DownloadSha256, StringComparison.Ordinal))
-                    throw new InvalidDataException("Gói PostgreSQL tải về không khớp mã SHA-256 chính thức.");
+                File.Delete(zipPath);
+                throw new InvalidDataException("Gói PostgreSQL tải về không khớp mã SHA-256 chính thức.");
             }
 
             using var archive = ZipFile.OpenRead(zipPath);
@@ -131,30 +135,74 @@ internal static class PortablePostgresRuntime
         }
         finally
         {
-            if (File.Exists(zipPath)) File.Delete(zipPath);
+            if (File.Exists(ready) && File.Exists(zipPath)) File.Delete(zipPath);
         }
+    }
+
+    private static void DownloadPackage(string zipPath)
+    {
+        using var http = new HttpClient { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            long current = File.Exists(zipPath) ? new FileInfo(zipPath).Length : 0;
+            if (current == DownloadLength) return;
+            if (current > DownloadLength) File.Delete(zipPath);
+            current = File.Exists(zipPath) ? new FileInfo(zipPath).Length : 0;
+
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, DownloadUrl);
+                if (current > 0) request.Headers.Range = new RangeHeaderValue(current, null);
+                using var headerTimeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(30));
+                using var response = http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
+                    headerTimeout.Token).GetAwaiter().GetResult();
+                response.EnsureSuccessStatusCode();
+                bool resuming = response.StatusCode == HttpStatusCode.PartialContent && current > 0;
+                if (resuming && response.Content.Headers.ContentRange?.From != current)
+                    throw new InvalidDataException("Máy chủ trả về đoạn tải tiếp không đúng vị trí.");
+
+                using var source = response.Content.ReadAsStreamAsync().GetAwaiter().GetResult();
+                using var destination = new FileStream(zipPath, resuming ? FileMode.Append : FileMode.Create,
+                    FileAccess.Write, FileShare.Read);
+                byte[] buffer = new byte[128 * 1024];
+                while (true)
+                {
+                    using var readTimeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(25));
+                    int read = source.ReadAsync(buffer, readTimeout.Token).AsTask().GetAwaiter().GetResult();
+                    if (read == 0) break;
+                    destination.Write(buffer, 0, read);
+                }
+                if (destination.Length == DownloadLength) return;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
+            {
+                if (attempt == 4) throw;
+            }
+        }
+        throw new IOException("Không tải đủ gói PostgreSQL sau 5 lần thử.");
     }
 
     private static void Run(string executable, TimeSpan timeout, params string[] arguments)
     {
+        bool captureOutput = !Path.GetFileName(executable).Equals("pg_ctl.exe", StringComparison.OrdinalIgnoreCase);
         var start = new ProcessStartInfo(executable)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
+            RedirectStandardOutput = captureOutput,
+            RedirectStandardError = captureOutput
         };
         foreach (string argument in arguments) start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Không thể chạy " + Path.GetFileName(executable));
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
+        var stdout = captureOutput ? process.StandardOutput.ReadToEndAsync() : null;
+        var stderr = captureOutput ? process.StandardError.ReadToEndAsync() : null;
         if (!process.WaitForExit(timeout))
         {
             process.Kill(entireProcessTree: true);
             throw new TimeoutException("PostgreSQL khởi động quá thời gian chờ.");
         }
         if (process.ExitCode != 0)
-            throw new InvalidOperationException($"{Path.GetFileName(executable)} lỗi: " + stderr.GetAwaiter().GetResult());
-        _ = stdout.GetAwaiter().GetResult();
+            throw new InvalidOperationException($"{Path.GetFileName(executable)} lỗi: " + (stderr?.GetAwaiter().GetResult() ?? "xem postgres.log"));
+        _ = stdout?.GetAwaiter().GetResult();
     }
 }

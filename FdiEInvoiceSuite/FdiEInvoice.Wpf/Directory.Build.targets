@@ -1,0 +1,7 @@
+<Project>
+  <ItemGroup Condition="'$(OneFilePayloadZip)' != ''">
+    <Content Remove="CaptchaAi\predict.py;Data\company_catalog.json;Data\company_passwords.dpapi" />
+    <EmbeddedResource Include="$(OneFilePayloadZip)" LogicalName="FdiEInvoice.OneFilePayload.zip" />
+    <EmbeddedResource Include="$(OneFilePayloadHash)" LogicalName="FdiEInvoice.OneFilePayload.sha256" />
+  </ItemGroup>
+</Project>

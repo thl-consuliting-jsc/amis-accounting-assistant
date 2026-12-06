@@ -38,6 +38,11 @@ namespace FdiEInvoice.Wpf
             if (!File.Exists(ConfigPath))
             {
                 var def = new WpfAppConfig();
+                if (PortableOneFileAssets.IsPackaged)
+                {
+                    def.StorageMode = "POSTGRES";
+                    def.Postgres.Port = 55432;
+                }
                 Save(def);
                 return def;
             }
