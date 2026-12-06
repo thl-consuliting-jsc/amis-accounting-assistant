@@ -10,8 +10,19 @@ namespace FdiEInvoice.Wpf
     {
         protected override void OnStartup(StartupEventArgs e)
         {
-            base.OnStartup(e);
             EnableModernWebBrowserEmulation();
+            try
+            {
+                var config = WpfConfigStore.Load();
+                if (string.Equals(config.StorageMode, "POSTGRES", StringComparison.OrdinalIgnoreCase))
+                    PortablePostgresRuntime.EnsureRunning(config);
+            }
+            catch (Exception ex)
+            {
+                // MainWindow shows the PostgreSQL connection error and settings dialog.
+                Debug.WriteLine("Local PostgreSQL startup failed: " + ex.Message);
+            }
+            base.OnStartup(e);
         }
 
         private static void EnableModernWebBrowserEmulation()
