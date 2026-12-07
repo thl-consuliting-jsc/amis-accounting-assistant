@@ -179,6 +179,7 @@ namespace FdiEInvoice.Wpf.Dialogs
         {
             TxtScheduleName.Text = _working.ScheduleName;
             ChkEnabled.IsChecked = _working.Enabled;
+            DpAnchorFrom.SelectedDate = (_working.AnchorFromDate ?? new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1)).Date;
 
             string freq = (_working.Frequency ?? "DAILY").Trim().ToUpperInvariant();
             if (freq == "ONCE") RbFreqOnce.IsChecked = true;
@@ -222,6 +223,18 @@ namespace FdiEInvoice.Wpf.Dialogs
         }
 
         private void Frequency_Changed(object sender, RoutedEventArgs e) => UpdateFrequencyHint();
+
+        private void BtnPresetThisMonth_Click(object sender, RoutedEventArgs e) =>
+            DpAnchorFrom.SelectedDate = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+
+        private void BtnPresetThisQuarter_Click(object sender, RoutedEventArgs e)
+        {
+            int qStartMonth = ((DateTime.Today.Month - 1) / 3) * 3 + 1;
+            DpAnchorFrom.SelectedDate = new DateTime(DateTime.Today.Year, qStartMonth, 1);
+        }
+
+        private void BtnPresetThisYear_Click(object sender, RoutedEventArgs e) =>
+            DpAnchorFrom.SelectedDate = new DateTime(DateTime.Today.Year, 1, 1);
 
         private void UpdateFrequencyHint()
         {
@@ -444,6 +457,13 @@ namespace FdiEInvoice.Wpf.Dialogs
             bool ttdt = ChkTaxTdt.IsChecked == true;
             bool tgnt = ChkTaxGnt.IsChecked == true;
 
+            DateTime anchorFrom = (DpAnchorFrom.SelectedDate ?? new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1)).Date;
+            if (anchorFrom > DateTime.Today)
+            {
+                MessageBox.Show("Ngày bắt đầu lấy dữ liệu không được lớn hơn ngày hiện tại.", "Thông báo", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             string slotFormatted = $"{hour:D2}:{minute:D2}";
             bool enabled = ChkEnabled.IsChecked == true;
             string customName = TxtScheduleName.Text.Trim();
@@ -495,7 +515,7 @@ namespace FdiEInvoice.Wpf.Dialogs
                 entity.SyncDepth = FdiSyncDepthConstants.Full;
                 entity.OverlapDays = entity.OverlapDays > 0 ? entity.OverlapDays : 15;
                 entity.ChunkDays = entity.ChunkDays > 0 ? entity.ChunkDays : 7;
-                entity.AnchorFromDate ??= new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+                entity.AnchorFromDate = anchorFrom;
                 entity.AutoVerifySuppliers = true;
 
                 entity.TaxToKhaiDvc = tdvc;

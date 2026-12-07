@@ -1507,8 +1507,18 @@
                         <!-- Độ phủ dữ liệu theo luồng của doanh nghiệp đang chọn -->
                         <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,10">
                             <StackPanel>
-                                <TextBlock x:Name="LblCoverageTitle" Text="Độ phủ dữ liệu — Doanh nghiệp đang chọn"
-                                           FontWeight="Bold" FontSize="12.5" Foreground="#0F172A" Margin="0,0,0,8"/>
+                                <Grid Margin="0,0,0,8">
+                                    <TextBlock x:Name="LblCoverageTitle" Text="Độ phủ dữ liệu — Doanh nghiệp đang chọn"
+                                               FontWeight="Bold" FontSize="12.5" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                    <Button Style="{StaticResource SoftBlueBtn}" HorizontalAlignment="Right" Height="28" MinHeight="28"
+                                            Padding="10,0" FontSize="11.5" Click="BtnJumpToOverviewTab_Click"
+                                            ToolTip="Mở trang Tổng quan để xem chi tiết khối lượng dữ liệu 12 tháng và các mục đang thiếu">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <ui:SymbolIcon Symbol="DataHistogram20" Foreground="#1D4ED8" FontSize="14" Margin="0,0,5,0"/>
+                                            <TextBlock Text="Xem Tổng quan khối lượng &amp; thiếu hụt" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
                                 <ItemsControl x:Name="ItemsCoverage">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -1527,6 +1537,7 @@
                                                             <TextBlock Text="{Binding StatusBadgeText}" Foreground="{Binding StatusBadgeFg}" FontSize="10.5" FontWeight="Bold"/>
                                                         </Border>
                                                     </Grid>
+                                                    <TextBlock Text="{Binding VolumeText}" FontSize="11" FontWeight="SemiBold" Foreground="#1D4ED8" Margin="0,0,0,1"/>
                                                     <TextBlock Text="{Binding WatermarkText}" FontSize="11" Foreground="#334155"/>
                                                     <TextBlock Text="{Binding PlannedText}" FontSize="10.5" Foreground="#64748B"/>
                                                 </StackPanel>
@@ -1672,6 +1683,475 @@
                         <ctrl:PaginationBar Grid.Row="1" x:Name="PagerHistory" PageChanged="PagerHistory_PageChanged"/>
                         </Grid>
                     </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 4: TỔNG QUAN KHỐI LƯỢNG DỮ LIỆU & CHẨN ĐOÁN THIẾU HỤT -->
+            <TabItem x:Name="TabOverviewModule" Header="Tổng quan dữ liệu" Tag="OVERVIEW">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Thanh chuyển chế độ + Bộ lọc năm + Hành động nhanh -->
+                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TabControl x:Name="OverviewSubTabControl" Style="{StaticResource SegmentedTabControl}"
+                                        SelectionChanged="OverviewSubTabControl_SelectionChanged" VerticalAlignment="Center" Margin="0,0,14,0">
+                                <TabItem Style="{StaticResource SegmentedTabItem}" Header="Toàn bộ công ty (Khối lượng &amp; Thiếu hụt)" Tag="ALL_COMPANIES"/>
+                                <TabItem Style="{StaticResource SegmentedTabItem}" Header="Chi tiết công ty đang chọn (12 tháng)" Tag="SINGLE_COMPANY"/>
+                            </TabControl>
+
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Margin="0,1,0,0">
+                                <TextBlock Text="Năm:" FontSize="12.5" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <ComboBox x:Name="CbOverviewYear" Width="96" Height="34" MinHeight="34" Padding="10,0,26,0"
+                                          SelectionChanged="CbOverviewYear_SelectionChanged"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                            <Button MinHeight="34" Padding="11,5" Margin="0,0,6,0" Click="BtnRefreshOverview_Click">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ui:SymbolIcon Symbol="ArrowReset20" Foreground="#334155" FontSize="14" Margin="0,0,5,0"/>
+                                    <TextBlock Text="Làm mới số liệu" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource SoftBlueBtn}" MinHeight="34" Padding="12,5" Margin="0,0,6,0" Click="BtnEditCompany_Click"
+                                    ToolTip="Khai báo tài khoản HĐĐT &amp; Thuế điện tử cho doanh nghiệp đang chọn">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ui:SymbolIcon Symbol="Key20" Foreground="#1D4ED8" FontSize="14.5" Margin="0,0,5,0"/>
+                                    <TextBlock Text="Cài đặt TK" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource GreenBtn}" MinHeight="34" Padding="14,5" Margin="0" Click="BtnSyncMissingCompanies_Click"
+                                    ToolTip="Mở cửa sổ đồng bộ đa luồng và chọn sẵn các công ty có Token đang bị thiếu dữ liệu">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ui:SymbolIcon Symbol="ArrowSync20" Foreground="#FFFFFF" FontSize="15" Margin="0,0,6,0"/>
+                                    <TextBlock Text="Đồng bộ bù các Cty thiếu" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- ==================== CHẾ ĐỘ 1: BẢNG TỔNG QUAN TẤT CẢ CÔNG TY ==================== -->
+                    <Grid x:Name="PanelOverviewAllCompanies" Grid.Row="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- 4 Thẻ KPI Tổng hợp toàn hệ thống -->
+                        <Grid Grid.Row="0" Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14,10">
+                                <StackPanel>
+                                    <TextBlock Text="Tổng doanh nghiệp quản lý" FontSize="11.5" Foreground="#64748B" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="LblOvTotalCompanies" Text="0 công ty" FontSize="18" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,2"/>
+                                    <TextBlock x:Name="LblOvAccountStats" Text="Đủ TK: 0 · Cần bổ sung TK/Token: 0" FontSize="11.5" Foreground="#475569"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14,10">
+                                <StackPanel>
+                                    <TextBlock Text="Tổng Hóa đơn Bán ra (Năm chọn)" FontSize="11.5" Foreground="#64748B" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="LblOvTotalSold" Text="0 HĐ" FontSize="18" FontWeight="Bold" Foreground="#1D4ED8" Margin="0,2,0,2"/>
+                                    <TextBlock x:Name="LblOvTotalSoldAmount" Text="Doanh thu TT: 0 đ" FontSize="11.5" Foreground="#475569"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="4" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14,10">
+                                <StackPanel>
+                                    <TextBlock Text="Tổng Hóa đơn Mua vào (Năm chọn)" FontSize="11.5" Foreground="#64748B" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="LblOvTotalPurchase" Text="0 HĐ" FontSize="18" FontWeight="Bold" Foreground="#059669" Margin="0,2,0,2"/>
+                                    <TextBlock x:Name="LblOvTotalPurchaseAmount" Text="Giá trị mua TT: 0 đ" FontSize="11.5" Foreground="#475569"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="6" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14,10">
+                                <StackPanel>
+                                    <TextBlock Text="Chất lượng XML gốc &amp; Hồ sơ Thuế" FontSize="11.5" Foreground="#64748B" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="LblOvQualityHeadline" Text="0 hồ sơ thuế" FontSize="18" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,2"/>
+                                    <TextBlock x:Name="LblOvQualitySub" Text="Thiếu XML/dòng hàng: 0 HĐ" FontSize="11.5" Foreground="#B45309"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- Thanh lọc nhanh theo tình trạng thiếu hụt + Ô tìm kiếm -->
+                        <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,0,0,8">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="Lọc tình trạng:" FontSize="12" FontWeight="SemiBold" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <Button x:Name="BtnOvFilterAll" Style="{StaticResource SoftBlueBtn}" Content="Tất cả (0)"
+                                            Height="28" MinHeight="28" Padding="11,0" Margin="0,0,6,0" Click="BtnOvFilterAll_Click"/>
+                                    <Button x:Name="BtnOvFilterMissingData" Style="{StaticResource PresetChipBtn}" Content="Đang thiếu dữ liệu / XML (0)"
+                                            Height="28" MinHeight="28" Padding="11,0" Margin="0,0,6,0" Click="BtnOvFilterMissingData_Click"/>
+                                    <Button x:Name="BtnOvFilterMissingAcc" Style="{StaticResource PresetChipBtn}" Content="Thiếu TK / Cần kết nối Token (0)"
+                                            Height="28" MinHeight="28" Padding="11,0" Margin="0,0,6,0" Click="BtnOvFilterMissingAcc_Click"/>
+                                    <Button x:Name="BtnOvFilterOk" Style="{StaticResource PresetChipBtn}" Content="Đã đầy đủ (0)"
+                                            Height="28" MinHeight="28" Padding="11,0" Margin="0" Click="BtnOvFilterOk_Click"/>
+                                </StackPanel>
+
+                                <Grid HorizontalAlignment="Right" Width="280">
+                                    <TextBox x:Name="TxtOverviewSearch" Height="32" MinHeight="32" Padding="10,0"
+                                             TextChanged="TxtOverviewSearch_TextChanged"/>
+                                    <TextBlock Text="🔍 Tìm nhanh tên công ty hoặc MST..." Foreground="#94A3B8" FontSize="12"
+                                               VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=TxtOverviewSearch}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- Bảng tổng quan tất cả công ty -->
+                        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="8,8,8,4">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <DataGrid Grid.Row="0" x:Name="GridCompaniesOverview" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                                          RowHeight="48" LoadingRow="TaxGrid_LoadingRow" Sorting="TaxGrid_Sorting"
+                                          MouseDoubleClick="GridCompaniesOverview_MouseDoubleClick">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="STT" Binding="{Binding RelativeSource={RelativeSource AncestorType=DataGridRow}, Path=Header}" Width="44"/>
+
+                                        <DataGridTemplateColumn Header="Công ty (MST)" Width="215" SortMemberPath="CompanyName">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding CompanyName}" FontWeight="Bold" FontSize="12.5" Foreground="#0F172A"
+                                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding CompanyDisplay}"/>
+                                                        <TextBlock Text="{Binding TaxCode}" FontFamily="Consolas, Segoe UI" FontSize="11" Foreground="#64748B"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+
+                                        <DataGridTemplateColumn Header="Tài khoản kết nối" Width="155" SortMemberPath="AccountBadgeText">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{Binding AccountBadgeBg}" CornerRadius="8" Padding="8,3" HorizontalAlignment="Left">
+                                                        <TextBlock Text="{Binding AccountBadgeText}" Foreground="{Binding AccountBadgeFg}"
+                                                                   FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+
+                                        <DataGridTemplateColumn Header="HĐ Bán ra" Width="148" SortMemberPath="Raw.TotalSoldCount">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding SoldSummaryPrimary}" FontWeight="Bold" FontSize="12" Foreground="#1D4ED8"/>
+                                                        <TextBlock Text="{Binding SoldSummarySub}" FontSize="10.5" Foreground="#64748B"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+
+                                        <DataGridTemplateColumn Header="HĐ Mua vào" Width="148" SortMemberPath="Raw.TotalPurchaseCount">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding PurchaseSummaryPrimary}" FontWeight="Bold" FontSize="12" Foreground="#059669"/>
+                                                        <TextBlock Text="{Binding PurchaseSummarySub}" FontSize="10.5" Foreground="#64748B"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+
+                                        <DataGridTemplateColumn Header="XML gốc &amp; Chi tiết" Width="145" SortMemberPath="Raw.MissingXmlCount">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{Binding XmlQualityBg}" CornerRadius="8" Padding="8,3" HorizontalAlignment="Left">
+                                                        <TextBlock Text="{Binding XmlQualityText}" Foreground="{Binding XmlQualityFg}"
+                                                                   FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+
+                                        <DataGridTemplateColumn Header="Tờ khai &amp; GNT" Width="118" SortMemberPath="Raw.TotalTaxDocCount">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding TaxSummaryPrimary}" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A"/>
+                                                        <TextBlock Text="{Binding TaxSummarySub}" FontSize="10.5" Foreground="#64748B"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+
+                                        <DataGridTemplateColumn Header="Độ phủ kỳ" Width="108" SortMemberPath="MonthCoveragePercent">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel VerticalAlignment="Center" Margin="0,0,6,0">
+                                                        <TextBlock Text="{Binding MonthCoverageText}" FontSize="11.5" FontWeight="Bold" Foreground="#334155" Margin="0,0,0,3"/>
+                                                        <ProgressBar Minimum="0" Maximum="100" Value="{Binding MonthCoveragePercent, Mode=OneWay}"
+                                                                     Height="5" Foreground="{Binding MonthCoverageBrush}" Background="#E2E8F0" BorderThickness="0"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+
+                                        <DataGridTemplateColumn Header="Đang thiếu gì? (Chẩn đoán tự động)" Width="*" MinWidth="220" SortMemberPath="IssueCount">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding MissingSummaryText}" Foreground="{Binding MissingSummaryFg}"
+                                                               FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="36"
+                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding MissingSummaryText}"/>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+
+                                        <DataGridTemplateColumn Header="Thao tác" Width="195">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Content="Chi tiết 12T" Style="{StaticResource SoftBlueBtn}" Padding="8,3" MinHeight="28" FontSize="11"
+                                                                Margin="0,0,5,0" Click="BtnOverviewInspectRow_Click"
+                                                                ToolTip="Xem bản đồ 12 tháng và danh sách mục đang thiếu của công ty này"/>
+                                                        <Button Content="Đồng bộ" Style="{StaticResource GreenBtn}" Padding="8,3" MinHeight="28" FontSize="11"
+                                                                Margin="0,0,5,0" Click="BtnOverviewSyncRow_Click"
+                                                                ToolTip="Mở đồng bộ bù đúng khoảng thời gian còn thiếu của công ty này"/>
+                                                        <Button Content="TK" Padding="7,3" MinHeight="28" FontSize="11" Margin="0"
+                                                                Click="BtnOverviewAccountRow_Click"
+                                                                ToolTip="Cài đặt tài khoản HĐĐT &amp; Thuế điện tử"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+
+                                <ctrl:PaginationBar Grid.Row="1" x:Name="PagerOverviewCompanies" PageChanged="PagerOverviewCompanies_PageChanged"/>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- ==================== CHẾ ĐỘ 2: CHI TIẾT 12 THÁNG & THIẾU HỤT CỦA CÔNG TY ĐANG CHỌN ==================== -->
+                    <Grid x:Name="PanelOverviewSingleCompany" Grid.Row="1" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Header doanh nghiệp đang xem -->
+                        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="16,11" Margin="0,0,0,10">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="← Tất cả công ty" Height="30" MinHeight="30" Padding="10,0" FontSize="11.5" Margin="0,0,12,0"
+                                            Click="BtnBackToAllCompaniesOverview_Click"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock x:Name="LblSingleOvCompanyTitle" Text="Doanh nghiệp đang chọn" FontSize="15" FontWeight="Bold" Foreground="#0F172A"/>
+                                            <Border x:Name="BdSingleOvAccountPill" Background="#DCFCE7" CornerRadius="8" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="LblSingleOvAccountPill" Text="Đủ TK" FontSize="11" FontWeight="Bold" Foreground="#166534"/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock x:Name="LblSingleOvSubHeadline" Text="Tổng hợp khối lượng dữ liệu &amp; độ phủ kỳ tháng"
+                                                   FontSize="12" Foreground="#64748B" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Button Content="Đồng bộ HĐ công ty này" Style="{StaticResource PrimaryBtn}" Height="32" MinHeight="32"
+                                            Padding="13,0" FontSize="12" Margin="0" Click="BtnSingleOvSyncCompany_Click"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- 5 KPI Khối lượng thực tế của công ty đang chọn -->
+                        <Grid Grid.Row="1" Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="13,9">
+                                <StackPanel>
+                                    <TextBlock Text="Hóa đơn Bán ra" FontSize="11.5" Foreground="#64748B" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="LblSingleSoldCount" Text="0 HĐ" FontSize="17" FontWeight="Bold" Foreground="#1D4ED8" Margin="0,2,0,1"/>
+                                    <TextBlock x:Name="LblSingleSoldSub" Text="0 đ" FontSize="11" Foreground="#475569" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="13,9">
+                                <StackPanel>
+                                    <TextBlock Text="Hóa đơn Mua vào" FontSize="11.5" Foreground="#64748B" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="LblSinglePurCount" Text="0 HĐ" FontSize="17" FontWeight="Bold" Foreground="#059669" Margin="0,2,0,1"/>
+                                    <TextBlock x:Name="LblSinglePurSub" Text="0 đ" FontSize="11" Foreground="#475569" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="4" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="13,9">
+                                <StackPanel>
+                                    <TextBlock Text="XML gốc &amp; Dòng hàng" FontSize="11.5" Foreground="#64748B" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="LblSingleXmlCount" Text="100% đủ XML" FontSize="17" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,1"/>
+                                    <TextBlock x:Name="LblSingleXmlSub" Text="0 dòng hàng hóa" FontSize="11" Foreground="#475569" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="6" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="13,9">
+                                <StackPanel>
+                                    <TextBlock Text="Tờ khai &amp; Giấy nộp tiền" FontSize="11.5" Foreground="#64748B" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="LblSingleTaxCount" Text="0 chứng từ" FontSize="17" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,1"/>
+                                    <TextBlock x:Name="LblSingleTaxSub" Text="DVC: 0 · TĐT: 0 · GNT: 0" FontSize="11" Foreground="#475569" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="8" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="13,9">
+                                <StackPanel>
+                                    <TextBlock Text="Nhà cung cấp đầu vào" FontSize="11.5" Foreground="#64748B" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="LblSingleSupCount" Text="0 NCC" FontSize="17" FontWeight="Bold" Foreground="#0F172A" Margin="0,2,0,1"/>
+                                    <TextBlock x:Name="LblSingleSupSub" Text="Hoạt động: 0 · Chưa KT: 0" FontSize="11" Foreground="#475569" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- Khung đôi: Bản đồ 12 Tháng (Trái) + Checklist Đang thiếu gì & Khắc phục 1 chạm (Phải) -->
+                        <Grid Grid.Row="2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.42*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="1*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- TRÁI: Bản đồ khối lượng & độ phủ 12 Tháng -->
+                            <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="16,12">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                                        <TextBlock x:Name="LblMonthlyMapTitle" Text="Bản đồ khối lượng dữ liệu 12 tháng"
+                                                   FontSize="13" FontWeight="Bold" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Border Background="#DCFCE7" CornerRadius="6" Padding="6,2" Margin="0,0,5,0">
+                                                <TextBlock Text="Đã chốt đủ" FontSize="10.5" FontWeight="Bold" Foreground="#166534"/>
+                                            </Border>
+                                            <Border Background="#DBEAFE" CornerRadius="6" Padding="6,2" Margin="0,0,5,0">
+                                                <TextBlock Text="Có dữ liệu" FontSize="10.5" FontWeight="Bold" Foreground="#1D4ED8"/>
+                                            </Border>
+                                            <Border Background="#FFEDD5" CornerRadius="6" Padding="6,2">
+                                                <TextBlock Text="Chưa đồng bộ" FontSize="10.5" FontWeight="Bold" Foreground="#C2410C"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl x:Name="ItemsMonthlyCoverageTiles">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <UniformGrid Columns="4"/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{Binding TileBackground}" BorderBrush="{Binding BorderBrush}" BorderThickness="1"
+                                                            CornerRadius="9" Padding="10,8" Margin="0,0,8,8" Opacity="{Binding TileOpacity}">
+                                                        <StackPanel>
+                                                            <Grid Margin="0,0,0,5">
+                                                                <TextBlock Text="{Binding MonthTitle}" FontWeight="Bold" FontSize="12" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                                                <Border Background="{Binding StatusBadgeBg}" CornerRadius="7" Padding="6,1.5" HorizontalAlignment="Right">
+                                                                    <TextBlock Text="{Binding StatusBadgeText}" Foreground="{Binding StatusBadgeFg}" FontSize="10" FontWeight="Bold"/>
+                                                                </Border>
+                                                            </Grid>
+                                                            <TextBlock Text="{Binding SoldLine}" FontSize="11" Foreground="#1E293B" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding PurchaseLine}" FontSize="11" Foreground="#1E293B" TextTrimming="CharacterEllipsis" Margin="0,1,0,1"/>
+                                                            <TextBlock Text="{Binding TaxAndQualityLine}" FontSize="10.5" Foreground="{Binding QualityLineFg}" TextTrimming="CharacterEllipsis"/>
+                                                            <Button Content="Đồng bộ tháng này" Visibility="{Binding SyncButtonVisibility}"
+                                                                    Style="{StaticResource SoftBlueBtn}" Height="24" MinHeight="24" Padding="8,0"
+                                                                    FontSize="10.5" Margin="0,6,0,0" HorizontalAlignment="Left"
+                                                                    Tag="{Binding}" Click="BtnSyncSingleMonthTile_Click"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Border>
+
+                            <!-- PHẢI: Danh sách chẩn đoán "Công ty này đang thiếu gì?" -->
+                            <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="16,12">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+
+                                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                                        <TextBlock Text="Công ty này đang bị thiếu gì?" FontSize="13" FontWeight="Bold" Foreground="#0F172A"/>
+                                        <TextBlock Text="Hệ thống tự động đối chiếu tài khoản, tệp XML gốc, kỳ tháng và hồ sơ thuế"
+                                                   FontSize="11.5" Foreground="#64748B" Margin="0,2,0,0"/>
+                                    </StackPanel>
+
+                                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl x:Name="ItemsCompanyGapChecklist">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="#F8FAFC" BorderBrush="{Binding CardBorder}" BorderThickness="1"
+                                                            CornerRadius="9" Padding="12,10" Margin="0,0,0,8">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*"/>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                            </Grid.ColumnDefinitions>
+
+                                                            <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                                <Border Background="{Binding SeverityBg}" CornerRadius="6" Padding="7,1.5" HorizontalAlignment="Left" Margin="0,0,0,5">
+                                                                    <TextBlock Text="{Binding SeverityBadge}" Foreground="{Binding SeverityFg}" FontSize="10" FontWeight="Bold"/>
+                                                                </Border>
+                                                                <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="Bold" Foreground="#0F172A" TextWrapping="Wrap"/>
+                                                                <TextBlock Text="{Binding Detail}" FontSize="11.5" Foreground="#475569" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                                            </StackPanel>
+
+                                                            <Button Grid.Column="1" Content="{Binding ActionLabel}" Visibility="{Binding ActionVisibility}"
+                                                                    Style="{StaticResource PrimaryBtn}" Height="30" MinHeight="30" Padding="11,0"
+                                                                    FontSize="11.5" Margin="0" VerticalAlignment="Center"
+                                                                    Tag="{Binding}" Click="BtnGapAction_Click"/>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Grid>
                 </Grid>
             </TabItem>
         </TabControl>

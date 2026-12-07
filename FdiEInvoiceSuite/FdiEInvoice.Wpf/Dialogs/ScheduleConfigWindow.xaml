@@ -94,32 +94,46 @@
                     </Grid>
                 </Border>
 
-                <!-- CARD 1: TÊN LỊCH, KHUNG GIỜ & CHU KỲ -->
+                <!-- CARD 1: TÊN LỊCH, MỐC NGÀY BẮT ĐẦU, KHUNG GIỜ & CHU KỲ -->
                 <Border Style="{StaticResource SectionCard}">
                     <StackPanel>
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="1.35*"/>
-                                <ColumnDefinition Width="16"/>
-                                <ColumnDefinition Width="0.55*"/>
-                                <ColumnDefinition Width="12"/>
-                                <ColumnDefinition Width="0.55*"/>
+                                <ColumnDefinition Width="1.25*"/>
+                                <ColumnDefinition Width="14"/>
+                                <ColumnDefinition Width="1.05*"/>
+                                <ColumnDefinition Width="14"/>
+                                <ColumnDefinition Width="0.48*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="0.48*"/>
                             </Grid.ColumnDefinitions>
 
                             <StackPanel Grid.Column="0">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
                                     <TextBlock Text="Tên lịch" FontSize="12.5" FontWeight="Bold" Foreground="#1E293B"/>
-                                    <TextBlock Text="  (Nhiều Cty sẽ tự gán theo tên từng Cty)" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"/>
+                                    <TextBlock Text=" (Nhiều Cty tự lấy tên Cty)" FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
                                 </StackPanel>
                                 <TextBox x:Name="TxtScheduleName" Style="{StaticResource DialogInputBox}"/>
                             </StackPanel>
 
                             <StackPanel Grid.Column="2">
-                                <TextBlock Text="Giờ bắt đầu (0 - 23)" FontSize="12.5" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,5"/>
-                                <TextBox x:Name="TxtHour" Style="{StaticResource DialogInputBox}" Text="12"/>
+                                <Grid Margin="0,0,0,5">
+                                    <TextBlock Text="Lấy dữ liệu tính từ ngày" FontSize="12.5" FontWeight="Bold" Foreground="#1E293B" VerticalAlignment="Center"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button Content="Đầu tháng" Style="{StaticResource PresetChipBtn}" Height="20" MinHeight="20" Padding="6,0" FontSize="10" Margin="0,0,3,0" Click="BtnPresetThisMonth_Click"/>
+                                        <Button Content="Đầu quý" Style="{StaticResource PresetChipBtn}" Height="20" MinHeight="20" Padding="6,0" FontSize="10" Margin="0,0,3,0" Click="BtnPresetThisQuarter_Click"/>
+                                        <Button Content="Đầu năm" Style="{StaticResource PresetChipBtn}" Height="20" MinHeight="20" Padding="6,0" FontSize="10" Margin="0" Click="BtnPresetThisYear_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                                <DatePicker x:Name="DpAnchorFrom" Language="vi-VN" SelectedDateFormat="Short" Height="38" FontSize="13"/>
                             </StackPanel>
 
                             <StackPanel Grid.Column="4">
+                                <TextBlock Text="Giờ (0 - 23)" FontSize="12.5" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,5"/>
+                                <TextBox x:Name="TxtHour" Style="{StaticResource DialogInputBox}" Text="12"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="6">
                                 <TextBlock Text="Phút (0 - 59)" FontSize="12.5" FontWeight="Bold" Foreground="#1E293B" Margin="0,0,0,5"/>
                                 <TextBox x:Name="TxtMinute" Style="{StaticResource DialogInputBox}" Text="0"/>
                             </StackPanel>

@@ -57,14 +57,19 @@ namespace FdiEInvoice.Wpf
             {
                 try
                 {
-                    if ((MainTabControl.SelectedItem as TabItem)?.Tag?.ToString() == "HISTORY")
+                    string activeTag = (MainTabControl.SelectedItem as TabItem)?.Tag?.ToString() ?? "EINVOICE";
+                    if (activeTag == "HISTORY")
                         await LoadHistoryAsync();
+                    else if (activeTag == "OVERVIEW")
+                        await LoadOverviewTabAsync();
                     else if (_currentCompany != null &&
                              _currentCompany.TaxCode.Equals(updatedTaxCode, StringComparison.OrdinalIgnoreCase))
                         await RefreshCurrentTabAsync(silent: true);
                 }
                 catch { }
             };
+
+            InitializeOverviewYears();
 
             Sold_DpFrom.SelectedDate = new DateTime(DateTime.Today.Year, 1, 1);
             Sold_DpTo.SelectedDate = DateTime.Today;
@@ -579,6 +584,7 @@ namespace FdiEInvoice.Wpf
                 string tag = (MainTabControl.SelectedItem as TabItem)?.Tag?.ToString() ?? "EINVOICE";
                 if (tag == "EINVOICE") await LoadInvoiceSubTabAsync();
                 else if (tag == "HISTORY") await LoadHistoryAsync();
+                else if (tag == "OVERVIEW") await LoadOverviewTabAsync();
                 else if (tag == "TAX")
                 {
                     if (!EnsureCompanyHasTaxAccountOrWarn(showDialog: !silent))
@@ -939,17 +945,31 @@ namespace FdiEInvoice.Wpf
             await LoadHistoryAsync();
         }
 
-        private void OpenGdtSyncWindow(bool onboardingMode)
+        private void OpenGdtSyncWindow(
+            bool onboardingMode,
+            CompanyAccountEntity? companyOverride = null,
+            DateTime? initialFrom = null,
+            DateTime? initialTo = null,
+            ISet<string>? explicitSelectedTaxCodes = null)
         {
-            if (_currentCompany == null) return;
+            var targetCompany = companyOverride ?? _currentCompany;
+            if (targetCompany == null) return;
             if (_openSyncWindow != null && _openSyncWindow.IsLoaded)
             {
                 _openSyncWindow.Activate();
                 return;
             }
 
-            var targetCompany = _currentCompany;
-            var dlg = new SyncWindow(targetCompany, _repo, _scheduler, startInOnboardingMode: onboardingMode, allCompanies: _companies, appConfig: _config)
+            var dlg = new SyncWindow(
+                targetCompany,
+                _repo,
+                _scheduler,
+                startInOnboardingMode: onboardingMode,
+                allCompanies: _companies,
+                appConfig: _config,
+                initialFrom: initialFrom,
+                initialTo: initialTo,
+                explicitSelectedTaxCodes: explicitSelectedTaxCodes)
             {
                 Owner = this
             };
@@ -972,19 +992,21 @@ namespace FdiEInvoice.Wpf
                 if (ReferenceEquals(_openSyncWindow, dlg))
                     _openSyncWindow = null;
 
-                if (dlg.SyncCompleted &&
-                    _currentCompany != null &&
-                    _currentCompany.TaxCode.Equals(targetCompany.TaxCode, StringComparison.OrdinalIgnoreCase))
+                if (dlg.SyncCompleted)
                 {
-                    if (dlg.SyncedFrom.HasValue)
+                    if (_currentCompany != null &&
+                        _currentCompany.TaxCode.Equals(targetCompany.TaxCode, StringComparison.OrdinalIgnoreCase))
                     {
-                        Sold_DpFrom.SelectedDate = dlg.SyncedFrom.Value;
-                        Pur_DpFrom.SelectedDate = dlg.SyncedFrom.Value;
-                    }
-                    if (dlg.SyncedTo.HasValue)
-                    {
-                        Sold_DpTo.SelectedDate = dlg.SyncedTo.Value;
-                        Pur_DpTo.SelectedDate = dlg.SyncedTo.Value;
+                        if (dlg.SyncedFrom.HasValue)
+                        {
+                            Sold_DpFrom.SelectedDate = dlg.SyncedFrom.Value;
+                            Pur_DpFrom.SelectedDate = dlg.SyncedFrom.Value;
+                        }
+                        if (dlg.SyncedTo.HasValue)
+                        {
+                            Sold_DpTo.SelectedDate = dlg.SyncedTo.Value;
+                            Pur_DpTo.SelectedDate = dlg.SyncedTo.Value;
+                        }
                     }
                     await RefreshCurrentTabAsync(silent: true);
                 }

@@ -60,6 +60,7 @@ namespace FdiEInvoice.Wpf
         public Brush StatusBadgeFg { get; init; } = Brushes.Black;
         public Brush CardBorderBrush { get; init; } = Brushes.LightGray;
         public double CardOpacity { get; init; } = 1.0;
+        public string VolumeText { get; init; } = "";
         public string WatermarkText { get; init; } = "";
         public string PlannedText { get; init; } = "";
     }
@@ -436,6 +437,13 @@ namespace FdiEInvoice.Wpf
             var cards = new List<WpfCoverageCardItem>();
             if (!string.IsNullOrWhiteSpace(selectedCompanyTaxCode))
             {
+                CompanyDataOverviewDto? curOverview = null;
+                if (repo is IDataOverviewRepository ovRepo)
+                {
+                    var allOv = await ovRepo.GetCompaniesDataOverviewAsync(todayLocal.Year);
+                    curOverview = allOv.FirstOrDefault(x => x.CompanyTaxCode.Equals(selectedCompanyTaxCode, StringComparison.OrdinalIgnoreCase));
+                }
+
                 var cov = await schedRepo.GetCoverageAsync(selectedCompanyTaxCode);
                 var primary = schedules.FirstOrDefault(x => x.CompanyTaxCode.Equals(selectedCompanyTaxCode, StringComparison.OrdinalIgnoreCase))
                     ?? new SyncScheduleEntity
@@ -443,15 +451,50 @@ namespace FdiEInvoice.Wpf
                         CompanyTaxCode = selectedCompanyTaxCode,
                         AnchorFromDate = new DateTime(todayLocal.Year, todayLocal.Month, 1)
                     };
+                companies.TryGetValue(selectedCompanyTaxCode, out var selectedComp);
+                bool hasInvAcc = selectedComp != null && CompanyCredentialStore.HasEInvoiceAccount(selectedComp);
+                bool hasTaxAcc = selectedComp != null && CompanyCredentialStore.HasTaxPortalAccount(selectedComp);
+
                 DateTime anchor = (primary.AnchorFromDate ?? new DateTime(todayLocal.Year, todayLocal.Month, 1)).Date;
                 foreach (var sum in BuildSummaries(primary, anchor, todayLocal, cov))
                 {
+                    bool isInv = FdiSyncStreamConstants.IsInvoiceStream(sum.Stream);
+                    bool missingAccountForStream = isInv ? !hasInvAcc : !hasTaxAcc;
+
                     string statusTxt = !sum.Enabled
                         ? "Đang tắt"
-                        : (sum.MissingDaysCount == 0 ? "Đã đủ 100%" : $"Thiếu {sum.MissingDaysCount} ngày");
-                    string bg = !sum.Enabled ? "#F1F5F9" : (sum.MissingDaysCount == 0 ? "#DCFCE7" : "#FEF3C7");
-                    string fg = !sum.Enabled ? "#64748B" : (sum.MissingDaysCount == 0 ? "#166534" : "#92400E");
-                    string border = !sum.Enabled ? "#E2E8F0" : (sum.MissingDaysCount == 0 ? "#BBF7D0" : "#FDE68A");
+                        : missingAccountForStream
+                            ? (isInv ? "Chưa có TK HĐ" : "Chưa có TK Thuế")
+                            : (sum.MissingDaysCount == 0 ? "Đã đủ 100%" : $"Thiếu {sum.MissingDaysCount} ngày");
+                    string bg = (!sum.Enabled || missingAccountForStream) ? "#F1F5F9" : (sum.MissingDaysCount == 0 ? "#DCFCE7" : "#FEF3C7");
+                    string fg = (!sum.Enabled || missingAccountForStream) ? "#64748B" : (sum.MissingDaysCount == 0 ? "#166534" : "#92400E");
+                    string border = (!sum.Enabled || missingAccountForStream) ? "#E2E8F0" : (sum.MissingDaysCount == 0 ? "#BBF7D0" : "#FDE68A");
+
+                    string volumeTxt = curOverview == null ? "" : sum.Stream switch
+                    {
+                        FdiSyncStreamConstants.PurchaseRegular => $"Đã lưu {todayLocal.Year}: {curOverview.PurchaseRegularCount:N0} HĐ",
+                        FdiSyncStreamConstants.PurchaseSco => $"Đã lưu {todayLocal.Year}: {curOverview.PurchaseScoCount:N0} HĐ MTT",
+                        FdiSyncStreamConstants.SoldRegular => $"Đã lưu {todayLocal.Year}: {curOverview.SoldRegularCount:N0} HĐ",
+                        FdiSyncStreamConstants.SoldSco => $"Đã lưu {todayLocal.Year}: {curOverview.SoldScoCount:N0} HĐ MTT",
+                        FdiSyncStreamConstants.ToKhaiDichVuCong => $"Đã lưu {todayLocal.Year}: {curOverview.ToKhaiDvcCount:N0} tờ khai",
+                        FdiSyncStreamConstants.ToKhaiThueDienTu => $"Đã lưu {todayLocal.Year}: {curOverview.ToKhaiTdtCount:N0} tờ khai",
+                        FdiSyncStreamConstants.GiayNopTien => $"Đã lưu {todayLocal.Year}: {curOverview.GiayNopTienCount:N0} chứng từ",
+                        _ => ""
+                    };
+
+                    string wmTxt = missingAccountForStream
+                        ? "Tự bỏ qua & ghi log (chưa cài tài khoản)"
+                        : sum.ConfirmedWatermark.HasValue
+                            ? $"Đã quét liền mạch đến: {sum.ConfirmedWatermark.Value:dd/MM/yyyy}"
+                            : $"Chưa quét từ mốc đầu kỳ ({anchor:dd/MM/yyyy})";
+
+                    string planTxt = !sum.Enabled
+                        ? "Không chạy trong lịch"
+                        : missingAccountForStream
+                            ? "Sẽ tự động chạy khi bổ sung tài khoản"
+                            : sum.PlannedFrom.HasValue
+                                ? $"Lượt tới: {sum.PlannedFrom.Value:dd/MM} → {sum.PlannedTo:dd/MM/yyyy}"
+                                : "";
 
                     cards.Add(new WpfCoverageCardItem
                     {
@@ -461,13 +504,10 @@ namespace FdiEInvoice.Wpf
                         StatusBadgeBg = MakeBrush(bg),
                         StatusBadgeFg = MakeBrush(fg),
                         CardBorderBrush = MakeBrush(border),
-                        CardOpacity = sum.Enabled ? 1.0 : 0.65,
-                        WatermarkText = sum.ConfirmedWatermark.HasValue
-                            ? $"Mốc xác nhận: {sum.ConfirmedWatermark.Value:dd/MM/yyyy}"
-                            : "Mốc xác nhận: Chưa chốt",
-                        PlannedText = sum.Enabled && sum.PlannedFrom.HasValue
-                            ? $"Lượt tới: {sum.PlannedFrom.Value:dd/MM} → {sum.PlannedTo:dd/MM/yyyy}"
-                            : "Không chạy trong lịch"
+                        CardOpacity = (sum.Enabled && !missingAccountForStream) ? 1.0 : 0.72,
+                        VolumeText = volumeTxt,
+                        WatermarkText = wmTxt,
+                        PlannedText = planTxt
                     });
                 }
             }

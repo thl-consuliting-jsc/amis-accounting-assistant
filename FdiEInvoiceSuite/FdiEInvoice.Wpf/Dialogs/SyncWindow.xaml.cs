@@ -243,7 +243,10 @@ namespace FdiEInvoice.Wpf.Dialogs
             WpfSyncSchedulerEngine? scheduler = null,
             bool startInOnboardingMode = false,
             IReadOnlyList<CompanyAccountEntity>? allCompanies = null,
-            WpfAppConfig? appConfig = null)
+            WpfAppConfig? appConfig = null,
+            DateTime? initialFrom = null,
+            DateTime? initialTo = null,
+            ISet<string>? explicitSelectedTaxCodes = null)
         {
             InitializeComponent();
             _company = company;
@@ -257,9 +260,10 @@ namespace FdiEInvoice.Wpf.Dialogs
             var mutedBg = MakeFrozenBrush("#F1F5F9");
             var mutedFg = MakeFrozenBrush("#64748B");
 
-            var savedTaxCodes = !_startInOnboardingMode && _appConfig.LastSyncSelectedTaxCodes is { Count: > 0 }
-                ? _appConfig.LastSyncSelectedTaxCodes.ToHashSet(StringComparer.OrdinalIgnoreCase)
-                : null;
+            var savedTaxCodes = explicitSelectedTaxCodes
+                ?? (!_startInOnboardingMode && _appConfig.LastSyncSelectedTaxCodes is { Count: > 0 }
+                    ? _appConfig.LastSyncSelectedTaxCodes.ToHashSet(StringComparer.OrdinalIgnoreCase)
+                    : null);
 
             var list = allCompanies is { Count: > 0 } ? allCompanies : new List<CompanyAccountEntity> { company };
             _batchChoices = list.Select(c =>
@@ -313,8 +317,8 @@ namespace FdiEInvoice.Wpf.Dialogs
                     AutomaticDecompression = DecompressionMethods.All
                 }));
 
-            DpFrom.SelectedDate = new DateTime(DateTime.Today.Year, 1, 1);
-            DpTo.SelectedDate = DateTime.Today;
+            DpFrom.SelectedDate = initialFrom?.Date ?? new DateTime(DateTime.Today.Year, 1, 1);
+            DpTo.SelectedDate = initialTo?.Date ?? DateTime.Today;
             TxtUser.Text = string.IsNullOrWhiteSpace(company.GdtUsername) ? company.TaxCode : company.GdtUsername;
             TxtPass.Password = CompanyCredentialStore.GetPassword(company.TaxCode);
             TxtToken.Text = company.SavedToken ?? "";
