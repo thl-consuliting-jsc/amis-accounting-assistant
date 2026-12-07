@@ -27,7 +27,7 @@ public sealed class FdiSyncJobService : BackgroundService
     public FdiSyncJobStatus Enqueue(string taxCode, FdiSyncRequest request)
     {
         taxCode = FdiSuiteService.TaxCode(taxCode);
-        FdiSuiteService.Type(request.Type, true);
+        request.ResolveSelection();
         if (string.IsNullOrWhiteSpace(request.Token)) throw new ArgumentException("Thiếu token GDT.");
         if (request.From.Date > request.To.Date || request.To.Date > DateTime.Today)
             throw new ArgumentException("Khoảng đồng bộ không hợp lệ.");

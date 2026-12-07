@@ -19,9 +19,13 @@ namespace FdiEInvoice.Core.Models
         public string CompanyName { get; set; } = "";
         public string? GdtUsername { get; set; }
         public string? GdtPassword { get; set; }
+        public string? TdtUsername { get; set; }
+        public string? TdtPassword { get; set; }
+        public string CompanyType { get; set; } = "DN"; // DN | CN
         public string? SavedToken { get; set; }
         public DateTime? TokenUpdatedAt { get; set; }
         public string? DefaultExportFolder { get; set; }
+        public string DisplayName => string.IsNullOrWhiteSpace(CompanyName) ? TaxCode : CompanyName;
         public string DisplayLabel => string.IsNullOrWhiteSpace(CompanyName) ? TaxCode : $"{TaxCode} - {CompanyName}";
     }
 
@@ -149,6 +153,7 @@ namespace FdiEInvoice.Core.Models
         public double? Thtien { get; set; }
         public string? Ltsuat { get; set; }
         public double? Tthue { get; set; }
+        public string? TrangThaiHoatDongNNT { get; set; }
     }
 
     public class NhaCungCapEntity
@@ -199,6 +204,14 @@ namespace FdiEInvoice.Core.Models
         public DateTime? DateTo { get; set; }
         public int Limit { get; set; } = 50;
         public int Offset { get; set; } = 0;
+    }
+
+    public sealed class InvoiceSummaryTotals
+    {
+        public int TotalCount { get; set; }
+        public double TotalPreTax { get; set; }
+        public double TotalTax { get; set; }
+        public double TotalGrand { get; set; }
     }
 
     public class ParityDiffItem

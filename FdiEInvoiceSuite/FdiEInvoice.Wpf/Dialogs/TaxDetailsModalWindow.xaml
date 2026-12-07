@@ -1,0 +1,91 @@
+<Window x:Class="FdiEInvoice.Wpf.Dialogs.TaxDetailsModalWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Title="Chi tiết tài liệu"
+        Width="960" Height="520" MinWidth="740" MinHeight="380"
+        WindowStartupLocation="CenterOwner"
+        Background="#F4F6FA" FontFamily="Segoe UI">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock x:Name="LblHeader" Text="Danh sách tài liệu" FontSize="15" FontWeight="Bold" Foreground="#0F172A"/>
+                <TextBlock x:Name="LblSubHeader" Text="" FontSize="12" Foreground="#64748B" Margin="0,2,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="10">
+            <Grid>
+                <!-- Grid Thông báo -->
+                <DataGrid x:Name="GridNotifications" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" Visibility="Collapsed">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="STT" Binding="{Binding Stt}" Width="55"/>
+                        <DataGridTextColumn Header="Số thông báo / Mã VAN" Binding="{Binding SoThongBao}" Width="165" ElementStyle="{StaticResource MonoCellStyle}"/>
+                        <DataGridTextColumn Header="Thông báo" Binding="{Binding TieuDe}" Width="*" MinWidth="240" ElementStyle="{StaticResource EllipsisCellStyle}"/>
+                        <DataGridTextColumn Header="Ngày gửi" Binding="{Binding NgayGui}" Width="140"/>
+                        <DataGridTextColumn Header="Người gửi" Binding="{Binding NguoiGui}" Width="140" ElementStyle="{StaticResource EllipsisCellStyle}"/>
+                        <DataGridTemplateColumn Header="Thao tác" Width="175">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Style="{StaticResource SoftBlueBtn}" Click="BtnOpenItem_Click" Margin="0,0,6,0" ToolTip="Mở file đã tải">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:SymbolIcon Symbol="Eye20" Foreground="#1D4ED8" FontSize="13" Margin="0,0,4,0"/>
+                                                <TextBlock Text="Mở" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Style="{StaticResource SoftBlueBtn}" Click="BtnDownloadItem_Click" ToolTip="Lưu bản sao ra thư mục">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:SymbolIcon Symbol="ArrowDownload20" Foreground="#1D4ED8" FontSize="13" Margin="0,0,4,0"/>
+                                                <TextBlock Text="Tải file" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <!-- Grid Tệp đính kèm -->
+                <DataGrid x:Name="GridAttachments" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" Visibility="Collapsed">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Mã tệp" Binding="{Binding MaTep}" Width="120" ElementStyle="{StaticResource MonoCellStyle}"/>
+                        <DataGridTextColumn Header="Tên tệp" Binding="{Binding TenTep}" Width="*" MinWidth="260" ElementStyle="{StaticResource EllipsisCellStyle}"/>
+                        <DataGridTextColumn Header="Định dạng" Binding="{Binding DinhDangTep}" Width="90"/>
+                        <DataGridTemplateColumn Header="Thao tác" Width="175">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Style="{StaticResource SoftBlueBtn}" Click="BtnOpenItem_Click" Margin="0,0,6,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:SymbolIcon Symbol="Eye20" Foreground="#1D4ED8" FontSize="13" Margin="0,0,4,0"/>
+                                                <TextBlock Text="Mở" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Style="{StaticResource SoftBlueBtn}" Click="BtnDownloadItem_Click">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:SymbolIcon Symbol="ArrowDownload20" Foreground="#1D4ED8" FontSize="13" Margin="0,0,4,0"/>
+                                                <TextBlock Text="Tải file" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+        </Border>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="Đóng" Style="{StaticResource PrimaryBtn}" MinWidth="90" Margin="0" Click="BtnClose_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

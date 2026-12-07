@@ -19,6 +19,9 @@ namespace FdiEInvoice.Core.Models
         public string CompanyName { get; set; } = "";
         public string? GdtUsername { get; set; }
         public string? GdtPassword { get; set; }
+        public string? TdtUsername { get; set; }
+        public string? TdtPassword { get; set; }
+        public string CompanyType { get; set; } = "DN"; // DN | CN
         public string? SavedToken { get; set; }
         public DateTime? TokenUpdatedAt { get; set; }
         public string? DefaultExportFolder { get; set; }

@@ -12,9 +12,9 @@ namespace FdiEInvoice.Core.Services
     /// <summary>
     /// Kho lưu trữ cục bộ (không cần cài PostgreSQL hay mật khẩu), giữ nguyên 100% logic & cấu trúc bảng của FDI.
     /// </summary>
-    public class LocalJsonFdiRepository : IEInvoiceRepository
+    public partial class LocalJsonFdiRepository : IEInvoiceRepository, ITaxDocumentRepository
     {
-        private class LocalDbSnapshot
+        private partial class LocalDbSnapshot
         {
             public List<CompanyAccountEntity> Companies { get; set; } = new();
             public List<FdiInvoiceEntity> Invoices { get; set; } = new();
@@ -112,6 +112,9 @@ namespace FdiEInvoice.Core.Services
                 {
                     if (!string.IsNullOrWhiteSpace(comp.CompanyName)) existing.CompanyName = comp.CompanyName.Trim();
                     if (!string.IsNullOrWhiteSpace(comp.GdtUsername)) existing.GdtUsername = comp.GdtUsername.Trim();
+                    if (!string.IsNullOrWhiteSpace(comp.TdtUsername)) existing.TdtUsername = comp.TdtUsername.Trim();
+                    if (!string.IsNullOrWhiteSpace(comp.TdtPassword)) existing.TdtPassword = comp.TdtPassword;
+                    if (!string.IsNullOrWhiteSpace(comp.CompanyType)) existing.CompanyType = comp.CompanyType.Trim().ToUpperInvariant();
                     if (!string.IsNullOrWhiteSpace(comp.SavedToken))
                     {
                         existing.SavedToken = comp.SavedToken.Trim();
@@ -227,37 +230,59 @@ namespace FdiEInvoice.Core.Services
             finally { _lock.Release(); }
         }
 
+        private IEnumerable<FdiInvoiceEntity> FilterInvoicesCore(InvoiceFilter f)
+        {
+            var q = _db.Invoices.Where(i =>
+                i.CompanyTaxCode.Equals(f.CompanyTaxCode.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                i.InvoiceType.Equals(f.InvoiceType.Trim(), StringComparison.OrdinalIgnoreCase));
+
+            if (f.DateFrom.HasValue) q = q.Where(i => i.Tdlap.HasValue && i.Tdlap.Value.Date >= f.DateFrom.Value.Date);
+            if (f.DateTo.HasValue) q = q.Where(i => i.Tdlap.HasValue && i.Tdlap.Value.Date <= f.DateTo.Value.Date);
+            if (!string.IsNullOrWhiteSpace(f.PartnerMst))
+            {
+                string m = f.PartnerMst.Trim();
+                q = q.Where(i => ((f.InvoiceType.Equals("PURCHASE", StringComparison.OrdinalIgnoreCase) ? i.Nbmst : i.Nmmst) ?? "")
+                    .Contains(m, StringComparison.OrdinalIgnoreCase));
+            }
+            if (!string.IsNullOrWhiteSpace(f.BuyerCccd))
+                q = q.Where(i => (i.Nmcmnd ?? "").Contains(f.BuyerCccd.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (f.Tthai.HasValue) q = q.Where(i => i.Tthai == f.Tthai.Value);
+            if (f.Ttxly.HasValue) q = q.Where(i => i.Ttxly == f.Ttxly.Value);
+            if (f.Khmshdon.HasValue) q = q.Where(i => i.Khmshdon == f.Khmshdon.Value);
+            if (!string.IsNullOrWhiteSpace(f.Khhdon))
+                q = q.Where(i => (i.Khhdon ?? "").Contains(f.Khhdon.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (f.Shdon.HasValue) q = q.Where(i => i.Shdon == f.Shdon.Value);
+            if (f.OnlyUyNhiem == true) q = q.Where(i => i.Tchat == 2);
+            return q;
+        }
+
         public async Task<(List<FdiInvoiceEntity> Items, int TotalCount)> QueryInvoicesAsync(InvoiceFilter f, bool includeLines = false)
         {
             await _lock.WaitAsync();
             try
             {
-                var q = _db.Invoices.Where(i =>
-                    i.CompanyTaxCode.Equals(f.CompanyTaxCode.Trim(), StringComparison.OrdinalIgnoreCase) &&
-                    i.InvoiceType.Equals(f.InvoiceType.Trim(), StringComparison.OrdinalIgnoreCase));
-
-                if (f.DateFrom.HasValue) q = q.Where(i => i.Tdlap.HasValue && i.Tdlap.Value.Date >= f.DateFrom.Value.Date);
-                if (f.DateTo.HasValue) q = q.Where(i => i.Tdlap.HasValue && i.Tdlap.Value.Date <= f.DateTo.Value.Date);
-                if (!string.IsNullOrWhiteSpace(f.PartnerMst))
-                {
-                    string m = f.PartnerMst.Trim();
-                    q = q.Where(i => ((f.InvoiceType.Equals("PURCHASE", StringComparison.OrdinalIgnoreCase) ? i.Nbmst : i.Nmmst) ?? "")
-                        .Contains(m, StringComparison.OrdinalIgnoreCase));
-                }
-                if (!string.IsNullOrWhiteSpace(f.BuyerCccd))
-                    q = q.Where(i => (i.Nmcmnd ?? "").Contains(f.BuyerCccd.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (f.Tthai.HasValue) q = q.Where(i => i.Tthai == f.Tthai.Value);
-                if (f.Ttxly.HasValue) q = q.Where(i => i.Ttxly == f.Ttxly.Value);
-                if (f.Khmshdon.HasValue) q = q.Where(i => i.Khmshdon == f.Khmshdon.Value);
-                if (!string.IsNullOrWhiteSpace(f.Khhdon))
-                    q = q.Where(i => (i.Khhdon ?? "").Contains(f.Khhdon.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (f.Shdon.HasValue) q = q.Where(i => i.Shdon == f.Shdon.Value);
-                if (f.OnlyUyNhiem == true) q = q.Where(i => i.Tchat == 2);
-
-                var ordered = q.OrderByDescending(i => i.Tdlap).ThenByDescending(i => i.Shdon).ThenByDescending(i => i.Id).ToList();
+                var ordered = FilterInvoicesCore(f)
+                    .OrderByDescending(i => i.Tdlap).ThenByDescending(i => i.Shdon).ThenByDescending(i => i.Id).ToList();
                 int total = ordered.Count;
                 var page = ordered.Skip(Math.Max(0, f.Offset)).Take(f.Limit > 0 ? f.Limit : 50).ToList();
                 return (page, total);
+            }
+            finally { _lock.Release(); }
+        }
+
+        public async Task<InvoiceSummaryTotals> QueryInvoiceTotalsAsync(InvoiceFilter f)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var list = FilterInvoicesCore(f).ToList();
+                return new InvoiceSummaryTotals
+                {
+                    TotalCount = list.Count,
+                    TotalPreTax = list.Sum(i => i.Tgtcthue ?? 0),
+                    TotalTax = list.Sum(i => i.Tgtthue ?? 0),
+                    TotalGrand = list.Sum(i => i.Tgtttbso ?? 0)
+                };
             }
             finally { _lock.Release(); }
         }
@@ -335,11 +360,61 @@ namespace FdiEInvoice.Core.Services
                         Dgia = l.Dgia,
                         Thtien = l.Thtien,
                         Ltsuat = l.Ltsuat,
-                        Tthue = l.Tthue
+                        Tthue = l.Tthue,
+                        TrangThaiHoatDongNNT = inv.TrangThaiHoatDongNNT
                     });
                 }
             }
             return flat;
+        }
+
+        public async Task<(List<FlatInvoiceLineDto> Items, int TotalCount)> QueryFlatLinesPagedAsync(InvoiceFilter f)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var orderedInvoices = FilterInvoicesCore(f)
+                    .OrderByDescending(i => i.Tdlap).ThenByDescending(i => i.Shdon).ThenByDescending(i => i.Id)
+                    .ToList();
+
+                var allFlat = new List<FlatInvoiceLineDto>();
+                foreach (var inv in orderedInvoices)
+                {
+                    foreach (var l in inv.Lines.OrderBy(x => x.Stt ?? 0))
+                    {
+                        allFlat.Add(new FlatInvoiceLineDto
+                        {
+                            InvoiceId = inv.Id,
+                            InvoiceType = inv.InvoiceType,
+                            Khmshdon = inv.Khmshdon,
+                            Khhdon = inv.Khhdon,
+                            Shdon = inv.Shdon,
+                            Tdlap = inv.Tdlap,
+                            Nbmst = inv.Nbmst,
+                            Nbten = inv.Nbten,
+                            Nmmst = inv.Nmmst,
+                            Nmten = inv.Nmten ?? inv.Nmtnmua,
+                            Stt = l.Stt,
+                            Tchat = l.Tchat,
+                            Mhhdvu = l.Mhhdvu,
+                            Ten = l.Ten,
+                            Dvtinh = l.Dvtinh,
+                            Sluong = l.Sluong,
+                            Dgia = l.Dgia,
+                            Thtien = l.Thtien,
+                            Ltsuat = l.Ltsuat,
+                            Tthue = l.Tthue,
+                            TrangThaiHoatDongNNT = inv.TrangThaiHoatDongNNT
+                        });
+                    }
+                }
+
+                int total = allFlat.Count;
+                int limit = f.Limit > 0 ? f.Limit : 50;
+                var page = allFlat.Skip(Math.Max(0, f.Offset)).Take(limit).ToList();
+                return (page, total);
+            }
+            finally { _lock.Release(); }
         }
 
         public async Task<bool> UpdateInvoiceFlagsAsync(string invoiceId, bool? isTuChoiKeKhai, bool? isKhongDuDkKhauTru, bool? isNotForDeclaration)
@@ -402,7 +477,39 @@ namespace FdiEInvoice.Core.Services
             finally { _lock.Release(); }
         }
 
-        public async Task<List<NhaCungCapEntity>> GetSuppliersAsync(string companyTaxCode, string? search = null)
+        public async Task<List<string>> GetPurchaseSellerTaxCodesAsync(string companyTaxCode, DateTime? from = null, DateTime? to = null)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                return _db.Invoices
+                    .Where(i => i.CompanyTaxCode.Equals(companyTaxCode.Trim(), StringComparison.OrdinalIgnoreCase)
+                             && i.InvoiceType == "PURCHASE"
+                             && !string.IsNullOrWhiteSpace(i.Nbmst)
+                             && (!from.HasValue || (i.Tdlap.HasValue && i.Tdlap.Value.Date >= from.Value.Date))
+                             && (!to.HasValue || (i.Tdlap.HasValue && i.Tdlap.Value.Date <= to.Value.Date)))
+                    .Select(i => i.Nbmst!.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+            finally { _lock.Release(); }
+        }
+
+        public async Task<Dictionary<string, NhaCungCapEntity>> GetSuppliersByTaxCodesAsync(IReadOnlyCollection<string> taxCodes)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var set = taxCodes.Select(t => t.Trim()).Where(t => t.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return _db.Suppliers
+                    .Where(s => set.Contains(s.Mst.Trim()))
+                    .GroupBy(s => s.Mst.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            }
+            finally { _lock.Release(); }
+        }
+
+        public async Task<List<NhaCungCapEntity>> GetSuppliersAsync(string companyTaxCode, string? search = null, DateTime? from = null, DateTime? to = null)
         {
             await _lock.WaitAsync();
             try
@@ -410,7 +517,9 @@ namespace FdiEInvoice.Core.Services
                 var purchaseStats = _db.Invoices
                     .Where(i => i.CompanyTaxCode.Equals(companyTaxCode.Trim(), StringComparison.OrdinalIgnoreCase)
                              && i.InvoiceType == "PURCHASE"
-                             && !string.IsNullOrWhiteSpace(i.Nbmst))
+                             && !string.IsNullOrWhiteSpace(i.Nbmst)
+                             && (!from.HasValue || (i.Tdlap.HasValue && i.Tdlap.Value.Date >= from.Value.Date))
+                             && (!to.HasValue || (i.Tdlap.HasValue && i.Tdlap.Value.Date <= to.Value.Date)))
                     .GroupBy(i => i.Nbmst!.Trim(), StringComparer.OrdinalIgnoreCase)
                     .ToDictionary(g => g.Key, g => (Count: g.Count(), Total: g.Sum(x => x.Tgtttbso ?? 0)), StringComparer.OrdinalIgnoreCase);
 
@@ -444,26 +553,58 @@ namespace FdiEInvoice.Core.Services
             finally { _lock.Release(); }
         }
 
+        public async Task UpsertSupplierOnlyAsync(NhaCungCapEntity sup)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                UpsertSupplierCore(sup);
+                SaveToDisk();
+            }
+            finally { _lock.Release(); }
+        }
+
+        public async Task<int> ApplySupplierStatusToInvoicesAsync(string companyTaxCode, DateTime? from = null, DateTime? to = null)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var supMap = _db.Suppliers
+                    .GroupBy(s => s.Mst.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+                int updated = 0;
+                foreach (var inv in _db.Invoices.Where(i =>
+                    i.CompanyTaxCode.Equals(companyTaxCode.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                    i.InvoiceType == "PURCHASE" &&
+                    !string.IsNullOrWhiteSpace(i.Nbmst) &&
+                    (!from.HasValue || (i.Tdlap.HasValue && i.Tdlap.Value.Date >= from.Value.Date)) &&
+                    (!to.HasValue || (i.Tdlap.HasValue && i.Tdlap.Value.Date <= to.Value.Date))))
+                {
+                    if (!supMap.TryGetValue(inv.Nbmst!.Trim(), out var sup) || string.IsNullOrWhiteSpace(sup.Status))
+                        continue;
+
+                    if (!string.Equals(inv.TrangThaiHoatDongNNT, sup.Status, StringComparison.Ordinal))
+                    {
+                        inv.TrangThaiHoatDongNNT = sup.Status;
+                        inv.IsErrorInvoice = PostgresFdiRepository.IsRiskyStatus(sup.Status);
+                        inv.UpdatedAt = DateTime.UtcNow;
+                        updated++;
+                    }
+                }
+
+                if (updated > 0) SaveToDisk();
+                return updated;
+            }
+            finally { _lock.Release(); }
+        }
+
         public async Task UpsertSupplierResultAsync(string companyTaxCode, NhaCungCapEntity sup)
         {
             await _lock.WaitAsync();
             try
             {
-                var existing = _db.Suppliers.FirstOrDefault(s => s.Mst.Equals(sup.Mst.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (existing == null)
-                {
-                    sup.UpdatedAt = DateTime.UtcNow;
-                    _db.Suppliers.Add(sup);
-                }
-                else
-                {
-                    existing.NewMst = sup.NewMst ?? existing.NewMst;
-                    if (!string.IsNullOrWhiteSpace(sup.Name)) existing.Name = sup.Name;
-                    if (!string.IsNullOrWhiteSpace(sup.Address)) existing.Address = sup.Address;
-                    existing.Status = sup.Status;
-                    existing.StatusChecked = sup.StatusChecked;
-                    existing.UpdatedAt = DateTime.UtcNow;
-                }
+                UpsertSupplierCore(sup);
 
                 bool risky = PostgresFdiRepository.IsRiskyStatus(sup.Status);
                 foreach (var inv in _db.Invoices.Where(i =>
@@ -478,6 +619,25 @@ namespace FdiEInvoice.Core.Services
                 SaveToDisk();
             }
             finally { _lock.Release(); }
+        }
+
+        private void UpsertSupplierCore(NhaCungCapEntity sup)
+        {
+            var existing = _db.Suppliers.FirstOrDefault(s => s.Mst.Equals(sup.Mst.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (existing == null)
+            {
+                sup.UpdatedAt = DateTime.UtcNow;
+                _db.Suppliers.Add(sup);
+            }
+            else
+            {
+                existing.NewMst = sup.NewMst;
+                if (!string.IsNullOrWhiteSpace(sup.Name)) existing.Name = sup.Name;
+                if (!string.IsNullOrWhiteSpace(sup.Address)) existing.Address = sup.Address;
+                existing.Status = sup.Status;
+                existing.StatusChecked = sup.StatusChecked;
+                existing.UpdatedAt = DateTime.UtcNow;
+            }
         }
 
         public async Task AddSyncHistoryAsync(SyncHistoryEntity log)

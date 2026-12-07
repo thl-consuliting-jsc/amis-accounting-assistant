@@ -12,9 +12,9 @@ namespace FdiEInvoice.Core.Services
     /// <summary>
     /// Kho lưu trữ cục bộ (không cần cài PostgreSQL hay mật khẩu), giữ nguyên 100% logic & cấu trúc bảng của FDI.
     /// </summary>
-    public class LocalJsonFdiRepository : IEInvoiceRepository
+    public partial class LocalJsonFdiRepository : IEInvoiceRepository, ITaxDocumentRepository
     {
-        private class LocalDbSnapshot
+        private partial class LocalDbSnapshot
         {
             public List<CompanyAccountEntity> Companies { get; set; } = new();
             public List<FdiInvoiceEntity> Invoices { get; set; } = new();
@@ -92,6 +92,9 @@ namespace FdiEInvoice.Core.Services
                 {
                     if (!string.IsNullOrWhiteSpace(comp.CompanyName)) existing.CompanyName = comp.CompanyName.Trim();
                     if (!string.IsNullOrWhiteSpace(comp.GdtUsername)) existing.GdtUsername = comp.GdtUsername.Trim();
+                    if (!string.IsNullOrWhiteSpace(comp.TdtUsername)) existing.TdtUsername = comp.TdtUsername.Trim();
+                    if (!string.IsNullOrWhiteSpace(comp.TdtPassword)) existing.TdtPassword = comp.TdtPassword;
+                    if (!string.IsNullOrWhiteSpace(comp.CompanyType)) existing.CompanyType = comp.CompanyType.Trim().ToUpperInvariant();
                     if (!string.IsNullOrWhiteSpace(comp.SavedToken))
                     {
                         existing.SavedToken = comp.SavedToken.Trim();

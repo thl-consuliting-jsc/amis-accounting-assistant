@@ -148,7 +148,7 @@ export class AccountingDashboardComponent implements OnInit {
     {
       title: 'FDI TAX & E-INVOICE',
       items: [
-        { id: 'fdi-einvoice', label: 'Trung tâm FDI', sub: 'Hóa đơn điện tử, Lịch đồng bộ & Tờ khai', icon: phosphorFileText, badge: 'FDI' }
+        { id: 'fdi-einvoice', label: 'Trung tâm FDI', sub: 'Hóa đơn điện tử · Lịch đồng bộ', icon: phosphorFileText, badge: 'FDI' }
       ]
     }
   ];

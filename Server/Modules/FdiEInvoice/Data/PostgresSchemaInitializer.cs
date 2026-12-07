@@ -77,16 +77,27 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 ALTER TYPE ""SyncHistoryStatus"" ADD VALUE IF NOT EXISTS 'SKIPPED';
 
+DO $$ BEGIN
+    CREATE TYPE ""ToKhaiSource"" AS ENUM ('DICH_VU_CONG', 'THUE_DIEN_TU');
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
 CREATE TABLE IF NOT EXISTS ""CompanyAccount"" (
     ""id"" TEXT PRIMARY KEY,
     ""taxCode"" TEXT NOT NULL UNIQUE,
     ""companyName"" TEXT NOT NULL DEFAULT '',
     ""gdtUsername"" TEXT,
     ""gdtPassword"" TEXT,
+    ""tdtUsername"" TEXT,
+    ""tdtPassword"" TEXT,
+    ""companyType"" TEXT DEFAULT 'DN',
     ""savedToken"" TEXT,
     ""tokenUpdatedAt"" TIMESTAMP(3),
     ""defaultExportFolder"" TEXT
 );
+
+ALTER TABLE ""CompanyAccount"" ADD COLUMN IF NOT EXISTS ""tdtUsername"" TEXT;
+ALTER TABLE ""CompanyAccount"" ADD COLUMN IF NOT EXISTS ""tdtPassword"" TEXT;
+ALTER TABLE ""CompanyAccount"" ADD COLUMN IF NOT EXISTS ""companyType"" TEXT DEFAULT 'DN';
 
 CREATE TABLE IF NOT EXISTS ""RelativeInvoiceGroup"" (
     ""id"" TEXT PRIMARY KEY
@@ -258,7 +269,108 @@ CREATE TABLE IF NOT EXISTS ""SyncHistory"" (
     ""type"" ""SyncHistoryType"" NOT NULL,
     ""createdAt"" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT ""SyncHistory_pkey"" PRIMARY KEY (""id"")
-);";
+);
+
+CREATE TABLE IF NOT EXISTS ""ToKhaiMain"" (
+    ""id"" TEXT NOT NULL,
+    ""toKhaiId"" TEXT NOT NULL,
+    ""userName"" TEXT NOT NULL,
+    ""tenTTHC"" TEXT DEFAULT '',
+    ""maGiaoDich"" TEXT NOT NULL,
+    ""toKhai"" TEXT NOT NULL,
+    ""kyTinhThue"" TEXT NOT NULL,
+    ""loaiToKhai"" TEXT NOT NULL,
+    ""lanNop"" TEXT NOT NULL,
+    ""lanBoSung"" TEXT NOT NULL,
+    ""ngayNop"" TIMESTAMP(3) NOT NULL,
+    ""noiNop"" TEXT NOT NULL,
+    ""trangThai"" TEXT NOT NULL,
+    ""fileUrl"" TEXT NOT NULL,
+    ""source"" ""ToKhaiSource"" NOT NULL DEFAULT 'DICH_VU_CONG',
+    CONSTRAINT ""ToKhaiMain_pkey"" PRIMARY KEY (""id"")
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ""ToKhaiMain_userName_toKhaiId_source_key""
+    ON ""ToKhaiMain"" (""userName"", ""toKhaiId"", ""source"");
+
+CREATE TABLE IF NOT EXISTS ""ThongBao"" (
+    ""id"" TEXT NOT NULL,
+    ""stt"" TEXT NOT NULL,
+    ""soThongBao"" TEXT NOT NULL,
+    ""tieuDe"" TEXT NOT NULL,
+    ""ngayGui"" TEXT NOT NULL,
+    ""nguoiGui"" TEXT NOT NULL,
+    ""fileUrl"" TEXT NOT NULL,
+    ""toKhaiMainId"" TEXT NOT NULL REFERENCES ""ToKhaiMain""(""id"") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT ""ThongBao_pkey"" PRIMARY KEY (""id"")
+);
+
+CREATE TABLE IF NOT EXISTS ""ToKhaiAttachment"" (
+    ""id"" TEXT NOT NULL,
+    ""fileUrl"" TEXT NOT NULL,
+    ""maTep"" TEXT NOT NULL,
+    ""maHso"" TEXT NOT NULL,
+    ""tenTep"" TEXT NOT NULL,
+    ""dinhDangTep"" TEXT NOT NULL,
+    ""noiDungTep"" TEXT,
+    ""ecmId"" TEXT NOT NULL,
+    ""toKhaiMainId"" TEXT NOT NULL REFERENCES ""ToKhaiMain""(""id"") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT ""ToKhaiAttachment_pkey"" PRIMARY KEY (""id"")
+);
+
+CREATE TABLE IF NOT EXISTS ""GiayNopTien"" (
+    ""id"" TEXT NOT NULL,
+    ""userName"" TEXT NOT NULL,
+    ""maGiaoDich"" TEXT NOT NULL,
+    ""maGiaoDichDs"" TEXT NOT NULL,
+    ""lanNop"" TEXT NOT NULL,
+    ""soGnt"" TEXT NOT NULL,
+    ""soTien"" TEXT NOT NULL,
+    ""loaiTien"" TEXT NOT NULL,
+    ""trangThai"" TEXT NOT NULL,
+    ""soChungTu"" TEXT NOT NULL,
+    ""ngayLapGNT"" TIMESTAMP(3) NOT NULL,
+    ""ngayGuiGNT"" TEXT NOT NULL,
+    ""ngayNopThue"" TEXT NOT NULL,
+    ""ngayNopDsChiTiet"" TEXT NOT NULL,
+    ""hinhThucNop"" TEXT NOT NULL,
+    ""nganHang"" TEXT NOT NULL,
+    ""taiKhoanNganHang"" TEXT NOT NULL,
+    ""ctuId"" TEXT,
+    ""fileUrl"" TEXT NOT NULL,
+    CONSTRAINT ""GiayNopTien_pkey"" PRIMARY KEY (""id"")
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ""GiayNopTien_userName_maGiaoDich_key""
+    ON ""GiayNopTien"" (""userName"", ""maGiaoDich"");
+
+CREATE TABLE IF NOT EXISTS ""SyncSchedule"" (
+    ""id"" TEXT NOT NULL PRIMARY KEY,
+    ""companyTaxCode"" TEXT NOT NULL,
+    ""enabled"" BOOLEAN NOT NULL DEFAULT TRUE,
+    ""configJson"" JSONB NOT NULL,
+    ""createdAt"" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    ""updatedAt"" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS ""SyncSchedule_companyTaxCode_idx""
+    ON ""SyncSchedule"" (""companyTaxCode"");
+
+CREATE TABLE IF NOT EXISTS ""SyncCoverageLedger"" (
+    ""id"" TEXT NOT NULL PRIMARY KEY,
+    ""companyTaxCode"" TEXT NOT NULL,
+    ""stream"" TEXT NOT NULL,
+    ""dateFrom"" DATE NOT NULL,
+    ""dateTo"" DATE NOT NULL,
+    ""syncDepth"" TEXT NOT NULL DEFAULT 'FULL',
+    ""status"" TEXT NOT NULL DEFAULT 'COMPLETED',
+    ""fetchedCount"" INTEGER NOT NULL DEFAULT 0,
+    ""errorMessage"" TEXT,
+    ""updatedAt"" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS ""SyncCoverageLedger_lookup_idx""
+    ON ""SyncCoverageLedger"" (""companyTaxCode"", ""stream"", ""dateFrom"", ""dateTo"");";
 
             await conn.ExecuteAsync(ddl);
         }

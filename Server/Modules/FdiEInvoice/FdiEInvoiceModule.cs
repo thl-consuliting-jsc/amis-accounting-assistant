@@ -23,9 +23,20 @@ public static class FdiEInvoiceModule
                 throw new InvalidOperationException("Chưa cấu hình ConnectionStrings:FdiEInvoicePostgres cho module FDI.");
             return new PostgresFdiRepository(connection);
         });
+        services.AddSingleton<ITaxDocumentRepository>(sp => (ITaxDocumentRepository)sp.GetRequiredService<IEInvoiceRepository>());
+        services.AddSingleton<ISyncScheduleRepository>(sp => (ISyncScheduleRepository)sp.GetRequiredService<IEInvoiceRepository>());
+        services.AddSingleton<TaxPortalSessionStore>();
+        services.AddSingleton<DichVuCongPortalClient>();
+        services.AddSingleton<ThueDienTuPortalClient>();
+        services.AddSingleton<FdiSyncSchedulerService>();
+        services.AddSingleton<IFdiAuthResumeNotifier>(sp => sp.GetRequiredService<FdiSyncSchedulerService>());
         services.AddScoped<FdiSuiteService>();
+        services.AddScoped<FdiTaxSuiteService>();
         services.AddSingleton<FdiSyncJobService>();
+        services.AddSingleton<FdiTaxSyncJobService>();
         services.AddHostedService(sp => sp.GetRequiredService<FdiSyncJobService>());
+        services.AddHostedService(sp => sp.GetRequiredService<FdiTaxSyncJobService>());
+        services.AddHostedService(sp => sp.GetRequiredService<FdiSyncSchedulerService>());
         return services;
     }
 }

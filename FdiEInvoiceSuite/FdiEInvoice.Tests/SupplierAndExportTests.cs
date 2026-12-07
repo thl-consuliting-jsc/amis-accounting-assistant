@@ -15,43 +15,159 @@ namespace FdiEInvoice.Tests
 {
     public class SupplierAndExportTests
     {
-        private class MockSupplierHandler : HttpMessageHandler
+        private class MockTracuuNntHandler : HttpMessageHandler
         {
-            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            private readonly bool _siteDown;
+
+            public MockTracuuNntHandler(bool siteDown = false) => _siteDown = siteDown;
+
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 string url = request.RequestUri!.ToString();
-                if (url.Contains("api.vietqr.io/v2/business/0111491628"))
+                if (_siteDown)
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+
+                if (url.Contains("tracuunnt.gdt.gov.vn/tcnnt/mstdn.jsp", StringComparison.OrdinalIgnoreCase))
                 {
-                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    if (request.Method == HttpMethod.Get)
                     {
-                        Content = new StringContent("{\"code\":\"00\",\"data\":{\"name\":\"CÔNG TY CỔ PHẦN THL CONSULTING\",\"address\":\"Hà Nội\"}}", Encoding.UTF8, "application/json")
-                    });
+                        var res = new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent("<html><body>mstdn</body></html>", Encoding.UTF8, "text/html")
+                        };
+                        res.Headers.Add("Set-Cookie", "JSESSIONID=mock123; Path=/");
+                        return res;
+                    }
+
+                    string body = await request.Content!.ReadAsStringAsync(cancellationToken);
+                    if (body.Contains("mst=0111491628"))
+                    {
+                        return HtmlResponse(@"
+                            <div id='resultContainer'><table class='ta_border'>
+                                <tr><th>STT</th><th>MST</th><th>Tên</th><th>Địa chỉ</th><th>CQT</th><th>Trạng thái</th></tr>
+                                <tr><td>1</td><td>0111491628</td><td>CÔNG TY CỔ PHẦN THL CONSULTING</td><td>Hà Nội</td><td>CCT Cầu Giấy</td><td>NNT đang hoạt động</td></tr>
+                            </table></div>");
+                    }
+                    if (body.Contains("mst=9999999999"))
+                    {
+                        return HtmlResponse(@"
+                            <div id='resultContainer'><table class='ta_border'>
+                                <tr><th>STT</th><th>MST</th><th>Tên</th><th>Địa chỉ</th><th>CQT</th><th>Trạng thái</th></tr>
+                                <tr><td>1</td><td>9999999999</td><td>CÔNG TY RỦI RO</td><td>TP HCM</td><td>CCT Q1</td><td>NNT ngừng hoạt động nhưng chưa hoàn thành thủ tục đóng MST</td></tr>
+                            </table></div>");
+                    }
+                    if (body.Contains("mst=0100000001"))
+                    {
+                        return HtmlResponse(@"
+                            <div id='resultContainer'><table class='ta_border'>
+                                <tr><th>STT</th><th>MST</th><th>Tên</th><th>Địa chỉ</th><th>CQT</th><th>Trạng thái</th></tr>
+                                <tr><td>1</td><td>0100000002</td><td>CÔNG TY ĐỔI MST</td><td>Hà Nội</td><td>CCT Đống Đa</td><td>NNT đang hoạt động</td></tr>
+                            </table></div>");
+                    }
+                    if (body.Contains("mst=0100000002"))
+                    {
+                        return HtmlResponse(@"
+                            <div id='resultContainer'><table class='ta_border'>
+                                <tr><th>STT</th><th>MST</th><th>Tên</th><th>Địa chỉ</th><th>CQT</th><th>Trạng thái</th></tr>
+                                <tr><td>1</td><td>0100000002</td><td>CÔNG TY ĐỔI MST (MỚI)</td><td>Hà Nội</td><td>CCT Đống Đa</td><td>NNT đang hoạt động</td></tr>
+                            </table></div>");
+                    }
                 }
-                if (url.Contains("masothue.com") && url.Contains("9999999999"))
+
+                if (url.Contains("tracuunnt.gdt.gov.vn/tcnnt/captcha.png", StringComparison.OrdinalIgnoreCase))
                 {
-                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    return new HttpResponseMessage(HttpStatusCode.OK)
                     {
-                        Content = new StringContent("<html><body>Tình trạng: Ngừng hoạt động nhưng chưa hoàn thành thủ tục đóng MST</body></html>", Encoding.UTF8, "text/html")
-                    });
+                        Content = new ByteArrayContent(new byte[] { 1, 2, 3, 4 })
+                    };
                 }
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
             }
+
+            private static HttpResponseMessage HtmlResponse(string html) =>
+                new(HttpStatusCode.OK) { Content = new StringContent(html, Encoding.UTF8, "text/html") };
         }
 
         [Fact]
-        public async Task LookupTaxpayerAsync_DetectsActiveAndRiskySuppliers()
+        public async Task LookupTaxpayerAsync_DetectsActiveRiskyAndNewMst()
         {
-            var svc = new SupplierRiskService(new HttpClient(new MockSupplierHandler()));
+            var svc = new SupplierRiskService(
+                new HttpClient(new MockTracuuNntHandler()),
+                (_, _) => Task.FromResult("abcde"));
 
-            var active = await svc.LookupTaxpayerAsync("0111491628");
+            Assert.False(await svc.IsSiteDownAsync());
+
+            var active = await svc.LookupTaxpayerAsync("0111491628", maxAttempts: 2);
             Assert.True(active.StatusChecked);
             Assert.Equal("NNT đang hoạt động", active.Status);
+            Assert.Null(active.NewMst);
             Assert.False(PostgresFdiRepository.IsRiskyStatus(active.Status));
 
-            var risky = await svc.LookupTaxpayerAsync("9999999999");
+            var risky = await svc.LookupTaxpayerAsync("9999999999", maxAttempts: 2);
             Assert.True(risky.StatusChecked);
             Assert.Contains("ngừng hoạt động", risky.Status, StringComparison.OrdinalIgnoreCase);
             Assert.True(PostgresFdiRepository.IsRiskyStatus(risky.Status));
+
+            var migrated = await svc.LookupTaxpayerAsync("0100000001", maxAttempts: 2);
+            Assert.True(migrated.StatusChecked);
+            Assert.Equal("0100000002", migrated.NewMst);
+            Assert.Equal("CÔNG TY ĐỔI MST (MỚI)", migrated.Name);
+        }
+
+        [Fact]
+        public async Task BatchLookupAndApplyToInvoices_RespectsModeAndDateRange()
+        {
+            string tempFile = Path.Combine(Path.GetTempPath(), $"fdi-sup-test-{Guid.NewGuid():N}.json");
+            try
+            {
+                var repo = new LocalJsonFdiRepository(tempFile);
+                await repo.UpsertInvoicesAsync("0111154196", new[]
+                {
+                    new FdiInvoiceEntity
+                    {
+                        Id = "inv-1", CompanyTaxCode = "0111154196", InvoiceType = "PURCHASE",
+                        Khmshdon = 1, Khhdon = "C26TAA", Shdon = 1, Tdlap = new DateTime(2026, 11, 10),
+                        Nbmst = "0111491628", Nbten = "THL"
+                    },
+                    new FdiInvoiceEntity
+                    {
+                        Id = "inv-2", CompanyTaxCode = "0111154196", InvoiceType = "PURCHASE",
+                        Khmshdon = 1, Khhdon = "C26TAA", Shdon = 2, Tdlap = new DateTime(2026, 10, 1),
+                        Nbmst = "9999999999", Nbten = "RUI RO"
+                    }
+                });
+
+                var svc = new SupplierRiskService(
+                    new HttpClient(new MockTracuuNntHandler()),
+                    (_, _) => Task.FromResult("abcde"));
+
+                var batch = await svc.BatchLookupTaxCodesAsync(
+                    repo, "0111154196", SupplierSyncMode.All,
+                    new DateTime(2026, 11, 1), new DateTime(2026, 11, 30));
+
+                Assert.Equal(1, batch.Total);
+                Assert.Equal(1, batch.Success);
+
+                // Before Apply, invoice in Nov still has no status
+                var inv1Before = await repo.GetInvoiceByIdAsync("inv-1");
+                Assert.True(string.IsNullOrEmpty(inv1Before!.TrangThaiHoatDongNNT));
+
+                int applied = await repo.ApplySupplierStatusToInvoicesAsync(
+                    "0111154196", new DateTime(2026, 11, 1), new DateTime(2026, 11, 30));
+                Assert.Equal(1, applied);
+
+                var inv1After = await repo.GetInvoiceByIdAsync("inv-1");
+                Assert.Equal("NNT đang hoạt động", inv1After!.TrangThaiHoatDongNNT);
+
+                // Invoice in Oct was outside date range
+                var inv2After = await repo.GetInvoiceByIdAsync("inv-2");
+                Assert.True(string.IsNullOrEmpty(inv2After!.TrangThaiHoatDongNNT));
+            }
+            finally
+            {
+                if (File.Exists(tempFile)) File.Delete(tempFile);
+            }
         }
 
         [Fact]

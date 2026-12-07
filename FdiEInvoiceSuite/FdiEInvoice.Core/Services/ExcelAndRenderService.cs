@@ -411,23 +411,37 @@ namespace FdiEInvoice.Core.Services
         public byte[] BuildSuppliersWorkbookBytes(List<NhaCungCapEntity> suppliers)
         {
             using var wb = new XLWorkbook();
+            wb.Style.Font.FontName = "Times New Roman";
+            wb.Style.Font.FontSize = 11;
             var ws = wb.Worksheets.Add("Trạng thái nhà cung cấp");
             WriteHeader(ws, new[] { "STT", "MST", "MST mới", "Tên công ty", "Địa chỉ", "Trạng thái", "Số HĐ", "Tổng tiền", "Ngày cập nhật" });
             int r = 2, stt = 1;
             foreach (var s in suppliers)
             {
                 ws.Cell(r, 1).Value = stt++;
+                ws.Cell(r, 1).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
                 ws.Cell(r, 2).Value = s.Mst;
                 ws.Cell(r, 3).Value = s.NewMst ?? "";
                 ws.Cell(r, 4).Value = s.Name ?? "";
                 ws.Cell(r, 5).Value = s.Address ?? "";
                 ws.Cell(r, 6).Value = s.Status ?? "";
                 ws.Cell(r, 7).Value = s.InvoiceCount;
+                ws.Cell(r, 7).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
                 ws.Cell(r, 8).Value = s.TotalAmount;
+                ws.Cell(r, 8).Style.NumberFormat.Format = "#,##0";
+                ws.Cell(r, 8).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Right;
                 ws.Cell(r, 9).Value = s.UpdatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
+                ws.Cell(r, 9).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                for (int c = 1; c <= 9; c++)
+                {
+                    ws.Cell(r, c).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+                    ws.Cell(r, c).Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+                    if (c is 4 or 5 or 6) ws.Cell(r, c).Style.Alignment.WrapText = true;
+                }
+                ws.Row(r).Height = 28;
                 r++;
             }
-            ws.Columns().AdjustToContents();
+            ws.Columns().AdjustToContents(10, 50);
             using var ms = new MemoryStream();
             wb.SaveAs(ms);
             return ms.ToArray();
@@ -513,19 +527,31 @@ namespace FdiEInvoice.Core.Services
                     r++;
                 }
             }
-            ws.Columns().AdjustToContents();
+            ws.Columns().AdjustToContents(10, 48);
         }
 
         private static void WriteHeader(IXLWorksheet ws, string[] headers)
         {
+            ws.Workbook.Style.Font.FontName = "Times New Roman";
+            ws.Workbook.Style.Font.FontSize = 11;
+            ws.Style.Font.FontName = "Times New Roman";
+            ws.Style.Font.FontSize = 11;
             for (int c = 0; c < headers.Length; c++)
             {
                 var cell = ws.Cell(1, c + 1);
                 cell.Value = headers[c];
+                cell.Style.Font.FontName = "Times New Roman";
+                cell.Style.Font.FontSize = 11;
                 cell.Style.Font.Bold = true;
                 cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#1e40af");
                 cell.Style.Font.FontColor = XLColor.White;
+                cell.Style.Alignment.WrapText = true;
+                cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                cell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+                cell.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
             }
+            ws.Row(1).Height = 36;
+            ws.SheetView.FreezeRows(1);
         }
 
         private static string? FindChromiumExecutable()

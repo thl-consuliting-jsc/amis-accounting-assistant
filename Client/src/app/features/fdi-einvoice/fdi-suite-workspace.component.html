@@ -1,13 +1,25 @@
 <section class="suite">
   <header class="suite-head">
-    <h3>Hóa đơn điện tử</h3>
+    <div>
+      <small>TRUNG TÂM DỮ LIỆU THUẾ &amp; HÓA ĐƠN FDI</small>
+      <h3>Hóa đơn điện tử · Tờ khai &amp; Lịch đồng bộ tự động</h3>
+    </div>
     <div class="suite-actions">
       <label class="upload">Nhập XML / ZIP<input type="file" accept=".xml,.zip" multiple hidden (change)="importFiles($event)"></label>
-      <button type="button" (click)="openSync()" [disabled]="busy()">Đồng bộ GDT</button>
+      <button type="button" class="btn-outline-accent" (click)="openScheduleModal()" [disabled]="busy()">
+        ⏰ Hẹn giờ tự đồng bộ
+      </button>
+      <button type="button" (click)="openSync('ONBOARDING')" [disabled]="busy()">
+        🚀 Khởi tạo Cty mới
+      </button>
+      <button type="button" class="active" (click)="openSync('RANGE')" [disabled]="busy()">
+        Đồng bộ GDT ngay
+      </button>
     </div>
   </header>
+
   <div class="filter-grid company-panel">
-    <label>Công ty
+    <label>Công ty đang làm việc
       <select [ngModel]="currentTaxCode()" (ngModelChange)="selectCompany($event)">
         <option value="">Chọn công ty</option>
         @for (company of companies(); track company.taxCode) {
@@ -19,14 +31,39 @@
     <label>Tên công ty mới<input [(ngModel)]="newCompanyName" placeholder="Tên công ty"></label>
     <button type="button" (click)="registerCompany()" [disabled]="busy()">Lưu công ty</button>
   </div>
+
   @if (message()) {
     <p class="notice" [class.error]="error()">{{message()}}</p>
   }
-  @if (syncJob(); as job) {
-    <p class="notice">Đồng bộ GDT: {{job.status}} · {{job.fetched}} hóa đơn · {{job.inserted}} mới · {{job.updated}} cập nhật</p>
+
+  @if (activeScheduleRun(); as srun) {
+    @if (srun.status === 'RUNNING' || srun.status === 'PENDING') {
+      <div class="run-banner">
+        <div class="run-banner-top">
+          <strong>
+            @if (srun.mode === 'ONBOARDING') { 🚀 Khởi tạo dữ liệu công ty lần đầu }
+            @else { 🔄 Đang chạy lịch đồng bộ thông minh }
+            — {{srun.progressMessage}}
+          </strong>
+          <span class="pill running">{{srun.completedChunks + srun.skippedChunks}} / {{srun.totalChunks || '?'}} lát · {{srun.totalFetched}} chứng từ</span>
+        </div>
+        @if (srun.fastReadyCompleted && srun.mode === 'ONBOARDING') {
+          <small class="fast-ready-tip">✓ Kỳ hiện tại đã tải xong! Bạn có thể tra cứu và làm việc ngay trong khi phần mềm tiếp tục tải lùi lịch sử các tháng cũ.</small>
+        }
+      </div>
+    }
   }
-  <nav class="suite-tabs" aria-label="Hóa đơn điện tử">
+
+  @if (syncJob(); as job) {
+    <p class="notice">Tác vụ GDT gần nhất: <strong>{{job.status}}</strong> · {{job.fetched}} hóa đơn · {{job.inserted}} mới · {{job.updated}} cập nhật</p>
+  }
+
+  <nav class="suite-tabs" aria-label="Phân hệ FDI">
     <button type="button" [class.active]="section() === 'INVOICES'" (click)="show('INVOICES')">Hóa đơn</button>
+    <button type="button" [class.active]="section() === 'SCHEDULES'" (click)="show('SCHEDULES')">
+      Lịch đồng bộ &amp; Độ phủ
+      @if (allSchedules().length) { <span class="tab-count">{{allSchedules().length}}</span> }
+    </button>
     <button type="button" [class.active]="section() === 'SUPPLIERS'" (click)="show('SUPPLIERS')">Nhà cung cấp</button>
     <button type="button" [class.active]="section() === 'HISTORY'" (click)="show('HISTORY')">Lịch sử đồng bộ</button>
     <button type="button" [class.active]="section() === 'EXPORT'" (click)="show('EXPORT')">Xuất bộ hồ sơ</button>
@@ -41,12 +78,12 @@
       <label>MST đối tác<input [(ngModel)]="filter.partnerTaxCode"></label>
       <label>CCCD người mua<input [(ngModel)]="filter.buyerCccd"></label>
       <label>Trạng thái HĐ<select [(ngModel)]="filter.invoiceState"><option value="">Tất cả</option><option value="1">Mới</option><option value="2">Thay thế</option><option value="3">Điều chỉnh</option><option value="4">Bị thay thế</option><option value="5">Bị điều chỉnh</option><option value="6">Đã hủy</option></select></label>
-      <label>Kết quả xử lý<select [(ngModel)]="filter.processingStatus"><option value="">Tất cả</option><option value="5">Đã cấp mã</option><option value="8">Máy tính tiền</option></select></label>
+      <label>Kết quả xử lý<select [(ngModel)]="filter.processingStatus"><option value="">Tất cả</option><option value="5">Đã cấp mã</option><option value="6">Không mã CQT</option><option value="8">Máy tính tiền</option></select></label>
       <label>Mẫu số<input type="number" [(ngModel)]="filter.templateCode"></label>
       <label>Ký hiệu<input [(ngModel)]="filter.symbol"></label>
       <label>Số hóa đơn<input type="number" [(ngModel)]="filter.invoiceNumber"></label>
       <label class="check"><input type="checkbox" [(ngModel)]="filter.onlyAuthorized"> Hóa đơn ủy nhiệm</label>
-      <button type="button" (click)="search()" [disabled]="loading()">Tra cứu</button>
+      <button type="button" class="active" (click)="search()" [disabled]="loading()">Tra cứu</button>
     </div>
     <div class="table-scroll">
       <table>
@@ -77,6 +114,152 @@
       <button type="button" (click)="previousPage()" [disabled]="filter.offset === 0">Trước</button>
       <button type="button" (click)="nextPage()" [disabled]="filter.offset + filter.limit >= total()">Sau</button>
     </footer>
+  }
+
+  @if (section() === 'SCHEDULES') {
+    <div class="schedule-section">
+      <div class="schedule-info-banner">
+        <div>
+          <strong>Cơ chế bảo toàn dữ liệu 3 lớp (Watermark + Gối đầu + Retry thông minh):</strong>
+          <span>Mỗi luồng Hóa đơn &amp; Tờ khai giữ mốc xác nhận độc lập. Nếu tắt máy hoặc lỗi mạng qua ngày mới, hệ thống tự động nối tiếp từ ngày chưa hoàn tất cộng biên gối đầu 15 ngày; nếu hết hạn Token/Captcha sẽ dừng thử lại ngay để bảo vệ tài khoản và tự chạy bù khi kết nối lại.</span>
+        </div>
+        <div class="suite-actions">
+          <button type="button" (click)="loadSchedules(); loadCoverage()">Làm mới</button>
+          <button type="button" (click)="openBatchScheduleModal()">📚 Lịch cho nhiều Cty</button>
+          <button type="button" class="active" (click)="openScheduleModal(null)">+ Cài đặt lịch công ty hiện tại</button>
+        </div>
+      </div>
+
+      @if (currentTaxCode() && coverageList().length) {
+        <div class="coverage-box">
+          <h4>Sổ cái độ phủ 7 luồng độc lập — MST {{currentTaxCode()}}</h4>
+          <div class="coverage-grid">
+            @for (stream of coverageList(); track stream.stream) {
+              <div class="coverage-card" [class.disabled]="!stream.enabled" [class.warn]="stream.enabled && stream.missingDaysCount > 0">
+                <div class="cov-top">
+                  <strong>{{stream.streamLabel}}</strong>
+                  <span class="pill" [class.ok]="stream.enabled && stream.missingDaysCount === 0"
+                        [class.gap]="stream.enabled && stream.missingDaysCount > 0"
+                        [class.off]="!stream.enabled">
+                    @if (!stream.enabled) { Đang tắt }
+                    @else if (stream.missingDaysCount === 0) { Đã phủ đủ 100% }
+                    @else { Còn thiếu {{stream.missingDaysCount}} ngày }
+                  </span>
+                </div>
+                <div class="cov-meta">
+                  <span>Mốc xác nhận: <strong>{{stream.confirmedWatermark ? (stream.confirmedWatermark | date:'dd/MM/yyyy') : 'Chưa chốt mốc'}}</strong></span>
+                  @if (stream.enabled && stream.plannedFrom) {
+                    <span>Lượt tới lấy: {{stream.plannedFrom | date:'dd/MM'}} → {{stream.plannedTo | date:'dd/MM/yyyy'}}</span>
+                  }
+                </div>
+                @if (stream.lastError) {
+                  <small class="cov-err">{{stream.lastError}}</small>
+                }
+              </div>
+            }
+          </div>
+        </div>
+      }
+
+      <div class="batch-sched-bar">
+        <div class="batch-sched-left">
+          <h4 class="sub-heading" style="margin:0">Danh sách lịch đồng bộ của tất cả công ty</h4>
+          @if (selectedScheduleIds().length > 0) {
+            <span class="slot-pill">Đã chọn {{selectedScheduleIds().length}} công ty</span>
+          }
+        </div>
+        <div class="suite-actions">
+          <button type="button" class="active" (click)="batchRunSelectedSchedules()" [disabled]="busy() || selectedScheduleIds().length === 0">▶ Chạy đồng bộ đã chọn</button>
+          <button type="button" (click)="batchEditSelectedSchedules()" [disabled]="busy() || selectedScheduleIds().length === 0">✎ Sửa lịch đã chọn</button>
+          <button type="button" (click)="batchToggleSelectedSchedules(true)" [disabled]="busy() || selectedScheduleIds().length === 0">Bật đã chọn</button>
+          <button type="button" (click)="batchToggleSelectedSchedules(false)" [disabled]="busy() || selectedScheduleIds().length === 0">Tạm dừng đã chọn</button>
+          <button type="button" class="danger-btn" (click)="batchDeleteSelectedSchedules()" [disabled]="busy() || selectedScheduleIds().length === 0">Xóa đã chọn</button>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:36px;text-align:center">
+                <input type="checkbox" [checked]="allSchedulesSelected()" (change)="toggleAllScheduleRows($any($event.target).checked)" title="Chọn tất cả công ty">
+              </th>
+              <th>Công ty</th>
+              <th>Luồng Hóa đơn bật</th>
+              <th>Luồng Tờ khai &amp; GNT</th>
+              <th>Khung giờ &amp; Ngày chạy</th>
+              <th>Dự kiến lượt kế tiếp</th>
+              <th>Trạng thái &amp; Retry</th>
+              <th>Lần chạy cuối</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of allSchedules(); track item.id) {
+              <tr [class.selected-row]="isScheduleRowSelected(item.id)">
+                <td style="text-align:center">
+                  <input type="checkbox" [checked]="isScheduleRowSelected(item.id)" (change)="toggleScheduleRow(item.id)">
+                </td>
+                <td>
+                  <strong>{{item.scheduleName}}</strong>
+                  <div class="muted-sub">MST: {{item.companyTaxCode}}</div>
+                </td>
+                <td class="stream-tags">
+                  @if (item.purchaseRegular) { <span class="tag in">Mua thường</span> }
+                  @if (item.purchaseSco) { <span class="tag in-sco">Mua MTT</span> }
+                  @if (item.soldRegular) { <span class="tag out">Bán thường</span> }
+                  @if (item.soldSco) { <span class="tag out-sco">Bán MTT</span> }
+                  <span class="tag depth">{{item.syncDepth}}</span>
+                </td>
+                <td class="stream-tags">
+                  @if (item.taxToKhaiDvc) { <span class="tag tax">TK Dịch vụ công</span> }
+                  @if (item.taxToKhaiTdt) { <span class="tag tax">TK Thuế ĐT</span> }
+                  @if (item.taxGiayNopTien) { <span class="tag tax">Giấy nộp tiền</span> }
+                  @if (item.isTaxPeakSeasonNow && item.taxSeasonPeakDaily) {
+                    <span class="tag peak">🔥 Cao điểm thuế</span>
+                  }
+                </td>
+                <td>
+                  <strong>{{item.timeSlots.join(', ')}}</strong>
+                  <div class="muted-sub">{{weekdaySummary(item.daysOfWeek)}} · Gối {{item.overlapDays}} ngày</div>
+                </td>
+                <td>
+                  <div class="planned-range">{{item.nextPlannedRangeText}}</div>
+                  @if (item.nextRetryAt) {
+                    <small class="retry-note">Thử lại lúc {{item.nextRetryAt | date:'HH:mm dd/MM'}}</small>
+                  } @else if (item.nextScheduledAt && item.enabled) {
+                    <small class="muted-sub">Kế tiếp: {{item.nextScheduledAt | date:'HH:mm dd/MM/yyyy'}}</small>
+                  }
+                </td>
+                <td>
+                  <span class="pill"
+                        [class.ok]="item.enabled && item.connectionState === 'READY' && item.retryCount === 0"
+                        [class.reauth]="item.connectionState === 'NEED_REAUTH'"
+                        [class.gap]="item.retryCount > 0 || item.lastRunStatus === 'PARTIAL'"
+                        [class.off]="!item.enabled">
+                    {{statusBadgeLabel(item)}}
+                  </span>
+                  @if (item.lastError) {
+                    <div class="err-trunc" [title]="item.lastError">{{item.lastError}}</div>
+                  }
+                </td>
+                <td>{{item.lastRunAt ? (item.lastRunAt | date:'dd/MM/yyyy HH:mm') : 'Chưa chạy'}}</td>
+                <td class="row-btns">
+                  <button type="button" class="active" (click)="runScheduleNow(item)" [disabled]="busy()">Chạy ngay</button>
+                  <button type="button" (click)="toggleScheduleActive(item)">{{item.enabled ? 'Tạm dừng' : 'Bật'}}</button>
+                  <button type="button" (click)="openScheduleModal(item)">Sửa</button>
+                  <button type="button" class="danger-btn" (click)="removeSchedule(item)">Xóa</button>
+                </td>
+              </tr>
+            }
+            @if (allSchedules().length === 0) {
+              <tr>
+                <td colspan="9" class="empty-cell">Chưa có lịch tự động nào. Bấm <strong>“+ Cài đặt lịch công ty hiện tại”</strong> hoặc <strong>“📚 Lịch cho nhiều Cty”</strong> để thiết lập.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
   }
 
   @if (section() === 'SUPPLIERS') {
@@ -119,6 +302,7 @@
       <button type="button" (click)="exportPackage()" [disabled]="busy()">Tạo và tải bộ hồ sơ FDI</button>
     </div>
   }
+
   @if (section() === 'PARITY') {
     <div class="export-panel">
       <p>So từng hóa đơn và dòng hàng với cơ sở dữ liệu FDI tham chiếu đã cấu hình trên Server.</p>
@@ -136,23 +320,346 @@
   }
 </section>
 
+<!-- ==================== MODAL 1: HẸN GIỜ TỰ ĐỒNG BỘ THÔNG MINH ==================== -->
+@if (scheduleModalOpen()) {
+  <div class="modal-shade" (click)="scheduleModalOpen.set(false)">
+    <section class="modal schedule-modal" role="dialog" aria-modal="true" aria-label="Hẹn giờ tự đồng bộ" (click)="$event.stopPropagation()">
+      <header>
+        <div>
+          <small class="eyebrow">CẤU HÌNH ĐỒNG BỘ TỰ ĐỘNG · MST {{currentTaxCode()}}</small>
+          <h3>Hẹn giờ tự đồng bộ Hóa đơn &amp; Tờ khai Thuế</h3>
+        </div>
+        <button type="button" (click)="scheduleModalOpen.set(false)">Đóng</button>
+      </header>
+
+      <div class="modal-body">
+        <div class="master-toggle-box">
+          <label class="check master-check">
+            <input type="checkbox" [(ngModel)]="scheduleForm.enabled">
+            <span>
+              @if (scheduleTargetMode === 'MULTI') {
+                Bật hẹn giờ tự đồng bộ hàng loạt cho <strong>{{selectedBatchTaxCodes().length}} doanh nghiệp đã chọn</strong>
+              } @else {
+                Bật hẹn giờ tự đồng bộ cho <strong>{{scheduleForm.scheduleName || currentTaxCode()}}</strong>
+              }
+            </span>
+          </label>
+          <p class="helper-text">
+            Phần mềm tự lấy hóa đơn &amp; tờ khai mới về kho vào khung giờ bạn chọn (xếp hàng tuần tự từng công ty để tránh nghẽn Cổng Thuế). Nếu hôm trước lỗi mạng hoặc tắt máy, lượt sau tự nối tiếp từ mốc xác nhận riêng của từng công ty cộng biên gối đầu <strong>{{scheduleForm.overlapDays}} ngày</strong>.
+          </p>
+        </div>
+
+        <!-- (0) CHỌN DOANH NGHIỆP ÁP DỤNG -->
+        <div class="cfg-block">
+          <div class="cfg-title"><span class="step-badge">0</span> Áp dụng lịch cho Doanh nghiệp nào?</div>
+          <div class="slot-row">
+            <button type="button" class="chip-btn" [class.active]="scheduleTargetMode === 'SINGLE'" (click)="scheduleTargetMode = 'SINGLE'">
+              🏢 Chỉ công ty đang chọn ({{currentTaxCode() || 'Chưa chọn'}})
+            </button>
+            <button type="button" class="chip-btn" [class.active]="scheduleTargetMode === 'MULTI'" (click)="scheduleTargetMode = 'MULTI'; selectedBatchTaxCodes().length === 0 && selectAllBatchCompanies()">
+              📚 Chọn nhiều công ty cùng lúc ({{selectedBatchTaxCodes().length}}/{{companies().length}})
+            </button>
+          </div>
+
+          @if (scheduleTargetMode === 'MULTI') {
+            <div class="multi-company-box">
+              <div class="multi-company-toolbar">
+                <input placeholder="Tìm nhanh MST hoặc tên công ty..." [ngModel]="batchCompanyFilter()" (ngModelChange)="batchCompanyFilter.set($event)">
+                <button type="button" (click)="selectAllBatchCompanies()">Chọn tất cả</button>
+                <button type="button" (click)="clearBatchCompanies()">Bỏ chọn</button>
+                <span class="muted-sub">Đã chọn <strong>{{selectedBatchTaxCodes().length}}</strong> công ty</span>
+              </div>
+              <div class="multi-company-grid">
+                @for (comp of filteredBatchCompanies(); track comp.taxCode) {
+                  <label class="check company-pick-item" [class.picked]="isBatchCompanySelected(comp.taxCode)">
+                    <input type="checkbox" [checked]="isBatchCompanySelected(comp.taxCode)" (change)="toggleBatchCompany(comp.taxCode)">
+                    <div>
+                      <strong>{{comp.companyName || comp.taxCode}}</strong>
+                      <small>MST: {{comp.taxCode}}</small>
+                    </div>
+                  </label>
+                }
+              </div>
+            </div>
+          }
+        </div>
+
+        <!-- (1) CHẠY KHI NÀO? -->
+        <div class="cfg-block">
+          <div class="cfg-title"><span class="step-badge">1</span> Chạy khi nào?</div>
+          <div class="slot-row">
+            <span class="field-lbl">Khung giờ gợi ý:</span>
+            @for (q of quickTimeSlots; track q.slot) {
+              <button type="button" class="chip-btn" [class.active]="hasTimeSlot(q.slot)" (click)="toggleTimeSlot(q.slot)">
+                {{q.slot}} <small>({{q.desc}})</small>
+              </button>
+            }
+            <div class="custom-slot-add">
+              <input type="time" [(ngModel)]="customTimeSlot">
+              <button type="button" (click)="addCustomTimeSlot()">+ Thêm giờ</button>
+            </div>
+          </div>
+          <div class="selected-slots">
+            Đang hẹn lúc:
+            @for (s of scheduleForm.timeSlots; track s) {
+              <span class="slot-pill">{{s}} @if (scheduleForm.timeSlots.length > 1) { <b (click)="toggleTimeSlot(s)">×</b> }</span>
+            }
+          </div>
+
+          <div class="slot-row">
+            <span class="field-lbl">Vào các ngày:</span>
+            @for (d of weekdayOptions; track d.day) {
+              <button type="button" class="day-pill" [class.active]="hasWeekday(d.day)" (click)="toggleWeekday(d.day)">
+                {{d.label}}
+              </button>
+            }
+          </div>
+
+          <div class="two-col-checks">
+            <label class="check"><input type="checkbox" [(ngModel)]="scheduleForm.catchUpOnStartup"> Tự chạy bù ngay khi mở phần mềm nếu lỡ khung giờ hẹn</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="scheduleForm.autoResumeOnLogin"> Tự chạy bù ngay tức thì sau khi đăng nhập lại Captcha / Token</label>
+          </div>
+        </div>
+
+        <!-- (2) KIỂU CHỌN ĐỒNG BỘ HÓA ĐƠN (PRESETS + MA TRẬN 2x2) -->
+        <div class="cfg-block">
+          <div class="cfg-title"><span class="step-badge">2</span> Kiểu chọn đồng bộ Hóa đơn điện tử (`hoadondientu.gdt.gov.vn`)</div>
+          <div class="preset-bar">
+            <span class="field-lbl">Chọn nhanh:</span>
+            <button type="button" class="chip-btn" [class.active]="scheduleForm.invoicePreset === 'STANDARD_B2B'" (click)="applySchedulePreset('STANDARD_B2B')">
+              ⭐ Chuẩn DN / FDI (Khuyên dùng)
+            </button>
+            <button type="button" class="chip-btn" [class.active]="scheduleForm.invoicePreset === 'FULL_ALL'" (click)="applySchedulePreset('FULL_ALL')">
+              Đầy đủ 4 luồng
+            </button>
+            <button type="button" class="chip-btn" [class.active]="scheduleForm.invoicePreset === 'PURCHASE_ONLY'" (click)="applySchedulePreset('PURCHASE_ONLY')">
+              Chỉ Mua vào
+            </button>
+            <button type="button" class="chip-btn" [class.active]="scheduleForm.invoicePreset === 'SOLD_ONLY'" (click)="applySchedulePreset('SOLD_ONLY')">
+              Chỉ Bán ra
+            </button>
+            <button type="button" class="chip-btn" [class.active]="scheduleForm.invoicePreset === 'SCO_ONLY'" (click)="applySchedulePreset('SCO_ONLY')">
+              Chỉ Máy tính tiền (Lấy bù)
+            </button>
+          </div>
+
+          <div class="stream-matrix">
+            <div class="matrix-card">
+              <h5>📥 HÓA ĐƠN MUA VÀO (ĐẦU VÀO)</h5>
+              <label class="check">
+                <input type="checkbox" [(ngModel)]="scheduleForm.purchaseRegular" (ngModelChange)="onScheduleStreamToggle()">
+                <div>
+                  <strong>Mua vào thông thường</strong>
+                  <small>Có mã CQT &amp; Không mã CQT (điện, nước, viễn thông, ngân hàng...)</small>
+                </div>
+              </label>
+              <label class="check">
+                <input type="checkbox" [(ngModel)]="scheduleForm.purchaseSco" (ngModelChange)="onScheduleStreamToggle()">
+                <div>
+                  <strong>Mua vào từ máy tính tiền</strong>
+                  <small>Ăn uống, siêu thị, xăng lẻ... (lỗi mã xác nhận sẽ ghi nhận lấy bù sau)</small>
+                </div>
+              </label>
+            </div>
+
+            <div class="matrix-card">
+              <h5>📤 HÓA ĐƠN BÁN RA (ĐẦU RA)</h5>
+              <label class="check">
+                <input type="checkbox" [(ngModel)]="scheduleForm.soldRegular" (ngModelChange)="onScheduleStreamToggle()">
+                <div>
+                  <strong>Bán ra thông thường</strong>
+                  <small>Hóa đơn GTGT / Bán hàng có mã &amp; không mã CQT</small>
+                </div>
+              </label>
+              <label class="check">
+                <input type="checkbox" [(ngModel)]="scheduleForm.soldSco" (ngModelChange)="onScheduleStreamToggle()">
+                <div>
+                  <strong>Bán ra từ máy tính tiền</strong>
+                  <small>Tắt mặc định cho DN B2B/FDI để tăng tốc gấp đôi; bật nếu cty có POS bán lẻ</small>
+                </div>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- (3) LỊCH TỜ KHAI & GIẤY NỘP TIỀN -->
+        <div class="cfg-block">
+          <div class="cfg-title"><span class="step-badge">3</span> Hồ sơ Tờ khai &amp; Giấy nộp tiền (`dichvucong` &amp; `thuedientu`)</div>
+          <div class="three-col-checks">
+            <label class="check"><input type="checkbox" [(ngModel)]="scheduleForm.taxToKhaiDvc"> Tờ khai &amp; Thông báo (Dịch vụ công)</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="scheduleForm.taxToKhaiTdt"> Tờ khai (Thuế điện tử eTax)</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="scheduleForm.taxGiayNopTien"> Giấy nộp tiền NSNN</label>
+          </div>
+          <label class="check" style="margin-top:6px">
+            <input type="checkbox" [(ngModel)]="scheduleForm.taxSeasonPeakDaily">
+            <span><strong>Lịch lai theo Mùa Thuế:</strong> Bám phiên đăng nhập Captcha + tự động tăng lên hàng ngày vào cao điểm kê khai (15–22 hàng tháng &amp; cuối quý)</span>
+          </label>
+        </div>
+
+        <!-- (4) TUỲ CHỌN NÂNG CAO -->
+        <div class="cfg-block">
+          <button type="button" class="accordion-btn" (click)="advancedScheduleOpen.set(!advancedScheduleOpen())">
+            {{advancedScheduleOpen() ? '▾' : '▸'}} Tuỳ chọn nâng cao (Mức độ tải XML, Biên gối đầu &amp; Kiểm tra rủi ro NCC)
+          </button>
+          @if (advancedScheduleOpen()) {
+            <div class="filter-grid compact-grid">
+              <label>Mức độ tải Hóa đơn
+                <select [(ngModel)]="scheduleForm.syncDepth">
+                  <option value="FULL">Đầy đủ XML gốc, dòng hàng &amp; HĐ liên quan</option>
+                  <option value="HEADER_ONLY">Siêu tốc — Chỉ lấy bảng kê tổng hợp</option>
+                  <option value="STATUS_ONLY">Chỉ quét cập nhật trạng thái Hủy / Thay thế</option>
+                </select>
+              </label>
+              <label>Biên gối đầu (ngày)
+                <select [(ngModel)]="scheduleForm.overlapDays">
+                  <option [ngValue]="7">7 ngày</option>
+                  <option [ngValue]="15">15 ngày (Khuyên dùng)</option>
+                  <option [ngValue]="20">20 ngày</option>
+                  <option [ngValue]="30">30 ngày</option>
+                </select>
+              </label>
+              <label>Cỡ lát cắt (Chunk)
+                <select [(ngModel)]="scheduleForm.chunkDays">
+                  <option [ngValue]="5">5 ngày / lượt</option>
+                  <option [ngValue]="7">7 ngày / lượt (Chuẩn)</option>
+                  <option [ngValue]="15">15 ngày / lượt</option>
+                </select>
+              </label>
+              <label>Mốc bắt đầu theo dõi
+                <input type="date" [(ngModel)]="scheduleForm.anchorFromDate">
+              </label>
+            </div>
+            <label class="check" style="padding: 0 12px">
+              <input type="checkbox" [(ngModel)]="scheduleForm.autoVerifySuppliers">
+              Tự động trích xuất danh mục Nhà cung cấp mới sau mỗi lần lấy Hóa đơn Mua vào
+            </label>
+          }
+        </div>
+
+        <div class="auth-hint-banner">
+          <strong>Bảo vệ tài khoản Thuế:</strong> Khi gặp lỗi mạng/5xx hệ thống tự thử lại sau <strong>5p → 15p → 45p → 2h</strong>. Riêng lỗi hết hạn Token hoặc cần Captcha đăng nhập, phần mềm dừng thử lại ngay (0 retry), báo <em>“Cần kết nối lại”</em> và hóa đơn đã có sẵn XML trong kho sẽ không bị tải lại.
+        </div>
+      </div>
+
+      <footer class="modal-foot">
+        <button type="button" (click)="scheduleModalOpen.set(false)">Hủy</button>
+        <button type="button" (click)="saveSchedule(false)" [disabled]="busy()">Lưu lịch hẹn</button>
+        <button type="button" class="active" (click)="saveSchedule(true)" [disabled]="busy()">Lưu &amp; Đồng bộ ngay</button>
+      </footer>
+    </section>
+  </div>
+}
+
+<!-- ==================== MODAL 2: ĐỒNG BỘ GDT NGAY & KHỞI TẠO CÔNG TY MỚI ==================== -->
 @if (syncOpen()) {
-  <div class="modal-shade"><section class="modal" role="dialog" aria-modal="true" aria-label="Đồng bộ GDT FDI">
-    <header><h3>Đồng bộ GDT vào kho FDI</h3><button type="button" (click)="syncOpen.set(false)">Đóng</button></header>
-    <div class="filter-grid">
-      <label>Tài khoản GDT<input [(ngModel)]="username"></label>
-      <label>Mật khẩu<input type="password" [(ngModel)]="password"></label>
-      <div class="captcha">@if (captchaUrl()) { <img [src]="captchaUrl()" alt="Mã CAPTCHA"> } <button type="button" (click)="refreshCaptcha()">Đổi mã</button></div>
-      <label>CAPTCHA<input [(ngModel)]="captchaValue"></label>
-      <button type="button" (click)="login()" [disabled]="busy()">Đăng nhập</button>
-      <label>Hoặc nhập token GDT<input type="password" [(ngModel)]="token"></label>
-      <label>Loại<select [(ngModel)]="syncType"><option value="ALL">Tất cả</option><option value="SOLD">Bán ra</option><option value="PURCHASE">Mua vào</option></select></label>
-      <label>Từ ngày<input type="date" [(ngModel)]="filter.from"></label>
-      <label>Đến ngày<input type="date" [(ngModel)]="filter.to"></label>
-      <label class="check"><input type="checkbox" [(ngModel)]="downloadSyncXml"> Tải XML gốc</label>
-    </div>
-    <button type="button" (click)="sync()" [disabled]="busy()">Bắt đầu đồng bộ</button>
-  </section></div>
+  <div class="modal-shade" (click)="syncOpen.set(false)">
+    <section class="modal schedule-modal" role="dialog" aria-modal="true" aria-label="Đồng bộ GDT FDI" (click)="$event.stopPropagation()">
+      <header>
+        <div>
+          <small class="eyebrow">CỔNG HÓA ĐƠN ĐIỆN TỬ TỔNG CỤC THUẾ · MST {{currentTaxCode()}}</small>
+          <h3>{{manualMode === 'ONBOARDING' ? 'Khởi tạo lần đầu Công ty mới (Mới trước – Cũ sau)' : 'Đồng bộ Hóa đơn theo luồng chọn'}}</h3>
+        </div>
+        <button type="button" (click)="syncOpen.set(false)">Đóng</button>
+      </header>
+
+      <div class="modal-body">
+        <div class="mode-switch">
+          <button type="button" class="chip-btn" [class.active]="manualMode === 'RANGE'" (click)="manualMode = 'RANGE'">
+            📅 Đồng bộ theo khoảng ngày
+          </button>
+          <button type="button" class="chip-btn" [class.active]="manualMode === 'ONBOARDING'" (click)="manualMode = 'ONBOARDING'">
+            🚀 Lần đầu đồng bộ Công ty mới (Tải kỳ hiện tại trước → Lùi lịch sử)
+          </button>
+        </div>
+
+        <!-- Đăng nhập GDT / Token -->
+        <div class="cfg-block">
+          <div class="filter-grid compact-grid">
+            <label>Tài khoản GDT<input [(ngModel)]="username" placeholder="MST công ty"></label>
+            <label>Mật khẩu<input type="password" [(ngModel)]="password"></label>
+            <div class="captcha">
+              @if (captchaUrl()) { <img [src]="captchaUrl()" alt="Mã CAPTCHA"> }
+              <button type="button" (click)="refreshCaptcha()">Đổi mã</button>
+            </div>
+            <label>CAPTCHA<input [(ngModel)]="captchaValue" placeholder="Nhập mã hình bên"></label>
+            <button type="button" (click)="login()" [disabled]="busy()">Đăng nhập lấy Token</button>
+          </div>
+          <label style="margin-top:8px">Hoặc dán trực tiếp Bearer Token GDT<input type="password" [(ngModel)]="token" placeholder="Token phiên đăng nhập GDT"></label>
+        </div>
+
+        <!-- Phạm vi thời gian -->
+        @if (manualMode === 'ONBOARDING') {
+          <div class="cfg-block">
+            <div class="cfg-title">Phạm vi dữ liệu khởi tạo lần đầu (Chia lát 7 ngày — Ưu tiên mở khóa tháng này trong 30s đầu)</div>
+            <div class="preset-bar">
+              <button type="button" class="chip-btn" [class.active]="onboardingScope === 'CURRENT_QUARTER'" (click)="onboardingScope = 'CURRENT_QUARTER'">Quý hiện tại</button>
+              <button type="button" class="chip-btn" [class.active]="onboardingScope === 'CURRENT_YEAR'" (click)="onboardingScope = 'CURRENT_YEAR'">⭐ Từ đầu năm nay (01/01 → Nay)</button>
+              <button type="button" class="chip-btn" [class.active]="onboardingScope === 'TWO_YEARS'" (click)="onboardingScope = 'TWO_YEARS'">Từ đầu năm trước (2 năm)</button>
+              <button type="button" class="chip-btn" [class.active]="onboardingScope === 'CUSTOM'" (click)="onboardingScope = 'CUSTOM'">Tự chọn ngày bắt đầu</button>
+            </div>
+            @if (onboardingScope === 'CUSTOM') {
+              <label style="max-width:220px; margin-top:8px">Lùi về đến ngày<input type="date" [(ngModel)]="filter.from"></label>
+            }
+            <label class="check" style="margin-top:8px">
+              <input type="checkbox" [(ngModel)]="onboardingAutoSchedule">
+              Sau khi khởi tạo xong, tự động bật <strong>Lịch đồng bộ hàng ngày (12:00 &amp; 17:30)</strong> cho công ty này
+            </label>
+          </div>
+        } @else {
+          <div class="cfg-block">
+            <div class="filter-grid compact-grid">
+              <label>Từ ngày<input type="date" [(ngModel)]="filter.from"></label>
+              <label>Đến ngày<input type="date" [(ngModel)]="filter.to"></label>
+              <label>Mức độ tải dữ liệu
+                <select [(ngModel)]="syncDepth">
+                  <option value="FULL">Đầy đủ XML gốc &amp; dòng hàng</option>
+                  <option value="HEADER_ONLY">Siêu tốc — Chỉ bảng kê</option>
+                  <option value="STATUS_ONLY">Chỉ quét trạng thái Hủy/Thay thế</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        }
+
+        <!-- Ma trận 4 luồng Hóa đơn -->
+        <div class="cfg-block">
+          <div class="cfg-title">Chọn luồng Hóa đơn cần lấy</div>
+          <div class="preset-bar">
+            <button type="button" class="chip-btn" [class.active]="syncPreset === 'STANDARD_B2B'" (click)="applySyncPreset('STANDARD_B2B')">⭐ Chuẩn DN / FDI</button>
+            <button type="button" class="chip-btn" [class.active]="syncPreset === 'FULL_ALL'" (click)="applySyncPreset('FULL_ALL')">Đầy đủ 4 luồng</button>
+            <button type="button" class="chip-btn" [class.active]="syncPreset === 'PURCHASE_ONLY'" (click)="applySyncPreset('PURCHASE_ONLY')">Chỉ Mua vào</button>
+            <button type="button" class="chip-btn" [class.active]="syncPreset === 'SOLD_ONLY'" (click)="applySyncPreset('SOLD_ONLY')">Chỉ Bán ra</button>
+            <button type="button" class="chip-btn" [class.active]="syncPreset === 'SCO_ONLY'" (click)="applySyncPreset('SCO_ONLY')">Chỉ Máy tính tiền</button>
+          </div>
+          <div class="stream-matrix">
+            <div class="matrix-card">
+              <h5>📥 MUA VÀO</h5>
+              <label class="check"><input type="checkbox" [(ngModel)]="syncPurchaseRegular" (ngModelChange)="onSyncStreamToggle()"> Mua vào thông thường (Có mã &amp; Không mã)</label>
+              <label class="check"><input type="checkbox" [(ngModel)]="syncPurchaseSco" (ngModelChange)="onSyncStreamToggle()"> Mua vào máy tính tiền</label>
+            </div>
+            <div class="matrix-card">
+              <h5>📤 BÁN RA</h5>
+              <label class="check"><input type="checkbox" [(ngModel)]="syncSoldRegular" (ngModelChange)="onSyncStreamToggle()"> Bán ra thông thường (Có mã &amp; Không mã)</label>
+              <label class="check"><input type="checkbox" [(ngModel)]="syncSoldSco" (ngModelChange)="onSyncStreamToggle()"> Bán ra máy tính tiền (POS)</label>
+            </div>
+          </div>
+          <div class="two-col-checks" style="margin-top:8px">
+            <label class="check"><input type="checkbox" [(ngModel)]="syncAutoVerifySuppliers"> Tự động trích xuất Nhà cung cấp đầu vào</label>
+            @if (manualMode === 'RANGE') {
+              <label class="check"><input type="checkbox" [(ngModel)]="syncForceRefresh"> Tải đè lại cả XML đã có sẵn trong kho</label>
+            }
+          </div>
+        </div>
+      </div>
+
+      <footer class="modal-foot">
+        <button type="button" (click)="syncOpen.set(false)">Đóng</button>
+        <button type="button" class="active" (click)="sync()" [disabled]="busy()">
+          {{manualMode === 'ONBOARDING' ? '🚀 Bắt đầu khởi tạo Công ty' : 'Bắt đầu đồng bộ'}}
+        </button>
+      </footer>
+    </section>
+  </div>
 }
 
 @if (selected(); as invoice) {

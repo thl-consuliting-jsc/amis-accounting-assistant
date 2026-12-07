@@ -1,0 +1,61 @@
+<UserControl x:Class="FdiEInvoice.Wpf.Controls.PaginationBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Height="42">
+    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0"
+            CornerRadius="0,0,8,8" Padding="12,5">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left: Range Info + Page Size Picker -->
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock x:Name="LblRangeInfo" Text="Hiển thị 0 – 0 / 0 bản ghi"
+                           FontSize="12" FontWeight="SemiBold" Foreground="#334155"
+                           VerticalAlignment="Center" Margin="0,0,16,0"/>
+
+                <TextBlock Text="Số dòng/trang:" FontSize="11.5" Foreground="#64748B"
+                           VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <ComboBox x:Name="CbPageSize" Width="68" Height="28" MinHeight="28"
+                          Padding="8,2" FontSize="12" VerticalContentAlignment="Center"
+                          SelectionChanged="CbPageSize_SelectionChanged">
+                    <ComboBoxItem Tag="20" Content="20" IsSelected="True"/>
+                    <ComboBoxItem Tag="50" Content="50"/>
+                    <ComboBoxItem Tag="100" Content="100"/>
+                    <ComboBoxItem Tag="200" Content="200"/>
+                </ComboBox>
+            </StackPanel>
+
+            <!-- Right: Navigation Buttons + Numbered Pills + Quick Jump -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="BtnFirst" Content="«" Width="30" Height="28" MinHeight="28"
+                        Padding="0" Margin="0,0,4,0" FontSize="12.5" FontWeight="Bold"
+                        ToolTip="Trang đầu tiên" Click="BtnFirst_Click"/>
+                <Button x:Name="BtnPrev" Content="‹ Trước" Height="28" MinHeight="28"
+                        Padding="9,0" Margin="0,0,6,0" FontSize="11.5" FontWeight="SemiBold"
+                        ToolTip="Trang trước" Click="BtnPrev_Click"/>
+
+                <StackPanel x:Name="PanelPageNumbers" Orientation="Horizontal" VerticalAlignment="Center"/>
+
+                <Button x:Name="BtnNext" Content="Sau ›" Height="28" MinHeight="28"
+                        Padding="9,0" Margin="2,0,4,0" FontSize="11.5" FontWeight="SemiBold"
+                        ToolTip="Trang kế tiếp" Click="BtnNext_Click"/>
+                <Button x:Name="BtnLast" Content="»" Width="30" Height="28" MinHeight="28"
+                        Padding="0" Margin="0,0,12,0" FontSize="12.5" FontWeight="Bold"
+                        ToolTip="Trang cuối cùng" Click="BtnLast_Click"/>
+
+                <TextBlock Text="Trang" FontSize="11.5" Foreground="#64748B"
+                           VerticalAlignment="Center" Margin="0,0,5,0"/>
+                <TextBox x:Name="TxtJumpPage" Width="42" Height="28" MinHeight="28"
+                         Padding="4,2" FontSize="12" FontWeight="SemiBold"
+                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                         Text="1" KeyDown="TxtJumpPage_KeyDown" LostFocus="TxtJumpPage_LostFocus"/>
+                <TextBlock x:Name="LblTotalPages" Text="/ 1" FontSize="11.5" FontWeight="SemiBold"
+                           Foreground="#475569" VerticalAlignment="Center" Margin="5,0,0,0"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

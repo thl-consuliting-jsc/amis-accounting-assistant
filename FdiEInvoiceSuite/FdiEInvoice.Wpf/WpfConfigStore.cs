@@ -26,6 +26,9 @@ namespace FdiEInvoice.Wpf
             Username = "postgres",
             Password = ""
         };
+
+        public System.Collections.Generic.List<string> LastSyncSelectedTaxCodes { get; set; } = new();
+        public int LastSyncParallelism { get; set; } = 5;
     }
 
     public static class WpfConfigStore

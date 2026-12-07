@@ -5,17 +5,29 @@ using FdiEInvoice.Core.Services;
 
 namespace AmisAssistant.Server.Modules.FdiEInvoice;
 
+public interface IFdiAuthResumeNotifier
+{
+    void NotifyGdtTokenReady(string taxCode, string token);
+    void NotifyTaxPortalSessionReady(string taxCode, string portal, string sessionId);
+}
+
 public sealed class FdiSuiteService
 {
     private readonly IEInvoiceRepository _repo;
     private readonly IHttpClientFactory _http;
     private readonly IConfiguration _configuration;
+    private readonly IFdiAuthResumeNotifier? _authNotifier;
 
-    public FdiSuiteService(IEInvoiceRepository repo, IHttpClientFactory http, IConfiguration configuration)
+    public FdiSuiteService(
+        IEInvoiceRepository repo,
+        IHttpClientFactory http,
+        IConfiguration configuration,
+        IFdiAuthResumeNotifier? authNotifier = null)
     {
         _repo = repo;
         _http = http;
         _configuration = configuration;
+        _authNotifier = authNotifier;
     }
 
     public static string TaxCode(string value)
@@ -120,43 +132,162 @@ public sealed class FdiSuiteService
     public Task<(bool Success, string Key, string Svg, string Message)> CaptchaAsync() =>
         Gdt().GetCaptchaAsync();
 
-    public Task<(bool Success, string Token, string Message)> LoginAsync(FdiLoginRequest request) =>
-        Gdt().AuthenticateAsync(request.Username, request.Password, request.CaptchaKey, request.CaptchaValue);
+    public async Task<(bool Success, string Token, string Message)> LoginAsync(FdiLoginRequest request)
+    {
+        var (success, token, message) = await Gdt().AuthenticateAsync(
+            request.Username, request.Password, request.CaptchaKey, request.CaptchaValue);
+
+        if (success && !string.IsNullOrWhiteSpace(token))
+        {
+            string? candidateMst = !string.IsNullOrWhiteSpace(request.TaxCode) ? request.TaxCode.Trim() : request.Username.Trim();
+            if (System.Text.RegularExpressions.Regex.IsMatch(candidateMst, @"^\d{10}(-?\d{3})?$"))
+            {
+                await _repo.UpsertCompanyAsync(new CompanyAccountEntity
+                {
+                    TaxCode = candidateMst,
+                    CompanyName = $"MST {candidateMst}",
+                    GdtUsername = request.Username.Trim(),
+                    SavedToken = token.Trim(),
+                    TokenUpdatedAt = DateTime.UtcNow
+                });
+                await _repo.SaveCompanyTokenAsync(candidateMst, token.Trim());
+                _authNotifier?.NotifyGdtTokenReady(candidateMst, token.Trim());
+            }
+        }
+
+        return (success, token, message);
+    }
 
     public async Task<(int Fetched, int Inserted, int Updated, List<string> Warnings)> SyncAsync(
         string taxCode, FdiSyncRequest request)
     {
+        var detailed = await SyncDetailedAsync(taxCode, request);
+        return (detailed.Invoices.Count, detailed.Inserted, detailed.Updated, detailed.Warnings);
+    }
+
+    public async Task<(List<FdiInvoiceEntity> Invoices, int Inserted, int Updated, List<string> Warnings, GdtDetailedFetchResult FetchResult)> SyncDetailedAsync(
+        string taxCode, FdiSyncRequest request)
+    {
         taxCode = TaxCode(taxCode);
-        var type = Type(request.Type, true);
+        var selection = request.ResolveSelection();
         if (string.IsNullOrWhiteSpace(request.Token)) throw new ArgumentException("Thiếu token GDT.");
         if (request.From.Date > request.To.Date || request.To.Date > DateTime.Today)
             throw new ArgumentException("Khoảng đồng bộ không hợp lệ.");
 
+        string historyType = selection.SoldRegular || selection.SoldSco
+            ? (selection.PurchaseRegular || selection.PurchaseSco ? "ALL" : "SOLD")
+            : "PURCHASE";
+
         var storage = Path.Combine(AppContext.BaseDirectory, "FdiEInvoiceData", "XmlStorage", taxCode);
-        var (invoices, warnings) = await Gdt().FetchInvoicesAsync(
-            request.Token, taxCode, request.From, request.To, type,
-            request.IncludeLines, request.DownloadXml, storage);
-        var (inserted, updated) = await _repo.UpsertInvoicesAsync(taxCode, invoices);
+
+        HashSet<string>? alreadyComplete = null;
+        if (!request.ForceRefresh)
+        {
+            alreadyComplete = await BuildAlreadyCompleteInvoiceKeysAsync(taxCode, selection, request.From, request.To);
+        }
+
+        bool wantLines = selection.SyncDepth == FdiSyncDepthConstants.Full && request.IncludeLines;
+        bool wantXml = selection.SyncDepth == FdiSyncDepthConstants.Full && request.DownloadXml;
+
+        var detailed = await Gdt().FetchInvoicesByStreamsAsync(
+            request.Token, taxCode, request.From, request.To, selection,
+            wantLines, wantXml, storage, alreadyComplete);
+
+        var (inserted, updated) = await _repo.UpsertInvoicesAsync(taxCode, detailed.Invoices);
         await _repo.SaveCompanyTokenAsync(taxCode, request.Token.Trim());
-        bool hasError = warnings.Any(x => !x.StartsWith("OK ", StringComparison.OrdinalIgnoreCase));
+
+        if (_repo is ISyncScheduleRepository scheduleRepo && detailed.StreamOutcomes.Count > 0)
+        {
+            string recordedDepth = selection.SyncDepth == FdiSyncDepthConstants.StatusOnly
+                ? FdiSyncDepthConstants.StatusOnly
+                : (wantLines && wantXml ? FdiSyncDepthConstants.Full : FdiSyncDepthConstants.HeaderOnly);
+
+            var coverageBatch = detailed.StreamOutcomes
+                .Where(o => !(selection.SyncDepth == FdiSyncDepthConstants.StatusOnly && o.Succeeded))
+                .Select(o => new SyncCoverageEntry
+                {
+                    CompanyTaxCode = taxCode,
+                    Stream = o.Stream,
+                    DateFrom = request.From.Date,
+                    DateTo = request.To.Date,
+                    SyncDepth = recordedDepth,
+                    Status = o.Succeeded ? "COMPLETED" : (o.FetchedCount > 0 ? "PARTIAL" : "FAILED"),
+                    FetchedCount = o.FetchedCount,
+                    ErrorMessage = o.ErrorMessage
+                })
+                .ToList();
+
+            if (coverageBatch.Count > 0)
+                await scheduleRepo.UpsertCoverageBatchAsync(coverageBatch);
+        }
+
+        if (request.AutoVerifySuppliers && (selection.PurchaseRegular || selection.PurchaseSco) && detailed.Invoices.Count > 0)
+        {
+            await _repo.ExtractSuppliersFromInvoicesAsync(taxCode, request.From.Date, request.To.Date);
+        }
+
+        bool hasError = detailed.Warnings.Any(x => !x.StartsWith("OK ", StringComparison.OrdinalIgnoreCase));
+        string streamDesc = string.Join(", ", selection.EnabledStreams().Select(FdiSyncStreamConstants.DisplayName));
+        string summary = detailed.Warnings.Count > 0
+            ? $"[{streamDesc}] {string.Join(" | ", detailed.Warnings)}"
+            : $"[{streamDesc}] Hoàn tất ({selection.SyncDepth}).";
+
         await _repo.AddSyncHistoryAsync(new SyncHistoryEntity
         {
-            CompanyTaxCode = taxCode, Type = "HDDT", DocumentTye = type,
+            CompanyTaxCode = taxCode, Type = "HDDT", DocumentTye = historyType,
             DateFrom = request.From, DateTo = request.To,
-            TotalDocument = invoices.Count, SyncedDocument = inserted + updated,
+            TotalDocument = detailed.Invoices.Count, SyncedDocument = inserted + updated,
             Status = hasError ? "ERROR" : "COMPLETED",
-            Description = string.Join(" | ", warnings)
+            Description = summary
         });
-        return (invoices.Count, inserted, updated, warnings);
+        return (detailed.Invoices, inserted, updated, detailed.Warnings, detailed);
     }
 
-    public Task RecordSyncFailureAsync(string taxCode, FdiSyncRequest request, string error) =>
-        _repo.AddSyncHistoryAsync(new SyncHistoryEntity
+    private async Task<HashSet<string>> BuildAlreadyCompleteInvoiceKeysAsync(
+        string taxCode, GdtStreamSelection selection, DateTime from, DateTime to)
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var types = new List<string>(2);
+        if (selection.SoldRegular || selection.SoldSco) types.Add("SOLD");
+        if (selection.PurchaseRegular || selection.PurchaseSco) types.Add("PURCHASE");
+
+        foreach (string invType in types)
         {
-            CompanyTaxCode = TaxCode(taxCode), Type = "HDDT", DocumentTye = Type(request.Type, true),
+            var existing = await ReadAllAsync(new InvoiceFilter
+            {
+                CompanyTaxCode = taxCode,
+                InvoiceType = invType,
+                DateFrom = from.Date,
+                DateTo = to.Date,
+                Limit = 1000
+            }, false);
+
+            foreach (var inv in existing)
+            {
+                if (!string.IsNullOrWhiteSpace(inv.FolderUrl) &&
+                    !string.IsNullOrWhiteSpace(inv.FileName) &&
+                    File.Exists(Path.Combine(inv.FolderUrl, inv.FileName)))
+                {
+                    keys.Add(GdtPortalClient.InvoiceKey(inv));
+                }
+            }
+        }
+        return keys;
+    }
+
+    public Task RecordSyncFailureAsync(string taxCode, FdiSyncRequest request, string error)
+    {
+        var sel = request.ResolveSelection();
+        string docType = sel.SoldRegular || sel.SoldSco
+            ? (sel.PurchaseRegular || sel.PurchaseSco ? "ALL" : "SOLD")
+            : "PURCHASE";
+        return _repo.AddSyncHistoryAsync(new SyncHistoryEntity
+        {
+            CompanyTaxCode = TaxCode(taxCode), Type = "HDDT", DocumentTye = docType,
             DateFrom = request.From, DateTo = request.To, TotalDocument = 0, SyncedDocument = 0,
             Status = "ERROR", Description = error
         });
+    }
 
     public Task<List<NhaCungCapEntity>> SuppliersAsync(string taxCode, string? search = null) =>
         _repo.GetSuppliersAsync(TaxCode(taxCode), search);

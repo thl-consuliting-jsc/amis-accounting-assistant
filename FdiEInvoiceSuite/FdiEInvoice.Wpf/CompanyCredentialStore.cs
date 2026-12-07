@@ -28,6 +28,62 @@ namespace FdiEInvoice.Wpf
             }
         }
 
+        public static string GetTdtPassword(string taxCode)
+        {
+            if (string.IsNullOrWhiteSpace(taxCode)) return "";
+            try
+            {
+                var passwords = ReadPasswords();
+                return passwords.TryGetValue("TDT:" + taxCode.Trim(), out string? tdtPassword) && !string.IsNullOrEmpty(tdtPassword)
+                    ? tdtPassword
+                    : "";
+            }
+            catch (CryptographicException)
+            {
+                return "";
+            }
+        }
+
+        public static bool HasEInvoiceAccount(FdiEInvoice.Core.Models.CompanyAccountEntity? company)
+        {
+            if (company == null || string.IsNullOrWhiteSpace(company.TaxCode)) return false;
+            string mst = company.TaxCode.Trim();
+            if (!string.IsNullOrWhiteSpace(company.SavedToken)) return true;
+            if (!string.IsNullOrEmpty(GetPassword(mst))) return true;
+            if (!string.IsNullOrWhiteSpace(company.GdtPassword)) return true;
+            return false;
+        }
+
+        public static bool HasTaxPortalAccount(FdiEInvoice.Core.Models.CompanyAccountEntity? company)
+        {
+            if (company == null || string.IsNullOrWhiteSpace(company.TaxCode)) return false;
+            string mst = company.TaxCode.Trim();
+            if (!string.IsNullOrEmpty(GetTdtPassword(mst))) return true;
+            if (!string.IsNullOrWhiteSpace(company.TdtPassword)) return true;
+            return false;
+        }
+
+        public static bool HasAnySyncAccount(FdiEInvoice.Core.Models.CompanyAccountEntity? company) =>
+            HasEInvoiceAccount(company) || HasTaxPortalAccount(company);
+
+        public static void SaveTdtPassword(string taxCode, string password)
+        {
+            if (string.IsNullOrWhiteSpace(taxCode) || string.IsNullOrEmpty(password)) return;
+            SavePassword("TDT:" + taxCode.Trim(), password);
+        }
+
+        public static string GetPortalUsername(string taxCode, string portalKey)
+        {
+            if (string.IsNullOrWhiteSpace(taxCode)) return "";
+            return GetPassword($"USER:{portalKey}:{taxCode.Trim()}");
+        }
+
+        public static void SavePortalUsername(string taxCode, string portalKey, string username)
+        {
+            if (string.IsNullOrWhiteSpace(taxCode) || string.IsNullOrWhiteSpace(username)) return;
+            SavePassword($"USER:{portalKey}:{taxCode.Trim()}", username.Trim());
+        }
+
         public static void SavePassword(string taxCode, string password)
         {
             if (string.IsNullOrWhiteSpace(taxCode) || string.IsNullOrEmpty(password)) return;

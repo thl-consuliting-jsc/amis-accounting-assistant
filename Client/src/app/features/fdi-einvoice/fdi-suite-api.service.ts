@@ -88,6 +88,137 @@ export interface FdiSuiteSyncJob {
   error?: string;
 }
 
+export type FdiInvoicePreset = 'STANDARD_B2B' | 'FULL_ALL' | 'PURCHASE_ONLY' | 'SOLD_ONLY' | 'SCO_ONLY' | 'CUSTOM';
+export type FdiSyncDepth = 'FULL' | 'HEADER_ONLY' | 'STATUS_ONLY';
+
+export interface FdiStreamCoverageSummary {
+  stream: string;
+  streamLabel: string;
+  enabled: boolean;
+  confirmedWatermark?: string;
+  missingDaysCount: number;
+  plannedFrom?: string;
+  plannedTo?: string;
+  lastStatus: string;
+  lastError?: string;
+}
+
+export interface FdiScheduleRunStatus {
+  runId: string;
+  companyTaxCode: string;
+  mode: 'SCHEDULED' | 'MANUAL_NOW' | 'ONBOARDING' | 'AUTH_RESUME';
+  status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'PARTIAL' | 'FAILED' | 'NEED_REAUTH' | 'SKIPPED';
+  phase: 'FAST_READY' | 'BACKFILL' | 'INCREMENTAL' | 'FINALIZING' | 'DONE';
+  totalChunks: number;
+  completedChunks: number;
+  skippedChunks: number;
+  totalFetched: number;
+  fastReadyCompleted: boolean;
+  progressMessage: string;
+  startedAtUtc: string;
+  finishedAtUtc?: string;
+  error?: string;
+}
+
+export interface FdiScheduleView {
+  id: string;
+  companyTaxCode: string;
+  companyName: string;
+  scheduleName: string;
+  targetGroup: 'ALL' | 'INVOICE' | 'TAX';
+  enabled: boolean;
+  frequency: 'DAILY' | 'WEEKLY' | 'TAX_SEASON_HYBRID' | 'ONCE';
+  timeSlots: string[];
+  daysOfWeek: number[];
+  catchUpOnStartup: boolean;
+  autoResumeOnLogin: boolean;
+  overlapDays: number;
+  chunkDays: number;
+  invoicePreset: FdiInvoicePreset;
+  purchaseRegular: boolean;
+  purchaseSco: boolean;
+  soldRegular: boolean;
+  soldSco: boolean;
+  syncDepth: FdiSyncDepth;
+  autoVerifySuppliers: boolean;
+  taxToKhaiDvc: boolean;
+  taxToKhaiTdt: boolean;
+  taxGiayNopTien: boolean;
+  taxSeasonPeakDaily: boolean;
+  anchorFromDate?: string;
+  initialSyncCompleted: boolean;
+  connectionState: 'READY' | 'NEED_REAUTH' | 'SKIPPED_NO_ACCOUNT';
+  lastRunStatus: string;
+  lastRunAt?: string;
+  lastError?: string;
+  retryCount: number;
+  nextRetryAt?: string;
+  nextScheduledAt?: string;
+  isTaxPeakSeasonNow: boolean;
+  nextPlannedRangeText: string;
+  streams: FdiStreamCoverageSummary[];
+  activeRun?: FdiScheduleRunStatus;
+}
+
+export interface FdiScheduleUpsertPayload {
+  id?: string;
+  scheduleName?: string;
+  targetGroup: 'ALL' | 'INVOICE' | 'TAX';
+  enabled: boolean;
+  frequency: 'DAILY' | 'WEEKLY' | 'TAX_SEASON_HYBRID' | 'ONCE';
+  timeSlots: string[];
+  daysOfWeek: number[];
+  catchUpOnStartup: boolean;
+  autoResumeOnLogin: boolean;
+  overlapDays: number;
+  chunkDays: number;
+  invoicePreset: FdiInvoicePreset;
+  purchaseRegular: boolean;
+  purchaseSco: boolean;
+  soldRegular: boolean;
+  soldSco: boolean;
+  syncDepth: FdiSyncDepth;
+  autoVerifySuppliers: boolean;
+  taxToKhaiDvc: boolean;
+  taxToKhaiTdt: boolean;
+  taxGiayNopTien: boolean;
+  taxSeasonPeakDaily: boolean;
+  anchorFromDate?: string;
+}
+
+export interface FdiOnboardingPayload {
+  token?: string;
+  scope: 'CURRENT_QUARTER' | 'CURRENT_YEAR' | 'TWO_YEARS' | 'CUSTOM';
+  customFrom?: string;
+  invoicePreset: FdiInvoicePreset;
+  purchaseRegular: boolean;
+  purchaseSco: boolean;
+  soldRegular: boolean;
+  soldSco: boolean;
+  syncDepth: FdiSyncDepth;
+  chunkDays: number;
+  includeTaxPortals: boolean;
+  autoEnableDailySchedule: boolean;
+  autoVerifySuppliers: boolean;
+}
+
+export interface FdiGranularSyncRequest {
+  token: string;
+  type: string;
+  from: string;
+  to: string;
+  includeLines: boolean;
+  downloadXml: boolean;
+  preset?: FdiInvoicePreset;
+  purchaseRegular?: boolean;
+  purchaseSco?: boolean;
+  soldRegular?: boolean;
+  soldSco?: boolean;
+  syncDepth?: FdiSyncDepth;
+  autoVerifySuppliers?: boolean;
+  forceRefresh?: boolean;
+}
+
 export interface FdiSuiteFilter {
   type: 'SOLD' | 'PURCHASE';
   from: string;
@@ -120,9 +251,9 @@ export class FdiSuiteApiService {
     return this.http.get<{ success: boolean; key: string; svg: string; message: string }>(
       `${this.base}/gdt/captcha`);
   }
-  login(username: string, password: string, captchaKey: string, captchaValue: string) {
+  login(username: string, password: string, captchaKey: string, captchaValue: string, taxCode?: string) {
     return this.http.post<{ success: boolean; token: string; message: string }>(
-      `${this.base}/gdt/login`, { username, password, captchaKey, captchaValue });
+      `${this.base}/gdt/login`, { username, password, captchaKey, captchaValue, taxCode });
   }
 
   invoices(taxCode: string, filter: FdiSuiteFilter) {
@@ -161,15 +292,11 @@ export class FdiSuiteApiService {
     return this.http.post<{ inserted: number; updated: number; parsed: number }>(
       `${this.company(taxCode)}/import`, form);
   }
-  sync(taxCode: string, request: {
-    token: string; type: string; from: string; to: string; includeLines: boolean; downloadXml: boolean
-  }) {
+  sync(taxCode: string, request: FdiGranularSyncRequest) {
     return this.http.post<{ fetched: number; inserted: number; updated: number; warnings: string[] }>(
       `${this.company(taxCode)}/gdt/sync`, request);
   }
-  startSyncJob(taxCode: string, request: {
-    token: string; type: string; from: string; to: string; includeLines: boolean; downloadXml: boolean
-  }) {
+  startSyncJob(taxCode: string, request: FdiGranularSyncRequest) {
     return this.http.post<FdiSuiteSyncJob>(`${this.company(taxCode)}/gdt/jobs`, request);
   }
   latestSyncJob(taxCode: string) {
@@ -204,6 +331,49 @@ export class FdiSuiteApiService {
     return this.http.get(`${this.company(taxCode)}/export`,
       { params: request, responseType: 'blob' });
   }
+
+  // ==================== LỊCH ĐỒNG BỘ & ĐỘ PHỦ 7 LUỒNG ====================
+  schedules() {
+    return this.http.get<FdiScheduleView[]>(`${this.base}/schedules`);
+  }
+  companySchedules(taxCode: string) {
+    return this.http.get<FdiScheduleView[]>(`${this.company(taxCode)}/schedules`);
+  }
+  saveSchedule(taxCode: string, payload: FdiScheduleUpsertPayload) {
+    return this.http.put<FdiScheduleView>(`${this.company(taxCode)}/schedules`, payload);
+  }
+  toggleSchedule(id: string, enabled: boolean) {
+    return this.http.post<FdiScheduleView>(`${this.base}/schedules/${encodeURIComponent(id)}/toggle`, { enabled });
+  }
+  deleteSchedule(id: string) {
+    return this.http.delete<{ success: boolean }>(`${this.base}/schedules/${encodeURIComponent(id)}`);
+  }
+  runScheduleNow(id: string, payload?: { token?: string; taxSessionId?: string }) {
+    return this.http.post<FdiScheduleRunStatus>(
+      `${this.base}/schedules/${encodeURIComponent(id)}/run-now`, payload || {});
+  }
+  batchSaveSchedules(taxCodes: string[], config: FdiScheduleUpsertPayload, runNow: boolean) {
+    return this.http.post<FdiScheduleView[]>(`${this.base}/schedules/batch-upsert`, { taxCodes, config, runNow });
+  }
+  batchRunSchedules(scheduleIds: string[]) {
+    return this.http.post<FdiScheduleRunStatus[]>(`${this.base}/schedules/batch-run`, { scheduleIds });
+  }
+  batchToggleSchedules(scheduleIds: string[], enabled: boolean) {
+    return this.http.post<{ updatedCount: number }>(`${this.base}/schedules/batch-toggle`, { scheduleIds, enabled });
+  }
+  batchDeleteSchedules(scheduleIds: string[]) {
+    return this.http.post<{ deletedCount: number }>(`${this.base}/schedules/batch-delete`, { scheduleIds });
+  }
+  coverage(taxCode: string) {
+    return this.http.get<FdiStreamCoverageSummary[]>(`${this.company(taxCode)}/coverage`);
+  }
+  startOnboardingSync(taxCode: string, payload: FdiOnboardingPayload) {
+    return this.http.post<FdiScheduleRunStatus>(`${this.company(taxCode)}/onboarding-sync`, payload);
+  }
+  latestScheduleRun(taxCode: string) {
+    return this.http.get<FdiScheduleRunStatus>(`${this.company(taxCode)}/schedule-runs/latest`);
+  }
+
   download(blob: Blob, name: string) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

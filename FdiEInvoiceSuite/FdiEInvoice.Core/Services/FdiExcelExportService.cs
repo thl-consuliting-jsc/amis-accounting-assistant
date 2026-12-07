@@ -121,6 +121,15 @@ namespace FdiEInvoice.Core.Services
                 ? $"Hóa đơn liên quan ngoài kỳ {dFrom} đến {dTo}; không cộng vào phát sinh trong kỳ"
                 : $"Từ ngày {dFrom} đến ngày {dTo}";
             int headerRowIdx = 6;
+            ws.Style.Font.FontName = "Times New Roman";
+            var headerRange = ws.Range(headerRowIdx, 1, headerRowIdx, headers.Length);
+            headerRange.Style.Font.FontName = "Times New Roman";
+            headerRange.Style.Font.Bold = true;
+            headerRange.Style.Alignment.WrapText = true;
+            headerRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            headerRange.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+            ws.Row(headerRowIdx).Height = Math.Max(ws.Row(headerRowIdx).Height, 38);
+
             string[] expectedTokens = normType == "PURCHASE" ? SummaryTokensPurchase : SummaryTokensSold;
             string[] columnTokens = ReadColumnTokens(ws, 7, expectedTokens);
             var dataStyles = Enumerable.Range(1, headers.Length).Select(c => ws.Cell(7, c).Style).ToArray();
@@ -184,6 +193,15 @@ namespace FdiEInvoice.Core.Services
             using var wb = OpenTemplate(normType == "PURCHASE"
                 ? "DetailPurchase.xlsx" : "DetailSold.xlsx");
             var ws = wb.Worksheet("Invoices");
+            ws.Style.Font.FontName = "Times New Roman";
+            var detailHeaderRange = ws.Range(2, 1, 2, DetailHeaders.Length);
+            detailHeaderRange.Style.Font.FontName = "Times New Roman";
+            detailHeaderRange.Style.Font.Bold = true;
+            detailHeaderRange.Style.Alignment.WrapText = true;
+            detailHeaderRange.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            detailHeaderRange.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+            ws.Row(2).Height = Math.Max(ws.Row(2).Height, 46);
+
             string[] columnTokens = ReadColumnTokens(ws, 3, DetailTokens);
             var dataStyles = Enumerable.Range(1, DetailHeaders.Length).Select(c => ws.Cell(3, c).Style).ToArray();
             for (int i = 1; i < rows.Count; i++)

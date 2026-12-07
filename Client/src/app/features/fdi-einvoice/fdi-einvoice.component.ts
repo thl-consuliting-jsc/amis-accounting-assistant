@@ -16,9 +16,8 @@ export class FdiEInvoiceComponent implements OnDestroy {
   readonly selectedYear = input<number>(new Date().getFullYear());
   readonly accounting = inject(AccountingService);
   readonly api = inject(FdiEInvoiceService);
-  readonly workspaceSection = signal<'EINVOICE' | 'SYNC_SCHEDULE' | 'DECLARATIONS'>('EINVOICE');
+  readonly workspaceSection = signal<'EINVOICE' | 'SYNC_SCHEDULE'>('EINVOICE');
   readonly suiteOpen = signal(false);
-  readonly declarationTab = signal<'DVC' | 'THUE_DT' | 'GNT'>('DVC');
   readonly tab = signal<FdiInvoiceType | 'LINES'>('OUT');
   readonly invoices = signal<FdiInvoice[]>([]);
   readonly summaryInvoices = signal<FdiInvoice[]>([]);
@@ -34,14 +33,17 @@ export class FdiEInvoiceComponent implements OnDestroy {
   readonly purchaseCount = computed(() => this.summaryInvoices().filter(x => x.invoiceType === 'IN').length);
   readonly soldCount = computed(() => this.summaryInvoices().filter(x => x.invoiceType === 'OUT').length);
   fromDate = ''; toDate = ''; search = '';
-  declTxCode = ''; declName = ''; declPeriod = ''; declType = ''; declPlace = '';
 
-  setWorkspaceSection(section: 'EINVOICE' | 'SYNC_SCHEDULE' | 'DECLARATIONS') {
+  setWorkspaceSection(section: 'EINVOICE' | 'SYNC_SCHEDULE') {
     this.workspaceSection.set(section);
   }
 
-  setDeclarationTab(tab: 'DVC' | 'THUE_DT' | 'GNT') {
-    this.declarationTab.set(tab);
+  resetInvoiceFilters() {
+    this.search = '';
+    const month = this.selectedMonth(); const year = this.selectedYear();
+    this.fromDate = `${year}-${String(month).padStart(2, '0')}-01`;
+    this.toDate = new Date(year, month, 0).toLocaleDateString('sv-SE');
+    this.load();
   }
 
   constructor() {
@@ -68,7 +70,8 @@ export class FdiEInvoiceComponent implements OnDestroy {
       next: res => this.summaryInvoices.set(res.data || []),
       error: () => this.summaryInvoices.set([])
     });
-    const type = this.tab() === 'LINES' ? 'ALL' : this.tab();
+    const currentTab = this.tab();
+    const type = currentTab === 'LINES' ? 'ALL' : currentTab;
     if (this.tab() === 'LINES') {
       this.api.lines(companyId, type, this.fromDate, this.toDate, this.search).subscribe({
         next: res => { this.lines.set(res.data || []); this.loading.set(false); },

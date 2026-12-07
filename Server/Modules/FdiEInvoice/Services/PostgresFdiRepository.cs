@@ -10,7 +10,7 @@ using Npgsql;
 
 namespace FdiEInvoice.Core.Services
 {
-    public class PostgresFdiRepository : IEInvoiceRepository
+    public partial class PostgresFdiRepository : IEInvoiceRepository, ITaxDocumentRepository
     {
         private readonly string _connectionString;
 
@@ -62,12 +62,15 @@ namespace FdiEInvoice.Core.Services
             await using var conn = new NpgsqlConnection(_connectionString);
             if (string.IsNullOrWhiteSpace(comp.Id)) comp.Id = Guid.NewGuid().ToString("N");
             await conn.ExecuteAsync(@"
-                INSERT INTO ""CompanyAccount"" (""id"", ""taxCode"", ""companyName"", ""gdtUsername"", ""gdtPassword"", ""savedToken"", ""tokenUpdatedAt"", ""defaultExportFolder"")
-                VALUES (@Id, @TaxCode, @CompanyName, @GdtUsername, @GdtPassword, @SavedToken, @TokenUpdatedAt, @DefaultExportFolder)
+                INSERT INTO ""CompanyAccount"" (""id"", ""taxCode"", ""companyName"", ""gdtUsername"", ""gdtPassword"", ""tdtUsername"", ""tdtPassword"", ""companyType"", ""savedToken"", ""tokenUpdatedAt"", ""defaultExportFolder"")
+                VALUES (@Id, @TaxCode, @CompanyName, @GdtUsername, @GdtPassword, @TdtUsername, @TdtPassword, COALESCE(NULLIF(@CompanyType, ''), 'DN'), @SavedToken, @TokenUpdatedAt, @DefaultExportFolder)
                 ON CONFLICT (""taxCode"") DO UPDATE SET
                     ""companyName"" = COALESCE(NULLIF(@CompanyName, ''), ""CompanyAccount"".""companyName""),
                     ""gdtUsername"" = COALESCE(NULLIF(@GdtUsername, ''), ""CompanyAccount"".""gdtUsername""),
                     ""gdtPassword"" = COALESCE(NULLIF(@GdtPassword, ''), ""CompanyAccount"".""gdtPassword""),
+                    ""tdtUsername"" = COALESCE(NULLIF(@TdtUsername, ''), ""CompanyAccount"".""tdtUsername""),
+                    ""tdtPassword"" = COALESCE(NULLIF(@TdtPassword, ''), ""CompanyAccount"".""tdtPassword""),
+                    ""companyType"" = COALESCE(NULLIF(@CompanyType, ''), ""CompanyAccount"".""companyType""),
                     ""savedToken"" = COALESCE(NULLIF(@SavedToken, ''), ""CompanyAccount"".""savedToken""),
                     ""tokenUpdatedAt"" = COALESCE(@TokenUpdatedAt, ""CompanyAccount"".""tokenUpdatedAt""),
                     ""defaultExportFolder"" = COALESCE(NULLIF(@DefaultExportFolder, ''), ""CompanyAccount"".""defaultExportFolder"");",

@@ -28,6 +28,106 @@
   }
 }
 
+.accounting-app-layout.fdi-mode {
+  background: #f4f8fb;
+
+  .app-sidebar {
+    background: #07283a;
+    border-right: 0;
+    box-shadow: 6px 0 30px rgba(0, 26, 40, .12);
+    color: #f4fbff;
+  }
+  .app-sidebar:not(.collapsed) {
+    width: 292px;
+    min-width: 292px;
+    max-width: 292px;
+  }
+  .sidebar-brand-block {
+    min-height: 90px;
+    padding: 18px 22px;
+    background: #062637;
+    border-bottom-color: rgba(255, 255, 255, .14);
+  }
+  .brand-title { font-size: 17px; }
+  .brand-sub { display: none; }
+  .brand-version-badge { background: #0a776f; color: #fff; }
+  .sidebar-company-block {
+    padding: 18px 22px;
+    background: transparent;
+    border-bottom-color: rgba(255, 255, 255, .14);
+  }
+  .section-label { color: #c5d9e0; letter-spacing: 0; text-transform: none; font-size: 12px; }
+  .btn-manage-company-icon {
+    background: transparent;
+    border-color: rgba(255, 255, 255, .25);
+    color: #d9eaf0;
+  }
+  .btn-manage-company-icon:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+  .company-select {
+    height: 42px;
+    background: rgba(3, 24, 38, .45);
+    border-color: rgba(192, 224, 230, .4);
+    color: #fff;
+    font-weight: 700;
+  }
+  .company-select option { color: #092839; background: #fff; }
+  .select-caret { color: #d7edf0; }
+  .company-meta-badge {
+    padding: 3px 0 0;
+    background: transparent;
+    border: 0;
+    color: #c5d9e0;
+    .meta-mst strong { color: #c5d9e0; }
+    .meta-dot, .meta-rep { display: none; }
+  }
+  .sidebar-nav-container {
+    position: relative;
+    isolation: isolate;
+    padding: 20px 12px;
+    background: linear-gradient(180deg,#07283a 0%,rgba(7,40,58,.96) 53%,rgba(0,79,88,.75) 100%),url('../../../../../assets/fdi-port-hero.png') right bottom/auto 48% no-repeat;
+  }
+  .nav-group-section { position: relative; z-index: 1; }
+  .nav-header { display: none; }
+  .nav-item { min-height: 45px; color: #e1eff3; font-size: 13.5px; font-weight: 650; }
+  .nav-item:hover { background: rgba(255, 255, 255, .09); color: #fff; }
+  .nav-item.active { background: #007d70; color: #fff; }
+  .nav-icon-box, .nav-item.active .nav-icon-box { color: inherit; font-size: 18px; }
+  .nav-item-badge { display: none; }
+  .fa-solid, .fa-solid::before, .fa-regular, .fa-regular::before { font-family: "Font Awesome 6 Free" !important; }
+  .fa-solid, .fa-solid::before { font-weight: 900 !important; }
+  .fa-regular, .fa-regular::before { font-weight: 400 !important; }
+  .app-main-workspace { background: #f4f8fb; }
+  .app-topbar {
+    min-height: 148px;
+    padding: 24px 28px;
+    align-items: flex-start;
+    border-bottom: 0;
+    box-shadow: none;
+    background: linear-gradient(90deg,rgba(247,251,253,.99) 0%,rgba(247,251,253,.95) 50%,rgba(247,251,253,.32) 100%),url('../../../../../assets/fdi-port-hero.png') right 43%/cover no-repeat;
+  }
+  .topbar-left { gap: 0; }
+  .topbar-header-row { gap: 20px; align-items: flex-start; }
+  .topbar-title-wrap { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .page-title { color: #0b182a; font: 700 36px/1.08 Georgia, 'Times New Roman', serif; }
+  .topbar-sub { font-size: 14px; color: #395667; }
+  .active-company-pill { display: none; }
+  .btn-sidebar-toggle { width: 42px; height: 42px; background: rgba(255,255,255,.85); color: #123848; font-size: 18px; }
+  .topbar-right { padding-top: 0; }
+  .period-control-card { background: rgba(255,255,255,.82); border-color: #d3e1e7; }
+  .period-label { font-size: 10px; color: #253e4d; }
+  .page-body-container { padding: 0 22px 24px; gap: 0; }
+}
+
+@media (max-width: 850px) {
+  .accounting-app-layout.fdi-mode {
+    .app-sidebar:not(.collapsed) { width: 245px; min-width: 245px; max-width: 245px; }
+    .app-topbar { min-height: 126px; padding: 18px; }
+    .page-title { font-size: 28px; }
+    .topbar-sub { font-size: 12px; }
+    .page-body-container { padding-inline: 12px; }
+  }
+}
+
 // Global Custom Scrollbar inside Host
 ::-webkit-scrollbar {
   width: 6px;

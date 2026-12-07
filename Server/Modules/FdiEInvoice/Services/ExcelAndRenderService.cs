@@ -513,19 +513,31 @@ namespace FdiEInvoice.Core.Services
                     r++;
                 }
             }
-            ws.Columns().AdjustToContents();
+            ws.Columns().AdjustToContents(10, 48);
         }
 
         private static void WriteHeader(IXLWorksheet ws, string[] headers)
         {
+            ws.Workbook.Style.Font.FontName = "Times New Roman";
+            ws.Workbook.Style.Font.FontSize = 11;
+            ws.Style.Font.FontName = "Times New Roman";
+            ws.Style.Font.FontSize = 11;
             for (int c = 0; c < headers.Length; c++)
             {
                 var cell = ws.Cell(1, c + 1);
                 cell.Value = headers[c];
+                cell.Style.Font.FontName = "Times New Roman";
+                cell.Style.Font.FontSize = 11;
                 cell.Style.Font.Bold = true;
                 cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#1e40af");
                 cell.Style.Font.FontColor = XLColor.White;
+                cell.Style.Alignment.WrapText = true;
+                cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+                cell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+                cell.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
             }
+            ws.Row(1).Height = 36;
+            ws.SheetView.FreezeRows(1);
         }
 
         private static string? FindChromiumExecutable()

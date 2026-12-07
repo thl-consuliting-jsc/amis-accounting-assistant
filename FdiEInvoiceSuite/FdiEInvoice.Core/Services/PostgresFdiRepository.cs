@@ -10,7 +10,7 @@ using Npgsql;
 
 namespace FdiEInvoice.Core.Services
 {
-    public class PostgresFdiRepository : IEInvoiceRepository
+    public partial class PostgresFdiRepository : IEInvoiceRepository, ITaxDocumentRepository
     {
         private readonly string _connectionString;
 
@@ -73,12 +73,15 @@ namespace FdiEInvoice.Core.Services
             await using var conn = new NpgsqlConnection(_connectionString);
             if (string.IsNullOrWhiteSpace(comp.Id)) comp.Id = Guid.NewGuid().ToString("N");
             await conn.ExecuteAsync(@"
-                INSERT INTO ""CompanyAccount"" (""id"", ""taxCode"", ""companyName"", ""gdtUsername"", ""gdtPassword"", ""savedToken"", ""tokenUpdatedAt"", ""defaultExportFolder"")
-                VALUES (@Id, @TaxCode, @CompanyName, @GdtUsername, @GdtPassword, @SavedToken, @TokenUpdatedAt, @DefaultExportFolder)
+                INSERT INTO ""CompanyAccount"" (""id"", ""taxCode"", ""companyName"", ""gdtUsername"", ""gdtPassword"", ""tdtUsername"", ""tdtPassword"", ""companyType"", ""savedToken"", ""tokenUpdatedAt"", ""defaultExportFolder"")
+                VALUES (@Id, @TaxCode, @CompanyName, @GdtUsername, @GdtPassword, @TdtUsername, @TdtPassword, COALESCE(NULLIF(@CompanyType, ''), 'DN'), @SavedToken, @TokenUpdatedAt, @DefaultExportFolder)
                 ON CONFLICT (""taxCode"") DO UPDATE SET
                     ""companyName"" = COALESCE(NULLIF(@CompanyName, ''), ""CompanyAccount"".""companyName""),
                     ""gdtUsername"" = COALESCE(NULLIF(@GdtUsername, ''), ""CompanyAccount"".""gdtUsername""),
                     ""gdtPassword"" = COALESCE(NULLIF(@GdtPassword, ''), ""CompanyAccount"".""gdtPassword""),
+                    ""tdtUsername"" = COALESCE(NULLIF(@TdtUsername, ''), ""CompanyAccount"".""tdtUsername""),
+                    ""tdtPassword"" = COALESCE(NULLIF(@TdtPassword, ''), ""CompanyAccount"".""tdtPassword""),
+                    ""companyType"" = COALESCE(NULLIF(@CompanyType, ''), ""CompanyAccount"".""companyType""),
                     ""savedToken"" = COALESCE(NULLIF(@SavedToken, ''), ""CompanyAccount"".""savedToken""),
                     ""tokenUpdatedAt"" = COALESCE(@TokenUpdatedAt, ""CompanyAccount"".""tokenUpdatedAt""),
                     ""defaultExportFolder"" = COALESCE(NULLIF(@DefaultExportFolder, ''), ""CompanyAccount"".""defaultExportFolder"");",
@@ -268,12 +271,12 @@ namespace FdiEInvoice.Core.Services
         }
 
         // ==================== QUERY & FILTERS ====================
-        public async Task<(List<FdiInvoiceEntity> Items, int TotalCount)> QueryInvoicesAsync(InvoiceFilter f, bool includeLines = false)
+        private static (StringBuilder Where, DynamicParameters Params) BuildInvoiceWhereClause(InvoiceFilter f, string alias = "")
         {
-            await using var conn = new NpgsqlConnection(_connectionString);
-            var where = new StringBuilder(@"
-                WHERE ""companyTaxCode"" = @CompanyTaxCode
-                  AND ""invoiceType"" = CAST(@InvoiceType AS ""InvoiceType"") ");
+            string pfx = string.IsNullOrEmpty(alias) ? "" : alias + ".";
+            var where = new StringBuilder($@"
+                WHERE {pfx}""companyTaxCode"" = @CompanyTaxCode
+                  AND {pfx}""invoiceType"" = CAST(@InvoiceType AS ""InvoiceType"") ");
 
             var p = new DynamicParameters();
             p.Add("CompanyTaxCode", f.CompanyTaxCode.Trim());
@@ -281,54 +284,62 @@ namespace FdiEInvoice.Core.Services
 
             if (f.DateFrom.HasValue)
             {
-                where.Append(" AND \"tdlap\" >= @DateFrom ");
+                where.Append($" AND {pfx}\"tdlap\" >= @DateFrom ");
                 p.Add("DateFrom", f.DateFrom.Value.Date);
             }
             if (f.DateTo.HasValue)
             {
-                where.Append(" AND \"tdlap\" < @DateToExclusive ");
+                where.Append($" AND {pfx}\"tdlap\" < @DateToExclusive ");
                 p.Add("DateToExclusive", f.DateTo.Value.Date.AddDays(1));
             }
             if (!string.IsNullOrWhiteSpace(f.PartnerMst))
             {
-                string col = f.InvoiceType.Equals("PURCHASE", StringComparison.OrdinalIgnoreCase) ? "\"nbmst\"" : "\"nmmst\"";
+                string col = f.InvoiceType.Equals("PURCHASE", StringComparison.OrdinalIgnoreCase) ? $"{pfx}\"nbmst\"" : $"{pfx}\"nmmst\"";
                 where.Append($" AND COALESCE({col}, '') ILIKE @PartnerMst ");
                 p.Add("PartnerMst", $"%{f.PartnerMst.Trim()}%");
             }
             if (!string.IsNullOrWhiteSpace(f.BuyerCccd))
             {
-                where.Append(" AND COALESCE(\"nmcmnd\", '') ILIKE @BuyerCccd ");
+                where.Append($" AND COALESCE({pfx}\"nmcmnd\", '') ILIKE @BuyerCccd ");
                 p.Add("BuyerCccd", $"%{f.BuyerCccd.Trim()}%");
             }
             if (f.Tthai.HasValue)
             {
-                where.Append(" AND \"tthai\" = @Tthai ");
+                where.Append($" AND {pfx}\"tthai\" = @Tthai ");
                 p.Add("Tthai", f.Tthai.Value);
             }
             if (f.Ttxly.HasValue)
             {
-                where.Append(" AND \"ttxly\" = @Ttxly ");
+                where.Append($" AND {pfx}\"ttxly\" = @Ttxly ");
                 p.Add("Ttxly", f.Ttxly.Value);
             }
             if (f.Khmshdon.HasValue)
             {
-                where.Append(" AND \"khmshdon\" = @Khmshdon ");
+                where.Append($" AND {pfx}\"khmshdon\" = @Khmshdon ");
                 p.Add("Khmshdon", f.Khmshdon.Value);
             }
             if (!string.IsNullOrWhiteSpace(f.Khhdon))
             {
-                where.Append(" AND COALESCE(\"khhdon\", '') ILIKE @Khhdon ");
+                where.Append($" AND COALESCE({pfx}\"khhdon\", '') ILIKE @Khhdon ");
                 p.Add("Khhdon", $"%{f.Khhdon.Trim()}%");
             }
             if (f.Shdon.HasValue)
             {
-                where.Append(" AND \"shdon\" = @Shdon ");
+                where.Append($" AND {pfx}\"shdon\" = @Shdon ");
                 p.Add("Shdon", f.Shdon.Value);
             }
             if (f.OnlyUyNhiem == true)
             {
-                where.Append(" AND \"tchat\" = 2 ");
+                where.Append($" AND {pfx}\"tchat\" = 2 ");
             }
+
+            return (where, p);
+        }
+
+        public async Task<(List<FdiInvoiceEntity> Items, int TotalCount)> QueryInvoicesAsync(InvoiceFilter f, bool includeLines = false)
+        {
+            await using var conn = new NpgsqlConnection(_connectionString);
+            var (where, p) = BuildInvoiceWhereClause(f);
 
             int total = await conn.ExecuteScalarAsync<int>($"SELECT COUNT(*) FROM \"Invoice\" {where};", p);
 
@@ -365,6 +376,19 @@ namespace FdiEInvoice.Core.Services
             }
 
             return (items, total);
+        }
+
+        public async Task<InvoiceSummaryTotals> QueryInvoiceTotalsAsync(InvoiceFilter f)
+        {
+            await using var conn = new NpgsqlConnection(_connectionString);
+            var (where, p) = BuildInvoiceWhereClause(f);
+            string sql = $@"
+                SELECT COUNT(*)::int AS TotalCount,
+                       COALESCE(SUM(""tgtcthue""), 0)::double precision AS TotalPreTax,
+                       COALESCE(SUM(""tgtthue""), 0)::double precision AS TotalTax,
+                       COALESCE(SUM(""tgtttbso""), 0)::double precision AS TotalGrand
+                FROM ""Invoice"" {where};";
+            return await conn.QuerySingleAsync<InvoiceSummaryTotals>(sql, p);
         }
 
         public async Task<List<FdiInvoiceEntity>> QueryRelatedInvoicesAsync(string companyTaxCode,
@@ -430,6 +454,7 @@ namespace FdiEInvoice.Core.Services
                 SELECT i.""id"" AS InvoiceId, CAST(i.""invoiceType"" AS TEXT) AS InvoiceType,
                        i.""khmshdon"", i.""khhdon"", i.""shdon"", i.""tdlap"",
                        i.""nbmst"", i.""nbten"", i.""nmmst"", COALESCE(i.""nmten"", i.""nmtnmua"") AS Nmten,
+                       i.""trangThaiHoatDongNNT"" AS TrangThaiHoatDongNNT,
                        h.""stt"", h.""tchat"", h.""mhhdvu"", h.""ten"", h.""dvtinh"",
                        h.""sluong"", h.""dgia"", h.""thtien"", h.""ltsuat"", h.""tthue""
                 FROM ""HdHhdVu"" h
@@ -448,6 +473,37 @@ namespace FdiEInvoice.Core.Services
 
             sql.Append(" ORDER BY i.\"tdlap\" DESC NULLS LAST, i.\"shdon\" DESC, h.\"stt\" ASC;");
             return (await conn.QueryAsync<FlatInvoiceLineDto>(sql.ToString(), p)).ToList();
+        }
+
+        public async Task<(List<FlatInvoiceLineDto> Items, int TotalCount)> QueryFlatLinesPagedAsync(InvoiceFilter f)
+        {
+            await using var conn = new NpgsqlConnection(_connectionString);
+            var (where, p) = BuildInvoiceWhereClause(f, "i");
+
+            int total = await conn.ExecuteScalarAsync<int>($@"
+                SELECT COUNT(*)
+                FROM ""HdHhdVu"" h
+                INNER JOIN ""Invoice"" i ON i.""id"" = h.""invoiceId""
+                {where};", p);
+
+            p.Add("Limit", f.Limit > 0 ? f.Limit : 50);
+            p.Add("Offset", Math.Max(0, f.Offset));
+
+            string sql = $@"
+                SELECT i.""id"" AS InvoiceId, CAST(i.""invoiceType"" AS TEXT) AS InvoiceType,
+                       i.""khmshdon"", i.""khhdon"", i.""shdon"", i.""tdlap"",
+                       i.""nbmst"", i.""nbten"", i.""nmmst"", COALESCE(i.""nmten"", i.""nmtnmua"") AS Nmten,
+                       i.""trangThaiHoatDongNNT"" AS TrangThaiHoatDongNNT,
+                       h.""stt"", h.""tchat"", h.""mhhdvu"", h.""ten"", h.""dvtinh"",
+                       h.""sluong"", h.""dgia"", h.""thtien"", h.""ltsuat"", h.""tthue""
+                FROM ""HdHhdVu"" h
+                INNER JOIN ""Invoice"" i ON i.""id"" = h.""invoiceId""
+                {where}
+                ORDER BY i.""tdlap"" DESC NULLS LAST, i.""shdon"" DESC, h.""stt"" ASC
+                LIMIT @Limit OFFSET @Offset;";
+
+            var items = (await conn.QueryAsync<FlatInvoiceLineDto>(sql, p)).ToList();
+            return (items, total);
         }
 
         public async Task<bool> UpdateInvoiceFlagsAsync(string invoiceId, bool? isTuChoiKeKhai, bool? isKhongDuDkKhauTru, bool? isNotForDeclaration)
@@ -520,10 +576,42 @@ namespace FdiEInvoice.Core.Services
             return count;
         }
 
-        public async Task<List<NhaCungCapEntity>> GetSuppliersAsync(string companyTaxCode, string? search = null)
+        public async Task<List<string>> GetPurchaseSellerTaxCodesAsync(string companyTaxCode, DateTime? from = null, DateTime? to = null)
         {
             await using var conn = new NpgsqlConnection(_connectionString);
             var sql = new StringBuilder(@"
+                SELECT DISTINCT TRIM(""nbmst"")
+                FROM ""Invoice""
+                WHERE ""companyTaxCode"" = @CompanyTaxCode
+                  AND ""invoiceType"" = 'PURCHASE'
+                  AND COALESCE(TRIM(""nbmst""), '') <> '' ");
+            var p = new DynamicParameters();
+            p.Add("CompanyTaxCode", companyTaxCode.Trim());
+            if (from.HasValue) { sql.Append(" AND \"tdlap\" >= @From "); p.Add("From", from.Value.Date); }
+            if (to.HasValue) { sql.Append(" AND \"tdlap\" <= @To "); p.Add("To", to.Value.Date.AddDays(1).AddSeconds(-1)); }
+            return (await conn.QueryAsync<string>(sql.ToString(), p)).Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+        }
+
+        public async Task<Dictionary<string, NhaCungCapEntity>> GetSuppliersByTaxCodesAsync(IReadOnlyCollection<string> taxCodes)
+        {
+            if (taxCodes.Count == 0) return new Dictionary<string, NhaCungCapEntity>(StringComparer.OrdinalIgnoreCase);
+            await using var conn = new NpgsqlConnection(_connectionString);
+            var arr = taxCodes.Select(t => t.Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var rows = await conn.QueryAsync<NhaCungCapEntity>(@"
+                SELECT * FROM ""NhaCungCap"" WHERE ""mst"" = ANY(@TaxCodes);", new { TaxCodes = arr });
+            return rows.ToDictionary(r => r.Mst.Trim(), r => r, StringComparer.OrdinalIgnoreCase);
+        }
+
+        public async Task<List<NhaCungCapEntity>> GetSuppliersAsync(string companyTaxCode, string? search = null, DateTime? from = null, DateTime? to = null)
+        {
+            await using var conn = new NpgsqlConnection(_connectionString);
+            var subWhere = new StringBuilder(@" WHERE ""companyTaxCode"" = @CompanyTaxCode AND ""invoiceType"" = 'PURCHASE' AND COALESCE(TRIM(""nbmst""), '') <> '' ");
+            var p = new DynamicParameters();
+            p.Add("CompanyTaxCode", companyTaxCode.Trim());
+            if (from.HasValue) { subWhere.Append(" AND \"tdlap\" >= @From "); p.Add("From", from.Value.Date); }
+            if (to.HasValue) { subWhere.Append(" AND \"tdlap\" <= @To "); p.Add("To", to.Value.Date.AddDays(1).AddSeconds(-1)); }
+
+            var sql = new StringBuilder($@"
                 SELECT n.*,
                        COALESCE(agg.Cnt, 0) AS InvoiceCount,
                        COALESCE(agg.Tot, 0) AS TotalAmount
@@ -531,13 +619,11 @@ namespace FdiEInvoice.Core.Services
                 INNER JOIN (
                     SELECT TRIM(""nbmst"") AS Mst, COUNT(*) AS Cnt, COALESCE(SUM(""tgtttbso""), 0) AS Tot
                     FROM ""Invoice""
-                    WHERE ""companyTaxCode"" = @CompanyTaxCode AND ""invoiceType"" = 'PURCHASE'
+                    {subWhere}
                     GROUP BY TRIM(""nbmst"")
                 ) agg ON agg.Mst = n.""mst""
                 WHERE 1=1 ");
 
-            var p = new DynamicParameters();
-            p.Add("CompanyTaxCode", companyTaxCode.Trim());
             if (!string.IsNullOrWhiteSpace(search))
             {
                 sql.Append(" AND (n.\"mst\" ILIKE @Search OR COALESCE(n.\"name\", '') ILIKE @Search) ");
@@ -547,7 +633,7 @@ namespace FdiEInvoice.Core.Services
             return (await conn.QueryAsync<NhaCungCapEntity>(sql.ToString(), p)).ToList();
         }
 
-        public async Task UpsertSupplierResultAsync(string companyTaxCode, NhaCungCapEntity sup)
+        public async Task UpsertSupplierOnlyAsync(NhaCungCapEntity sup)
         {
             await using var conn = new NpgsqlConnection(_connectionString);
             if (string.IsNullOrWhiteSpace(sup.Id)) sup.Id = Guid.NewGuid().ToString();
@@ -556,13 +642,55 @@ namespace FdiEInvoice.Core.Services
                 INSERT INTO ""NhaCungCap"" (""id"", ""mst"", ""newMst"", ""name"", ""address"", ""status"", ""statusChecked"", ""createdAt"", ""updatedAt"")
                 VALUES (@Id, @Mst, @NewMst, @Name, @Address, @Status, @StatusChecked, NOW(), NOW())
                 ON CONFLICT (""mst"") DO UPDATE SET
-                    ""newMst"" = COALESCE(@NewMst, ""NhaCungCap"".""newMst""),
+                    ""newMst"" = @NewMst,
                     ""name"" = COALESCE(NULLIF(@Name, ''), ""NhaCungCap"".""name""),
                     ""address"" = COALESCE(NULLIF(@Address, ''), ""NhaCungCap"".""address""),
                     ""status"" = @Status,
                     ""statusChecked"" = @StatusChecked,
                     ""updatedAt"" = NOW();", sup);
+        }
 
+        public async Task<int> ApplySupplierStatusToInvoicesAsync(string companyTaxCode, DateTime? from = null, DateTime? to = null)
+        {
+            var taxCodes = await GetPurchaseSellerTaxCodesAsync(companyTaxCode, from, to);
+            if (taxCodes.Count == 0) return 0;
+
+            var supMap = await GetSuppliersByTaxCodesAsync(taxCodes);
+            await using var conn = new NpgsqlConnection(_connectionString);
+            int totalUpdated = 0;
+
+            foreach (var mst in taxCodes)
+            {
+                if (!supMap.TryGetValue(mst, out var sup) || string.IsNullOrWhiteSpace(sup.Status))
+                    continue;
+
+                bool risky = IsRiskyStatus(sup.Status);
+                var sql = new StringBuilder(@"
+                    UPDATE ""Invoice"" SET
+                        ""trangThaiHoatDongNNT"" = @Status,
+                        ""isErrorInvoice"" = @Risky,
+                        ""updatedAt"" = NOW()
+                    WHERE ""companyTaxCode"" = @CompanyTaxCode
+                      AND ""invoiceType"" = 'PURCHASE'
+                      AND TRIM(""nbmst"") = @Mst
+                      AND (""trangThaiHoatDongNNT"" IS DISTINCT FROM @Status) ");
+                var p = new DynamicParameters();
+                p.Add("CompanyTaxCode", companyTaxCode.Trim());
+                p.Add("Mst", mst);
+                p.Add("Status", sup.Status);
+                p.Add("Risky", risky);
+                if (from.HasValue) { sql.Append(" AND \"tdlap\" >= @From "); p.Add("From", from.Value.Date); }
+                if (to.HasValue) { sql.Append(" AND \"tdlap\" <= @To "); p.Add("To", to.Value.Date.AddDays(1).AddSeconds(-1)); }
+
+                totalUpdated += await conn.ExecuteAsync(sql.ToString(), p);
+            }
+            return totalUpdated;
+        }
+
+        public async Task UpsertSupplierResultAsync(string companyTaxCode, NhaCungCapEntity sup)
+        {
+            await UpsertSupplierOnlyAsync(sup);
+            await using var conn = new NpgsqlConnection(_connectionString);
             bool risky = IsRiskyStatus(sup.Status);
             await conn.ExecuteAsync(@"
                 UPDATE ""Invoice"" SET

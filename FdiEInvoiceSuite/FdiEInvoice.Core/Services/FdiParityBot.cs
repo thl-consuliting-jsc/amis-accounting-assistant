@@ -96,5 +96,113 @@ namespace FdiEInvoice.Core.Services
             if (Math.Abs(e - a) > 1.0)
                 r.Differences.Add(new ParityDiffItem { InvoiceKey = k, Field = field, ExpectedFdi = e.ToString("N0"), ActualCSharp = a.ToString("N0") });
         }
+
+        public static TaxParityReport CompareTaxDocuments(
+            string companyTaxCode,
+            IReadOnlyList<ToKhaiMainEntity> expectedToKhai,
+            IReadOnlyList<ToKhaiMainEntity> actualToKhai,
+            IReadOnlyList<GiayNopTienEntity> expectedGnt,
+            IReadOnlyList<GiayNopTienEntity> actualGnt)
+        {
+            var report = new TaxParityReport
+            {
+                CompanyTaxCode = companyTaxCode,
+                ExpectedToKhaiCount = expectedToKhai.Count,
+                ActualToKhaiCount = actualToKhai.Count,
+                ExpectedGntCount = expectedGnt.Count,
+                ActualGntCount = actualGnt.Count
+            };
+
+            static string TkKey(ToKhaiMainEntity x) => $"{x.Source}|{x.ToKhaiId}";
+            var actTkMap = actualToKhai.ToDictionary(TkKey, x => x, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var exp in expectedToKhai)
+            {
+                string key = TkKey(exp);
+                if (!actTkMap.TryGetValue(key, out var act))
+                {
+                    report.Differences.Add(new TaxParityDiffItem
+                    {
+                        RecordType = "TO_KHAI", RecordKey = key, Field = "MISSING_IN_CSHARP",
+                        ExpectedFdi = "Tồn tại trong FDI", ActualCSharp = "Thiếu bản ghi"
+                    });
+                    continue;
+                }
+
+                int before = report.Differences.Count;
+                CheckTaxStr(report, "TO_KHAI", key, "maGiaoDich", exp.MaGiaoDich, act.MaGiaoDich);
+                CheckTaxStr(report, "TO_KHAI", key, "toKhai", exp.ToKhai, act.ToKhai);
+                CheckTaxStr(report, "TO_KHAI", key, "kyTinhThue", exp.KyTinhThue, act.KyTinhThue);
+                CheckTaxStr(report, "TO_KHAI", key, "trangThai", exp.TrangThai, act.TrangThai);
+                if (exp.ThongBao.Count != act.ThongBao.Count)
+                {
+                    report.Differences.Add(new TaxParityDiffItem
+                    {
+                        RecordType = "TO_KHAI", RecordKey = key, Field = "thongBao.Count",
+                        ExpectedFdi = exp.ThongBao.Count.ToString(), ActualCSharp = act.ThongBao.Count.ToString()
+                    });
+                }
+                if (report.Differences.Count == before) report.MatchedToKhaiCount++;
+            }
+
+            var expTkKeys = new HashSet<string>(expectedToKhai.Select(TkKey), StringComparer.OrdinalIgnoreCase);
+            foreach (var act in actualToKhai)
+            {
+                string key = TkKey(act);
+                if (!expTkKeys.Contains(key))
+                {
+                    report.Differences.Add(new TaxParityDiffItem
+                    {
+                        RecordType = "TO_KHAI", RecordKey = key, Field = "EXTRA_IN_CSHARP",
+                        ExpectedFdi = "Không có trong FDI", ActualCSharp = "Dư bản ghi"
+                    });
+                }
+            }
+
+            var actGntMap = actualGnt.ToDictionary(x => x.MaGiaoDich, x => x, StringComparer.OrdinalIgnoreCase);
+            foreach (var exp in expectedGnt)
+            {
+                if (!actGntMap.TryGetValue(exp.MaGiaoDich, out var act))
+                {
+                    report.Differences.Add(new TaxParityDiffItem
+                    {
+                        RecordType = "GIAY_NOP_TIEN", RecordKey = exp.MaGiaoDich, Field = "MISSING_IN_CSHARP",
+                        ExpectedFdi = "Tồn tại trong FDI", ActualCSharp = "Thiếu bản ghi"
+                    });
+                    continue;
+                }
+
+                int before = report.Differences.Count;
+                CheckTaxStr(report, "GIAY_NOP_TIEN", exp.MaGiaoDich, "soGnt", exp.SoGnt, act.SoGnt);
+                CheckTaxStr(report, "GIAY_NOP_TIEN", exp.MaGiaoDich, "soTien", exp.SoTien, act.SoTien);
+                CheckTaxStr(report, "GIAY_NOP_TIEN", exp.MaGiaoDich, "trangThai", exp.TrangThai, act.TrangThai);
+                if (report.Differences.Count == before) report.MatchedGntCount++;
+            }
+
+            var expGntKeys = new HashSet<string>(expectedGnt.Select(x => x.MaGiaoDich), StringComparer.OrdinalIgnoreCase);
+            foreach (var act in actualGnt)
+            {
+                if (!expGntKeys.Contains(act.MaGiaoDich))
+                {
+                    report.Differences.Add(new TaxParityDiffItem
+                    {
+                        RecordType = "GIAY_NOP_TIEN", RecordKey = act.MaGiaoDich, Field = "EXTRA_IN_CSHARP",
+                        ExpectedFdi = "Không có trong FDI", ActualCSharp = "Dư bản ghi"
+                    });
+                }
+            }
+
+            return report;
+        }
+
+        private static void CheckTaxStr(TaxParityReport r, string type, string key, string field, string? e, string? a)
+        {
+            if (!string.Equals((e ?? "").Trim(), (a ?? "").Trim(), StringComparison.OrdinalIgnoreCase))
+                r.Differences.Add(new TaxParityDiffItem
+                {
+                    RecordType = type, RecordKey = key, Field = field,
+                    ExpectedFdi = e ?? "", ActualCSharp = a ?? ""
+                });
+        }
     }
 }

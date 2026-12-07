@@ -14,7 +14,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Resource Include="Assets\logocty.png" />
+    <Resource Include="Assets\logocty.jpg" />
     <Content Include="CaptchaAi\predict.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Data\company_catalog.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Data\company_passwords.dpapi" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

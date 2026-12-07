@@ -109,25 +109,46 @@ namespace FdiEInvoice.Core.Services
             IProgress<string>? progress = null,
             ConcurrentBag<GdtInvoiceSyncIssue>? issues = null)
         {
+            var selection = GdtStreamSelection.FromLegacyType(invoiceType, FdiSyncDepthConstants.Full);
+            var detailed = await FetchInvoicesByStreamsAsync(
+                token, companyTaxCode, dateFrom, dateTo, selection,
+                includeLineDetails, downloadXml, storageDir, null, progress, issues);
+            return (detailed.Invoices, detailed.Warnings);
+        }
+
+        public async Task<GdtDetailedFetchResult> FetchInvoicesByStreamsAsync(
+            string token,
+            string companyTaxCode,
+            DateTime dateFrom,
+            DateTime dateTo,
+            GdtStreamSelection selection,
+            bool includeLineDetails,
+            bool downloadXml,
+            string? storageDir,
+            ISet<string>? alreadyCompleteInvoiceKeys = null,
+            IProgress<string>? progress = null,
+            ConcurrentBag<GdtInvoiceSyncIssue>? issues = null)
+        {
             _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
 
-            var queries = new List<(string ListEp, string DetailEp, string XmlEp, string LocalType)>();
-            bool wantSold = invoiceType is "ALL" or "SOLD";
-            bool wantPurchase = invoiceType is "ALL" or "PURCHASE";
+            var queries = new List<(string Stream, string ListEp, string DetailEp, string XmlEp, string LocalType)>();
+            if (selection.SoldRegular)
+                queries.Add((FdiSyncStreamConstants.SoldRegular, "query/invoices/sold", "query/invoices/detail", "query/invoices/export-xml", "SOLD"));
+            if (selection.SoldSco)
+                queries.Add((FdiSyncStreamConstants.SoldSco, "sco-query/invoices/sold", "sco-query/invoices/detail", "sco-query/invoices/export-xml", "SOLD"));
+            if (selection.PurchaseRegular)
+                queries.Add((FdiSyncStreamConstants.PurchaseRegular, "query/invoices/purchase", "query/invoices/detail", "query/invoices/export-xml", "PURCHASE"));
+            if (selection.PurchaseSco)
+                queries.Add((FdiSyncStreamConstants.PurchaseSco, "sco-query/invoices/purchase", "sco-query/invoices/detail", "sco-query/invoices/export-xml", "PURCHASE"));
 
-            if (wantSold)
-            {
-                queries.Add(("query/invoices/sold", "query/invoices/detail", "query/invoices/export-xml", "SOLD"));
-                queries.Add(("sco-query/invoices/sold", "sco-query/invoices/detail", "sco-query/invoices/export-xml", "SOLD"));
-            }
-            if (wantPurchase)
-            {
-                queries.Add(("query/invoices/purchase", "query/invoices/detail", "query/invoices/export-xml", "PURCHASE"));
-                queries.Add(("sco-query/invoices/purchase", "sco-query/invoices/detail", "sco-query/invoices/export-xml", "PURCHASE"));
-            }
+            if (queries.Count == 0)
+                return new GdtDetailedFetchResult();
+
+            string normDepth = FdiSyncDepthConstants.Normalize(selection.SyncDepth);
+            bool wantFullEnrich = normDepth == FdiSyncDepthConstants.Full;
 
             // Cổng TCT giới hạn tối đa 30 ngày mỗi lượt query.
-            var work = new List<(string ListEp, string DetailEp, string XmlEp, string LocalType,
+            var work = new List<(string Stream, string ListEp, string DetailEp, string XmlEp, string LocalType,
                 string FromStr, string ToStr, string SearchParam)>();
             var cursor = dateFrom.Date;
             while (cursor <= dateTo.Date)
@@ -145,7 +166,7 @@ namespace FdiEInvoice.Core.Services
                 string searchParam = Uri.EscapeDataString($"tdlap=ge={fromStr}T00:00:00;tdlap=le={toStr}T23:59:59");
 
                 foreach (var q in queries)
-                    work.Add((q.ListEp, q.DetailEp, q.XmlEp, q.LocalType, fromStr, toStr, searchParam));
+                    work.Add((q.Stream, q.ListEp, q.DetailEp, q.XmlEp, q.LocalType, fromStr, toStr, searchParam));
 
                 cursor = chunkEnd.AddDays(1);
             }
@@ -156,7 +177,9 @@ namespace FdiEInvoice.Core.Services
             int detailCompleted = 0;
             int xmlFailures = 0;
             int detailFailures = 0;
-            bool fetchXml = downloadXml && !string.IsNullOrWhiteSpace(storageDir);
+            bool fetchXml = wantFullEnrich && downloadXml && !string.IsNullOrWhiteSpace(storageDir);
+            bool fetchLines = wantFullEnrich && includeLineDetails;
+            var skippedComplete = new ConcurrentDictionary<(string Type, int Model, string Symbol, int Number, string Seller), byte>();
             var xmlFailureDetails = new ConcurrentBag<(string Invoice, string Reason)>();
             var detailFailureDetails = new ConcurrentDictionary<(string Type, int Model, string Symbol, int Number, string Seller), string>();
             var enrichmentTasks = new ConcurrentBag<Task>();
@@ -175,7 +198,7 @@ namespace FdiEInvoice.Core.Services
             void ReportSyncProgress() => progress?.Report(
                 $"Danh sách: {Volatile.Read(ref finishedQueries)}/{work.Count} lượt; " +
                 $"XML: {Volatile.Read(ref xmlCompleted)}/{(fetchXml ? Volatile.Read(ref scheduledCount) : 0)} HĐ; " +
-                $"chi tiết: {Volatile.Read(ref detailCompleted)}/{(includeLineDetails ? Volatile.Read(ref scheduledCount) : 0)} HĐ...");
+                $"chi tiết: {Volatile.Read(ref detailCompleted)}/{(fetchLines ? Volatile.Read(ref scheduledCount) : 0)} HĐ...");
 
             async Task LoadXmlAsync((FdiInvoiceEntity Invoice, string DetailEp, string XmlEp) item)
             {
@@ -234,14 +257,19 @@ namespace FdiEInvoice.Core.Services
 
             void ScheduleEnrichment(IEnumerable<(FdiInvoiceEntity Invoice, string DetailEp, string XmlEp)> items)
             {
-                if (!fetchXml && !includeLineDetails) return;
+                if (!fetchXml && !fetchLines) return;
                 foreach (var group in items.GroupBy(item => EnrichmentKey(item.Invoice)))
                 {
                     var item = group.Last();
+                    if (alreadyCompleteInvoiceKeys != null && alreadyCompleteInvoiceKeys.Contains(InvoiceKey(item.Invoice)))
+                    {
+                        skippedComplete.TryAdd(group.Key, 1);
+                        continue;
+                    }
                     if (!enrichment.TryAdd(group.Key, item)) continue;
                     Interlocked.Increment(ref scheduledCount);
                     if (fetchXml) enrichmentTasks.Add(LoadXmlAsync(item));
-                    if (includeLineDetails) enrichmentTasks.Add(LoadDetailsAsync(group.Key, item));
+                    if (fetchLines) enrichmentTasks.Add(LoadDetailsAsync(group.Key, item));
                 }
                 ReportSyncProgress();
             }
@@ -269,10 +297,14 @@ namespace FdiEInvoice.Core.Services
                 finally { gate.Release(); }
             }).ToArray();
             var results = await Task.WhenAll(tasks);
-            var related = await FetchRelatedInvoicesAsync(results, work, companyTaxCode, issues);
+
+            var legacyWork = work.Select(w => (w.ListEp, w.DetailEp, w.XmlEp, w.LocalType, w.FromStr, w.ToStr, w.SearchParam)).ToList();
+            var related = normDepth == FdiSyncDepthConstants.HeaderOnly
+                ? (Invoices: new List<(FdiInvoiceEntity Invoice, string DetailEp, string XmlEp)>(), Warnings: new List<string>())
+                : await FetchRelatedInvoicesAsync(results, legacyWork, companyTaxCode, issues);
             ScheduleEnrichment(related.Invoices);
             await Task.WhenAll(enrichmentTasks.ToArray());
-            if (fetchXml || includeLineDetails)
+            if (fetchXml || fetchLines)
             {
                 // Propagate enriched data to every copy returned by the two list endpoints.
                 var duplicateGroups = results.SelectMany((result, index) => result.Invoices.Select(invoice =>
@@ -281,11 +313,12 @@ namespace FdiEInvoice.Core.Services
                     .GroupBy(item => EnrichmentKey(item.Invoice));
                 foreach (var group in duplicateGroups)
                 {
+                    if (skippedComplete.ContainsKey(group.Key)) continue;
                     var enrichedInvoice = enrichment.TryGetValue(group.Key, out var scheduled)
                         ? scheduled.Invoice : group.Last().Invoice;
                     if (enrichedInvoice.Lines.Count == 0 && detailLines.TryGetValue(group.Key, out var lines))
                         enrichedInvoice.Lines = lines;
-                    if (includeLineDetails && enrichedInvoice.Lines.Count == 0 && !detailLines.ContainsKey(group.Key))
+                    if (fetchLines && enrichedInvoice.Lines.Count == 0 && !detailLines.ContainsKey(group.Key))
                     {
                         detailFailures++;
                         if (detailFailureDetails.TryGetValue(group.Key, out var reason))
@@ -316,8 +349,35 @@ namespace FdiEInvoice.Core.Services
                 if (detailFailures > 0)
                     related.Warnings.Add($"Không tải được chi tiết dòng hàng của {detailFailures}/{enrichment.Count} hóa đơn; dữ liệu chưa đầy đủ.");
             }
-            return (results.SelectMany(r => r.Invoices).Concat(related.Invoices.Select(x => x.Invoice)).ToList(),
-                results.SelectMany(r => r.Warnings).Concat(related.Warnings).ToList());
+
+            var outcomes = queries.Select(q =>
+            {
+                var streamIndexes = Enumerable.Range(0, work.Count).Where(i => work[i].Stream == q.Stream).ToArray();
+                var streamWarnings = streamIndexes.SelectMany(i => results[i].Warnings).ToList();
+                var errorWarnings = streamWarnings
+                    .Where(w => !w.StartsWith("OK ", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                bool isAuth = errorWarnings.Any(w => w.Contains("HTTP 401", StringComparison.OrdinalIgnoreCase));
+                int count = streamIndexes.Sum(i => results[i].Invoices.Count);
+                return new GdtStreamFetchOutcome
+                {
+                    Stream = q.Stream,
+                    FetchedCount = count,
+                    Warnings = streamWarnings,
+                    IsAuthFailure = isAuth,
+                    Succeeded = errorWarnings.Count == 0 && xmlFailures == 0 && detailFailures == 0,
+                    ErrorMessage = errorWarnings.Count > 0 ? string.Join(" | ", errorWarnings) : null
+                };
+            }).ToList();
+
+            return new GdtDetailedFetchResult
+            {
+                Invoices = results.SelectMany(r => r.Invoices).Concat(related.Invoices.Select(x => x.Invoice)).ToList(),
+                Warnings = results.SelectMany(r => r.Warnings).Concat(related.Warnings).ToList(),
+                StreamOutcomes = outcomes,
+                XmlFailures = xmlFailures,
+                DetailFailures = detailFailures
+            };
         }
 
         private async Task<(List<(FdiInvoiceEntity Invoice, string DetailEp, string XmlEp)> Invoices,
@@ -444,8 +504,8 @@ namespace FdiEInvoice.Core.Services
             return (discovered, warnings);
         }
 
-        private static string InvoiceKey(FdiInvoiceEntity invoice) =>
-            $"{invoice.InvoiceType}|{invoice.Khmshdon}|{invoice.Khhdon}|{invoice.Shdon}|{invoice.Nbmst}";
+        public static string InvoiceKey(FdiInvoiceEntity invoice) =>
+            $"{invoice.InvoiceType}|{invoice.Khmshdon}|{invoice.Khhdon}|{invoice.Shdon}|{invoice.Nbmst}".ToUpperInvariant();
 
         private async Task<(List<FdiInvoiceEntity> Invoices, List<string> Warnings)> FetchQueryAsync(
             string listEp, string localType, string fromStr, string toStr,
