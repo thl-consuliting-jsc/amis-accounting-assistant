@@ -105,5 +105,55 @@ namespace FdiEInvoice.Tests
             var sups = await repo.GetSuppliersAsync(mst);
             Assert.Contains(sups, s => s.Mst == "0111491628");
         }
+
+        [Fact]
+        public async Task PostgresRepository_ScheduledSkipAndInvoiceHistory_RoundTripAfterSchemaUpgrade()
+        {
+            var cfg = TryGetLivePostgresConfig();
+            if (cfg == null) return;
+
+            await PostgresSchemaInitializer.EnsureDatabaseAndSchemaAsync(cfg.Host, cfg.Port, cfg.Database, cfg.Username, cfg.Password);
+            await PostgresSchemaInitializer.EnsureDatabaseAndSchemaAsync(cfg.Host, cfg.Port, cfg.Database, cfg.Username, cfg.Password);
+
+            var repo = new PostgresFdiRepository(cfg);
+            string taxCode = $"test-{Guid.NewGuid():N}";
+            var documentTypes = new[] { "AUTO_SCHEDULE", "IMPORT_XML", "PURCHASE", "SOLD", "ALL" };
+
+            try
+            {
+                foreach (string documentType in documentTypes)
+                {
+                    await repo.AddSyncHistoryAsync(new SyncHistoryEntity
+                    {
+                        CompanyTaxCode = taxCode,
+                        Type = "HDDT",
+                        DocumentTye = documentType,
+                        Status = documentType == "AUTO_SCHEDULE" ? "SKIPPED" : "COMPLETED",
+                        DateFrom = DateTime.Today,
+                        DateTo = DateTime.Today,
+                        Description = "Schema enum round trip"
+                    });
+                }
+
+                var histories = await repo.GetSyncHistoriesAsync(taxCode);
+                Assert.Equal(documentTypes.Length, histories.Count);
+                Assert.Contains(histories, h => h.DocumentTye == "AUTO_SCHEDULE" && h.Status == "SKIPPED");
+                foreach (string documentType in documentTypes)
+                    Assert.Contains(histories, h => h.DocumentTye == documentType);
+            }
+            finally
+            {
+                var cs = new NpgsqlConnectionStringBuilder
+                {
+                    Host = cfg.Host, Port = cfg.Port, Database = cfg.Database,
+                    Username = cfg.Username, Password = cfg.Password
+                }.ConnectionString;
+                await using var conn = new NpgsqlConnection(cs);
+                await conn.OpenAsync();
+                await using var cmd = new NpgsqlCommand("DELETE FROM \"SyncHistory\" WHERE \"companyTaxCode\" = @taxCode", conn);
+                cmd.Parameters.AddWithValue("taxCode", taxCode);
+                await cmd.ExecuteNonQueryAsync();
+            }
+        }
     }
 }
