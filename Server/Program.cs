@@ -1,20 +1,6 @@
 using System.IO;
 using System.Linq;
-using AmisAssistant.Server.Repositories.Banking;
-using AmisAssistant.Server.Repositories.Base;
-using AmisAssistant.Server.Repositories.FixedAssets;
-using AmisAssistant.Server.Repositories.Invoicing;
-using AmisAssistant.Server.Repositories.MasterData;
-using AmisAssistant.Server.Services.Banking;
-using AmisAssistant.Server.Services.CashFlow;
-using AmisAssistant.Server.Services.Contracts;
-using AmisAssistant.Server.Services.CustomerPortal;
-using AmisAssistant.Server.Services.EngineDomain;
-using AmisAssistant.Server.Services.FixedAssets;
-using AmisAssistant.Server.Services.Invoicing;
-using AmisAssistant.Server.Services.MasterData;
-using AmisAssistant.Server.Services.SystemDomain;
-using AmisAssistant.Server.Services.Taxation;
+using AmisAssistant.Server.Modules.Accounting;
 using AmisAssistant.Server.Modules.FdiEInvoice;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -35,37 +21,8 @@ builder.WebHost.UseUrls(urls);
 // Add services to the container.
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();
+builder.Services.AddAccountingModule();
 builder.Services.AddFdiEInvoiceModule(builder.Configuration);
-builder.Services.AddScoped<FdiInvoiceDocumentService>();
-
-// Register OOP Repositories
-builder.Services.AddScoped<ICompanyRepository, CompanyRepository>();
-builder.Services.AddScoped<IAccountingRuleRepository, AccountingRuleRepository>();
-builder.Services.AddScoped<IPartnerRepository, PartnerRepository>();
-builder.Services.AddScoped<IBankAccountRepository, BankAccountRepository>();
-builder.Services.AddScoped<IBankTransactionRepository, BankTransactionRepository>();
-builder.Services.AddScoped<IInvoiceRepository, InvoiceRepository>();
-builder.Services.AddScoped<IEInvoiceRepository, EInvoiceRepository>();
-builder.Services.AddScoped<ICcdcRepository, CcdcRepository>();
-builder.Services.AddScoped<IPartnerAliasRepository, PartnerAliasRepository>();
-
-// Register Modular Domain Services (Clean Architecture / SOLID)
-builder.Services.AddScoped<ISystemFileService, SystemFileService>();
-builder.Services.AddScoped<IMasterDataService, MasterDataService>();
-builder.Services.AddScoped<IBankingService, BankingService>();
-builder.Services.AddScoped<IInvoicingService, InvoicingService>();
-builder.Services.AddScoped<XmlInvoiceParser>();
-builder.Services.AddScoped<GdtPortalClientService>();
-builder.Services.AddSingleton<GdtSyncJobRepository>();
-builder.Services.AddSingleton<GdtSyncJobService>();
-builder.Services.AddHostedService(sp => sp.GetRequiredService<GdtSyncJobService>());
-builder.Services.AddScoped<IEInvoiceService, EInvoiceService>();
-builder.Services.AddScoped<IFixedAssetsService, FixedAssetsService>();
-builder.Services.AddScoped<IContractsService, ContractsService>();
-builder.Services.AddScoped<ICashFlowService, CashFlowService>();
-builder.Services.AddScoped<ICustomerPortalService, CustomerPortalService>();
-builder.Services.AddScoped<ITaxationService, TaxationService>();
-builder.Services.AddScoped<IEngineService, EngineService>();
 
 // Configure CORS for Angular and Tauri UI
 builder.Services.AddCors(options =>
