@@ -39,17 +39,20 @@ public sealed class FdiSuiteService
     private readonly IHttpClientFactory _http;
     private readonly IConfiguration _configuration;
     private readonly IFdiAuthResumeNotifier? _authNotifier;
+    private readonly GdtCaptchaOcrService? _captchaOcr;
 
     public FdiSuiteService(
         IEInvoiceRepository repo,
         IHttpClientFactory http,
         IConfiguration configuration,
-        IFdiAuthResumeNotifier? authNotifier = null)
+        IFdiAuthResumeNotifier? authNotifier = null,
+        GdtCaptchaOcrService? captchaOcr = null)
     {
         _repo = repo;
         _http = http;
         _configuration = configuration;
         _authNotifier = authNotifier;
+        _captchaOcr = captchaOcr;
     }
 
     public static string TaxCode(string value)
@@ -415,7 +418,8 @@ public sealed class FdiSuiteService
         }
     }
 
-    private GdtPortalClient Gdt() => new(_http.CreateClient(), new XmlInvoiceParser());
+    private GdtPortalClient Gdt() => new(_http.CreateClient(), new XmlInvoiceParser(),
+        _captchaOcr == null ? null : svg => _captchaOcr.RecognizeSvgAsync(svg), _http.CreateClient());
 
     public async Task<ParityReport> CompareWithReferenceAsync(string taxCode)
     {
