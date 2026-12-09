@@ -3,6 +3,7 @@ using System.Linq;
 using AmisAssistant.Server.BuildingBlocks.Architecture;
 using AmisAssistant.Server.Modules.Accounting;
 using AmisAssistant.Server.Modules.FdiEInvoice;
+using AmisAssistant.Server.Modules.Identity;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,6 +24,7 @@ builder.WebHost.UseUrls(urls);
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();
 builder.Services.AddSystemArchitectureBuildingBlocks();
+builder.Services.AddIdentityModule();
 builder.Services.AddAccountingModule();
 builder.Services.AddFdiEInvoiceModule(builder.Configuration);
 
