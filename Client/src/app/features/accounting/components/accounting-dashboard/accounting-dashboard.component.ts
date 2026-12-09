@@ -157,8 +157,8 @@ export class AccountingDashboardComponent implements OnInit {
     return this.navGroups.flatMap(g => g.items);
   }
 
-  // Shell State
-  protected isSidebarCollapsed = signal<boolean>(false);
+  // Shell State — Mặc định thu gọn sidebar để ưu tiên không gian rộng cho phân hệ eTax
+  protected isSidebarCollapsed = signal<boolean>(true);
   protected activeModule = signal<NavModule>('etax');
   public readonly isMisaMode = computed<boolean>(() => false);
   protected toastMessage = signal<string>('');

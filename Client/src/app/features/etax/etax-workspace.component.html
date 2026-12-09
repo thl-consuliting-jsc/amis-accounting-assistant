@@ -18,8 +18,9 @@
     </div>
   </header>
 
-  <div class="filter-grid company-panel">
-    <label>Công ty đang làm việc
+  <div class="company-bar">
+    <label class="company-select-wrap">
+      <span>Công ty đang làm việc</span>
       <select [ngModel]="currentTaxCode()" (ngModelChange)="selectCompany($event)">
         <option value="">Chọn công ty</option>
         @for (company of companies(); track company.taxCode) {
@@ -27,10 +28,18 @@
         }
       </select>
     </label>
-    <label>MST công ty mới<input [(ngModel)]="newTaxCode" placeholder="10 hoặc 13 số"></label>
-    <label>Tên công ty mới<input [(ngModel)]="newCompanyName" placeholder="Tên công ty"></label>
-    <button type="button" (click)="registerCompany()" [disabled]="busy()">Lưu công ty</button>
+    <button type="button" (click)="showAddCompanyForm.set(!showAddCompanyForm())">
+      {{showAddCompanyForm() ? 'Đóng thêm Cty' : '+ Thêm Cty'}}
+    </button>
   </div>
+
+  @if (showAddCompanyForm()) {
+    <div class="filter-grid company-panel">
+      <label>MST công ty mới<input [(ngModel)]="newTaxCode" placeholder="10 hoặc 13 số"></label>
+      <label>Tên công ty mới<input [(ngModel)]="newCompanyName" placeholder="Tên công ty"></label>
+      <button type="button" class="active" (click)="registerCompany()" [disabled]="busy()">Lưu công ty</button>
+    </div>
+  }
 
   @if (message()) {
     <p class="notice" [class.error]="error()">{{message()}}</p>
@@ -59,26 +68,40 @@
   }
 
   <nav class="suite-tabs" aria-label="Phân hệ eTax">
-    <button type="button" [class.active]="section() === 'INVOICES'" (click)="show('INVOICES')">Hóa đơn điện tử</button>
-    <button type="button" [class.active]="section() === 'TAX'" (click)="show('TAX')">Tờ khai &amp; Giấy nộp tiền</button>
-    <button type="button" [class.active]="section() === 'SCHEDULES'" (click)="show('SCHEDULES')">
-      Lịch đồng bộ &amp; Độ phủ
+    <button type="button" [class.active]="section() === 'INVOICES' || section() === 'SUPPLIERS'" (click)="setInvoiceSubTab(invoiceSubTab())">Hóa đơn điện tử</button>
+    <button type="button" [class.active]="section() === 'TAX'" (click)="show('TAX')">Tờ khai, giấy nộp tiền</button>
+    <button type="button" [class.active]="section() === 'SCHEDULES' || section() === 'HISTORY'" (click)="show(scheduleSubTab() === 'HISTORY' ? 'HISTORY' : 'SCHEDULES')">
+      Lịch đồng bộ hóa đơn
       @if (allSchedules().length) { <span class="tab-count">{{allSchedules().length}}</span> }
     </button>
     <button type="button" [class.active]="section() === 'OVERVIEW'" (click)="show('OVERVIEW')">Tổng quan dữ liệu</button>
-    <button type="button" [class.active]="section() === 'SUPPLIERS'" (click)="show('SUPPLIERS')">Nhà cung cấp</button>
-    <button type="button" [class.active]="section() === 'HISTORY'" (click)="show('HISTORY')">Lịch sử đồng bộ</button>
-    <button type="button" [class.active]="section() === 'EXPORT'" (click)="show('EXPORT')">Xuất bộ hồ sơ</button>
-    <button type="button" [class.active]="section() === 'PARITY'" (click)="show('PARITY')">Đối chiếu dữ liệu</button>
-    <button type="button" [class.active]="section() === 'VAULT'" (click)="show('VAULT')">Kho Drive &amp; Phân quyền</button>
+    <button type="button" [class.active]="section() === 'VAULT' || section() === 'EXPORT' || section() === 'PARITY'" (click)="show(vaultSubTab())">Kho Drive &amp; Hồ sơ</button>
   </nav>
 
-  @if (section() === 'INVOICES') {
-    <div class="suite-actions" style="margin-bottom: 10px;">
-      <button type="button" [class.active]="filter.type === 'SOLD'" (click)="filter.type = 'SOLD'; search()">Hóa đơn bán ra</button>
-      <button type="button" [class.active]="filter.type === 'PURCHASE'" (click)="filter.type = 'PURCHASE'; search()">Hóa đơn mua vào</button>
-      <button type="button" (click)="show('SUPPLIERS')">Kiểm tra nhà cung cấp</button>
+  @if (section() === 'INVOICES' || section() === 'SUPPLIERS') {
+    <div class="subtab-strip">
+      <button type="button" [class.active]="section() === 'INVOICES' && filter.type === 'SOLD'" (click)="setInvoiceSubTab('SOLD')">Hóa đơn bán ra</button>
+      <button type="button" [class.active]="section() === 'INVOICES' && filter.type === 'PURCHASE'" (click)="setInvoiceSubTab('PURCHASE')">Hóa đơn mua vào</button>
+      <button type="button" [class.active]="section() === 'SUPPLIERS'" (click)="setInvoiceSubTab('SUPPLIERS')">Kiểm tra nhà cung cấp</button>
     </div>
+  }
+
+  @if (section() === 'SCHEDULES' || section() === 'HISTORY') {
+    <div class="subtab-strip">
+      <button type="button" [class.active]="section() === 'SCHEDULES'" (click)="scheduleSubTab.set('SCHEDULES'); show('SCHEDULES')">Lịch đồng bộ &amp; Độ phủ 7 luồng</button>
+      <button type="button" [class.active]="section() === 'HISTORY'" (click)="scheduleSubTab.set('HISTORY'); show('HISTORY')">Lịch sử đồng bộ</button>
+    </div>
+  }
+
+  @if (section() === 'VAULT' || section() === 'EXPORT' || section() === 'PARITY') {
+    <div class="subtab-strip">
+      <button type="button" [class.active]="section() === 'VAULT'" (click)="vaultSubTab.set('VAULT'); show('VAULT')">Kho Drive 10GB &amp; Phân quyền</button>
+      <button type="button" [class.active]="section() === 'EXPORT'" (click)="vaultSubTab.set('EXPORT'); show('EXPORT')">Xuất bộ hồ sơ ZIP</button>
+      <button type="button" [class.active]="section() === 'PARITY'" (click)="vaultSubTab.set('PARITY'); show('PARITY')">Đối chiếu dữ liệu</button>
+    </div>
+  }
+
+  @if (section() === 'INVOICES') {
 
     <div class="kpi-strip">
       <div class="kpi-card">
@@ -120,7 +143,7 @@
       </div>
     }
 
-    <div class="suite-actions" style="justify-content: space-between; margin: 10px 0;">
+    <div class="suite-actions" style="justify-content: space-between; padding: 0 20px 10px;">
       <div class="suite-actions">
         <button type="button" [class.active]="invoiceViewMode() === 'SUMMARY'" (click)="setInvoiceView('SUMMARY')">Tổng quát</button>
         <button type="button" [class.active]="invoiceViewMode() === 'LINES'" (click)="setInvoiceView('LINES')">Chi tiết hóa đơn</button>

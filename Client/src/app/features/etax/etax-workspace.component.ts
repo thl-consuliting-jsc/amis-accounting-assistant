@@ -31,6 +31,10 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   readonly section = signal<'INVOICES' | 'TAX' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT'>('INVOICES');
   readonly invoiceViewMode = signal<'SUMMARY' | 'LINES'>('SUMMARY');
   readonly showAdvancedFilters = signal(false);
+  readonly invoiceSubTab = signal<'SOLD' | 'PURCHASE' | 'SUPPLIERS'>('SOLD');
+  readonly scheduleSubTab = signal<'SCHEDULES' | 'HISTORY'>('SCHEDULES');
+  readonly vaultSubTab = signal<'VAULT' | 'EXPORT' | 'PARITY'>('VAULT');
+  readonly showAddCompanyForm = signal(false);
   readonly flatLines = signal<Array<{
     id?: string; invoiceId?: string; khmshdon?: number; khhdon?: string; shdon?: number;
     tdlap?: string; partnerTaxCode?: string; partnerName?: string; stt?: number;
@@ -1140,6 +1144,18 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       this.notice('Đã thu hồi quyền truy cập kho.');
     } catch (e: any) {
       this.notice(e?.error?.message || 'Không thu hồi được quyền.', true);
+    }
+  }
+
+  setInvoiceSubTab(tab: 'SOLD' | 'PURCHASE' | 'SUPPLIERS') {
+    this.invoiceSubTab.set(tab);
+    if (tab === 'SUPPLIERS') {
+      this.section.set('SUPPLIERS');
+      this.load();
+    } else {
+      this.section.set('INVOICES');
+      this.filter.type = tab;
+      this.search();
     }
   }
 
