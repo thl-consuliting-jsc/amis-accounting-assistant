@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, effect, inject, input, OnDestroy, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, OnDestroy, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
 import { DocumentsFolderService } from '../../core/storage/documents-folder.service';
@@ -269,16 +269,20 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     this.loadSchedules();
     effect(() => {
       const parentTaxCode = this.taxCode();
-      if (parentTaxCode) this.selectedTaxCode.set(parentTaxCode);
+      if (parentTaxCode) {
+        untracked(() => this.selectedTaxCode.set(parentTaxCode));
+      }
     });
     effect(() => {
       const taxCode = this.currentTaxCode();
       if (taxCode) {
-        this.username = taxCode;
-        this.load();
-        this.loadLatestJob(taxCode);
-        this.loadCoverage(taxCode);
-        this.loadLatestScheduleRun(taxCode);
+        untracked(() => {
+          this.username = taxCode;
+          this.load();
+          this.loadLatestJob(taxCode);
+          this.loadCoverage(taxCode);
+          this.loadLatestScheduleRun(taxCode);
+        });
       }
     });
   }
