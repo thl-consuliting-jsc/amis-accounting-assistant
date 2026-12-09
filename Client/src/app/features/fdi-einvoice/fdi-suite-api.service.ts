@@ -22,6 +22,7 @@ export interface FdiSuiteInvoice {
   isTuChoiKeKhai: boolean;
   isKhongDuDieuKienKhauTru: boolean;
   isNotForDeclaration: boolean;
+  trangThaiHoatDongNNT?: string;
   lines: FdiSuiteLine[];
 }
 
@@ -393,10 +394,25 @@ export class FdiSuiteApiService {
     return this.http.get<Array<{
       id: string; maGiaoDich: string; toKhai: string; kyTinhThue: string; loaiToKhai: string;
       lanNop: string; ngayNop: string; trangThai: string; source: string;
+      notifications?: Array<{ id: string; stt: string; soThongBao: string; tieuDe: string; ngayGui: string; nguoiGui: string }>;
+      attachments?: Array<{ id: string; maTep: string; tenTep: string; dinhDangTep: string }>;
     }>>(`${this.company(taxCode)}/tax/declarations`, { params });
   }
   downloadToKhaiFile(taxCode: string, id: string) {
     return this.http.get(`${this.company(taxCode)}/tax/declarations/${encodeURIComponent(id)}/file`, { responseType: 'blob' });
+  }
+  downloadTaxNotificationFile(taxCode: string, declarationId: string, notifId: string) {
+    return this.http.get(
+      `${this.company(taxCode)}/tax/declarations/${encodeURIComponent(declarationId)}/notifications/${encodeURIComponent(notifId)}/file`,
+      { responseType: 'blob' });
+  }
+  downloadTaxAttachmentFile(taxCode: string, declarationId: string, attId: string) {
+    return this.http.get(
+      `${this.company(taxCode)}/tax/declarations/${encodeURIComponent(declarationId)}/attachments/${encodeURIComponent(attId)}/file`,
+      { responseType: 'blob' });
+  }
+  taxHistory(taxCode: string) {
+    return this.http.get<FdiSuiteHistory[]>(`${this.company(taxCode)}/tax/history`);
   }
   taxPaymentVouchers(taxCode: string, query: { from?: string; to?: string; search?: string }) {
     let params = new HttpParams();

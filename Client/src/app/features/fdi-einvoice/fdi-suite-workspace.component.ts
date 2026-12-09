@@ -64,7 +64,28 @@ export class FdiSuiteWorkspaceComponent implements OnDestroy {
   readonly taxDeclarations = signal<Array<{
     id: string; maGiaoDich: string; toKhai: string; kyTinhThue: string; loaiToKhai: string;
     lanNop: string; ngayNop: string; trangThai: string; source: string;
+    notifications?: Array<{ id: string; stt: string; soThongBao: string; tieuDe: string; ngayGui: string; nguoiGui: string }>;
+    attachments?: Array<{ id: string; maTep: string; tenTep: string; dinhDangTep: string }>;
   }>>([]);
+  readonly selectedTaxDeclaration = signal<{
+    id: string; maGiaoDich: string; toKhai: string; kyTinhThue: string;
+    notifications?: Array<{ id: string; stt: string; soThongBao: string; tieuDe: string; ngayGui: string; nguoiGui: string }>;
+    attachments?: Array<{ id: string; maTep: string; tenTep: string; dinhDangTep: string }>;
+  } | null>(null);
+  readonly taxHistory = signal<FdiSuiteHistory[]>([]);
+  readonly onlyRiskySuppliers = signal(false);
+  readonly filteredSuppliers = computed(() => {
+    const list = this.suppliers();
+    return this.onlyRiskySuppliers()
+      ? list.filter(s => s.status && !s.status.toLowerCase().includes('đang hoạt động'))
+      : list;
+  });
+  readonly supplierStats = computed(() => {
+    const list = this.suppliers();
+    const active = list.filter(s => s.status && s.status.toLowerCase().includes('đang hoạt động')).length;
+    const risky = list.filter(s => s.status && !s.status.toLowerCase().includes('đang hoạt động')).length;
+    return { total: list.length, active, risky };
+  });
   readonly taxVouchers = signal<Array<{
     id: string; maGiaoDich: string; soGnt: string; soTien: string; loaiTien: string;
     trangThai: string; ngayLapGNT: string; ngayNopThue: string; nganHang: string;
@@ -330,7 +351,13 @@ export class FdiSuiteWorkspaceComponent implements OnDestroy {
       });
     } else {
       this.api.history(taxCode).subscribe({
-        next: value => { this.history.set(value); this.loading.set(false); },
+        next: value => {
+          this.history.set(value);
+          this.api.taxHistory(taxCode).subscribe({
+            next: th => { this.taxHistory.set(th); this.loading.set(false); },
+            error: () => this.loading.set(false)
+          });
+        },
         error: value => this.failed(value, 'Không tải được lịch sử đồng bộ.')
       });
     }
@@ -1012,6 +1039,18 @@ export class FdiSuiteWorkspaceComponent implements OnDestroy {
     this.api.downloadToKhaiFile(this.currentTaxCode(), id).subscribe({
       next: blob => this.api.download(blob, `ToKhai_${id}.pdf`),
       error: value => this.failed(value, 'Chưa có tệp tờ khai đính kèm.')
+    });
+  }
+  downloadTaxNotification(declarationId: string, notifId: string) {
+    this.api.downloadTaxNotificationFile(this.currentTaxCode(), declarationId, notifId).subscribe({
+      next: blob => this.api.download(blob, `ThongBao_${notifId}.pdf`),
+      error: value => this.failed(value, 'Chưa có tệp thông báo CQT.')
+    });
+  }
+  downloadTaxAttachment(declarationId: string, attId: string, fileName: string) {
+    this.api.downloadTaxAttachmentFile(this.currentTaxCode(), declarationId, attId).subscribe({
+      next: blob => this.api.download(blob, fileName || `DinhKem_${attId}`),
+      error: value => this.failed(value, 'Chưa có tệp đính kèm.')
     });
   }
   downloadGnt(id: string) {
