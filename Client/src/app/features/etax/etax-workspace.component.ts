@@ -288,7 +288,6 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       const taxCode = this.currentTaxCode();
       if (taxCode) {
         untracked(() => {
-          this.username = taxCode;
           this.load();
           this.loadLatestJob(taxCode);
           this.loadCoverage(taxCode);
@@ -296,6 +295,21 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         });
       }
     });
+    effect(() => {
+      const taxCode = this.currentTaxCode();
+      const list = this.companies();
+      if (taxCode) {
+        untracked(() => this.applyStoredCredentials(taxCode, list));
+      }
+    });
+  }
+
+  private applyStoredCredentials(taxCode: string, list: FdiSuiteCompany[] = this.companies()) {
+    const comp = list.find(c => c.taxCode.toLowerCase() === taxCode.toLowerCase());
+    this.username = comp?.gdtUsername || taxCode;
+    this.password = comp?.gdtPassword || '';
+    this.taxUsername = comp?.tdtUsername || (comp?.tdtPassword ? `${taxCode}-ql` : taxCode);
+    this.taxPassword = comp?.tdtPassword || '';
   }
 
   private defaultScheduleForm(): FdiScheduleUpsertPayload {
@@ -848,6 +862,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   // ==================== ĐỒNG BỘ THỦ CÔNG & KHỞI TẠO CÔNG TY MỚI ====================
   openSync(mode: 'RANGE' | 'ONBOARDING' = 'RANGE') {
     this.manualMode = mode;
+    if (this.currentTaxCode()) {
+      this.applyStoredCredentials(this.currentTaxCode());
+    }
     this.syncOpen.set(true);
     this.refreshCaptcha();
   }
@@ -1184,6 +1201,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     });
   }
   openTaxSync() {
+    if (this.currentTaxCode()) {
+      this.applyStoredCredentials(this.currentTaxCode());
+    }
     this.taxSyncOpen.set(true);
     this.refreshTaxCaptcha();
   }
