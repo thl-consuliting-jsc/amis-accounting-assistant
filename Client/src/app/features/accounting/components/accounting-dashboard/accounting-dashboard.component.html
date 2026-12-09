@@ -215,8 +215,12 @@
       </div>
 
       <div [hidden]="activeModule() !== 'fdi-einvoice'">
-        <app-fdi-suite-workspace [taxCode]="svc.selectedCompany()?.taxCode || ''"
-          [companyName]="svc.selectedCompany()?.companyName || ''" />
+        @defer (when activeModule() === 'fdi-einvoice') {
+          <app-fdi-suite-workspace [taxCode]="svc.selectedCompany()?.taxCode || ''"
+            [companyName]="svc.selectedCompany()?.companyName || ''" />
+        } @placeholder {
+          <div style="padding: 24px; color: #64748b;">Đang tải phân hệ Hóa đơn điện tử &amp; Thuế...</div>
+        }
       </div>
 
       <!-- 7. CÔNG CỤ DỤNG CỤ (CCDC) -->

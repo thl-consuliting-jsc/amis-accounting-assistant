@@ -1,5 +1,6 @@
 using System.IO;
 using System.Linq;
+using AmisAssistant.Server.BuildingBlocks.Architecture;
 using AmisAssistant.Server.Modules.Accounting;
 using AmisAssistant.Server.Modules.FdiEInvoice;
 using Microsoft.AspNetCore.Builder;
@@ -21,6 +22,7 @@ builder.WebHost.UseUrls(urls);
 // Add services to the container.
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();
+builder.Services.AddSystemArchitectureBuildingBlocks();
 builder.Services.AddAccountingModule();
 builder.Services.AddFdiEInvoiceModule(builder.Configuration);
 
@@ -56,6 +58,7 @@ app.Use(async (context, next) =>
 });
 
 app.UseCors("AllowAll");
+app.UseSystemVersionHeaders();
 
 // Serve Angular Web Client
 string currentDir = Directory.GetCurrentDirectory();
@@ -84,6 +87,7 @@ if (clientDist != null)
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<SystemArchitectureHub>("/hubs/system-architecture");
 
 if (clientDist != null)
 {

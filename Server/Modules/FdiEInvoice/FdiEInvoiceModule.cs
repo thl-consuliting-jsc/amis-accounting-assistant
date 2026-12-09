@@ -1,3 +1,6 @@
+using AmisAssistant.Server.BuildingBlocks.Architecture;
+using AmisAssistant.Server.Modules.FdiEInvoice.Contracts;
+using AmisAssistant.Server.Modules.FdiEInvoice.Manifest;
 using FdiEInvoice.Core.Services;
 
 namespace AmisAssistant.Server.Modules.FdiEInvoice;
@@ -6,6 +9,10 @@ public static class FdiEInvoiceModule
 {
     public static IServiceCollection AddFdiEInvoiceModule(this IServiceCollection services, IConfiguration config)
     {
+        services.AddSingleton<ETaxModuleDescriptor>();
+        services.AddSingleton<IModuleDescriptor>(sp => sp.GetRequiredService<ETaxModuleDescriptor>());
+        services.AddSingleton<IClientMigrationProvider>(sp => sp.GetRequiredService<ETaxModuleDescriptor>());
+        services.AddSingleton<IETaxClientSyncRelay, ZeroRetentionETaxSyncRelay>();
         services.AddSingleton<IEInvoiceRepository>(_ =>
         {
             var mode = config["FdiEInvoice:StorageMode"]?.Trim().ToUpperInvariant() ?? "LOCAL";
