@@ -374,6 +374,55 @@ export class FdiSuiteApiService {
     return this.http.get<FdiScheduleRunStatus>(`${this.company(taxCode)}/schedule-runs/latest`);
   }
 
+  // ==================== TỜ KHAI THUẾ & GIẤY NỘP TIỀN (WPF -> WEB) ====================
+  taxCaptcha(portal: 'DICH_VU_CONG' | 'THUE_DIEN_TU', sessionId?: string) {
+    let params = new HttpParams().set('portal', portal);
+    if (sessionId) params = params.set('sessionId', sessionId);
+    return this.http.get<{ sessionId: string; captchaImageBase64?: string; message?: string }>(
+      `${this.base}/tax/portal/captcha`, { params });
+  }
+  taxPortalLogin(payload: { portal: string; sessionId: string; username: string; password: string; captcha: string }) {
+    return this.http.post<{ success: boolean; sessionId: string; message?: string }>(
+      `${this.base}/tax/portal/login`, payload);
+  }
+  taxDeclarations(taxCode: string, query: { from?: string; to?: string; source?: string; search?: string }) {
+    let params = new HttpParams();
+    for (const [k, v] of Object.entries(query)) {
+      if (v) params = params.set(k, v);
+    }
+    return this.http.get<Array<{
+      id: string; maGiaoDich: string; toKhai: string; kyTinhThue: string; loaiToKhai: string;
+      lanNop: string; ngayNop: string; trangThai: string; source: string;
+    }>>(`${this.company(taxCode)}/tax/declarations`, { params });
+  }
+  downloadToKhaiFile(taxCode: string, id: string) {
+    return this.http.get(`${this.company(taxCode)}/tax/declarations/${encodeURIComponent(id)}/file`, { responseType: 'blob' });
+  }
+  taxPaymentVouchers(taxCode: string, query: { from?: string; to?: string; search?: string }) {
+    let params = new HttpParams();
+    for (const [k, v] of Object.entries(query)) {
+      if (v) params = params.set(k, v);
+    }
+    return this.http.get<Array<{
+      id: string; maGiaoDich: string; soGnt: string; soTien: string; loaiTien: string;
+      trangThai: string; ngayLapGNT: string; ngayNopThue: string; nganHang: string;
+    }>>(`${this.company(taxCode)}/tax/payment-vouchers`, { params });
+  }
+  downloadGntFile(taxCode: string, id: string) {
+    return this.http.get(`${this.company(taxCode)}/tax/payment-vouchers/${encodeURIComponent(id)}/file`, { responseType: 'blob' });
+  }
+  startTaxSyncJob(taxCode: string, payload: {
+    portal: string; sessionId: string; from: string; to: string; includeToKhai: boolean; includeGiayNopTien: boolean;
+  }) {
+    return this.http.post<{ id: string; status: string }>(`${this.company(taxCode)}/tax/jobs`, payload);
+  }
+  taxExport(taxCode: string, query: { from?: string; to?: string }) {
+    let params = new HttpParams();
+    if (query.from) params = params.set('from', query.from);
+    if (query.to) params = params.set('to', query.to);
+    return this.http.get(`${this.company(taxCode)}/tax/export`, { params, responseType: 'blob' });
+  }
+
   download(blob: Blob, name: string) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');

@@ -140,15 +140,15 @@ export class AccountingDashboardComponent implements OnInit {
   protected readonly fileTextIcon = phosphorFileText;
   protected readonly windowsIcon = phosphorWindowsLogo;
 
-  // Navigation Groups — Tập trung 100% vào phân hệ FDI
+  // Navigation Groups — Phân hệ đầu tiên: eTax (Hóa đơn & Thuế điện tử)
   protected readonly navGroups: {
     title: string;
     items: { id: NavModule; label: string; sub: string; icon: any; badge?: string }[];
   }[] = [
     {
-      title: 'FDI TAX & E-INVOICE',
+      title: 'HÓA ĐƠN & THUẾ ĐIỆN TỬ',
       items: [
-        { id: 'fdi-einvoice', label: 'Trung tâm FDI', sub: 'Hóa đơn điện tử · Lịch đồng bộ', icon: phosphorFileText, badge: 'FDI' }
+        { id: 'fdi-einvoice', label: 'Trung tâm Hóa đơn & Thuế', sub: 'Hóa đơn · Tờ khai · Lịch đồng bộ', icon: phosphorFileText, badge: 'eTax' }
       ]
     }
   ];

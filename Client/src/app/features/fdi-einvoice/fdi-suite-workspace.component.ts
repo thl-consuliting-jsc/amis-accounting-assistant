@@ -2,6 +2,8 @@ import { CommonModule } from '@angular/common';
 import { Component, computed, effect, inject, input, OnDestroy, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
+import { DocumentsFolderService } from '../../core/storage/documents-folder.service';
+import { CompanyVaultService } from '../../core/auth/company-vault.service';
 import {
   FdiInvoicePreset, FdiParityReport, FdiScheduleRunStatus, FdiScheduleUpsertPayload, FdiScheduleView,
   FdiStreamCoverageSummary, FdiSuiteApiService, FdiSuiteCompany, FdiSuiteFilter, FdiSuiteHistory,
@@ -19,12 +21,33 @@ export class FdiSuiteWorkspaceComponent implements OnDestroy {
   readonly taxCode = input.required<string>();
   readonly companyName = input<string>('');
   readonly api = inject(FdiSuiteApiService);
+  readonly documentsFolder = inject(DocumentsFolderService);
+  readonly vault = inject(CompanyVaultService);
   readonly sanitizer = inject(DomSanitizer);
 
   readonly companies = signal<FdiSuiteCompany[]>([]);
   readonly selectedTaxCode = signal('');
   readonly currentTaxCode = computed(() => this.selectedTaxCode() || this.taxCode());
-  readonly section = signal<'INVOICES' | 'SCHEDULES' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY'>('INVOICES');
+  readonly section = signal<'INVOICES' | 'TAX' | 'SCHEDULES' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT'>('INVOICES');
+
+  readonly taxSubTab = signal<'DECLARATIONS' | 'GNT'>('DECLARATIONS');
+  readonly taxDeclarations = signal<Array<{
+    id: string; maGiaoDich: string; toKhai: string; kyTinhThue: string; loaiToKhai: string;
+    lanNop: string; ngayNop: string; trangThai: string; source: string;
+  }>>([]);
+  readonly taxVouchers = signal<Array<{
+    id: string; maGiaoDich: string; soGnt: string; soTien: string; loaiTien: string;
+    trangThai: string; ngayLapGNT: string; ngayNopThue: string; nganHang: string;
+  }>>([]);
+  taxSourceFilter = '';
+  taxPortal: 'DICH_VU_CONG' | 'THUE_DIEN_TU' = 'DICH_VU_CONG';
+  taxSyncOpen = signal(false);
+  taxSessionId = '';
+  taxCaptchaImg = signal('');
+  taxUsername = '';
+  taxPassword = '';
+  taxCaptchaValue = '';
+  vaultActorSub = 'owner-sub';
 
   readonly invoices = signal<FdiSuiteInvoice[]>([]);
   readonly suppliers = signal<FdiSuiteSupplier[]>([]);
@@ -223,7 +246,7 @@ export class FdiSuiteWorkspaceComponent implements OnDestroy {
     this.notice(message || fallback, true);
   }
 
-  show(section: 'INVOICES' | 'SCHEDULES' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY') {
+  show(section: 'INVOICES' | 'TAX' | 'SCHEDULES' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT') {
     this.section.set(section);
     this.load();
   }
@@ -236,13 +259,28 @@ export class FdiSuiteWorkspaceComponent implements OnDestroy {
       this.loadCoverage(taxCode);
       return;
     }
+    if (this.section() === 'VAULT') {
+      void this.vault.loadVault(taxCode);
+      return;
+    }
     if (this.filter.from > this.filter.to) { this.notice('Khoảng ngày không hợp lệ.', true); return; }
     if (this.section() === 'EXPORT' || this.section() === 'PARITY') return;
     this.loading.set(true);
     if (this.section() === 'INVOICES') {
       this.api.invoices(taxCode, this.filter).subscribe({
         next: value => { this.invoices.set(value.items); this.total.set(value.total); this.loading.set(false); },
-        error: value => this.failed(value, 'Không tải được hóa đơn FDI.')
+        error: value => this.failed(value, 'Không tải được danh sách hóa đơn.')
+      });
+    } else if (this.section() === 'TAX') {
+      this.api.taxDeclarations(taxCode, { from: this.filter.from, to: this.filter.to, source: this.taxSourceFilter }).subscribe({
+        next: value => {
+          this.taxDeclarations.set(value);
+          this.api.taxPaymentVouchers(taxCode, { from: this.filter.from, to: this.filter.to }).subscribe({
+            next: gnt => { this.taxVouchers.set(gnt); this.loading.set(false); },
+            error: value2 => this.failed(value2, 'Không tải được giấy nộp tiền.')
+          });
+        },
+        error: value => this.failed(value, 'Không tải được danh sách tờ khai thuế.')
       });
     } else if (this.section() === 'SUPPLIERS') {
       this.api.suppliers(taxCode, this.supplierSearch).subscribe({
@@ -914,17 +952,114 @@ export class FdiSuiteWorkspaceComponent implements OnDestroy {
     }).subscribe({
       next: blob => {
         this.busy.set(false);
-        this.api.download(blob, `FDI_${this.currentTaxCode()}_${this.filter.from}_${this.filter.to}.zip`);
-        this.notice('Đã tạo gói FDI. Xem ket-qua.json trong ZIP để kiểm tra cảnh báo.');
+        this.api.download(blob, `ETax_${this.currentTaxCode()}_${this.filter.from}_${this.filter.to}.zip`);
+        this.notice('Đã tạo gói hồ sơ eTax. Xem ket-qua.json trong ZIP để kiểm tra cảnh báo.');
       },
-      error: value => this.failed(value, 'Không xuất được gói FDI.')
+      error: value => this.failed(value, 'Không xuất được gói hồ sơ eTax.')
     });
   }
   compare() {
     this.busy.set(true);
     this.api.parity(this.currentTaxCode()).subscribe({
       next: value => { this.busy.set(false); this.parity.set(value); },
-      error: value => this.failed(value, 'Không đối chiếu được cơ sở dữ liệu FDI tham chiếu.')
+      error: value => this.failed(value, 'Không đối chiếu được cơ sở dữ liệu tham chiếu.')
     });
+  }
+
+  // ==================== TỜ KHAI THUẾ, GNT & KHO DRIVE ====================
+  downloadToKhai(id: string) {
+    this.api.downloadToKhaiFile(this.currentTaxCode(), id).subscribe({
+      next: blob => this.api.download(blob, `ToKhai_${id}.pdf`),
+      error: value => this.failed(value, 'Chưa có tệp tờ khai đính kèm.')
+    });
+  }
+  downloadGnt(id: string) {
+    this.api.downloadGntFile(this.currentTaxCode(), id).subscribe({
+      next: blob => this.api.download(blob, `GNT_${id}.pdf`),
+      error: value => this.failed(value, 'Chưa có tệp giấy nộp tiền đính kèm.')
+    });
+  }
+  exportTaxZip() {
+    this.busy.set(true);
+    this.api.taxExport(this.currentTaxCode(), { from: this.filter.from, to: this.filter.to }).subscribe({
+      next: blob => {
+        this.busy.set(false);
+        this.api.download(blob, `ToKhai_GNT_${this.currentTaxCode()}.zip`);
+        this.notice('Đã xuất gói Tờ khai & Giấy nộp tiền.');
+      },
+      error: value => this.failed(value, 'Không xuất được gói Tờ khai & GNT.')
+    });
+  }
+  openTaxSync() {
+    this.taxSyncOpen.set(true);
+    this.refreshTaxCaptcha();
+  }
+  refreshTaxCaptcha() {
+    this.api.taxCaptcha(this.taxPortal, this.taxSessionId || undefined).subscribe({
+      next: res => {
+        this.taxSessionId = res.sessionId;
+        this.taxCaptchaImg.set(res.captchaImageBase64 ? `data:image/png;base64,${res.captchaImageBase64}` : '');
+      },
+      error: value => this.failed(value, 'Không lấy được Captcha cổng Thuế.')
+    });
+  }
+  runTaxSync() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode || !this.taxSessionId) return;
+    this.busy.set(true);
+    this.api.taxPortalLogin({
+      portal: this.taxPortal,
+      sessionId: this.taxSessionId,
+      username: this.taxUsername || taxCode,
+      password: this.taxPassword,
+      captcha: this.taxCaptchaValue
+    }).subscribe({
+      next: login => {
+        if (!login.success) { this.busy.set(false); this.notice(login.message || 'Đăng nhập cổng Thuế thất bại.', true); return; }
+        this.api.startTaxSyncJob(taxCode, {
+          portal: this.taxPortal,
+          sessionId: login.sessionId,
+          from: this.filter.from,
+          to: this.filter.to,
+          includeToKhai: true,
+          includeGiayNopTien: true
+        }).subscribe({
+          next: () => {
+            this.busy.set(false);
+            this.taxSyncOpen.set(false);
+            this.notice('Đã gửi lệnh đồng bộ Tờ khai & Giấy nộp tiền chạy ngầm.');
+            this.load();
+          },
+          error: err => this.failed(err, 'Không khởi tạo được tác vụ đồng bộ Thuế.')
+        });
+      },
+      error: err => this.failed(err, 'Đăng nhập cổng Thuế thất bại.')
+    });
+  }
+  async pickLocalDocumentsFolder() {
+    const ok = await this.documentsFolder.pickDocumentsFolder();
+    this.notice(ok
+      ? `Đã gắn thư mục lưu cục bộ: ${this.documentsFolder.linkedFolderName()}`
+      : 'Trình duyệt chưa cấp quyền thư mục Documents.', !ok);
+  }
+  async approveVaultMember(memberId: string, role: 'ADMIN' | 'ACCOUNTANT' | 'VIEWER') {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    try {
+      await this.vault.approveMember(taxCode, memberId, this.vaultActorSub, role);
+      this.notice('Đã duyệt quyền truy cập kho công ty.');
+    } catch (e: any) {
+      this.notice(e?.error?.message || 'Không duyệt được thành viên.', true);
+    }
+  }
+  async revokeVaultMember(memberId: string) {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    try {
+      await this.vault.revokeMember(taxCode, memberId, this.vaultActorSub);
+      this.notice('Đã thu hồi quyền truy cập kho.');
+    } catch (e: any) {
+      this.notice(e?.error?.message || 'Không thu hồi được quyền.', true);
+    }
   }
 }
