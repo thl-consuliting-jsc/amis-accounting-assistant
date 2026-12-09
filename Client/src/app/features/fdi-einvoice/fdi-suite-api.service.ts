@@ -239,7 +239,7 @@ export interface FdiSuiteFilter {
 export class FdiSuiteApiService {
   private readonly http = inject(HttpClient);
   private readonly base = `${typeof window !== 'undefined' && !isDesktopApp()
-    && window.location.port !== '4200' && window.location.port !== '9092'
+    && window.location.port !== '4200' && window.location.port !== '1420' && window.location.port !== '9092'
     ? `${window.location.origin}/api` : apiBaseUrl()}/fdi-einvoice`;
   private company(taxCode: string) { return `${this.base}/companies/${encodeURIComponent(taxCode)}`; }
 
