@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, computed, effect, inject, input, OnDestroy, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
+import { forkJoin } from 'rxjs';
 import { DocumentsFolderService } from '../../core/storage/documents-folder.service';
 import { CompanyVaultService } from '../../core/auth/company-vault.service';
 import {
@@ -162,11 +163,18 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   taxSourceFilter = '';
   taxPortal: 'DICH_VU_CONG' | 'THUE_DIEN_TU' = 'DICH_VU_CONG';
   taxSyncOpen = signal(false);
-  taxSessionId = '';
-  taxCaptchaImg = signal('');
+  taxDocType: 'ALL' | 'TO_KHAI_DICH_VU_CONG' | 'TO_KHAI_THUE_DIEN_TU' | 'GIAY_NOP_TIEN' = 'ALL';
+  taxAccountType: 'DN' | 'CN' = 'DN';
+  taxSyncFrom = '';
+  taxSyncTo = '';
+  dvcSessionId = '';
+  dvcCaptchaImg = signal('');
+  dvcCaptchaValue = '';
+  tdtSessionId = '';
+  tdtCaptchaImg = signal('');
+  tdtCaptchaValue = '';
   taxUsername = '';
   taxPassword = '';
-  taxCaptchaValue = '';
   vaultActorSub = 'owner-sub';
 
   readonly invoices = signal<FdiSuiteInvoice[]>([]);
@@ -1248,53 +1256,212 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       error: value => this.failed(value, 'Không xuất được gói Tờ khai & GNT.')
     });
   }
-  openTaxSync() {
-    if (this.currentTaxCode()) {
-      this.applyStoredCredentials(this.currentTaxCode());
-    }
-    this.taxSyncOpen.set(true);
-    this.refreshTaxCaptcha();
+  needsDvcPortal(): boolean {
+    return this.taxDocType === 'ALL' || this.taxDocType === 'TO_KHAI_DICH_VU_CONG';
   }
-  refreshTaxCaptcha() {
-    this.api.taxCaptcha(this.taxPortal, this.taxSessionId || undefined).subscribe({
+  needsTdtPortal(): boolean {
+    return this.taxDocType === 'ALL' || this.taxDocType === 'TO_KHAI_THUE_DIEN_TU' || this.taxDocType === 'GIAY_NOP_TIEN';
+  }
+  tdtPortalCode(): 'THUE_DIEN_TU' | 'CA_NHAN' {
+    return this.taxAccountType === 'CN' ? 'CA_NHAN' : 'THUE_DIEN_TU';
+  }
+  onTaxAccountTypeChange() {
+    const baseMst = this.currentTaxCode().trim();
+    const cur = this.taxUsername.trim();
+    if (this.taxAccountType === 'DN' && (!cur || cur.toLowerCase() === baseMst.toLowerCase())) {
+      this.taxUsername = `${baseMst}-ql`;
+    } else if (this.taxAccountType === 'CN' && cur.toLowerCase() === `${baseMst}-ql`.toLowerCase()) {
+      this.taxUsername = baseMst;
+    }
+    if (this.needsTdtPortal()) this.refreshTdtCaptcha(true);
+  }
+  onTaxDocTypeChange() {
+    if (this.needsDvcPortal() && !this.dvcCaptchaImg()) this.refreshDvcCaptcha(false);
+    if (this.needsTdtPortal() && !this.tdtCaptchaImg()) this.refreshTdtCaptcha(false);
+  }
+  applyTaxSyncQuickPeriod(preset: 'MONTH' | 'QUARTER' | 'YEAR' | 'LAST_YEAR' | 'SINCE_2022') {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (preset === 'MONTH') {
+      this.taxSyncFrom = fmt(new Date(y, m, 1));
+      this.taxSyncTo = fmt(now);
+    } else if (preset === 'QUARTER') {
+      const qStart = Math.floor(m / 3) * 3;
+      this.taxSyncFrom = fmt(new Date(y, qStart, 1));
+      this.taxSyncTo = fmt(now);
+    } else if (preset === 'YEAR') {
+      this.taxSyncFrom = `${y}-01-01`;
+      this.taxSyncTo = fmt(now);
+    } else if (preset === 'LAST_YEAR') {
+      this.taxSyncFrom = `${y - 1}-01-01`;
+      this.taxSyncTo = `${y - 1}-12-31`;
+    } else {
+      this.taxSyncFrom = '2022-01-01';
+      this.taxSyncTo = fmt(now);
+    }
+  }
+  openTaxSync() {
+    const taxCode = this.currentTaxCode();
+    if (taxCode) {
+      this.applyStoredCredentials(taxCode);
+      const comp = this.companies().find(c => c.taxCode.toLowerCase() === taxCode.toLowerCase());
+      this.taxAccountType = (comp?.companyType === 'CN' ? 'CN' : 'DN');
+      this.api.taxHistory(taxCode).subscribe({ next: h => this.taxHistory.set(h), error: () => {} });
+    }
+    if (!this.taxSyncFrom) this.taxSyncFrom = this.filter.from || `${new Date().getFullYear()}-01-01`;
+    if (!this.taxSyncTo) this.taxSyncTo = this.filter.to || this.date(0);
+    this.dvcCaptchaValue = '';
+    this.tdtCaptchaValue = '';
+    this.taxSyncOpen.set(true);
+    if (this.needsDvcPortal()) this.refreshDvcCaptcha(true);
+    if (this.needsTdtPortal()) this.refreshTdtCaptcha(true);
+  }
+  refreshDvcCaptcha(forceNew = true) {
+    this.api.taxCaptcha('DICH_VU_CONG', forceNew ? undefined : (this.dvcSessionId || undefined)).subscribe({
       next: res => {
-        this.taxSessionId = res.sessionId;
-        this.taxCaptchaImg.set(res.captchaImageBase64 ? `data:image/png;base64,${res.captchaImageBase64}` : '');
+        this.dvcSessionId = res.sessionId;
+        this.dvcCaptchaImg.set(res.captchaImageBase64 ? `data:image/png;base64,${res.captchaImageBase64}` : '');
       },
-      error: value => this.failed(value, 'Không lấy được Captcha cổng Thuế.')
+      error: value => this.failed(value, 'Không lấy được Captcha cổng Dịch vụ công.')
+    });
+  }
+  refreshTdtCaptcha(forceNew = true) {
+    const portal = this.tdtPortalCode();
+    this.api.taxCaptcha(portal, forceNew ? undefined : (this.tdtSessionId || undefined)).subscribe({
+      next: res => {
+        this.tdtSessionId = res.sessionId;
+        this.tdtCaptchaImg.set(res.captchaImageBase64 ? `data:image/png;base64,${res.captchaImageBase64}` : '');
+      },
+      error: value => this.failed(value, 'Không lấy được Captcha cổng Thuế điện tử.')
     });
   }
   runTaxSync() {
     const taxCode = this.currentTaxCode();
-    if (!taxCode || !this.taxSessionId) return;
+    if (!taxCode) return;
+    if (!this.taxUsername.trim() || !this.taxPassword) {
+      this.notice('Vui lòng nhập Tên đăng nhập và Mật khẩu cổng thuế.', true);
+      return;
+    }
+    if (this.needsDvcPortal() && (!this.dvcSessionId || !this.dvcCaptchaValue.trim())) {
+      this.notice('Vui lòng nhập mã Captcha cổng Dịch vụ công.', true);
+      return;
+    }
+    if (this.needsTdtPortal() && (!this.tdtSessionId || !this.tdtCaptchaValue.trim())) {
+      this.notice('Vui lòng nhập mã Captcha cổng Thuế điện tử.', true);
+      return;
+    }
+
     this.busy.set(true);
-    this.api.taxPortalLogin({
-      portal: this.taxPortal,
-      sessionId: this.taxSessionId,
-      username: this.taxUsername || taxCode,
-      password: this.taxPassword,
-      captcha: this.taxCaptchaValue
-    }).subscribe({
-      next: login => {
-        if (!login.success) { this.busy.set(false); this.notice(login.message || 'Đăng nhập cổng Thuế thất bại.', true); return; }
-        this.api.startTaxSyncJob(taxCode, {
-          portal: this.taxPortal,
-          sessionId: login.sessionId,
-          from: this.filter.from,
-          to: this.filter.to,
-          includeToKhai: true,
-          includeGiayNopTien: true
-        }).subscribe({
+    const loginCalls: Array<ReturnType<ETaxApiService['taxPortalLogin']>> = [];
+    const needDvc = this.needsDvcPortal();
+    const needTdt = this.needsTdtPortal();
+    if (needDvc) {
+      loginCalls.push(this.api.taxPortalLogin({
+        portal: 'DICH_VU_CONG',
+        sessionId: this.dvcSessionId,
+        taxCode,
+        username: this.taxUsername.trim(),
+        password: this.taxPassword,
+        captchaCode: this.dvcCaptchaValue.trim(),
+        accountType: this.taxAccountType
+      }));
+    }
+    if (needTdt) {
+      loginCalls.push(this.api.taxPortalLogin({
+        portal: this.tdtPortalCode(),
+        sessionId: this.tdtSessionId,
+        taxCode,
+        username: this.taxUsername.trim(),
+        password: this.taxPassword,
+        captchaCode: this.tdtCaptchaValue.trim(),
+        accountType: this.taxAccountType
+      }));
+    }
+
+    forkJoin(loginCalls).subscribe({
+      next: results => {
+        const failed = results.find(r => !r.success);
+        if (failed) {
+          this.busy.set(false);
+          this.notice(failed.message || 'Đăng nhập cổng Thuế thất bại.', true);
+          return;
+        }
+        let idx = 0;
+        const dvcSid = needDvc ? results[idx++].sessionId : '';
+        const tdtSid = needTdt ? results[idx++].sessionId : '';
+
+        this.api.saveCompanyCredentials(taxCode, {
+          companyType: this.taxAccountType,
+          tdtUsername: this.taxUsername.trim(),
+          tdtPassword: this.taxPassword
+        }).subscribe({ next: () => this.loadCompanies(), error: () => {} });
+
+        const jobs: Array<ReturnType<ETaxApiService['startTaxSyncJob']>> = [];
+        if (this.taxDocType === 'ALL' || this.taxDocType === 'TO_KHAI_DICH_VU_CONG') {
+          jobs.push(this.api.startTaxSyncJob(taxCode, {
+            sessionId: dvcSid,
+            documentType: 'TO_KHAI_DICH_VU_CONG',
+            accountType: this.taxAccountType,
+            tdtUsername: this.taxUsername.trim(),
+            from: this.taxSyncFrom,
+            to: this.taxSyncTo
+          }));
+        }
+        if (this.taxDocType === 'ALL' || this.taxDocType === 'TO_KHAI_THUE_DIEN_TU') {
+          jobs.push(this.api.startTaxSyncJob(taxCode, {
+            sessionId: tdtSid,
+            documentType: 'TO_KHAI_THUE_DIEN_TU',
+            accountType: this.taxAccountType,
+            tdtUsername: this.taxUsername.trim(),
+            from: this.taxSyncFrom,
+            to: this.taxSyncTo
+          }));
+        }
+        if (this.taxDocType === 'GIAY_NOP_TIEN' || (this.taxDocType === 'ALL' && this.taxAccountType === 'DN')) {
+          jobs.push(this.api.startTaxSyncJob(taxCode, {
+            sessionId: tdtSid,
+            documentType: 'GIAY_NOP_TIEN',
+            accountType: this.taxAccountType,
+            tdtUsername: this.taxUsername.trim(),
+            from: this.taxSyncFrom,
+            to: this.taxSyncTo
+          }));
+        }
+
+        forkJoin(jobs).subscribe({
           next: () => {
             this.busy.set(false);
             this.taxSyncOpen.set(false);
-            this.notice('Đã gửi lệnh đồng bộ Tờ khai & Giấy nộp tiền chạy ngầm.');
+            this.notice(`Đã gửi ${jobs.length} luồng đồng bộ Tờ khai & Giấy nộp tiền chạy nền.`);
             this.load();
           },
           error: err => this.failed(err, 'Không khởi tạo được tác vụ đồng bộ Thuế.')
         });
       },
       error: err => this.failed(err, 'Đăng nhập cổng Thuế thất bại.')
+    });
+  }
+  deleteSyncedTaxData() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    if (!confirm(`Xóa dữ liệu Tờ khai & Giấy nộp tiền đã đồng bộ của MST ${taxCode} từ ${this.taxSyncFrom} đến ${this.taxSyncTo}?`)) {
+      return;
+    }
+    this.busy.set(true);
+    this.api.deleteTaxData(taxCode, {
+      dataType: 'ALL',
+      from: this.taxSyncFrom,
+      to: this.taxSyncTo,
+      deleteFiles: true
+    }).subscribe({
+      next: res => {
+        this.busy.set(false);
+        this.notice(`Đã xóa ${res.deletedToKhai} tờ khai và ${res.deletedGiayNopTien} giấy nộp tiền.`);
+        this.load();
+      },
+      error: err => this.failed(err, 'Không xóa được dữ liệu đã đồng bộ.')
     });
   }
   async pickLocalDocumentsFolder() {
@@ -1396,10 +1563,10 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     if (!confirm(`Xóa dữ liệu Tờ khai & Giấy nộp tiền của MST ${taxCode} từ ${this.filter.from} đến ${this.filter.to}?`)) return;
     this.busy.set(true);
     this.api.deleteTaxData(taxCode, {
+      dataType: 'ALL',
       from: this.filter.from,
       to: this.filter.to,
-      deleteToKhai: true,
-      deleteGiayNopTien: true
+      deleteFiles: true
     }).subscribe({
       next: res => {
         this.busy.set(false);

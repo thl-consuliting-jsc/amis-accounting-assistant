@@ -389,13 +389,21 @@ export class ETaxApiService {
   }
 
   // ==================== TỜ KHAI THUẾ & GIẤY NỘP TIỀN (WPF -> WEB) ====================
-  taxCaptcha(portal: 'DICH_VU_CONG' | 'THUE_DIEN_TU', sessionId?: string) {
+  taxCaptcha(portal: 'DICH_VU_CONG' | 'THUE_DIEN_TU' | 'CA_NHAN', sessionId?: string) {
     let params = new HttpParams().set('portal', portal);
     if (sessionId) params = params.set('sessionId', sessionId);
     return this.http.get<{ sessionId: string; captchaImageBase64?: string; message?: string }>(
       `${this.base}/tax/portal/captcha`, { params });
   }
-  taxPortalLogin(payload: { portal: string; sessionId: string; username: string; password: string; captcha: string }) {
+  taxPortalLogin(payload: {
+    portal: 'DICH_VU_CONG' | 'THUE_DIEN_TU' | 'CA_NHAN';
+    sessionId: string;
+    taxCode?: string;
+    username: string;
+    password: string;
+    captchaCode: string;
+    accountType?: 'DN' | 'CN';
+  }) {
     return this.http.post<{ success: boolean; sessionId: string; message?: string }>(
       `${this.base}/tax/portal/login`, payload);
   }
@@ -441,17 +449,23 @@ export class ETaxApiService {
     return this.http.get(`${this.company(taxCode)}/tax/payment-vouchers/${encodeURIComponent(id)}/file`, { responseType: 'blob' });
   }
   startTaxSyncJob(taxCode: string, payload: {
-    portal: string; sessionId: string; from: string; to: string; includeToKhai: boolean; includeGiayNopTien: boolean;
+    sessionId?: string;
+    documentType: 'TO_KHAI_DICH_VU_CONG' | 'TO_KHAI_THUE_DIEN_TU' | 'GIAY_NOP_TIEN';
+    accountType: 'DN' | 'CN';
+    tdtUsername?: string;
+    from: string;
+    to: string;
   }) {
     return this.http.post<{ id: string; status: string }>(`${this.company(taxCode)}/tax/jobs`, payload);
   }
-  taxExport(taxCode: string, query: { from?: string; to?: string }) {
+  taxExport(taxCode: string, query: { source?: string; from?: string; to?: string }) {
     let params = new HttpParams();
+    if (query.source) params = params.set('source', query.source);
     if (query.from) params = params.set('from', query.from);
     if (query.to) params = params.set('to', query.to);
     return this.http.get(`${this.company(taxCode)}/tax/export`, { params, responseType: 'blob' });
   }
-  deleteTaxData(taxCode: string, payload: { from?: string; to?: string; deleteToKhai: boolean; deleteGiayNopTien: boolean }) {
+  deleteTaxData(taxCode: string, payload: { dataType: 'ALL' | 'tokhai' | 'giayNopTien'; from: string; to: string; deleteFiles?: boolean }) {
     return this.http.delete<{ success: boolean; deletedToKhai: number; deletedGiayNopTien: number }>(
       `${this.company(taxCode)}/tax/data`, { body: payload });
   }
