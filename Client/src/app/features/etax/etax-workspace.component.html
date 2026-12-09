@@ -6,6 +6,7 @@
     </div>
     <div class="suite-actions">
       <label class="upload">Nhập XML / ZIP<input type="file" accept=".xml,.zip" multiple hidden (change)="importFiles($event)"></label>
+      <button type="button" (click)="exportModalOpen.set(true)" [disabled]="busy()">Xuất Excel &amp; HĐ</button>
       <button type="button" class="btn-outline-accent" (click)="openScheduleModal()" [disabled]="busy()">
         ⏰ Hẹn giờ tự đồng bộ
       </button>
@@ -13,7 +14,7 @@
         🚀 Khởi tạo Cty mới
       </button>
       <button type="button" class="active" (click)="openSync('RANGE')" [disabled]="busy()">
-        Đồng bộ GDT ngay
+        Đồng bộ dữ liệu GDT
       </button>
     </div>
   </header>
@@ -419,61 +420,103 @@
   }
 
   @if (section() === 'TAX') {
+    <div class="subtab-strip" style="justify-content: space-between;">
+      <div class="suite-actions">
+        <button type="button" [class.active]="taxSubTab() === 'DVC'" (click)="taxSubTab.set('DVC')">
+          Tờ khai (Dịch vụ công) ({{dvcDeclarations().length}})
+        </button>
+        <button type="button" [class.active]="taxSubTab() === 'TDT'" (click)="taxSubTab.set('TDT')">
+          Tờ khai (Thuế điện tử) ({{tdtDeclarations().length}})
+        </button>
+        <button type="button" [class.active]="taxSubTab() === 'GNT'" (click)="taxSubTab.set('GNT')">
+          Giấy nộp tiền ({{filteredTaxVouchers().length}})
+        </button>
+      </div>
+      <div class="suite-actions">
+        <button type="button" (click)="exportTaxZip()" [disabled]="busy()">Xuất đối soát &amp; file</button>
+        <button type="button" class="active" (click)="openTaxSync()" [disabled]="busy()">Đồng bộ thuế điện tử</button>
+        <button type="button" class="danger-btn" (click)="deleteTaxPeriodData()" [disabled]="busy()">Xóa dữ liệu kỳ</button>
+      </div>
+    </div>
+
+    @if (taxSubTab() === 'GNT') {
+      <div class="kpi-strip">
+        <div class="kpi-card"><small>Tổng giấy nộp tiền</small><strong>{{taxKpi().gntCount}} chứng từ</strong></div>
+        <div class="kpi-card"><small>Nộp thuế thành công</small><strong style="color:#15803d">{{taxKpi().gntSuccess}} / {{taxKpi().gntCount}}</strong></div>
+        <div class="kpi-card"><small>Tổng số tiền đã nộp</small><strong style="color:#b45309">{{format(taxKpi().gntTotal)}} đ</strong></div>
+        <div class="kpi-card"><small>Nguồn &amp; Tài khoản thuế</small><strong>Thuế điện tử · {{currentTaxCode()}}</strong></div>
+      </div>
+    } @else {
+      <div class="kpi-strip">
+        <div class="kpi-card"><small>Tổng tờ khai hiển thị</small><strong>{{taxKpi().count}} hồ sơ</strong></div>
+        <div class="kpi-card"><small>CQT đã chấp nhận</small><strong style="color:#15803d">{{taxKpi().accepted}} / {{taxKpi().count}}</strong></div>
+        <div class="kpi-card"><small>Thông báo &amp; Tệp đính kèm</small><strong style="color:#b45309">{{taxKpi().notifCount}} TB · {{taxKpi().attCount}} tệp</strong></div>
+        <div class="kpi-card"><small>Nguồn &amp; Tài khoản thuế</small><strong>{{taxSubTab() === 'DVC' ? 'Dịch vụ công' : 'Thuế điện tử'}} · {{currentTaxCode()}}</strong></div>
+      </div>
+    }
+
+    <div class="subtab-strip" style="justify-content: space-between; background: #fafcfd;">
+      <strong style="font-size:12.5px; color:#1e293b;">Bộ lọc {{taxSubTab() === 'GNT' ? 'giấy nộp tiền' : 'tờ khai'}} đã đồng bộ</strong>
+      <div class="suite-actions">
+        <span style="font-size:12px;color:#64748b;">Kỳ nộp nhanh:</span>
+        <button type="button" class="chip-btn" (click)="applyQuickPeriod('THIS_MONTH')">Tháng này</button>
+        <button type="button" class="chip-btn" (click)="applyQuickPeriod('THIS_QUARTER')">Quý này</button>
+        <button type="button" class="chip-btn" (click)="applyQuickPeriod('THIS_YEAR')">Năm nay</button>
+        <button type="button" class="chip-btn" (click)="applyQuickPeriod('LAST_YEAR')">Năm trước</button>
+        <button type="button" class="chip-btn" (click)="applyQuickPeriod('FROM_2022')">Từ 2022</button>
+      </div>
+    </div>
+
     <div class="filter-grid">
-      <label>Nguồn cổng Thuế
-        <select [(ngModel)]="taxSourceFilter" (ngModelChange)="load()">
-          <option value="">Tất cả cổng</option>
-          <option value="DICH_VU_CONG">Dịch vụ công</option>
-          <option value="THUE_DIEN_TU">Thuế điện tử</option>
-        </select>
-      </label>
+      <label>Mã giao dịch<input [(ngModel)]="taxFilter.maGiaoDich" placeholder="Tìm mã giao dịch"></label>
+      @if (taxSubTab() !== 'GNT') {
+        <label>Tờ khai / Phụ lục<input [(ngModel)]="taxFilter.toKhai" placeholder="VD: 01/GTGT"></label>
+        <label>Kỳ tính thuế<input [(ngModel)]="taxFilter.kyTinhThue" placeholder="VD: Q1/2026"></label>
+        <label>Loại tờ khai<input [(ngModel)]="taxFilter.loaiToKhai"></label>
+      } @else {
+        <label>Số giấy nộp tiền<input [(ngModel)]="taxFilter.soChungTu" placeholder="Số chứng từ / GNT"></label>
+      }
       <label>Từ ngày<input type="date" [(ngModel)]="filter.from"></label>
       <label>Đến ngày<input type="date" [(ngModel)]="filter.to"></label>
-      <button type="button" class="active" (click)="load()" [disabled]="loading()">Tra cứu</button>
-      <button type="button" (click)="openTaxSync()" [disabled]="busy()">Đồng bộ Tờ khai / GNT</button>
-      <button type="button" (click)="exportTaxZip()" [disabled]="busy()">Xuất ZIP Tờ khai &amp; GNT</button>
-      <button type="button" class="danger-btn" (click)="deleteTaxPeriodData()" [disabled]="busy()">Xóa dữ liệu kỳ</button>
+      <button type="button" class="active" (click)="load()" [disabled]="loading()">Tìm kiếm</button>
+      <button type="button" (click)="clearTaxFilters()">Bỏ tìm kiếm</button>
     </div>
 
-    <div class="suite-actions" style="margin-bottom: 10px;">
-      <button type="button" [class.active]="taxSubTab() === 'DECLARATIONS'" (click)="taxSubTab.set('DECLARATIONS')">
-        Tờ khai thuế ({{taxDeclarations().length}})
-      </button>
-      <button type="button" [class.active]="taxSubTab() === 'GNT'" (click)="taxSubTab.set('GNT')">
-        Giấy nộp tiền NSNN ({{taxVouchers().length}})
-      </button>
-    </div>
-
-    @if (taxSubTab() === 'DECLARATIONS') {
+    @if (taxSubTab() !== 'GNT') {
       <div class="table-scroll">
         <table>
-          <thead><tr><th>Mã giao dịch</th><th>Tờ khai</th><th>Kỳ tính thuế</th><th>Loại</th><th>Lần nộp</th><th>Ngày nộp</th><th>Nguồn</th><th>Trạng thái</th><th></th></tr></thead>
+          <thead><tr><th>STT</th><th>Mã giao dịch</th><th>Tờ khai / Phụ lục</th><th>Kỳ tính thuế</th><th>Loại tờ khai</th><th>Lần nộp</th><th>Ngày nộp</th><th>Trạng thái</th><th>Tệp &amp; Thông báo</th></tr></thead>
           <tbody>
-            @for (tk of taxDeclarations(); track tk.id) {
+            @for (tk of (taxSubTab() === 'DVC' ? dvcDeclarations() : tdtDeclarations()); track tk.id; let idx = $index) {
               <tr>
+                <td>{{idx + 1}}</td>
                 <td>{{tk.maGiaoDich}}</td><td>{{tk.toKhai}}</td><td>{{tk.kyTinhThue}}</td><td>{{tk.loaiToKhai}}</td>
-                <td>{{tk.lanNop}}</td><td>{{tk.ngayNop | date:'dd/MM/yyyy'}}</td><td>{{tk.source}}</td><td>{{tk.trangThai}}</td>
+                <td>{{tk.lanNop}}</td><td>{{tk.ngayNop | date:'dd/MM/yyyy'}}</td>
+                <td><span class="pill ok">{{tk.trangThai}}</span></td>
                 <td class="suite-actions">
                   <button type="button" (click)="downloadToKhai(tk.id)">Tải tệp</button>
-                  <button type="button" (click)="selectedTaxDeclaration.set(tk)">Thông báo &amp; Đính kèm</button>
+                  <button type="button" (click)="selectedTaxDeclaration.set(tk)">Thông báo ({{tk.notifications?.length || 0}}) &amp; Đính kèm ({{tk.attachments?.length || 0}})</button>
                 </td>
               </tr>
-            } @empty { <tr><td colspan="9" class="empty">Chưa có tờ khai thuế trong kỳ đã chọn.</td></tr> }
+            } @empty { <tr><td colspan="9" class="empty">Chưa có dữ liệu tờ khai trong kỳ đã chọn.</td></tr> }
           </tbody>
         </table>
       </div>
     } @else {
       <div class="table-scroll">
         <table>
-          <thead><tr><th>Mã giao dịch</th><th>Số GNT</th><th>Ngày lập</th><th>Ngày nộp thuế</th><th class="num">Số tiền</th><th>Ngân hàng</th><th>Trạng thái</th><th></th></tr></thead>
+          <thead><tr><th>STT</th><th>Mã giao dịch</th><th>Số giấy nộp tiền</th><th class="num">Số tiền</th><th>Loại tiền</th><th>Trạng thái</th><th>Ngày lập GNT</th><th>Ngày nộp thuế</th><th>Ngân hàng</th><th></th></tr></thead>
           <tbody>
-            @for (gnt of taxVouchers(); track gnt.id) {
+            @for (gnt of filteredTaxVouchers(); track gnt.id; let idx = $index) {
               <tr>
-                <td>{{gnt.maGiaoDich}}</td><td>{{gnt.soGnt}}</td><td>{{gnt.ngayLapGNT | date:'dd/MM/yyyy'}}</td>
-                <td>{{gnt.ngayNopThue}}</td><td class="num">{{gnt.soTien}} {{gnt.loaiTien}}</td><td>{{gnt.nganHang}}</td><td>{{gnt.trangThai}}</td>
+                <td>{{idx + 1}}</td>
+                <td>{{gnt.maGiaoDich}}</td><td>{{gnt.soGnt}}</td>
+                <td class="num">{{gnt.soTien}}</td><td>{{gnt.loaiTien}}</td>
+                <td><span class="pill ok">{{gnt.trangThai}}</span></td>
+                <td>{{gnt.ngayLapGNT | date:'dd/MM/yyyy'}}</td><td>{{gnt.ngayNopThue}}</td><td>{{gnt.nganHang}}</td>
                 <td><button type="button" (click)="downloadGnt(gnt.id)">Tải GNT</button></td>
               </tr>
-            } @empty { <tr><td colspan="8" class="empty">Chưa có giấy nộp tiền trong kỳ đã chọn.</td></tr> }
+            } @empty { <tr><td colspan="10" class="empty">Chưa có giấy nộp tiền trong kỳ đã chọn.</td></tr> }
           </tbody>
         </table>
       </div>
@@ -486,48 +529,86 @@
         <div class="suite-actions">
           <button type="button" [class.active]="overviewSubTab() === 'ALL_COMPANIES'" (click)="overviewSubTab.set('ALL_COMPANIES')">Toàn bộ công ty</button>
           <button type="button" [class.active]="overviewSubTab() === 'MONTHLY_12'" (click)="overviewSubTab.set('MONTHLY_12')">Chi tiết 12 tháng ({{currentTaxCode() || 'Chọn Cty'}})</button>
+          <label class="inline-field"><span>Năm:</span><input type="number" [(ngModel)]="overviewYear" style="width:90px"></label>
         </div>
         <div class="suite-actions">
-          <label class="inline-field"><span>Năm:</span><input type="number" [(ngModel)]="overviewYear" style="width:90px"></label>
-          <button type="button" class="active" (click)="loadOverview()" [disabled]="loading()">Làm mới tổng quan</button>
+          <button type="button" (click)="loadOverview()" [disabled]="loading()">Làm mới số liệu</button>
+          <button type="button" class="active" (click)="openSync('ONBOARDING')">Đồng bộ bù các Cty thiếu</button>
         </div>
       </div>
 
       @if (overviewSubTab() === 'ALL_COMPANIES') {
+        <div class="kpi-strip" style="padding:0;margin-bottom:14px;">
+          <div class="kpi-card"><small>Doanh nghiệp</small><strong>{{overviewStats().companies}} doanh nghiệp</strong><small>Đủ TK: {{overviewStats().withAuth}} · Thiếu TK: {{overviewStats().missingAuth}}</small></div>
+          <div class="kpi-card"><small>Hóa đơn bán ra</small><strong style="color:#0369a1">{{overviewStats().soldCount}} hóa đơn</strong><small>Tổng: {{format(overviewStats().soldTotal)}} đ</small></div>
+          <div class="kpi-card"><small>Hóa đơn mua vào</small><strong style="color:#15803d">{{overviewStats().purchaseCount}} hóa đơn</strong><small>Tổng: {{format(overviewStats().purchaseTotal)}} đ</small></div>
+          <div class="kpi-card"><small>XML gốc cần bổ sung</small><strong style="color:#b45309">{{overviewStats().missingXml}} hóa đơn</strong><small>Chưa đầy đủ: {{overviewStats().missingData}} Cty</small></div>
+        </div>
+
+        <div class="suite-actions" style="justify-content: space-between; margin-bottom: 10px;">
+          <div class="suite-actions">
+            <span style="font-size:12px;color:#64748b;">Lọc tình trạng:</span>
+            <button type="button" class="chip-btn" [class.active]="overviewFilterMode() === 'ALL'" (click)="overviewFilterMode.set('ALL')">Tất cả ({{overviewStats().companies}})</button>
+            <button type="button" class="chip-btn" [class.active]="overviewFilterMode() === 'MISSING'" (click)="overviewFilterMode.set('MISSING')">Thiếu dữ liệu ({{overviewStats().missingData}})</button>
+            <button type="button" class="chip-btn" [class.active]="overviewFilterMode() === 'NO_AUTH'" (click)="overviewFilterMode.set('NO_AUTH')">Thiếu TK ({{overviewStats().missingAuth}})</button>
+            <button type="button" class="chip-btn" [class.active]="overviewFilterMode() === 'COMPLETE'" (click)="overviewFilterMode.set('COMPLETE')">Đầy đủ ({{overviewStats().complete}})</button>
+          </div>
+          <input [(ngModel)]="overviewSearch" placeholder="Tìm tên công ty hoặc MST..." style="width:260px">
+        </div>
+
         <div class="table-scroll">
           <table>
-            <thead><tr><th>STT</th><th>Công ty (MST)</th><th>Cổng Thuế</th><th class="num">HĐ Bán ra</th><th class="num">HĐ Mua vào</th><th class="num">Thiếu XML</th><th>Độ phủ kỳ</th><th></th></tr></thead>
+            <thead><tr><th>STT</th><th>Công ty (MST)</th><th>Tài khoản kết nối</th><th class="num">HĐ Bán ra</th><th class="num">HĐ Mua vào</th><th class="num">XML gốc</th><th>Độ phủ kỳ</th><th>Tình trạng thiếu</th><th>Thao tác</th></tr></thead>
             <tbody>
-              @for (row of companyOverviewRows(); track row.taxCode; let idx = $index) {
+              @for (row of filteredOverviewRows(); track row.taxCode; let idx = $index) {
                 <tr>
                   <td>{{idx + 1}}</td>
                   <td><strong>{{row.companyName}}</strong><div class="muted-sub">{{row.taxCode}}</div></td>
-                  <td>{{row.hasGdtAccount ? 'HĐĐT ✓' : 'HĐĐT —'}} · {{row.hasTdtAccount ? 'Thuế ĐT ✓' : 'Thuế ĐT —'}}</td>
+                  <td>
+                    <span class="pill" [class.ok]="row.hasGdtAccount && row.hasTdtAccount" [class.gap]="!row.hasGdtAccount || !row.hasTdtAccount">
+                      {{row.hasGdtAccount ? 'HĐĐT ✓' : 'Thiếu HĐĐT'}} · {{row.hasTdtAccount ? 'TĐT ✓' : 'Thiếu TĐT'}}
+                    </span>
+                  </td>
                   <td class="num">{{row.soldCount}} HĐ · {{format(row.soldTotal)}} đ</td>
                   <td class="num">{{row.purchaseCount}} HĐ · {{format(row.purchaseTotal)}} đ</td>
-                  <td class="num">{{row.missingXmlCount}}</td>
-                  <td>{{row.coveredMonths}} / 12 tháng</td>
-                  <td><button type="button" (click)="selectCompany(row.taxCode); show('INVOICES')">Mở</button></td>
+                  <td class="num">
+                    <span class="pill" [class.ok]="row.missingXmlCount === 0" [class.gap]="row.missingXmlCount > 0">
+                      {{row.missingXmlCount === 0 ? 'Đủ 100%' : 'Thiếu ' + row.missingXmlCount + ' XML'}}
+                    </span>
+                  </td>
+                  <td><strong>{{row.coveredMonths}} / 12 tháng</strong></td>
+                  <td style="white-space:normal;max-width:220px;">
+                    @if (!row.hasGdtAccount) { <span style="color:#b45309">Thiếu TK HĐĐT</span> }
+                    @if (row.missingXmlCount > 0) { <span style="color:#dc2626"> · Thiếu {{row.missingXmlCount}} XML</span> }
+                    @if (row.hasGdtAccount && row.missingXmlCount === 0 && row.coveredMonths === 12) { <span style="color:#15803d">Đầy đủ</span> }
+                  </td>
+                  <td class="suite-actions">
+                    <button type="button" (click)="selectCompany(row.taxCode); overviewSubTab.set('MONTHLY_12'); loadOverview()">Chi tiết 12T</button>
+                    <button type="button" class="active" (click)="selectCompany(row.taxCode); openSync('RANGE')">Đồng bộ</button>
+                  </td>
                 </tr>
-              } @empty { <tr><td colspan="8" class="empty">Chưa có dữ liệu tổng quan.</td></tr> }
+              } @empty { <tr><td colspan="9" class="empty">Chưa có dữ liệu tổng quan.</td></tr> }
             </tbody>
           </table>
         </div>
       } @else {
-        <div class="table-scroll">
-          <table>
-            <thead><tr><th>Tháng</th><th class="num">HĐ Bán ra</th><th class="num">Tổng tiền Bán ra</th><th class="num">HĐ Mua vào</th><th class="num">Tổng tiền Mua vào</th><th class="num">Thiếu XML</th></tr></thead>
-            <tbody>
-              @for (m of monthlyOverviewRows(); track m.month) {
-                <tr>
-                  <td>Tháng {{m.month}} / {{m.year}}</td>
-                  <td class="num">{{m.soldCount}}</td><td class="num">{{format(m.soldTotal)}} đ</td>
-                  <td class="num">{{m.purchaseCount}}</td><td class="num">{{format(m.purchaseTotal)}} đ</td>
-                  <td class="num">{{m.missingXmlCount}}</td>
-                </tr>
-              } @empty { <tr><td colspan="6" class="empty">Chọn công ty để xem chi tiết 12 tháng.</td></tr> }
-            </tbody>
-          </table>
+        <h4 style="margin-bottom:10px">Bản đồ khối lượng dữ liệu 12 tháng — Năm {{overviewYear}}</h4>
+        <div class="month-grid">
+          @for (m of monthlyOverviewRows(); track m.month) {
+            <div class="month-card" [class.warn]="m.missingXmlCount > 0" [class.ok]="m.missingXmlCount === 0 && (m.soldCount + m.purchaseCount) > 0">
+              <div class="month-card-top">
+                <strong>Tháng {{m.month < 10 ? '0' + m.month : m.month}}/{{m.year}}</strong>
+                <span class="pill" [class.ok]="m.missingXmlCount === 0 && (m.soldCount + m.purchaseCount) > 0" [class.gap]="m.missingXmlCount > 0">
+                  {{m.missingXmlCount > 0 ? 'Thiếu ' + m.missingXmlCount + ' XML' : ((m.soldCount + m.purchaseCount) > 0 ? 'Đã chốt đủ' : 'Chưa đồng bộ')}}
+                </span>
+              </div>
+              <div class="month-card-body">
+                <div>Bán ra: <strong>{{m.soldCount}} HĐ</strong> ({{format(m.soldTotal)}} đ)</div>
+                <div>Mua vào: <strong>{{m.purchaseCount}} HĐ</strong> ({{format(m.purchaseTotal)}} đ)</div>
+              </div>
+              <button type="button" (click)="syncMonthRange(m.month, m.year)">Đồng bộ tháng này</button>
+            </div>
+          } @empty { <p class="empty">Chọn công ty để xem chi tiết 12 tháng.</p> }
         </div>
       }
     </div>
@@ -980,6 +1061,45 @@
       <footer class="modal-foot">
         <button type="button" (click)="taxSyncOpen.set(false)">Hủy</button>
         <button type="button" class="active" (click)="runTaxSync()" [disabled]="busy()">Bắt đầu đồng bộ</button>
+      </footer>
+    </section>
+  </div>
+}
+
+@if (exportModalOpen()) {
+  <div class="modal-shade" (click)="exportModalOpen.set(false)">
+    <section class="modal" role="dialog" aria-modal="true" aria-label="Xuất file excel tổng hợp và hóa đơn" (click)="$event.stopPropagation()">
+      <header>
+        <h3>Xuất file excel tổng hợp và hóa đơn</h3>
+        <button type="button" (click)="exportModalOpen.set(false)">Đóng</button>
+      </header>
+      <div class="modal-body">
+        <div class="auth-hint-banner">
+          Bạn chỉ xuất được hóa đơn trong khoảng thời gian đã đồng bộ. Quá trình tạo file PDF có thể mất vài giây nếu số lượng hóa đơn lớn.
+        </div>
+        <div class="filter-grid compact-grid">
+          <label>Loại hóa đơn
+            <select [(ngModel)]="exportType">
+              <option value="ALL">Tất cả hóa đơn (Mua vào + Bán ra)</option>
+              <option value="SOLD">Hóa đơn bán ra</option>
+              <option value="PURCHASE">Hóa đơn mua vào</option>
+            </select>
+          </label>
+          <label>Từ ngày (*)<input type="date" [(ngModel)]="filter.from"></label>
+          <label>Đến ngày (*)<input type="date" [(ngModel)]="filter.to"></label>
+        </div>
+        <div>
+          <span class="field-lbl" style="display:block;margin-bottom:8px;">Xuất kèm hóa đơn dạng</span>
+          <div class="three-col-checks">
+            <label class="check"><input type="checkbox" [(ngModel)]="includeHtml"> Hóa đơn HTML</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="includeXml"> Hóa đơn XML</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="includePdf"> Hóa đơn PDF</label>
+          </div>
+        </div>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" (click)="exportModalOpen.set(false)">Hủy</button>
+        <button type="button" class="active" (click)="exportPackage(); exportModalOpen.set(false)" [disabled]="busy()">Xuất file</button>
       </footer>
     </section>
   </div>

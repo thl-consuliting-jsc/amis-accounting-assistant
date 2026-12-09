@@ -64,7 +64,61 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     purchaseCount: number; purchaseTotal: number; missingXmlCount: number;
   }>>([]);
 
-  readonly taxSubTab = signal<'DECLARATIONS' | 'GNT'>('DECLARATIONS');
+  readonly taxSubTab = signal<'DVC' | 'TDT' | 'GNT'>('DVC');
+  readonly exportModalOpen = signal(false);
+  readonly overviewFilterMode = signal<'ALL' | 'MISSING' | 'NO_AUTH' | 'COMPLETE'>('ALL');
+  overviewSearch = '';
+  taxFilter = { maGiaoDich: '', toKhai: '', kyTinhThue: '', loaiToKhai: '', noiNop: '', soChungTu: '' };
+
+  readonly dvcDeclarations = computed(() =>
+    this.taxDeclarations().filter(x => (x.source || 'DICH_VU_CONG') === 'DICH_VU_CONG' && this.matchesTaxFilter(x)));
+  readonly tdtDeclarations = computed(() =>
+    this.taxDeclarations().filter(x => x.source === 'THUE_DIEN_TU' && this.matchesTaxFilter(x)));
+  readonly filteredTaxVouchers = computed(() => {
+    const ref = this.taxFilter.maGiaoDich.trim().toLowerCase();
+    const ct = this.taxFilter.soChungTu.trim().toLowerCase();
+    return this.taxVouchers().filter(g =>
+      (!ref || (g.maGiaoDich || '').toLowerCase().includes(ref) || (g.soGnt || '').toLowerCase().includes(ref))
+      && (!ct || (g.soGnt || '').toLowerCase().includes(ct)));
+  });
+  readonly taxKpi = computed(() => {
+    const list = this.taxSubTab() === 'DVC' ? this.dvcDeclarations() : this.tdtDeclarations();
+    const accepted = list.filter(x => (x.trangThai || '').toLowerCase().includes('chấp nhận')).length;
+    const notifCount = list.reduce((s, x) => s + (x.notifications?.length || 0), 0);
+    const attCount = list.reduce((s, x) => s + (x.attachments?.length || 0), 0);
+    const gntList = this.filteredTaxVouchers();
+    const gntSuccess = gntList.filter(x => (x.trangThai || '').toLowerCase().includes('thành công')).length;
+    const gntTotal = gntList.reduce((s, x) => s + (Number(String(x.soTien || '0').replace(/[^\d.-]/g, '')) || 0), 0);
+    return { count: list.length, accepted, notifCount, attCount, gntCount: gntList.length, gntSuccess, gntTotal };
+  });
+
+  readonly filteredOverviewRows = computed(() => {
+    const q = this.overviewSearch.trim().toLowerCase();
+    const mode = this.overviewFilterMode();
+    return this.companyOverviewRows().filter(r => {
+      if (q && !r.companyName.toLowerCase().includes(q) && !r.taxCode.toLowerCase().includes(q)) return false;
+      if (mode === 'MISSING') return r.missingXmlCount > 0 || r.coveredMonths < 12;
+      if (mode === 'NO_AUTH') return !r.hasGdtAccount || !r.hasTdtAccount;
+      if (mode === 'COMPLETE') return r.hasGdtAccount && r.missingXmlCount === 0 && r.coveredMonths === 12;
+      return true;
+    });
+  });
+
+  readonly overviewStats = computed(() => {
+    const rows = this.companyOverviewRows();
+    return {
+      companies: rows.length,
+      withAuth: rows.filter(r => r.hasGdtAccount && r.hasTdtAccount).length,
+      missingAuth: rows.filter(r => !r.hasGdtAccount || !r.hasTdtAccount).length,
+      missingData: rows.filter(r => r.missingXmlCount > 0 || r.coveredMonths < 12).length,
+      complete: rows.filter(r => r.hasGdtAccount && r.missingXmlCount === 0 && r.coveredMonths === 12).length,
+      soldCount: rows.reduce((s, r) => s + r.soldCount, 0),
+      soldTotal: rows.reduce((s, r) => s + r.soldTotal, 0),
+      purchaseCount: rows.reduce((s, r) => s + r.purchaseCount, 0),
+      purchaseTotal: rows.reduce((s, r) => s + r.purchaseTotal, 0),
+      missingXml: rows.reduce((s, r) => s + r.missingXmlCount, 0)
+    };
+  });
   readonly taxDeclarations = signal<Array<{
     id: string; maGiaoDich: string; toKhai: string; kyTinhThue: string; loaiToKhai: string;
     lanNop: string; ngayNop: string; trangThai: string; source: string;
@@ -1231,5 +1285,46 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       },
       error: err => this.failed(err, 'Không xóa được dữ liệu Thuế.')
     });
+  }
+
+  private matchesTaxFilter(x: { maGiaoDich: string; toKhai: string; kyTinhThue: string; loaiToKhai: string }): boolean {
+    const f = this.taxFilter;
+    if (f.maGiaoDich && !(x.maGiaoDich || '').toLowerCase().includes(f.maGiaoDich.trim().toLowerCase())) return false;
+    if (f.toKhai && !(x.toKhai || '').toLowerCase().includes(f.toKhai.trim().toLowerCase())) return false;
+    if (f.kyTinhThue && !(x.kyTinhThue || '').toLowerCase().includes(f.kyTinhThue.trim().toLowerCase())) return false;
+    if (f.loaiToKhai && !(x.loaiToKhai || '').toLowerCase().includes(f.loaiToKhai.trim().toLowerCase())) return false;
+    return true;
+  }
+
+  applyQuickPeriod(preset: 'THIS_MONTH' | 'THIS_QUARTER' | 'THIS_YEAR' | 'LAST_YEAR' | 'FROM_2022') {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const toIso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    this.filter.to = toIso(now);
+    if (preset === 'THIS_MONTH') this.filter.from = `${y}-${pad(m + 1)}-01`;
+    else if (preset === 'THIS_QUARTER') this.filter.from = `${y}-${pad(Math.floor(m / 3) * 3 + 1)}-01`;
+    else if (preset === 'THIS_YEAR') this.filter.from = `${y}-01-01`;
+    else if (preset === 'LAST_YEAR') {
+      this.filter.from = `${y - 1}-01-01`;
+      this.filter.to = `${y - 1}-12-31`;
+    } else {
+      this.filter.from = '2022-01-01';
+    }
+    this.load();
+  }
+
+  clearTaxFilters() {
+    this.taxFilter = { maGiaoDich: '', toKhai: '', kyTinhThue: '', loaiToKhai: '', noiNop: '', soChungTu: '' };
+    this.applyQuickPeriod('THIS_YEAR');
+  }
+
+  syncMonthRange(month: number, year: number) {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const lastDay = new Date(year, month, 0).getDate();
+    this.filter.from = `${year}-${pad(month)}-01`;
+    this.filter.to = `${year}-${pad(month)}-${pad(lastDay)}`;
+    this.openSync('RANGE');
   }
 }
