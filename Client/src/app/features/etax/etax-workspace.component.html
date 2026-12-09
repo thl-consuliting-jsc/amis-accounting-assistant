@@ -154,7 +154,7 @@
     @if (invoiceViewMode() === 'SUMMARY') {
       <div class="table-scroll">
         <table>
-          <thead><tr><th>STT</th><th>Mẫu</th><th>Ký hiệu</th><th>Số HĐ</th><th>Ngày lập</th><th>MST bán</th><th>Tên bán</th><th>MST mua</th><th>Tên mua</th><th>Chưa thuế</th><th>Thuế</th><th>Tổng tiền TT</th><th>Trạng thái</th><th>Trạng thái NNT</th><th>Kê khai</th><th>Thao tác</th></tr></thead>
+          <thead><tr><th>STT</th><th>Mẫu</th><th>Ký hiệu</th><th>Số HĐ</th><th>Ngày lập</th><th>MST bán</th><th>Tên bán</th><th>MST mua</th><th>Tên mua</th><th class="num">Chưa thuế</th><th class="num">Thuế</th><th class="num">Tổng tiền TT</th><th>Trạng thái</th><th>Trạng thái NNT</th><th>Kê khai</th><th>Thao tác</th></tr></thead>
           <tbody>
             @for (invoice of invoices(); track invoice.id; let idx = $index) {
               <tr>
@@ -196,7 +196,7 @@
     } @else {
       <div class="table-scroll">
         <table>
-          <thead><tr><th>STT</th><th>Mẫu</th><th>Ký hiệu</th><th>Số HĐ</th><th>Ngày lập</th><th>MST đối tác</th><th>Mã hàng</th><th>Tên hàng hóa, dịch vụ</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th><th>Thuế suất</th><th>Tiền thuế</th></tr></thead>
+          <thead><tr><th>STT</th><th>Mẫu</th><th>Ký hiệu</th><th>Số HĐ</th><th>Ngày lập</th><th>MST đối tác</th><th>Mã hàng</th><th>Tên hàng hóa, dịch vụ</th><th>ĐVT</th><th class="num">SL</th><th class="num">Đơn giá</th><th class="num">Thành tiền</th><th>Thuế suất</th><th class="num">Tiền thuế</th></tr></thead>
           <tbody>
             @for (line of flatLines(); track $index; let idx = $index) {
               <tr>
@@ -378,7 +378,7 @@
       Tổng NCC: <strong>{{supplierStats().total}}</strong> · Đang hoạt động: <strong style="color:#15803d">{{supplierStats().active}}</strong> · Rủi ro / Chưa hoạt động: <strong style="color:#dc2626">{{supplierStats().risky}}</strong>
     </p>
     <div class="table-scroll"><table>
-      <thead><tr><th>MST</th><th>MST mới</th><th>Nhà cung cấp</th><th>Địa chỉ</th><th>Trạng thái</th><th>Số HĐ</th><th>Tổng tiền</th><th>Cập nhật</th></tr></thead>
+      <thead><tr><th>MST</th><th>MST mới</th><th>Nhà cung cấp</th><th>Địa chỉ</th><th>Trạng thái</th><th class="num">Số HĐ</th><th class="num">Tổng tiền</th><th>Cập nhật</th></tr></thead>
       <tbody>@for (supplier of filteredSuppliers(); track supplier.mst) {
         <tr><td>{{supplier.mst}}</td><td>{{supplier.newMst}}</td><td>{{supplier.name}}</td><td>{{supplier.address}}</td><td>{{supplier.status}}</td><td>{{supplier.invoiceCount}}</td><td class="num">{{format(supplier.totalAmount)}}</td><td>{{supplier.updatedAt | date:'dd/MM/yyyy HH:mm'}}</td></tr>
       }</tbody>
@@ -465,7 +465,7 @@
     } @else {
       <div class="table-scroll">
         <table>
-          <thead><tr><th>Mã giao dịch</th><th>Số GNT</th><th>Ngày lập</th><th>Ngày nộp thuế</th><th>Số tiền</th><th>Ngân hàng</th><th>Trạng thái</th><th></th></tr></thead>
+          <thead><tr><th>Mã giao dịch</th><th>Số GNT</th><th>Ngày lập</th><th>Ngày nộp thuế</th><th class="num">Số tiền</th><th>Ngân hàng</th><th>Trạng thái</th><th></th></tr></thead>
           <tbody>
             @for (gnt of taxVouchers(); track gnt.id) {
               <tr>
@@ -488,7 +488,7 @@
           <button type="button" [class.active]="overviewSubTab() === 'MONTHLY_12'" (click)="overviewSubTab.set('MONTHLY_12')">Chi tiết 12 tháng ({{currentTaxCode() || 'Chọn Cty'}})</button>
         </div>
         <div class="suite-actions">
-          <label>Năm: <input type="number" [(ngModel)]="overviewYear" style="width:90px"></label>
+          <label class="inline-field"><span>Năm:</span><input type="number" [(ngModel)]="overviewYear" style="width:90px"></label>
           <button type="button" class="active" (click)="loadOverview()" [disabled]="loading()">Làm mới tổng quan</button>
         </div>
       </div>
@@ -496,7 +496,7 @@
       @if (overviewSubTab() === 'ALL_COMPANIES') {
         <div class="table-scroll">
           <table>
-            <thead><tr><th>STT</th><th>Công ty (MST)</th><th>Cổng Thuế</th><th>HĐ Bán ra</th><th>HĐ Mua vào</th><th>Thiếu XML</th><th>Độ phủ kỳ</th><th></th></tr></thead>
+            <thead><tr><th>STT</th><th>Công ty (MST)</th><th>Cổng Thuế</th><th class="num">HĐ Bán ra</th><th class="num">HĐ Mua vào</th><th class="num">Thiếu XML</th><th>Độ phủ kỳ</th><th></th></tr></thead>
             <tbody>
               @for (row of companyOverviewRows(); track row.taxCode; let idx = $index) {
                 <tr>
@@ -516,7 +516,7 @@
       } @else {
         <div class="table-scroll">
           <table>
-            <thead><tr><th>Tháng</th><th>HĐ Bán ra</th><th>Tổng tiền Bán ra</th><th>HĐ Mua vào</th><th>Tổng tiền Mua vào</th><th>Thiếu XML</th></tr></thead>
+            <thead><tr><th>Tháng</th><th class="num">HĐ Bán ra</th><th class="num">Tổng tiền Bán ra</th><th class="num">HĐ Mua vào</th><th class="num">Tổng tiền Mua vào</th><th class="num">Thiếu XML</th></tr></thead>
             <tbody>
               @for (m of monthlyOverviewRows(); track m.month) {
                 <tr>
