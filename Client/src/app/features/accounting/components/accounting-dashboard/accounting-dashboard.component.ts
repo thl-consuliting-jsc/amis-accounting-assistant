@@ -43,7 +43,7 @@ import { CustomerPortalTabComponent } from '../tabs/customer-portal/customer-por
 import { PurchasesTabComponent } from '../tabs/purchases/purchases-tab.component';
 import { SalesTabComponent } from '../tabs/sales/sales-tab.component';
 import { EInvoiceTabComponent } from '../tabs/einvoice/einvoice-tab.component';
-import { FdiSuiteWorkspaceComponent } from '../../../fdi-einvoice/fdi-suite-workspace.component';
+import { ETaxWorkspaceComponent } from '../../../etax/etax-workspace.component';
 import { ToolsSuppliesTabComponent } from '../tabs/tools-supplies/tools-supplies-tab.component';
 import { VatTaxTabComponent } from '../tabs/vat-tax/vat-tax-tab.component';
 import { MasterDataTabComponent } from '../tabs/master-data/master-data-tab.component';
@@ -72,7 +72,7 @@ export type NavModule =
   | 'mua-hang'
   | 'ban-hang'
   | 'hoa-don'
-  | 'fdi-einvoice'
+  | 'etax'
   | 'soan-thao'
   | 'du-kien-thu-chi'
   | 'khach-hang'
@@ -101,7 +101,7 @@ export type NavModule =
     PurchasesTabComponent,
     SalesTabComponent,
     EInvoiceTabComponent,
-    FdiSuiteWorkspaceComponent,
+    ETaxWorkspaceComponent,
     ToolsSuppliesTabComponent,
     VatTaxTabComponent,
     MasterDataTabComponent,
@@ -148,7 +148,7 @@ export class AccountingDashboardComponent implements OnInit {
     {
       title: 'HÓA ĐƠN & THUẾ ĐIỆN TỬ',
       items: [
-        { id: 'fdi-einvoice', label: 'Trung tâm Hóa đơn & Thuế', sub: 'Hóa đơn · Tờ khai · Lịch đồng bộ', icon: phosphorFileText, badge: 'eTax' }
+        { id: 'etax', label: 'Trung tâm Hóa đơn & Thuế', sub: 'Hóa đơn · Tờ khai · Lịch đồng bộ', icon: phosphorFileText, badge: 'eTax' }
       ]
     }
   ];
@@ -159,7 +159,7 @@ export class AccountingDashboardComponent implements OnInit {
 
   // Shell State
   protected isSidebarCollapsed = signal<boolean>(false);
-  protected activeModule = signal<NavModule>('fdi-einvoice');
+  protected activeModule = signal<NavModule>('etax');
   public readonly isMisaMode = computed<boolean>(() => false);
   protected toastMessage = signal<string>('');
 
@@ -229,7 +229,7 @@ export class AccountingDashboardComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    if (window.location.pathname === '/fdi-einvoice') this.activeModule.set('fdi-einvoice');
+    if (window.location.pathname === '/etax' || window.location.pathname === '/fdi-einvoice') this.activeModule.set('etax');
     const initSettings = this.svc.getDownloadFolderSettings();
     this.targetDownloadFolder.set(initSettings.folderPath);
     this.autoSavePreference.set(initSettings.autoSave);

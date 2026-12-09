@@ -3,6 +3,7 @@ import { AccountingDashboardComponent } from './features/accounting/components/a
 
 export const routes: Routes = [
   { path: '', component: AccountingDashboardComponent },
-  { path: 'fdi-einvoice', component: AccountingDashboardComponent },
+  { path: 'etax', component: AccountingDashboardComponent },
+  { path: 'fdi-einvoice', redirectTo: 'etax', pathMatch: 'full' },
   { path: '**', redirectTo: '' }
 ];

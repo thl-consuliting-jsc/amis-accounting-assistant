@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace AmisAssistant.Server.Controllers.Invoicing;
 
 [ApiController]
+[Route("api/etax")]
 [Route("api/fdi-einvoice")]
 public sealed class FdiSyncScheduleController : ControllerBase
 {

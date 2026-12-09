@@ -26,7 +26,7 @@ builder.Services.AddHttpClient();
 builder.Services.AddSystemArchitectureBuildingBlocks();
 builder.Services.AddIdentityModule();
 builder.Services.AddAccountingModule();
-builder.Services.AddFdiEInvoiceModule(builder.Configuration);
+builder.Services.AddETaxModule(builder.Configuration);
 
 // Configure CORS for Angular and Tauri UI
 builder.Services.AddCors(options =>

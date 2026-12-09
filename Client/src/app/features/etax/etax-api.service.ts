@@ -237,11 +237,11 @@ export interface FdiSuiteFilter {
 }
 
 @Injectable({ providedIn: 'root' })
-export class FdiSuiteApiService {
+export class ETaxApiService {
   private readonly http = inject(HttpClient);
   private readonly base = `${typeof window !== 'undefined' && !isDesktopApp()
     && window.location.port !== '4200' && window.location.port !== '1420' && window.location.port !== '9092'
-    ? `${window.location.origin}/api` : apiBaseUrl()}/fdi-einvoice`;
+    ? `${window.location.origin}/api` : apiBaseUrl()}/etax`;
   private company(taxCode: string) { return `${this.base}/companies/${encodeURIComponent(taxCode)}`; }
 
   companies() { return this.http.get<FdiSuiteCompany[]>(`${this.base}/companies`); }

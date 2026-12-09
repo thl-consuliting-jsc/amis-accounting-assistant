@@ -5,6 +5,12 @@ using FdiEInvoice.Core.Services;
 
 namespace AmisAssistant.Server.Modules.FdiEInvoice;
 
+public static class ETaxModule
+{
+    public static IServiceCollection AddETaxModule(this IServiceCollection services, IConfiguration config)
+        => services.AddFdiEInvoiceModule(config);
+}
+
 public static class FdiEInvoiceModule
 {
     public static IServiceCollection AddFdiEInvoiceModule(this IServiceCollection services, IConfiguration config)

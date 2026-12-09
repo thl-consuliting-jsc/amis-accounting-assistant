@@ -6,21 +6,21 @@ import { DocumentsFolderService } from '../../core/storage/documents-folder.serv
 import { CompanyVaultService } from '../../core/auth/company-vault.service';
 import {
   FdiInvoicePreset, FdiParityReport, FdiScheduleRunStatus, FdiScheduleUpsertPayload, FdiScheduleView,
-  FdiStreamCoverageSummary, FdiSuiteApiService, FdiSuiteCompany, FdiSuiteFilter, FdiSuiteHistory,
+  FdiStreamCoverageSummary, ETaxApiService, FdiSuiteCompany, FdiSuiteFilter, FdiSuiteHistory,
   FdiSuiteInvoice, FdiSuiteSupplier, FdiSuiteSyncJob, FdiSyncDepth
-} from './fdi-suite-api.service';
+} from './etax-api.service';
 
 @Component({
-  selector: 'app-fdi-suite-workspace',
+  selector: 'app-etax-workspace',
   standalone: true,
   imports: [CommonModule, FormsModule],
-  templateUrl: './fdi-suite-workspace.component.html',
-  styleUrl: './fdi-suite-workspace.component.css'
+  templateUrl: './etax-workspace.component.html',
+  styleUrl: './etax-workspace.component.css'
 })
-export class FdiSuiteWorkspaceComponent implements OnDestroy {
+export class ETaxWorkspaceComponent implements OnDestroy {
   readonly taxCode = input.required<string>();
   readonly companyName = input<string>('');
-  readonly api = inject(FdiSuiteApiService);
+  readonly api = inject(ETaxApiService);
   readonly documentsFolder = inject(DocumentsFolderService);
   readonly vault = inject(CompanyVaultService);
   readonly sanitizer = inject(DomSanitizer);

@@ -23,7 +23,7 @@
     <None Update="Templates\**\*.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <Content Include="Modules\FdiEInvoice\Templates\**\*.*">
+    <Content Include="Modules\ETax\Templates\**\*.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>FdiEInvoiceTemplates\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
     </Content>
