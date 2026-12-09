@@ -170,6 +170,14 @@ public sealed class FdiEInvoiceController : ControllerBase
             finally { if (System.IO.File.Exists(temp)) System.IO.File.Delete(temp); }
         });
 
+    [HttpGet("overview")]
+    public Task<IActionResult> Overview([FromQuery] int year = 0) =>
+        Run(async () => Ok(await _suite.GetOverviewRowsAsync(year > 0 ? year : DateTime.Today.Year)));
+
+    [HttpGet("companies/{taxCode}/overview-12m")]
+    public Task<IActionResult> CompanyMonthlyOverview(string taxCode, [FromQuery] int year = 0) =>
+        Run(async () => Ok(await _suite.GetCompanyMonthlyOverviewAsync(taxCode, year > 0 ? year : DateTime.Today.Year)));
+
     [HttpGet("companies/{taxCode}/export")]
     public Task<IActionResult> Export(string taxCode, [FromQuery] FdiExportRequest request,
         CancellationToken cancellationToken) => Run(async () =>

@@ -422,6 +422,37 @@ export class FdiSuiteApiService {
     if (query.to) params = params.set('to', query.to);
     return this.http.get(`${this.company(taxCode)}/tax/export`, { params, responseType: 'blob' });
   }
+  deleteTaxData(taxCode: string, payload: { from?: string; to?: string; deleteToKhai: boolean; deleteGiayNopTien: boolean }) {
+    return this.http.delete<{ success: boolean; deletedToKhai: number; deletedGiayNopTien: number }>(
+      `${this.company(taxCode)}/tax/data`, { body: payload });
+  }
+  lines(taxCode: string, filter: FdiSuiteFilter) {
+    let params = new HttpParams();
+    for (const [k, v] of Object.entries(filter)) {
+      if (v !== '' && v !== null && v !== undefined && v !== false) {
+        params = params.set(k, String(v));
+      }
+    }
+    return this.http.get<Array<{
+      id?: string; invoiceId?: string; khmshdon?: number; khhdon?: string; shdon?: number;
+      tdlap?: string; partnerTaxCode?: string; partnerName?: string; stt?: number;
+      mhhdvu?: string; ten?: string; dvtinh?: string; sluong?: number; dgia?: number;
+      thtien?: number; ltsuat?: string; tthue?: number;
+    }>>(`${this.company(taxCode)}/lines`, { params });
+  }
+  overview(year: number) {
+    return this.http.get<Array<{
+      taxCode: string; companyName: string; hasGdtAccount: boolean; hasTdtAccount: boolean;
+      soldCount: number; soldTotal: number; purchaseCount: number; purchaseTotal: number;
+      totalInvoices: number; missingXmlCount: number; coveredMonths: number;
+    }>>(`${this.base}/overview`, { params: { year: String(year) } });
+  }
+  companyMonthlyOverview(taxCode: string, year: number) {
+    return this.http.get<Array<{
+      month: number; year: number; soldCount: number; soldTotal: number;
+      purchaseCount: number; purchaseTotal: number; missingXmlCount: number;
+    }>>(`${this.company(taxCode)}/overview-12m`, { params: { year: String(year) } });
+  }
 
   download(blob: Blob, name: string) {
     const url = URL.createObjectURL(blob);

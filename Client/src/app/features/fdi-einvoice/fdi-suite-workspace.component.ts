@@ -28,7 +28,37 @@ export class FdiSuiteWorkspaceComponent implements OnDestroy {
   readonly companies = signal<FdiSuiteCompany[]>([]);
   readonly selectedTaxCode = signal('');
   readonly currentTaxCode = computed(() => this.selectedTaxCode() || this.taxCode());
-  readonly section = signal<'INVOICES' | 'TAX' | 'SCHEDULES' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT'>('INVOICES');
+  readonly section = signal<'INVOICES' | 'TAX' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT'>('INVOICES');
+  readonly invoiceViewMode = signal<'SUMMARY' | 'LINES'>('SUMMARY');
+  readonly showAdvancedFilters = signal(false);
+  readonly flatLines = signal<Array<{
+    id?: string; invoiceId?: string; khmshdon?: number; khhdon?: string; shdon?: number;
+    tdlap?: string; partnerTaxCode?: string; partnerName?: string; stt?: number;
+    mhhdvu?: string; ten?: string; dvtinh?: string; sluong?: number; dgia?: number;
+    thtien?: number; ltsuat?: string; tthue?: number;
+  }>>([]);
+
+  readonly kpiSummary = computed(() => {
+    const items = this.invoices();
+    return {
+      count: this.total() || items.length,
+      preTax: items.reduce((s, x) => s + (x.tgtcthue || 0), 0),
+      tax: items.reduce((s, x) => s + (x.tgtthue || 0), 0),
+      total: items.reduce((s, x) => s + (x.tgtttbso || 0), 0)
+    };
+  });
+
+  readonly overviewSubTab = signal<'ALL_COMPANIES' | 'MONTHLY_12'>('ALL_COMPANIES');
+  overviewYear = new Date().getFullYear();
+  readonly companyOverviewRows = signal<Array<{
+    taxCode: string; companyName: string; hasGdtAccount: boolean; hasTdtAccount: boolean;
+    soldCount: number; soldTotal: number; purchaseCount: number; purchaseTotal: number;
+    totalInvoices: number; missingXmlCount: number; coveredMonths: number;
+  }>>([]);
+  readonly monthlyOverviewRows = signal<Array<{
+    month: number; year: number; soldCount: number; soldTotal: number;
+    purchaseCount: number; purchaseTotal: number; missingXmlCount: number;
+  }>>([]);
 
   readonly taxSubTab = signal<'DECLARATIONS' | 'GNT'>('DECLARATIONS');
   readonly taxDeclarations = signal<Array<{
@@ -246,13 +276,17 @@ export class FdiSuiteWorkspaceComponent implements OnDestroy {
     this.notice(message || fallback, true);
   }
 
-  show(section: 'INVOICES' | 'TAX' | 'SCHEDULES' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT') {
+  show(section: 'INVOICES' | 'TAX' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT') {
     this.section.set(section);
     this.load();
   }
 
   load() {
     const taxCode = this.currentTaxCode();
+    if (this.section() === 'OVERVIEW') {
+      this.loadOverview();
+      return;
+    }
     if (!taxCode) return;
     if (this.section() === 'SCHEDULES') {
       this.loadSchedules();
@@ -267,10 +301,17 @@ export class FdiSuiteWorkspaceComponent implements OnDestroy {
     if (this.section() === 'EXPORT' || this.section() === 'PARITY') return;
     this.loading.set(true);
     if (this.section() === 'INVOICES') {
-      this.api.invoices(taxCode, this.filter).subscribe({
-        next: value => { this.invoices.set(value.items); this.total.set(value.total); this.loading.set(false); },
-        error: value => this.failed(value, 'Không tải được danh sách hóa đơn.')
-      });
+      if (this.invoiceViewMode() === 'LINES') {
+        this.api.lines(taxCode, this.filter).subscribe({
+          next: value => { this.flatLines.set(value as any); this.loading.set(false); },
+          error: value => this.failed(value, 'Không tải được chi tiết dòng hàng.')
+        });
+      } else {
+        this.api.invoices(taxCode, this.filter).subscribe({
+          next: value => { this.invoices.set(value.items); this.total.set(value.total); this.loading.set(false); },
+          error: value => this.failed(value, 'Không tải được danh sách hóa đơn.')
+        });
+      }
     } else if (this.section() === 'TAX') {
       this.api.taxDeclarations(taxCode, { from: this.filter.from, to: this.filter.to, source: this.taxSourceFilter }).subscribe({
         next: value => {
@@ -1061,5 +1102,79 @@ export class FdiSuiteWorkspaceComponent implements OnDestroy {
     } catch (e: any) {
       this.notice(e?.error?.message || 'Không thu hồi được quyền.', true);
     }
+  }
+
+  setInvoiceView(mode: 'SUMMARY' | 'LINES') {
+    this.invoiceViewMode.set(mode);
+    this.load();
+  }
+
+  clearInvoiceFilters() {
+    this.filter.partnerTaxCode = '';
+    this.filter.buyerCccd = '';
+    this.filter.invoiceState = '';
+    this.filter.processingStatus = '';
+    this.filter.templateCode = '';
+    this.filter.symbol = '';
+    this.filter.invoiceNumber = '';
+    this.filter.onlyAuthorized = false;
+    this.filter.offset = 0;
+    this.load();
+  }
+
+  setPageSize(limit: number) {
+    this.filter.limit = Number(limit) || 20;
+    this.filter.offset = 0;
+    this.load();
+  }
+
+  invoiceStatusLabel(tthai: number): string {
+    switch (tthai) {
+      case 2: return 'Thay thế';
+      case 3: return 'Điều chỉnh';
+      case 4: return 'Bị thay thế';
+      case 5: return 'Bị điều chỉnh';
+      case 6: return 'Đã hủy';
+      default: return 'Mới';
+    }
+  }
+
+  loadOverview() {
+    this.loading.set(true);
+    this.api.overview(this.overviewYear).subscribe({
+      next: rows => {
+        this.companyOverviewRows.set(rows);
+        const taxCode = this.currentTaxCode();
+        if (taxCode) {
+          this.api.companyMonthlyOverview(taxCode, this.overviewYear).subscribe({
+            next: m => { this.monthlyOverviewRows.set(m); this.loading.set(false); },
+            error: () => this.loading.set(false)
+          });
+        } else {
+          this.loading.set(false);
+        }
+      },
+      error: err => this.failed(err, 'Không tải được tổng quan dữ liệu.')
+    });
+  }
+
+  deleteTaxPeriodData() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    if (!confirm(`Xóa dữ liệu Tờ khai & Giấy nộp tiền của MST ${taxCode} từ ${this.filter.from} đến ${this.filter.to}?`)) return;
+    this.busy.set(true);
+    this.api.deleteTaxData(taxCode, {
+      from: this.filter.from,
+      to: this.filter.to,
+      deleteToKhai: true,
+      deleteGiayNopTien: true
+    }).subscribe({
+      next: res => {
+        this.busy.set(false);
+        this.notice(`Đã xóa ${res.deletedToKhai} tờ khai và ${res.deletedGiayNopTien} giấy nộp tiền.`);
+        this.load();
+      },
+      error: err => this.failed(err, 'Không xóa được dữ liệu Thuế.')
+    });
   }
 }

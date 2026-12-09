@@ -11,6 +11,28 @@ public interface IFdiAuthResumeNotifier
     void NotifyTaxPortalSessionReady(string taxCode, string portal, string sessionId);
 }
 
+public sealed record CompanyOverviewRowDto(
+    string TaxCode,
+    string CompanyName,
+    bool HasGdtAccount,
+    bool HasTdtAccount,
+    int SoldCount,
+    double SoldTotal,
+    int PurchaseCount,
+    double PurchaseTotal,
+    int TotalInvoices,
+    int MissingXmlCount,
+    int CoveredMonths);
+
+public sealed record CompanyMonthlyOverviewDto(
+    int Month,
+    int Year,
+    int SoldCount,
+    double SoldTotal,
+    int PurchaseCount,
+    double PurchaseTotal,
+    int MissingXmlCount);
+
 public sealed class FdiSuiteService
 {
     private readonly IEInvoiceRepository _repo;
@@ -427,6 +449,81 @@ public sealed class FdiSuiteService
                 x.RelativeInvoiceGroupId == invoice.RelativeInvoiceGroupId)
                 .Select(x => new FdiRelativeInvoiceRefDto
                 { Id = x.Id, Shdon = x.Shdon, Shdgoc = x.Shdgoc, Tdlap = x.Tdlap, Tthai = x.Tthai }).ToList();
+    }
+
+    public async Task<List<CompanyOverviewRowDto>> GetOverviewRowsAsync(int year)
+    {
+        var companies = await _repo.GetCompaniesAsync();
+        var from = new DateTime(year, 1, 1);
+        var to = new DateTime(year, 12, 31);
+        var result = new List<CompanyOverviewRowDto>();
+
+        foreach (var company in companies)
+        {
+            var sold = await ReadAllAsync(new InvoiceFilter
+            {
+                CompanyTaxCode = company.TaxCode, InvoiceType = "SOLD",
+                DateFrom = from, DateTo = to, Limit = 1000
+            }, false);
+            var purchase = await ReadAllAsync(new InvoiceFilter
+            {
+                CompanyTaxCode = company.TaxCode, InvoiceType = "PURCHASE",
+                DateFrom = from, DateTo = to, Limit = 1000
+            }, false);
+
+            var all = sold.Concat(purchase).ToList();
+            int missingXml = all.Count(x => string.IsNullOrWhiteSpace(x.FolderUrl));
+            int coveredMonths = all.Where(x => x.Tdlap.HasValue).Select(x => x.Tdlap!.Value.Month).Distinct().Count();
+
+            result.Add(new CompanyOverviewRowDto(
+                TaxCode: company.TaxCode,
+                CompanyName: company.CompanyName,
+                HasGdtAccount: !string.IsNullOrWhiteSpace(company.GdtUsername),
+                HasTdtAccount: !string.IsNullOrWhiteSpace(company.TdtUsername),
+                SoldCount: sold.Count,
+                SoldTotal: sold.Sum(x => x.Tgtttbso ?? 0),
+                PurchaseCount: purchase.Count,
+                PurchaseTotal: purchase.Sum(x => x.Tgtttbso ?? 0),
+                TotalInvoices: all.Count,
+                MissingXmlCount: missingXml,
+                CoveredMonths: coveredMonths));
+        }
+
+        return result;
+    }
+
+    public async Task<List<CompanyMonthlyOverviewDto>> GetCompanyMonthlyOverviewAsync(string taxCode, int year)
+    {
+        taxCode = TaxCode(taxCode);
+        var from = new DateTime(year, 1, 1);
+        var to = new DateTime(year, 12, 31);
+        var sold = await ReadAllAsync(new InvoiceFilter
+        {
+            CompanyTaxCode = taxCode, InvoiceType = "SOLD",
+            DateFrom = from, DateTo = to, Limit = 1000
+        }, false);
+        var purchase = await ReadAllAsync(new InvoiceFilter
+        {
+            CompanyTaxCode = taxCode, InvoiceType = "PURCHASE",
+            DateFrom = from, DateTo = to, Limit = 1000
+        }, false);
+
+        var rows = new List<CompanyMonthlyOverviewDto>(12);
+        for (int month = 1; month <= 12; month++)
+        {
+            var mSold = sold.Where(x => x.Tdlap?.Month == month).ToList();
+            var mPurchase = purchase.Where(x => x.Tdlap?.Month == month).ToList();
+            var mAll = mSold.Concat(mPurchase).ToList();
+            rows.Add(new CompanyMonthlyOverviewDto(
+                Month: month,
+                Year: year,
+                SoldCount: mSold.Count,
+                SoldTotal: mSold.Sum(x => x.Tgtttbso ?? 0),
+                PurchaseCount: mPurchase.Count,
+                PurchaseTotal: mPurchase.Sum(x => x.Tgtttbso ?? 0),
+                MissingXmlCount: mAll.Count(x => string.IsNullOrWhiteSpace(x.FolderUrl))));
+        }
+        return rows;
     }
 
     private async Task EnrichOriginalRefsAsync(string taxCode, IEnumerable<FdiInvoiceDto> invoices)
