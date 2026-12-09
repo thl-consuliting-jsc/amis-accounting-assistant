@@ -39,6 +39,7 @@ public static class FdiEInvoiceModule
         services.AddSingleton<ITaxDocumentRepository>(sp => (ITaxDocumentRepository)sp.GetRequiredService<IEInvoiceRepository>());
         services.AddSingleton<ISyncScheduleRepository>(sp => (ISyncScheduleRepository)sp.GetRequiredService<IEInvoiceRepository>());
         services.AddSingleton<TaxPortalSessionStore>();
+        services.AddSingleton<GdtCaptchaOcrService>();
         services.AddSingleton<DichVuCongPortalClient>();
         services.AddSingleton<ThueDienTuPortalClient>();
         services.AddSingleton<FdiSyncSchedulerService>();

@@ -125,6 +125,7 @@ label.inline-field { display: inline-flex; align-items: center; gap: 8px; font-s
 
 .captcha { display: flex; align-items: center; gap: 8px; }
 .captcha img { max-width: 120px; max-height: 42px; }
+.captcha-ocr-status { color: #475569; align-self: center; }
 .invoice-modal { width: min(1100px, 100%); padding-bottom: 22px; }
 .invoice-modal iframe { width: calc(100% - 48px); height: 430px; margin: 0 24px; border: 1px solid #dce8ed; background: white; }
 .invoice-modal h4 { margin-left: 24px; }

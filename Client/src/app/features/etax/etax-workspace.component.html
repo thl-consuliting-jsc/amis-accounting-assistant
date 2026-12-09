@@ -939,6 +939,7 @@
               <button type="button" (click)="refreshCaptcha()">Đổi mã</button>
             </div>
             <label>CAPTCHA<input [(ngModel)]="captchaValue" placeholder="Nhập mã hình bên"></label>
+            <small class="captcha-ocr-status" role="status">{{captchaOcrStatus()}}</small>
             <button type="button" (click)="login()" [disabled]="busy()">Đăng nhập lấy Token</button>
           </div>
           <label style="margin-top:8px">Hoặc dán trực tiếp Bearer Token GDT<input type="password" [(ngModel)]="token" placeholder="Token phiên đăng nhập GDT"></label>

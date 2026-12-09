@@ -27,6 +27,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>FdiEInvoiceTemplates\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
     </Content>
+    <Content Include="..\FdiEInvoiceSuite\FdiEInvoice.Wpf\CaptchaAi\predict.py" Link="CaptchaAi\predict.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

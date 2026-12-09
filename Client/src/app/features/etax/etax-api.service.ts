@@ -261,6 +261,10 @@ export class ETaxApiService {
     return this.http.get<{ success: boolean; key: string; svg: string; message: string }>(
       `${this.base}/gdt/captcha`);
   }
+  recognizeCaptcha(imageBase64: string) {
+    return this.http.post<{ answer: string; message?: string }>(
+      `${this.base}/gdt/captcha/recognize`, { imageBase64 });
+  }
   login(username: string, password: string, captchaKey: string, captchaValue: string, taxCode?: string) {
     return this.http.post<{ success: boolean; token: string; message: string }>(
       `${this.base}/gdt/login`, { username, password, captchaKey, captchaValue, taxCode });

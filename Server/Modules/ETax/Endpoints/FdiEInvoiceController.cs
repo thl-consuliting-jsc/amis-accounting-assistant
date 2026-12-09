@@ -11,11 +11,13 @@ public sealed class FdiEInvoiceController : ControllerBase
 {
     private readonly FdiSuiteService _suite;
     private readonly FdiSyncJobService _jobs;
+    private readonly GdtCaptchaOcrService _captchaOcr;
 
-    public FdiEInvoiceController(FdiSuiteService suite, FdiSyncJobService jobs)
+    public FdiEInvoiceController(FdiSuiteService suite, FdiSyncJobService jobs, GdtCaptchaOcrService captchaOcr)
     {
         _suite = suite;
         _jobs = jobs;
+        _captchaOcr = captchaOcr;
     }
 
     [HttpGet("companies")]
@@ -141,6 +143,31 @@ public sealed class FdiEInvoiceController : ControllerBase
         return Ok(new { success, key, svg, message });
     });
 
+    [HttpPost("gdt/captcha/recognize")]
+    public async Task<IActionResult> RecognizeCaptcha([FromBody] GdtCaptchaOcrRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.ImageBase64) || request.ImageBase64.Length > 120_000)
+            return BadRequest(new { message = "Ảnh CAPTCHA không hợp lệ hoặc quá lớn." });
+        try
+        {
+            byte[] image = Convert.FromBase64String(request.ImageBase64);
+            if (image.Length < 8 || image.Length > 90_000 ||
+                !image.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
+                return BadRequest(new { message = "Chỉ nhận ảnh CAPTCHA PNG." });
+            string answer = await _captchaOcr.RecognizeAsync(image, cancellationToken);
+            return Ok(new { answer });
+        }
+        catch (FormatException)
+        {
+            return BadRequest(new { message = "Dữ liệu ảnh CAPTCHA không hợp lệ." });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or System.ComponentModel.Win32Exception)
+        {
+            return Ok(new { answer = "", message = "RapidOCR chưa sẵn sàng; vui lòng nhập mã bằng tay." });
+        }
+    }
+
     [HttpPost("gdt/login")]
     public Task<IActionResult> Login([FromBody] FdiLoginRequest request) => Run(async () =>
     {
@@ -264,6 +291,7 @@ public sealed class FdiEInvoiceController : ControllerBase
 }
 
 public sealed class FdiCompanyRequest { public string CompanyName { get; set; } = ""; }
+public sealed class GdtCaptchaOcrRequest { public string ImageBase64 { get; set; } = ""; }
 public sealed class FdiCompanyCredentialsRequest
 {
     public string? TaxCode { get; set; }

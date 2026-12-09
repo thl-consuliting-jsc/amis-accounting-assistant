@@ -188,6 +188,8 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   readonly standard = signal(true);
   readonly syncOpen = signal(false);
   readonly captchaUrl = signal<SafeUrl | null>(null);
+  readonly captchaOcrStatus = signal('');
+  private captchaVersion = 0;
   readonly busy = signal(false);
   readonly loading = signal(false);
   readonly message = signal('');
@@ -870,14 +872,60 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   }
 
   refreshCaptcha() {
+    const version = ++this.captchaVersion;
+    this.captchaKey = '';
+    this.captchaValue = '';
+    this.captchaUrl.set(null);
+    this.captchaOcrStatus.set('Đang tải CAPTCHA...');
     this.api.captcha().subscribe({
       next: value => {
+        if (version !== this.captchaVersion) return;
         if (!value.success) { this.notice(value.message || 'Không tải được CAPTCHA.', true); return; }
         this.captchaKey = value.key;
         this.captchaUrl.set(this.sanitizer.bypassSecurityTrustUrl(
           'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(value.svg)));
+        this.captchaOcrStatus.set('Đang nhận diện bằng RapidOCR...');
+        const image = new Image();
+        image.onload = () => {
+          if (version !== this.captchaVersion) return;
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = image.naturalWidth || 200;
+            canvas.height = image.naturalHeight || 40;
+            const context = canvas.getContext('2d');
+            if (!context) throw new Error('Canvas không khả dụng');
+            context.fillStyle = '#fff';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(image, 0, 0);
+            const imageBase64 = canvas.toDataURL('image/png').split(',')[1];
+            this.api.recognizeCaptcha(imageBase64).subscribe({
+              next: result => {
+                if (version !== this.captchaVersion) return;
+                if (this.captchaValue.trim()) {
+                  this.captchaOcrStatus.set('Đã giữ mã bạn nhập.');
+                } else if (result.answer) {
+                  this.captchaValue = result.answer;
+                  this.captchaOcrStatus.set('RapidOCR đã điền mã; hãy kiểm tra trước khi đăng nhập.');
+                } else {
+                  this.captchaOcrStatus.set(result.message || 'Chưa nhận diện được; hãy nhập mã trong ảnh.');
+                }
+              },
+              error: () => { if (version === this.captchaVersion) this.captchaOcrStatus.set('RapidOCR chưa sẵn sàng; hãy nhập mã trong ảnh.'); }
+            });
+          } catch {
+            this.captchaOcrStatus.set('Không xử lý được ảnh; hãy nhập mã trong ảnh.');
+          }
+        };
+        image.onerror = () => {
+          if (version === this.captchaVersion) this.captchaOcrStatus.set('Không xử lý được ảnh; hãy nhập mã trong ảnh.');
+        };
+        image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(value.svg);
       },
-      error: value => this.failed(value, 'Không tải được CAPTCHA.')
+      error: value => {
+        if (version !== this.captchaVersion) return;
+        this.captchaOcrStatus.set('Không tải được CAPTCHA.');
+        this.failed(value, 'Không tải được CAPTCHA.');
+      }
     });
   }
 
