@@ -66,6 +66,17 @@ export class ETaxWorkspaceComponent implements OnDestroy {
 
   readonly taxSubTab = signal<'DVC' | 'TDT' | 'GNT'>('DVC');
   readonly exportModalOpen = signal(false);
+  readonly accountsModalOpen = signal(false);
+  readonly showAccountPasswords = signal(false);
+  editingAccount: {
+    taxCode: string;
+    companyName: string;
+    companyType: string;
+    gdtUsername: string;
+    gdtPassword: string;
+    tdtUsername: string;
+    tdtPassword: string;
+  } | null = null;
   readonly overviewFilterMode = signal<'ALL' | 'MISSING' | 'NO_AUTH' | 'COMPLETE'>('ALL');
   overviewSearch = '';
   taxFilter = { maGiaoDich: '', toKhai: '', kyTinhThue: '', loaiToKhai: '', noiNop: '', soChungTu: '' };
@@ -440,10 +451,50 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         this.newCompanyName = '';
         this.selectedTaxCode.set(taxCode);
         this.loadCompanies();
-        this.notice('Đã lưu công ty trong kho FDI.');
+        this.notice('Đã lưu công ty trong kho eTax.');
         this.load();
       },
       error: value => this.failed(value, 'Không lưu được công ty.')
+    });
+  }
+
+  openAccountsModal() {
+    this.editingAccount = null;
+    this.accountsModalOpen.set(true);
+    this.loadCompanies();
+  }
+
+  startEditAccount(c: FdiSuiteCompany) {
+    this.editingAccount = {
+      taxCode: c.taxCode,
+      companyName: c.companyName || '',
+      companyType: c.companyType || 'DN',
+      gdtUsername: c.gdtUsername || c.taxCode,
+      gdtPassword: c.gdtPassword || '',
+      tdtUsername: c.tdtUsername || `${c.taxCode}-ql`,
+      tdtPassword: c.tdtPassword || ''
+    };
+  }
+
+  saveEditingAccount() {
+    if (!this.editingAccount) return;
+    const req = this.editingAccount;
+    this.busy.set(true);
+    this.api.saveCompanyCredentials(req.taxCode, {
+      companyName: req.companyName,
+      companyType: req.companyType,
+      gdtUsername: req.gdtUsername,
+      gdtPassword: req.gdtPassword,
+      tdtUsername: req.tdtUsername,
+      tdtPassword: req.tdtPassword
+    }).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.editingAccount = null;
+        this.loadCompanies();
+        this.notice(`Đã lưu tài khoản & mật khẩu cho MST ${req.taxCode}.`);
+      },
+      error: value => this.failed(value, 'Không lưu được thông tin tài khoản.')
     });
   }
 

@@ -92,6 +92,7 @@ namespace FdiEInvoice.Core.Services
                 {
                     if (!string.IsNullOrWhiteSpace(comp.CompanyName)) existing.CompanyName = comp.CompanyName.Trim();
                     if (!string.IsNullOrWhiteSpace(comp.GdtUsername)) existing.GdtUsername = comp.GdtUsername.Trim();
+                    if (!string.IsNullOrWhiteSpace(comp.GdtPassword)) existing.GdtPassword = comp.GdtPassword;
                     if (!string.IsNullOrWhiteSpace(comp.TdtUsername)) existing.TdtUsername = comp.TdtUsername.Trim();
                     if (!string.IsNullOrWhiteSpace(comp.TdtPassword)) existing.TdtPassword = comp.TdtPassword;
                     if (!string.IsNullOrWhiteSpace(comp.CompanyType)) existing.CompanyType = comp.CompanyType.Trim().ToUpperInvariant();

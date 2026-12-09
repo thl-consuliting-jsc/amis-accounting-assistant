@@ -20,7 +20,18 @@ public sealed class FdiEInvoiceController : ControllerBase
 
     [HttpGet("companies")]
     public Task<IActionResult> Companies() => Run(async () => Ok((await _suite.CompaniesAsync())
-        .Select(x => new { x.TaxCode, x.CompanyName, x.GdtUsername })));
+        .Select(x => new
+        {
+            x.TaxCode,
+            x.CompanyName,
+            x.CompanyType,
+            x.GdtUsername,
+            x.GdtPassword,
+            x.TdtUsername,
+            x.TdtPassword,
+            HasToken = !string.IsNullOrWhiteSpace(x.SavedToken),
+            x.TokenUpdatedAt
+        })));
 
     [HttpPost("companies/{taxCode}")]
     public Task<IActionResult> SaveCompany(string taxCode, [FromBody] FdiCompanyRequest request) =>
@@ -28,6 +39,58 @@ public sealed class FdiEInvoiceController : ControllerBase
         {
             var company = await _suite.SaveCompanyAsync(taxCode, request.CompanyName);
             return Ok(new { company.TaxCode, company.CompanyName });
+        });
+
+    [HttpPut("companies/{taxCode}/credentials")]
+    public Task<IActionResult> SaveCompanyCredentials(string taxCode, [FromBody] FdiCompanyCredentialsRequest request) =>
+        Run(async () =>
+        {
+            var company = await _suite.SaveCompanyCredentialsAsync(
+                taxCode,
+                request.CompanyName,
+                request.CompanyType,
+                request.GdtUsername,
+                request.GdtPassword,
+                request.TdtUsername,
+                request.TdtPassword);
+            return Ok(new
+            {
+                company.TaxCode,
+                company.CompanyName,
+                company.CompanyType,
+                company.GdtUsername,
+                company.GdtPassword,
+                company.TdtUsername,
+                company.TdtPassword,
+                HasToken = !string.IsNullOrWhiteSpace(company.SavedToken),
+                company.TokenUpdatedAt
+            });
+        });
+
+    [HttpPost("companies/import-batch")]
+    public Task<IActionResult> ImportCompaniesBatch([FromBody] List<FdiCompanyCredentialsRequest> items) =>
+        Run(async () =>
+        {
+            if (items == null || items.Count == 0)
+                return BadRequest(new { message = "Danh sách doanh nghiệp trống." });
+
+            int imported = 0;
+            foreach (var item in items)
+            {
+                if (string.IsNullOrWhiteSpace(item.TaxCode)) continue;
+                await _suite.SaveCompanyCredentialsAsync(
+                    item.TaxCode,
+                    item.CompanyName,
+                    item.CompanyType,
+                    item.GdtUsername,
+                    item.GdtPassword,
+                    item.TdtUsername,
+                    item.TdtPassword);
+                imported++;
+            }
+
+            var all = await _suite.CompaniesAsync();
+            return Ok(new { imported, total = all.Count });
         });
 
     [HttpGet("companies/{taxCode}/invoices")]
@@ -201,6 +264,16 @@ public sealed class FdiEInvoiceController : ControllerBase
 }
 
 public sealed class FdiCompanyRequest { public string CompanyName { get; set; } = ""; }
+public sealed class FdiCompanyCredentialsRequest
+{
+    public string? TaxCode { get; set; }
+    public string? CompanyName { get; set; }
+    public string? CompanyType { get; set; }
+    public string? GdtUsername { get; set; }
+    public string? GdtPassword { get; set; }
+    public string? TdtUsername { get; set; }
+    public string? TdtPassword { get; set; }
+}
 public sealed class FdiFlagsRequest
 {
     public bool? IsRejectedForDeclaration { get; set; }

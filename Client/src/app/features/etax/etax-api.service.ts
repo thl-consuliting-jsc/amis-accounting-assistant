@@ -53,7 +53,13 @@ export interface FdiSuiteSupplier {
 export interface FdiSuiteCompany {
   taxCode: string;
   companyName: string;
+  companyType?: string;
   gdtUsername?: string;
+  gdtPassword?: string;
+  tdtUsername?: string;
+  tdtPassword?: string;
+  hasToken?: boolean;
+  tokenUpdatedAt?: string;
 }
 
 export interface FdiSuiteHistory {
@@ -247,6 +253,9 @@ export class ETaxApiService {
   companies() { return this.http.get<FdiSuiteCompany[]>(`${this.base}/companies`); }
   saveCompany(taxCode: string, companyName: string) {
     return this.http.post(this.company(taxCode), { companyName });
+  }
+  saveCompanyCredentials(taxCode: string, payload: Partial<FdiSuiteCompany>) {
+    return this.http.put<FdiSuiteCompany>(`${this.company(taxCode)}/credentials`, payload);
   }
   captcha() {
     return this.http.get<{ success: boolean; key: string; svg: string; message: string }>(

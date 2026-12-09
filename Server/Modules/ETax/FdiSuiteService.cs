@@ -84,6 +84,28 @@ public sealed class FdiSuiteService
         });
     }
 
+    public async Task<CompanyAccountEntity> SaveCompanyCredentialsAsync(
+        string taxCode,
+        string? companyName,
+        string? companyType,
+        string? gdtUsername,
+        string? gdtPassword,
+        string? tdtUsername,
+        string? tdtPassword)
+    {
+        taxCode = TaxCode(taxCode);
+        return await _repo.UpsertCompanyAsync(new CompanyAccountEntity
+        {
+            TaxCode = taxCode,
+            CompanyName = companyName?.Trim() ?? "",
+            CompanyType = string.IsNullOrWhiteSpace(companyType) ? "DN" : companyType.Trim().ToUpperInvariant(),
+            GdtUsername = string.IsNullOrWhiteSpace(gdtUsername) ? taxCode : gdtUsername.Trim(),
+            GdtPassword = string.IsNullOrEmpty(gdtPassword) ? null : gdtPassword,
+            TdtUsername = string.IsNullOrWhiteSpace(tdtUsername) ? null : tdtUsername.Trim(),
+            TdtPassword = string.IsNullOrEmpty(tdtPassword) ? null : tdtPassword
+        });
+    }
+
     public async Task<(List<FdiInvoiceEntity> Items, int Total)> InvoicesAsync(string taxCode, FdiQueryRequest request)
     {
         taxCode = TaxCode(taxCode);

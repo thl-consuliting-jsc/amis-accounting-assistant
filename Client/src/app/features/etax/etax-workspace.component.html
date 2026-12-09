@@ -32,6 +32,9 @@
     <button type="button" (click)="showAddCompanyForm.set(!showAddCompanyForm())">
       {{showAddCompanyForm() ? 'Đóng thêm Cty' : '+ Thêm Cty'}}
     </button>
+    <button type="button" (click)="openAccountsModal()">
+      🔑 Cài đặt TK ({{companies().length}})
+    </button>
   </div>
 
   @if (showAddCompanyForm()) {
@@ -1140,6 +1143,90 @@
                 <td><button type="button" (click)="downloadTaxAttachment(tkDetail.id, a.id, a.tenTep)">Tải tệp</button></td>
               </tr>
             } @empty { <tr><td colspan="4" class="empty">Chưa có tệp đính kèm.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+}
+
+@if (accountsModalOpen()) {
+  <div class="modal-shade" (click)="accountsModalOpen.set(false)">
+    <section class="modal sync-modal" role="dialog" aria-modal="true" aria-label="Danh sách Tài khoản & Mật khẩu Doanh nghiệp" (click)="$event.stopPropagation()">
+      <header>
+        <div>
+          <small class="eyebrow">QUẢN LÝ ĐĂNG NHẬP · {{companies().length}} DOANH NGHIỆP</small>
+          <h3>Danh sách Tài khoản &amp; Mật khẩu (HĐĐT &amp; Thuế điện tử)</h3>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button type="button" (click)="showAccountPasswords.set(!showAccountPasswords())">
+            {{showAccountPasswords() ? '🙈 Ẩn mật khẩu' : '👁 Hiện mật khẩu'}}
+          </button>
+          <button type="button" (click)="accountsModalOpen.set(false)">Đóng</button>
+        </div>
+      </header>
+
+      @if (editingAccount; as acc) {
+        <div class="filter-grid company-panel" style="margin-bottom:12px;">
+          <label>MST<input [value]="acc.taxCode" disabled></label>
+          <label>Tên công ty<input [(ngModel)]="acc.companyName"></label>
+          <label>Loại<select [(ngModel)]="acc.companyType"><option value="DN">Doanh nghiệp (DN)</option><option value="CN">Cá nhân (CN)</option></select></label>
+          <label>TK HĐĐT (GDT)<input [(ngModel)]="acc.gdtUsername"></label>
+          <label>MK HĐĐT (GDT)<input [type]="showAccountPasswords() ? 'text' : 'password'" [(ngModel)]="acc.gdtPassword"></label>
+          <label>TK Thuế ĐT (TDT)<input [(ngModel)]="acc.tdtUsername" placeholder="VD: 0100601170-ql"></label>
+          <label>MK Thuế ĐT (TDT)<input [type]="showAccountPasswords() ? 'text' : 'password'" [(ngModel)]="acc.tdtPassword"></label>
+          <div style="display:flex;gap:8px;align-items:flex-end;">
+            <button type="button" class="active" (click)="saveEditingAccount()" [disabled]="busy()">Lưu TK</button>
+            <button type="button" (click)="editingAccount = null">Hủy</button>
+          </div>
+        </div>
+      }
+
+      <div class="table-scroll" style="max-height:62vh;">
+        <table>
+          <thead>
+            <tr>
+              <th>STT</th>
+              <th>MST</th>
+              <th>Tên công ty</th>
+              <th>Loại</th>
+              <th>TK HĐĐT (GDT)</th>
+              <th>MK HĐĐT</th>
+              <th>TK Thuế ĐT</th>
+              <th>MK Thuế ĐT</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (c of companies(); track c.taxCode; let i = $index) {
+              <tr>
+                <td>{{i + 1}}</td>
+                <td><strong>{{c.taxCode}}</strong></td>
+                <td>{{c.companyName}}</td>
+                <td><span class="pill">{{c.companyType || 'DN'}}</span></td>
+                <td><code>{{c.gdtUsername || c.taxCode}}</code></td>
+                <td>
+                  @if (c.gdtPassword) {
+                    <code>{{showAccountPasswords() ? c.gdtPassword : '••••••••'}}</code>
+                  } @else { <span class="muted">Chưa có</span> }
+                </td>
+                <td>
+                  @if (c.tdtUsername) { <code>{{c.tdtUsername}}</code> }
+                  @else { <span class="muted">—</span> }
+                </td>
+                <td>
+                  @if (c.tdtPassword) {
+                    <code>{{showAccountPasswords() ? c.tdtPassword : '••••••••'}}</code>
+                  } @else { <span class="muted">Chưa có</span> }
+                </td>
+                <td style="white-space:nowrap;">
+                  <button type="button" (click)="startEditAccount(c)">Sửa TK</button>
+                  <button type="button" (click)="selectCompany(c.taxCode); accountsModalOpen.set(false)">Chọn</button>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="9" class="empty">Chưa có doanh nghiệp nào trong DB.</td></tr>
+            }
           </tbody>
         </table>
       </div>
