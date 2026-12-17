@@ -1,0 +1,76 @@
+@if (isOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">{{ invoiceFormData.id ? 'Sửa hóa đơn' : (invoiceFormData.invoiceType === 'IN' ? 'Thêm HĐ mua vào' : 'Thêm HĐ bán ra') }}</h3>
+        <button class="modal-close-btn" (click)="close.emit()">
+          <ng-icon [svg]="closeIcon" size="18"></ng-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="subpanel-grid">
+          <div class="form-group">
+            <label>LOẠI HÓA ĐƠN</label>
+            <select class="form-control" [(ngModel)]="invoiceFormData.invoiceType">
+              <option value="IN">Hóa đơn mua vào (IN)</option>
+              <option value="OUT">Hóa đơn bán ra (OUT)</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label>SỐ HÓA ĐƠN</label>
+            <input type="text" class="form-control" placeholder="VD: 0000088, 0001234" [(ngModel)]="invoiceFormData.invoiceNo">
+          </div>
+
+          <div class="form-group">
+            <label>NGÀY HÓA ĐƠN</label>
+            <input type="date" class="form-control" [(ngModel)]="invoiceFormData.invoiceDate">
+          </div>
+
+          <div class="form-group">
+            <label>MÃ SỐ THUẾ ĐỐI TÁC</label>
+            <input type="text" class="form-control" placeholder="VD: 0101248141" [(ngModel)]="invoiceFormData.taxCode">
+          </div>
+
+          <div class="form-group" style="grid-column: span 2;">
+            <label>TÊN KHÁCH HÀNG / NHÀ CUNG CẤP</label>
+            <input type="text" class="form-control" [(ngModel)]="invoiceFormData.partnerName">
+          </div>
+
+          <div class="form-group">
+            <label>TIỀN CHƯA THUẾ (VNĐ)</label>
+            <input type="number" class="form-control" [(ngModel)]="invoiceFormData.preTaxAmount">
+          </div>
+
+          <div class="form-group">
+            <label>TIỀN THUẾ GTGT (VNĐ)</label>
+            <input type="number" class="form-control" [(ngModel)]="invoiceFormData.taxAmount">
+          </div>
+
+          <div class="form-group">
+            <label>TK NỢ</label>
+            <input type="text" class="form-control" placeholder="VD: 1561, 642, 131" [(ngModel)]="invoiceFormData.debitAccount">
+          </div>
+
+          <div class="form-group">
+            <label>TK CÓ</label>
+            <input type="text" class="form-control" placeholder="VD: 331, 511, 3331" [(ngModel)]="invoiceFormData.creditAccount">
+          </div>
+
+          <div class="form-group" style="grid-column: span 2;">
+            <label>DIỄN GIẢI / CHI TIẾT DỊCH VỤ HÀNG HÓA</label>
+            <input type="text" class="form-control" placeholder="VD: Mua bản quyền phần mềm, Phí dịch vụ cloud..." [(ngModel)]="invoiceFormData.note">
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-modal-cancel" (click)="close.emit()" [disabled]="isSaving()">Hủy</button>
+        <button class="btn-modal-save" (click)="saveInvoice()" [disabled]="isSaving()">
+          {{ isSaving() ? 'Đang lưu...' : 'Lưu hóa đơn' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

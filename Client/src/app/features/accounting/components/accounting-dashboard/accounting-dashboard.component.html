@@ -1,0 +1,422 @@
+<div class="accounting-app-layout" [class.fdi-mode]="activeModule() === 'etax'">
+  <!-- SIDEBAR (LEFT) - LUÔN HIỂN THỊ ĐẦY ĐỦ CÁC MỤC -->
+  <aside class="app-sidebar" [class.collapsed]="isSidebarCollapsed()">
+    <!-- Top Branding block -->
+    <div class="sidebar-brand-block">
+      <div class="brand-badge">
+        <img src="assets/thl-logo.png" alt="THL Consulting" />
+      </div>
+      <div class="brand-text">
+        <div class="brand-title-row">
+          <h1 class="brand-title">Trợ lý kế toán</h1>
+          <span class="brand-version-badge">v2.6</span>
+        </div>
+        <span class="brand-sub">Lập file tự động nhập AMIS MISA</span>
+      </div>
+    </div>
+
+    <!-- Phân hệ Navigation -->
+    <div class="sidebar-nav-container">
+      @for (group of navGroups; track group.title) {
+        <div class="nav-group-section">
+          <div class="nav-header">{{ group.title }}</div>
+          <nav class="nav-list">
+            @for (item of group.items; track item.id) {
+              <button 
+                type="button"
+                class="nav-item" 
+                [class.active]="activeModule() === item.id"
+                (click)="selectModule(item.id)"
+              >
+                <span class="nav-icon-box">
+                  @if (item.id === 'etax') { <i class="fa-regular fa-file-lines" aria-hidden="true"></i> }
+                  @else { <ng-icon [svg]="item.icon" size="18"></ng-icon> }
+                </span>
+                <span class="nav-text">{{ item.label }}</span>
+                @if (item.badge) {
+                  <span class="nav-item-badge">{{ item.badge }}</span>
+                }
+              </button>
+            }
+          </nav>
+        </div>
+      }
+    </div>
+  </aside>
+
+  <!-- MAIN WORKSPACE (RIGHT) -->
+  <div class="app-main-workspace" [class.misa-active]="activeModule() === 'link-data'">
+    @if (activeModule() !== 'etax') {
+    <!-- Top Header Bar (Ẩn trong chế độ eTax để tối ưu không gian hiển thị) -->
+    <header class="app-topbar">
+        <div class="topbar-left">
+          <div class="topbar-header-row">
+            <button class="btn-sidebar-toggle" (click)="toggleSidebar()" title="Thu gọn / Mở rộng thanh điều hướng">
+              @if (activeModule() === 'etax') { <i class="fa-solid fa-bars" aria-hidden="true"></i> }
+              @else { <ng-icon [svg]="listIcon" size="18"></ng-icon> }
+            </button>
+            <div class="topbar-title-wrap">
+              <h2 class="page-title">{{ getCurrentNav().label }}</h2>
+              <span class="topbar-sub">{{ getCurrentNav().sub }}</span>
+            </div>
+          </div>
+          <div class="active-company-pill" [title]="'Thư mục dữ liệu: ' + (svc.selectedCompany()?.dataFolder || 'Chưa cài đặt')">
+            <span class="company-icon"><i class="fa-regular fa-building" aria-hidden="true"></i></span>
+            <span class="company-name">{{ svc.selectedCompany()?.companyName || 'Chọn công ty...' }}</span>
+            @if (svc.selectedCompany()?.taxCode) {
+              <span class="company-mst">MST: {{ svc.selectedCompany()?.taxCode }}</span>
+            }
+            <span 
+              class="agent-dot-pill" 
+              [class.connected]="svc.isLocalAgentConnected()" 
+              [title]="svc.isLocalAgentConnected() ? 'Đã kết nối máy tính' : 'Chưa kết nối máy tính'"
+              (click)="svc.checkLocalAgent()"
+              style="cursor: pointer; display: inline-flex; align-items: center; margin-left: 4px;"
+            >
+              <span 
+                [style.background]="svc.isLocalAgentConnected() ? '#10B981' : '#CBD5E1'" 
+                style="width: 8px; height: 8px; border-radius: 50%; display: inline-block;"
+              ></span>
+            </span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="period-control-card">
+            <div class="period-header">
+              <span class="period-label">{{ activeModule() === 'etax' ? 'Kỳ kế toán' : 'KỲ KẾ TOÁN' }}</span>
+              @if (activeModule() !== 'etax') {
+                <label class="chk-container">
+                  <input type="checkbox" [ngModel]="isAutoPeriod()" (ngModelChange)="isAutoPeriod.set($event)">
+                  <span class="chk-label">Tự động</span>
+                </label>
+              }
+            </div>
+            <div class="period-selects-row">
+              <select class="period-select" [disabled]="isAutoPeriod() && activeModule() !== 'etax'" [ngModel]="selectedMonth()" (ngModelChange)="onMonthChange(+$event)">
+                @for (m of months; track m) {
+                  <option [value]="m">Tháng {{ m }}</option>
+                }
+              </select>
+              <select class="period-select year-select" [disabled]="isAutoPeriod() && activeModule() !== 'etax'" [ngModel]="selectedYear()" (ngModelChange)="onYearChange(+$event)">
+                @for (y of years; track y) {
+                  <option [value]="y">{{ y }}</option>
+                }
+              </select>
+            </div>
+          </div>
+
+          @if (activeModule() !== 'etax') {
+            <button
+              class="btn-download-app"
+              (click)="isDownloadModalOpen.set(true)"
+              title="Tải Trợ lý kế toán cho máy tính Windows"
+            >
+              <ng-icon [svg]="windowsIcon" size="16"></ng-icon>
+              <span>Tải Trợ lý kế toán</span>
+            </button>
+
+            <button
+              class="btn-run-engine"
+              [disabled]="svc.isRunningEngine()"
+              (click)="onRunEngine()"
+            >
+              @if (svc.isRunningEngine()) {
+                <ng-icon [svg]="syncIcon" class="spin-icon" size="18"></ng-icon>
+                <span>ĐANG XỬ LÝ...</span>
+              } @else {
+                <ng-icon [svg]="playIcon" size="18"></ng-icon>
+                <span>LẬP FILE</span>
+              }
+            </button>
+          }
+        </div>
+      </header>
+    }
+
+    <!-- Scrollable Page Content -->
+    <main class="page-body-container" [class.no-padding]="activeModule() === 'link-data' || activeModule() === 'bao-cao'">
+      <!-- 0. TỔNG QUAN -->
+      @if (activeModule() === 'tong-quan') {
+        <app-overview-tab
+          [selectedMonth]="selectedMonth()"
+          [selectedYear]="selectedYear()"
+          (openUploadModal)="isUploadModalOpen.set(true)"
+          (downloadAllZip)="downloadAllResultsZip()"
+          (openFile)="openFile($event)"
+        />
+      }
+
+      <!-- 2. TIỀN GỬI (Bank Statements & Reconciliation & Details) -->
+      @if (activeModule() === 'tien-gui') {
+        <app-banking-tab
+          (createBankAccount)="openCreateBankAccount()"
+          (createTransaction)="openCreateTransaction()"
+          (editTransaction)="openEditTransaction($event)"
+          (deleteTransaction)="showToast('Đã xóa giao dịch thành công!')"
+        />
+      }
+
+      <!-- 3. MUA HÀNG (BẢNG KÊ HÓA ĐƠN MUA VÀO & HÓA ĐƠN GỐC) -->
+      @if (activeModule() === 'mua-hang') {
+        <app-purchases-tab
+          [selectedMonth]="selectedMonth()"
+          [selectedYear]="selectedYear()"
+          (refreshInvoices)="selectModule('mua-hang')"
+          (createInvoice)="openCreateInvoice($event)"
+          (downloadPdf)="downloadInvoicePdf($event)"
+        />
+      }
+
+      <!-- 4. BÁN HÀNG (BẢNG KÊ HÓA ĐƠN BÁN RA) -->
+      @if (activeModule() === 'ban-hang') {
+        <app-sales-tab
+          [selectedMonth]="selectedMonth()"
+          [selectedYear]="selectedYear()"
+          (refreshInvoices)="selectModule('ban-hang')"
+          (createInvoice)="openCreateInvoice($event)"
+          (downloadPdf)="downloadInvoicePdf($event)"
+        />
+      }
+
+      <!-- 5. QUẢN LÝ HÓA ĐƠN (Giữ sống DOM bằng [hidden] để chuyển phân hệ không hủy đồng bộ đang chạy) -->
+      <div [hidden]="activeModule() !== 'hoa-don'">
+        <app-einvoice-tab
+          [selectedMonth]="selectedMonth()"
+          [selectedYear]="selectedYear()"
+        />
+      </div>
+
+      <div [hidden]="activeModule() !== 'etax'">
+        @defer (when activeModule() === 'etax') {
+          <app-etax-workspace [taxCode]="svc.selectedCompany()?.taxCode || ''"
+            [companyName]="svc.selectedCompany()?.companyName || ''" />
+        } @placeholder {
+          <div style="padding: 24px; color: #64748b;">Đang tải phân hệ Hóa đơn điện tử &amp; Thuế...</div>
+        }
+      </div>
+
+      <!-- 7. CÔNG CỤ DỤNG CỤ (CCDC) -->
+      @if (activeModule() === 'ccdc') {
+        <app-tools-supplies-tab
+          (createCcdc)="openCreateCcdc()"
+          (editCcdc)="openEditCcdc($event)"
+          (deleteCcdc)="deleteCcdc($event)"
+        />
+      }
+
+      <!-- 10. THUẾ -->
+      @if (activeModule() === 'thue') {
+        <app-vat-tax-tab />
+      }
+
+      <!-- 12. DANH MỤC ĐỐI TƯỢNG (Khách hàng, NCC, Nhân viên) -->
+      @if (activeModule() === 'danh-muc') {
+        <app-master-data-tab
+          (createPartner)="openCreatePartner()"
+          (editPartner)="openEditPartner($event)"
+          (deletePartner)="deletePartner($event)"
+        />
+      }
+
+      <!-- 13. NHẬT KÝ -->
+      @if (activeModule() === 'nhat-ky') {
+        <app-audit-logs-tab (copyLogs)="copyLogs()" />
+      }
+
+      <!-- 14. SOẠN THẢO VĂN BẢN & HỢP ĐỒNG TỰ ĐỘNG -->
+      @if (activeModule() === 'soan-thao') {
+        <app-documents-tab
+          (openContractModal)="openContractModal($event)"
+          (downloadDoc)="downloadContractDoc($event)"
+          (deleteDoc)="deleteContractDoc($event)"
+        />
+      }
+
+      <!-- 15. DỰ KIẾN THU CHI & PHÊ DUYỆT TRÌNH SẾP -->
+      @if (activeModule() === 'du-kien-thu-chi') {
+        <app-cash-flow-tab
+          (openCashFlowModal)="openCashFlowModal()"
+        />
+      }
+
+      <!-- 16. CỔNG GIAO TIẾP KHÁCH HÀNG & TRỢ LÝ AI -->
+      @if (activeModule() === 'khach-hang') {
+        <app-customer-portal-tab />
+      }
+
+      <!-- 17. LIÊN KẾT MISA AMIS (CHỈ HIỂN THỊ TRONG MỤC LINK DATA) -->
+      @if (activeModule() === 'link-data' || activeModule() === 'bao-cao') {
+        <app-link-data-tab [initialModule]="'Báo cáo'" (exitMisaMode)="selectModule('tong-quan')" />
+      }
+
+      <!-- OTHER FUTURE MODULES (Tiền mặt, Kho, TSCĐ, Tiền lương) -->
+      @if (['tien-mat', 'kho', 'tscd', 'luong'].includes(activeModule())) {
+        <app-placeholder-tab [module]="activeModule()" [label]="getCurrentNav().label" />
+      }
+    </main>
+
+    <!-- Bottom Status Bar -->
+    @if (activeModule() !== 'link-data' && activeModule() !== 'etax') {
+      <footer class="app-statusbar">
+        <div class="statusbar-left">
+          @if (svc.isRunningEngine()) {
+            <div class="status-progress-bar"></div>
+          }
+          <span class="status-indicator-dot"></span>
+          <span class="status-msg">{{ svc.statusMessage() }}</span>
+        </div>
+
+        <div class="statusbar-right">
+          <button class="btn-status-action" (click)="openRulesModal()">
+            <ng-icon [svg]="gearIcon" size="14"></ng-icon>
+            <span>Sửa quy tắc</span>
+          </button>
+          <button class="btn-status-action" (click)="openNoteFile()" title="Mở tệp Excel 0. Ghi_chu_doi_chieu">
+            <ng-icon [svg]="fileTextIcon" size="14"></ng-icon>
+            <span>Mở bảng ghi chú</span>
+          </button>
+          <button class="btn-status-action green" (click)="openResultsFolder()" title="Mở thư mục kết quả và tải gói ZIP">
+            <ng-icon [svg]="folderIcon" size="14"></ng-icon>
+            <span>Mở thư mục kết quả</span>
+          </button>
+          <button class="btn-status-action btn-folder-config" (click)="openDownloadFolderConfigModal()" title="Cài đặt thư mục lưu tệp tải về & mở Explorer">
+            <ng-icon [svg]="gearIcon" size="14"></ng-icon>
+            <span>Đổi nơi lưu</span>
+          </button>
+        </div>
+      </footer>
+    }
+  </div>
+</div>
+
+<!-- ========================================== -->
+<!-- MODALS / DIALOGS (ISOLATED COMPONENTS)     -->
+<!-- ========================================== -->
+<app-company-manager-modal
+  [isOpen]="isCompanyModalOpen()"
+  (close)="closeCompanyModal()"
+  (companyChanged)="onCompanyChange($event)"
+></app-company-manager-modal>
+
+<app-accounting-rules-modal
+  [isOpen]="isRulesModalOpen()"
+  (close)="closeRulesModal()"
+></app-accounting-rules-modal>
+
+<app-partner-form-modal
+  [isOpen]="isPartnerModalOpen()"
+  [partner]="partnerFormData"
+  (close)="isPartnerModalOpen.set(false)"
+  (saved)="onPartnerSaved($event)"
+></app-partner-form-modal>
+
+<app-bank-account-form-modal
+  [isOpen]="isBankAccountModalOpen()"
+  [account]="bankAccountFormData"
+  (close)="isBankAccountModalOpen.set(false)"
+  (saved)="onBankAccountSaved($event)"
+></app-bank-account-form-modal>
+
+<app-transaction-form-modal
+  [isOpen]="isTransactionModalOpen()"
+  [transaction]="transactionFormData"
+  (close)="isTransactionModalOpen.set(false)"
+  (saved)="onTransactionSaved($event)"
+></app-transaction-form-modal>
+
+<app-invoice-form-modal
+  [isOpen]="isInvoiceModalOpen()"
+  [invoiceData]="invoiceFormData"
+  [defaultType]="defaultInvoiceType()"
+  (close)="isInvoiceModalOpen.set(false)"
+  (saved)="onInvoiceSaved($event)"
+></app-invoice-form-modal>
+
+<app-tools-supplies-form-modal
+  [isOpen]="isCcdcModalOpen()"
+  [itemData]="ccdcFormData"
+  (close)="isCcdcModalOpen.set(false)"
+  (saved)="onCcdcSaved($event)"
+></app-tools-supplies-form-modal>
+
+<app-file-preview-modal
+  [file]="previewFile()"
+  (close)="closeFilePreview()"
+  (download)="downloadCurrentPreviewFile()"
+></app-file-preview-modal>
+
+<app-engine-upload-modal
+  [isOpen]="isUploadModalOpen()"
+  [month]="selectedMonth()"
+  [year]="selectedYear()"
+  (close)="isUploadModalOpen.set(false)"
+  (downloadZip)="downloadAllResultsZip()"
+  (completed)="onEngineUploadCompleted($event)"
+></app-engine-upload-modal>
+
+<app-desktop-download-modal
+  [isOpen]="isDownloadModalOpen()"
+  (close)="isDownloadModalOpen.set(false)"
+></app-desktop-download-modal>
+
+<app-contract-generate-modal
+  [isOpen]="isContractModalOpen()"
+  [templateCode]="contractFormData.templateCode"
+  [prefillData]="contractFormData"
+  (close)="closeContractModal()"
+  (generated)="onContractGenerated($event)"
+></app-contract-generate-modal>
+
+<app-cash-flow-form-modal
+  [isOpen]="isCashFlowModalOpen()"
+  [month]="selectedMonth()"
+  [year]="selectedYear()"
+  (close)="closeCashFlowModal()"
+  (saved)="onCashFlowSaved($event)"
+></app-cash-flow-form-modal>
+
+<app-folder-prompt-modal
+  [isOpen]="isFolderPromptModalOpen()"
+  [pendingDownloadBlob]="pendingDownloadBlob()"
+  [targetFolder]="targetDownloadFolder()"
+  [suggestedResultsFolder]="suggestedResultsFolder()"
+  [suggestedDownloadsFolder]="suggestedDownloadsFolder()"
+  [suggestedDesktopFolder]="suggestedDesktopFolder()"
+  [autoSave]="autoSavePreference()"
+  [openExplorer]="openExplorerAfterDownload()"
+  [isBrowsingFolder]="isBrowsingFolder()"
+  [isSavingDownload]="isSavingDownload()"
+  (close)="isFolderPromptModalOpen.set(false)"
+  (confirm)="confirmDownloadSave()"
+  (browseFolder)="browseFolderForDownload()"
+  (targetFolderChange)="targetDownloadFolder.set($event)"
+  (autoSaveChange)="autoSavePreference.set($event)"
+  (openExplorerChange)="openExplorerAfterDownload.set($event)"
+></app-folder-prompt-modal>
+
+<app-folder-config-modal
+  [isOpen]="isFolderConfigModalOpen()"
+  [targetFolder]="targetDownloadFolder()"
+  [suggestedResultsFolder]="suggestedResultsFolder()"
+  [suggestedDownloadsFolder]="suggestedDownloadsFolder()"
+  [suggestedDesktopFolder]="suggestedDesktopFolder()"
+  [autoSave]="autoSavePreference()"
+  [openExplorer]="openExplorerAfterDownload()"
+  [isBrowsingFolder]="isBrowsingFolder()"
+  (close)="isFolderConfigModalOpen.set(false)"
+  (save)="saveDownloadFolderConfig()"
+  (browseFolder)="browseFolderForDownload()"
+  (openExplorerAction)="openCurrentConfiguredFolder()"
+  (targetFolderChange)="targetDownloadFolder.set($event)"
+  (autoSaveChange)="autoSavePreference.set($event)"
+  (openExplorerChange)="openExplorerAfterDownload.set($event)"
+></app-folder-config-modal>
+
+<!-- TOAST ALERT -->
+@if (toastMessage()) {
+  <div class="toast-popup">
+    <ng-icon [svg]="checkCircleIcon" size="18"></ng-icon>
+    <span>{{ toastMessage() }}</span>
+  </div>
+}

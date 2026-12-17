@@ -1,0 +1,216 @@
+<div class="login-page">
+  <div class="bg-grid-pattern bg-grid-left" aria-hidden="true"></div>
+  <div class="bg-grid-pattern bg-grid-right" aria-hidden="true"></div>
+
+  <header class="login-header">
+    <div class="login-header-inner">
+      <div class="brand-lockup">
+        <span class="brand-primary">THL Consulting</span>
+        <span class="brand-divider" aria-hidden="true"></span>
+        <span class="brand-product">Trợ lý kế toán</span>
+      </div>
+
+      <button
+        type="button"
+        class="header-help-btn"
+        (click)="openInfo('help')"
+        aria-haspopup="dialog"
+      >
+        Trợ giúp
+      </button>
+    </div>
+  </header>
+
+  <section class="login-stage" aria-labelledby="login-heading">
+    <div class="login-center">
+      <div class="login-card">
+        <span class="workspace-pill">KHÔNG GIAN LÀM VIỆC</span>
+
+        <h1 id="login-heading" class="login-title">Đăng nhập</h1>
+        <p class="login-subtitle">Truy cập dữ liệu công ty theo quyền được cấp</p>
+
+        @if (authState() === 'pending_approval') {
+          <div class="status-banner status-banner--pending" role="status" aria-live="polite">
+            <svg class="status-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.6" />
+              <path d="M10 5.8v4.5l2.8 1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+            <div class="status-copy">
+              <strong>Đang chờ công ty phê duyệt quyền</strong>
+              <p>
+                @if (pendingEmail()) {
+                  Tài khoản <span>{{ pendingEmail() }}</span> đã xác thực Google nhưng chưa được quản trị viên công ty duyệt truy cập.
+                } @else {
+                  Tài khoản Google của bạn đã được ghi nhận và đang chờ quản trị viên công ty phê duyệt quyền truy cập dữ liệu.
+                }
+              </p>
+            </div>
+          </div>
+        }
+
+        @if (authState() === 'error' && errorMessage()) {
+          <div class="status-banner status-banner--error" role="alert" aria-live="assertive">
+            <svg class="status-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.6" />
+              <path d="M10 6.2v4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+              <circle cx="10" cy="13.6" r="0.9" fill="currentColor" />
+            </svg>
+            <div class="status-copy">
+              <strong>Không thể hoàn tất đăng nhập</strong>
+              <p>{{ errorMessage() }}</p>
+            </div>
+          </div>
+        }
+
+        <button
+          type="button"
+          class="google-cta-btn"
+          [disabled]="isAuthenticating()"
+          [attr.aria-busy]="isAuthenticating()"
+          (click)="onContinueWithGoogle()"
+        >
+          @if (isAuthenticating()) {
+            <span class="btn-spinner" aria-hidden="true"></span>
+            <span>Đang đăng nhập...</span>
+          } @else {
+            <svg class="google-g-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.49 12.27c0-.79-.07-1.54-.21-2.27H12v4.51h6.44a5.51 5.51 0 0 1-2.39 3.62v3.01h3.87c2.26-2.08 3.57-5.15 3.57-8.87Z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3.01c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28v-3.1H1.28a12 12 0 0 0 0 10.76l4-3.1Z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1C6.23 6.88 8.88 4.77 12 4.77Z"
+              />
+            </svg>
+            <span>Tiếp tục với Google</span>
+          }
+        </button>
+
+        <p class="login-helper">Sử dụng tài khoản Google của bạn. Không cần mật khẩu riêng.</p>
+      </div>
+
+      <ol class="login-steps" aria-label="Quy trình bắt đầu làm việc">
+        <li class="login-step">
+          <svg class="step-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="8.2" r="3.6" stroke="currentColor" stroke-width="1.6" />
+            <path
+              d="M5.5 19.5c.8-3.3 3.4-5 6.5-5s5.7 1.7 6.5 5H5.5Z"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="step-label">Đăng nhập Google</span>
+        </li>
+
+        <li class="step-arrow" aria-hidden="true">→</li>
+
+        <li class="login-step">
+          <svg class="step-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="4.5" y="4" width="10.5" height="16" rx="1.2" stroke="currentColor" stroke-width="1.6" />
+            <path d="M15 9.5h4.5V20H15" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+            <path
+              d="M7.8 8h1.5M10.8 8h1.5M7.8 11.5h1.5M10.8 11.5h1.5M7.8 15h1.5M10.8 15h1.5"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+            />
+          </svg>
+          <span class="step-label">Chọn công ty</span>
+        </li>
+
+        <li class="step-arrow" aria-hidden="true">→</li>
+
+        <li class="login-step">
+          <svg class="step-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="4.5" y="5.5" width="15" height="10.5" rx="1.4" stroke="currentColor" stroke-width="1.6" />
+            <path d="M2.5 18.5h19" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <span class="step-label">Bắt đầu làm việc</span>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <footer class="login-footer">
+    <div class="login-footer-inner">
+      <p class="footer-note">Quyền truy cập do công ty phê duyệt</p>
+
+      <nav class="footer-links" aria-label="Thông tin pháp lý">
+        <button type="button" class="footer-link-btn" (click)="openInfo('terms')" aria-haspopup="dialog">
+          Điều khoản
+        </button>
+        <span class="footer-dot" aria-hidden="true">•</span>
+        <button type="button" class="footer-link-btn" (click)="openInfo('privacy')" aria-haspopup="dialog">
+          Chính sách bảo mật
+        </button>
+      </nav>
+    </div>
+  </footer>
+
+  @if (activeInfoTopic(); as topic) {
+    <div class="info-backdrop" (click)="closeInfo()">
+      <div
+        class="info-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="info-dialog-title"
+        (click)="$event.stopPropagation()"
+      >
+        <div class="info-dialog-head">
+          <h2 id="info-dialog-title">
+            @switch (topic) {
+              @case ('help') { Hướng dẫn đăng nhập }
+              @case ('terms') { Điều khoản sử dụng }
+              @case ('privacy') { Chính sách bảo mật }
+            }
+          </h2>
+          <button
+            type="button"
+            class="info-close-btn"
+            aria-label="Đóng hộp thoại"
+            (click)="closeInfo()"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="info-dialog-body">
+          @switch (topic) {
+            @case ('help') {
+              <p>
+                Người quản lý và nhân viên sử dụng cùng một cổng đăng nhập bằng tài khoản Google.
+                Sau khi xác thực Google, bạn sẽ chọn công ty được cấp quyền để bắt đầu làm việc.
+              </p>
+              <p>
+                Nếu tài khoản hiển thị trạng thái chờ duyệt, vui lòng liên hệ quản trị viên hoặc
+                chủ tài khoản kho Google Drive của công ty để phê duyệt quyền truy cập.
+              </p>
+            }
+            @case ('terms') {
+              <p>
+                Quyền truy cập dữ liệu kế toán, hóa đơn và tờ khai thuế trên hệ thống thuộc phạm vi
+                công ty quản lý và phải được quản trị viên công ty phê duyệt trước khi sử dụng.
+              </p>
+            }
+            @case ('privacy') {
+              <p>
+                Hệ thống sử dụng định danh Google để xác thực phiên làm việc. Nhân viên không chia sẻ
+                mật khẩu riêng và không nhận trực tiếp token kho lưu trữ của công ty.
+              </p>
+            }
+          }
+        </div>
+      </div>
+    </div>
+  }
+</div>

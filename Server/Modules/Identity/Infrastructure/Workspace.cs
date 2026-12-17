@@ -1,0 +1,85 @@
+using AmisAssistant.Server.Modules.Identity.Contracts;
+namespace AmisAssistant.Server.Modules.Identity.Infrastructure;
+
+public sealed record Workspace(Guid OrgId, string OrgName, string Role, HashSet<string> Permissions,
+    Dictionary<string, HashSet<string>> Companies);
+
+public sealed partial class SqlIdentityRepository
+{
+    public async Task RegisterCompanyAsync(Guid orgId,string taxCode,string name,string actor,CancellationToken ct)
+    {
+        await using var conn = await OpenAsync(ct);
+        await using var tx = (Microsoft.Data.SqlClient.SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            INSERT INTO core.Companies(OrgId,TaxCode,CompanyName)
+            SELECT OrgId,@mst,@name FROM core.Organizations WHERE OrgId=@org AND OrgCode='THL'
+            AND NOT EXISTS(SELECT 1 FROM core.Companies WITH(UPDLOCK,HOLDLOCK) WHERE TaxCode=@mst);
+            """;
+        cmd.Parameters.AddWithValue("@org",orgId);
+        cmd.Parameters.AddWithValue("@mst",taxCode);
+        cmd.Parameters.AddWithValue("@name",name);
+        if (await cmd.ExecuteNonQueryAsync(ct)!=1) throw new InvalidOperationException("Không thể gán MST này.");
+        await InsertPermissionLogAsync(conn,orgId,taxCode,actor,"REGISTER_COMPANY",taxCode,name,ct,tx);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task<List<Workspace>> AccessAsync(AuthUserSessionDto user, bool bindInvite, CancellationToken ct)
+    {
+        await using var conn = await OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SET XACT_ABORT ON;
+            IF @bind=1
+            UPDATE core.OrganizationMembers SET GoogleSub=@sub
+            WHERE GoogleSub=CONCAT('invited:',LOWER(@email)) AND LOWER(Email)=LOWER(@email)
+              AND Status IN ('PENDING','ACTIVE')
+              AND NOT EXISTS (SELECT 1 FROM core.OrganizationMembers other
+                              WHERE other.OrgId=core.OrganizationMembers.OrgId AND other.GoogleSub=@sub);
+            SELECT m.MemberId,m.OrgId,o.OrgName,m.PrimaryRoleCode INTO #mine
+            FROM core.OrganizationMembers m JOIN core.Organizations o ON o.OrgId=m.OrgId
+            WHERE GoogleSub=@sub AND m.Status='ACTIVE' AND o.IsActive=1
+              AND (m.ExpiresAtUtc IS NULL OR m.ExpiresAtUtc>SYSUTCDATETIME());
+            SELECT OrgId,OrgName,PrimaryRoleCode FROM #mine ORDER BY OrgName;
+            SELECT m.OrgId,c.TaxCode FROM #mine m JOIN core.Companies c ON c.OrgId=m.OrgId
+            LEFT JOIN iam.MemberCompanies a ON a.MemberId=m.MemberId AND a.CompanyTaxCode=c.TaxCode
+              AND (a.ExpiresAtUtc IS NULL OR a.ExpiresAtUtc>SYSUTCDATETIME())
+            WHERE c.IsActive=1 AND (a.Effect='ALLOW' OR (m.PrimaryRoleCode='OWNER' AND a.Effect IS NULL))
+              AND NOT EXISTS(SELECT 1 FROM core.Companies d WHERE d.TaxCode=c.TaxCode AND d.OrgId<>c.OrgId);
+            SELECT m.OrgId,p.PermissionCode,NULL AS TaxCode,'ALLOW' AS Effect
+            FROM #mine m JOIN iam.RolePermissions p ON m.PrimaryRoleCode=p.RoleCode
+            UNION ALL SELECT m.OrgId,p.PermissionCode,p.CompanyTaxCode,p.Effect
+            FROM #mine m JOIN iam.PermissionOverrides p ON m.MemberId=p.MemberId
+            WHERE p.ExpiresAtUtc IS NULL OR p.ExpiresAtUtc>SYSUTCDATETIME()
+            ORDER BY Effect;
+            """;
+        cmd.Parameters.AddWithValue("@sub", user.GoogleSub);
+        cmd.Parameters.AddWithValue("@email", user.Email);
+        cmd.Parameters.AddWithValue("@bind", bindInvite);
+        var map = new Dictionary<Guid,Workspace>();
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            map.Add(r.GetGuid(0),new(r.GetGuid(0),r.GetString(1),r.GetString(2),new(),new()));
+        await r.NextResultAsync(ct);
+        while (await r.ReadAsync(ct)) map[r.GetGuid(0)].Companies[r.GetString(1)] = new();
+        await r.NextResultAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            var w = map[r.GetGuid(0)];
+            var code = r.GetString(1);
+            void Apply(HashSet<string> set)
+            {
+                if (r.GetString(3) == "ALLOW") set.Add(code);
+                else set.Remove(code);
+            }
+            if (r.IsDBNull(2))
+            {
+                Apply(w.Permissions);
+                foreach (var set in w.Companies.Values) Apply(set);
+            }
+            else if (w.Companies.TryGetValue(r.GetString(2),out var set)) Apply(set);
+        }
+        return map.Values.ToList();
+    }
+}

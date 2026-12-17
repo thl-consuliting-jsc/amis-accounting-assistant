@@ -1,0 +1,3305 @@
+import { CommonModule } from '@angular/common';
+import { Component, computed, effect, inject, input, OnDestroy, signal, untracked } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { DomSanitizer, SafeResourceUrl, SafeUrl } from '@angular/platform-browser';
+import { Router } from '@angular/router';
+import { firstValueFrom, forkJoin, of } from 'rxjs';
+import { DocumentsFolderService } from '../../core/storage/documents-folder.service';
+import { PgliteVaultService } from '../../core/storage/pglite-vault.service';
+import { CompanyVaultService, DriveVaultCategory, DriveVaultFile } from '../../core/auth/company-vault.service';
+import { AuthService } from '../../core/auth/auth.service';
+import {
+  FdiInvoicePreset, FdiParityReport, FdiSchedulerQueueSummary, FdiScheduleRunStatus, FdiScheduleUpsertPayload, FdiScheduleView,
+  FdiStreamCoverageSummary, ETaxApiService, FdiSuiteCompany, FdiSuiteFilter, FdiSuiteHistory,
+  FdiSuiteInvoice, FdiSuiteSupplier, FdiSuiteSyncJob, FdiSyncDepth
+} from './etax-api.service';
+import { extractZipBlobToDirectory, pickExportDirectory, supportsDirectoryExport } from './zip-folder-export';
+
+@Component({
+  selector: 'app-etax-workspace',
+  standalone: true,
+  imports: [CommonModule, FormsModule],
+  templateUrl: './etax-workspace.component.html',
+  styleUrl: './etax-workspace.component.css'
+})
+export class ETaxWorkspaceComponent implements OnDestroy {
+  readonly taxCode = input.required<string>();
+  readonly rights = input<string[]>([]);
+  can(permission:string) { return this.rights().includes(permission); }
+  readonly companyName = input<string>('');
+  readonly api = inject(ETaxApiService);
+  readonly documentsFolder = inject(DocumentsFolderService);
+  readonly pgliteVault = inject(PgliteVaultService);
+  readonly vault = inject(CompanyVaultService);
+  readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+  readonly driveLinkError = signal<string | null>(null);
+
+  readonly currentCompanyRole = computed(() => {
+    const sub = this.auth.currentUser()?.googleSub;
+    if (!sub) return null;
+    const member = this.vault.members().find(m => m.googleSub === sub && m.status === 'APPROVED');
+    return member?.role ?? this.auth.currentUser()?.role ?? null;
+  });
+
+  readonly isVaultOwner = computed(() => this.currentCompanyRole() === 'OWNER');
+  readonly canManageVaultMembers = computed(() => {
+    const r = this.currentCompanyRole();
+    return r === 'OWNER' || r === 'ADMIN';
+  });
+  readonly sanitizer = inject(DomSanitizer);
+
+  readonly companies = signal<FdiSuiteCompany[]>([]);
+  readonly selectedTaxCode = signal('');
+  readonly currentTaxCode = computed(() => this.selectedTaxCode() || this.taxCode());
+  readonly section = signal<'INVOICES' | 'TAX' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT'>('INVOICES');
+  readonly invoiceViewMode = signal<'SUMMARY' | 'LINES'>('SUMMARY');
+  readonly showAdvancedFilters = signal(false);
+  readonly invoiceSubTab = signal<'SOLD' | 'PURCHASE' | 'SUPPLIERS'>('SOLD');
+  readonly scheduleSubTab = signal<'SCHEDULES' | 'HISTORY'>('SCHEDULES');
+  readonly vaultSubTab = signal<'VAULT' | 'EXPORT' | 'PARITY'>('VAULT');
+  readonly showAddCompanyForm = signal(false);
+  readonly flatLines = signal<Array<{
+    id?: string; invoiceId?: string; khmshdon?: number; khhdon?: string; shdon?: number;
+    tdlap?: string; partnerTaxCode?: string; partnerName?: string; stt?: number;
+    mhhdvu?: string; ten?: string; dvtinh?: string; sluong?: number; dgia?: number;
+    thtien?: number; ltsuat?: string; tthue?: number;
+  }>>([]);
+
+  readonly invoiceTotals = signal<{ preTax: number; tax: number; total: number } | null>(null);
+  readonly kpiSummary = computed(() => {
+    const srv = this.invoiceTotals();
+    const items = this.invoices();
+    return {
+      count: this.total() || items.length,
+      preTax: srv ? srv.preTax : items.reduce((s, x) => s + (x.tgtcthue || 0), 0),
+      tax: srv ? srv.tax : items.reduce((s, x) => s + (x.tgtthue || 0), 0),
+      total: srv ? srv.total : items.reduce((s, x) => s + (x.tgtttbso || 0), 0)
+    };
+  });
+
+  // Searchable Company Picker (giống WPF)
+  readonly companyPickerOpen = signal(false);
+  readonly companyPickerSearch = signal('');
+  readonly utilitiesMenuOpen = signal(false);
+  readonly currentCompanyObj = computed(() =>
+    this.companies().find(c => c.taxCode === this.currentTaxCode()) || null
+  );
+  readonly filteredPickerCompanies = computed(() => {
+    const q = this.normalizeVi(this.companyPickerSearch());
+    const list = this.companies();
+    if (!q) return list;
+    return list.filter(c =>
+      this.normalizeVi(c.companyName).includes(q) || c.taxCode.toLowerCase().includes(q));
+  });
+
+  // Lọc 4 trạng thái NCC & Đồng bộ NCC theo khoảng ngày (WPF SyncSuppliersByDateWindow)
+  readonly supplierStatusFilter = signal<'ALL' | 'UNCHECKED' | 'ACTIVE' | 'RISKY'>('ALL');
+  readonly supplierByDateModalOpen = signal(false);
+  supplierByDateForm = { from: this.date(-30), to: this.date(0), onlyMissing: true };
+
+  // Modal Xuất đối soát Thuế (Gộp DVC + TĐT như FDI) & Xóa dữ liệu Thuế (WPF TaxExportWindow / TaxDeleteWindow)
+  readonly directoryExportSupported = supportsDirectoryExport();
+  readonly taxExportModalOpen = signal(false);
+  taxExportForm = { source: 'ALL' as 'ALL' | 'DICH_VU_CONG' | 'THUE_DIEN_TU', from: `${new Date().getFullYear()}-01-01`, to: this.date(0) };
+  readonly taxDeleteModalOpen = signal(false);
+  taxDeleteForm = { dataType: 'ALL' as 'ALL' | 'tokhai' | 'giayNopTien', from: `${new Date().getFullYear()}-01-01`, to: this.date(0) };
+
+  // Đồng bộ NHIỀU CÔNG TY song song (WPF SyncWindow Multi-Company) & Chi tiết lỗi (SyncResultWindow)
+  readonly batchSyncModalOpen = signal(false);
+  batchSyncSelected = new Set<string>();
+  batchSyncParallelism = 4;
+  batchSyncForm = { from: this.date(-30), to: this.date(0) };
+  readonly batchSyncJob = signal<{
+    id: string; status: string; parallelism: number; createdAt: string; finishedAt?: string;
+    items: Array<{ taxCode: string; companyName: string; status: string; fetched: number; inserted: number; updated: number; message?: string; warnings?: string[] }>;
+  } | null>(null);
+  private batchSyncTimer: ReturnType<typeof setInterval> | null = null;
+  readonly syncWarningsModalOpen = signal(false);
+
+  private normalizeVi(text: string): string {
+    return (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
+  }
+
+  formatDateVi(iso?: string): string {
+    if (!iso) return 'dd/mm/yyyy';
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+  }
+
+  toggleCompanyPicker() {
+    const next = !this.companyPickerOpen();
+    this.companyPickerOpen.set(next);
+    if (next) {
+      this.utilitiesMenuOpen.set(false);
+      window.setTimeout(() => {
+        (document.querySelector('.company-search-input') as HTMLInputElement | null)?.focus();
+        document.querySelector('.company-opt-row.selected')?.scrollIntoView({ block: 'nearest' });
+      }, 20);
+    } else {
+      this.companyPickerSearch.set('');
+    }
+  }
+
+  closeCompanyPicker() {
+    this.companyPickerOpen.set(false);
+    this.companyPickerSearch.set('');
+  }
+
+  pickCompany(taxCode: string) {
+    this.selectCompany(taxCode);
+    this.closeCompanyPicker();
+  }
+
+  companyInitials(c?: FdiSuiteCompany | null): string {
+    if (!c) return 'DN';
+    const raw = (c.companyName || '').trim();
+    if (!raw || /^mst\s*\d+/i.test(raw)) {
+      return (c.taxCode || 'DN').slice(-2);
+    }
+    const cleaned = raw
+      .replace(/^(công\s*ty|cong\s*ty|cty|hộ\s*kinh\s*doanh|ho\s*kinh\s*doanh|hkd|doanh\s*nghiệp|chi\s*nhánh)\b/gi, '')
+      .replace(/\b(tnhh|cổ\s*phần|co\s*phan|cp|mtv|tm|dv|thương\s*mại|dịch\s*vụ| một\s*thành\s*viên)\b/gi, ' ')
+      .trim();
+    const source = cleaned || raw;
+    const words = source.split(/\s+/).filter(Boolean);
+    if (words.length >= 2) {
+      return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+    }
+    return source.slice(0, 2).toUpperCase();
+  }
+
+  printPreview() {
+    const iframe = document.querySelector('.preview-frame') as HTMLIFrameElement | null;
+    if (iframe?.contentWindow) {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+    } else {
+      window.print();
+    }
+  }
+
+  openPreviewInNewTab() {
+    const html = this.previewHtml();
+    if (!html) return;
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    window.open(url, '_blank', 'noopener');
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }
+
+  cancelActiveSyncJob() {
+    const job = this.syncJob();
+    const taxCode = this.currentTaxCode();
+    if (!job || !taxCode) return;
+    this.api.cancelSyncJob(taxCode, job.id).subscribe({
+      next: () => {
+        this.stopPolling();
+        this.syncJob.set({ ...job, status: 'CANCELLED', error: 'Đã dừng đồng bộ.', progressMessage: 'Đã dừng đồng bộ.' });
+        this.notice('Đã dừng tác vụ đồng bộ GDT.');
+      },
+      error: e => this.failed(e, 'Không dừng được tác vụ đồng bộ.')
+    });
+  }
+
+  cancelActiveScheduleRun() {
+    const taxCode = this.currentTaxCode();
+    const run = this.activeScheduleRun();
+    if (!taxCode || !run) return;
+    this.api.cancelCompanyScheduleRun(taxCode).subscribe({
+      next: () => {
+        this.stopSchedulePolling();
+        this.activeScheduleRun.set({ ...run, status: 'CANCELLED', phase: 'DONE', progressMessage: 'Đã dừng đồng bộ lịch theo yêu cầu.' });
+        this.loadSchedules();
+        this.loadQueueSummary();
+        this.notice(`Đã dừng luồng đồng bộ lịch của MST ${taxCode}.`);
+      },
+      error: e => this.failed(e, 'Không dừng được luồng lịch đồng bộ.')
+    });
+  }
+
+  stopAllBackgroundSchedules() {
+    this.api.stopAllScheduleRuns().subscribe({
+      next: res => {
+        this.stopSchedulePolling();
+        const cur = this.activeScheduleRun();
+        if (cur && (cur.status === 'RUNNING' || cur.status === 'PENDING')) {
+          this.activeScheduleRun.set({ ...cur, status: 'CANCELLED', phase: 'DONE', progressMessage: 'Đã dừng toàn bộ hàng đợi đồng bộ.' });
+        }
+        this.loadSchedules();
+        this.loadQueueSummary();
+        this.notice(`Đã dừng và xả hàng đợi đồng bộ nền (${res.stoppedCount} doanh nghiệp).`);
+      },
+      error: e => this.failed(e, 'Không dừng được hàng đợi đồng bộ.')
+    });
+  }
+
+  openBatchSync(preselectTaxCodes?: string[]) {
+    this.batchSyncSelected = new Set(preselectTaxCodes && preselectTaxCodes.length
+      ? preselectTaxCodes
+      : this.companies().filter(c => c.hasToken).map(c => c.taxCode));
+    this.batchSyncJob.set(null);
+    this.batchSyncModalOpen.set(true);
+  }
+
+  openBatchSyncMissingCompanies() {
+    const missing = this.companyOverviewRows()
+      .filter(r => r.missingXmlCount > 0 || r.coveredMonths < 12)
+      .map(r => r.taxCode);
+    this.openBatchSync(missing.length ? missing : this.companies().map(c => c.taxCode));
+  }
+
+  toggleBatchSyncCompany(taxCode: string) {
+    if (this.batchSyncSelected.has(taxCode)) this.batchSyncSelected.delete(taxCode);
+    else this.batchSyncSelected.add(taxCode);
+  }
+
+  selectCompaniesWithToken() {
+    this.batchSyncSelected = new Set(this.companies().filter(c => c.hasToken).map(c => c.taxCode));
+  }
+
+  startBatchSyncRun() {
+    const taxCodes = Array.from(this.batchSyncSelected);
+    if (!taxCodes.length) { this.notice('Vui lòng chọn ít nhất 1 doanh nghiệp.', true); return; }
+    this.busy.set(true);
+    this.api.startBatchSync({
+      taxCodes,
+      parallelism: this.batchSyncParallelism,
+      template: {
+        token: this.token || '',
+        type: 'ALL',
+        from: this.batchSyncForm.from,
+        to: this.batchSyncForm.to,
+        includeLines: true,
+        downloadXml: true,
+        syncDepth: 'FULL',
+        forceRefresh: false,
+        autoVerifySuppliers: false,
+        soldRegular: true,
+        soldSco: true,
+        purchaseRegular: true,
+        purchaseSco: true
+      }
+    }).subscribe({
+      next: batch => {
+        this.busy.set(false);
+        this.batchSyncJob.set(batch);
+        this.pollBatchSync(batch.id);
+      },
+      error: e => this.failed(e, 'Không khởi tạo được đồng bộ nhiều công ty.')
+    });
+  }
+
+  private pollBatchSync(batchId: string) {
+    if (this.batchSyncTimer) clearInterval(this.batchSyncTimer);
+    this.batchSyncTimer = setInterval(() => {
+      this.api.batchSyncStatus(batchId).subscribe({
+        next: b => {
+          this.batchSyncJob.set(b);
+          if (b.status !== 'RUNNING') {
+            if (this.batchSyncTimer) { clearInterval(this.batchSyncTimer); this.batchSyncTimer = null; }
+            this.load();
+          }
+        },
+        error: () => {
+          if (this.batchSyncTimer) { clearInterval(this.batchSyncTimer); this.batchSyncTimer = null; }
+        }
+      });
+    }, 2000);
+  }
+
+  cancelBatchSyncRun() {
+    const b = this.batchSyncJob();
+    if (!b) return;
+    this.api.cancelBatchSync(b.id).subscribe({
+      next: () => this.notice('Đã gửi lệnh hủy đồng bộ nhiều công ty.'),
+      error: e => this.failed(e, 'Không hủy được đợt đồng bộ.')
+    });
+  }
+
+  async runTaxExportModal() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    const tag = this.taxExportForm.source === 'ALL'
+      ? 'DVC_TDT'
+      : (this.taxExportForm.source === 'THUE_DIEN_TU' ? 'TDT' : 'DVC');
+    const fileName = `DoiSoat_Thue_${tag}_${taxCode}.zip`;
+    const handle = await this.api.pickSaveFile(fileName);
+    if (handle === 'cancelled') return;
+
+    this.busy.set(true);
+    try {
+      const blob = await firstValueFrom(this.api.taxExport(taxCode, {
+        source: this.taxExportForm.source,
+        from: this.taxExportForm.from,
+        to: this.taxExportForm.to
+      }));
+      this.busy.set(false);
+      this.taxExportModalOpen.set(false);
+      await this.api.saveBlob(blob, fileName, handle);
+      this.notice(`Đã xuất gói đối soát Thuế (${tag}) thành công.`);
+    } catch (e) {
+      this.failed(e, 'Không xuất được gói đối soát Thuế.');
+    }
+  }
+
+  async runTaxExportFolder() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    if (!this.directoryExportSupported) {
+      this.runTaxExportModal();
+      return;
+    }
+    let dirHandle;
+    try {
+      dirHandle = await pickExportDirectory();
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      this.notice('Không thể mở hộp thoại chọn thư mục. Đang chuyển sang tải ZIP.', true);
+      this.runTaxExportModal();
+      return;
+    }
+
+    this.busy.set(true);
+    try {
+      const blob = await firstValueFrom(this.api.taxExport(taxCode, {
+        source: this.taxExportForm.source,
+        from: this.taxExportForm.from,
+        to: this.taxExportForm.to
+      }));
+      const pickedSameMst = dirHandle.name.toLowerCase() === taxCode.toLowerCase();
+      const { fileCount } = await extractZipBlobToDirectory(
+        blob,
+        dirHandle,
+        pickedSameMst ? { stripPrefix: taxCode } : undefined
+      );
+      this.busy.set(false);
+      this.taxExportModalOpen.set(false);
+      const targetName = pickedSameMst ? dirHandle.name : `${dirHandle.name}/${taxCode}`;
+      this.notice(`Đã xuất ${fileCount} tệp Thuế điện tử vào thư mục "${targetName}".`);
+    } catch (e) {
+      this.failed(e, 'Không xuất được thư mục đối soát Thuế.');
+    }
+  }
+
+  runTaxDeleteModal() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    this.busy.set(true);
+    this.api.deleteTaxData(taxCode, {
+      dataType: this.taxDeleteForm.dataType,
+      from: this.taxDeleteForm.from,
+      to: this.taxDeleteForm.to,
+      deleteFiles: true
+    }).subscribe({
+      next: res => {
+        this.busy.set(false);
+        this.taxDeleteModalOpen.set(false);
+        this.notice(`Đã xóa ${res.deletedToKhai} tờ khai và ${res.deletedGiayNopTien} giấy nộp tiền.`);
+        this.load();
+      },
+      error: e => this.failed(e, 'Không xóa được dữ liệu Thuế.')
+    });
+  }
+
+  runSuppliersSyncByDate() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    this.busy.set(true);
+    this.api.syncSuppliersByDate(
+      taxCode,
+      this.supplierByDateForm.from,
+      this.supplierByDateForm.to,
+      this.supplierByDateForm.onlyMissing
+    ).subscribe({
+      next: res => {
+        this.busy.set(false);
+        this.supplierByDateModalOpen.set(false);
+        this.notice(`Đã trích xuất ${res.extracted} NCC, kiểm tra ${res.checkedCount} MST (${res.riskyCount} rủi ro).`);
+        this.load();
+      },
+      error: e => this.failed(e, 'Không đồng bộ được NCC theo khoảng ngày.')
+    });
+  }
+
+  readonly overviewSubTab = signal<'ALL_COMPANIES' | 'MONTHLY_12'>('ALL_COMPANIES');
+  overviewYear = new Date().getFullYear();
+  readonly companyOverviewRows = signal<Array<{
+    taxCode: string; companyName: string; hasGdtAccount: boolean; hasTdtAccount: boolean;
+    soldCount: number; soldTotal: number; soldRegularCount: number; soldScoCount: number;
+    purchaseCount: number; purchaseTotal: number; purchaseRegularCount: number; purchaseScoCount: number;
+    totalInvoices: number; missingXmlCount: number; coveredMonths: number;
+    toKhaiCount: number; gntCount: number; dvcCount: number; tdtCount: number;
+    supplierCount: number; verifiedSupplierCount: number;
+  }>>([]);
+  readonly monthlyOverviewRows = signal<Array<{
+    month: number; year: number; soldCount: number; soldTotal: number;
+    purchaseCount: number; purchaseTotal: number; missingXmlCount: number;
+    toKhaiCount: number; gntCount: number;
+  }>>([]);
+  readonly selectedOverviewCompany = computed(() =>
+    this.companyOverviewRows().find(r => r.taxCode === this.currentTaxCode()) || null
+  );
+  readonly taxMenuOpen = signal(false);
+  readonly activeQuickPeriod = signal<'THIS_MONTH' | 'THIS_QUARTER' | 'THIS_YEAR' | 'LAST_YEAR' | 'FROM_2022' | ''>('THIS_MONTH');
+  readonly taxPage = signal(1);
+  readonly taxPageSize = signal(10);
+  readonly showInvoiceFlags = signal(false);
+
+  readonly monthlyInvoiceChart = computed(() => {
+    const rows = this.monthlyOverviewRows();
+    const isPurchase = this.filter.type === 'PURCHASE';
+    const points = rows.map(r => ({
+      month: r.month,
+      label: `Tháng ${r.month}/${r.year}`,
+      count: isPurchase ? r.purchaseCount : r.soldCount
+    }));
+    const active = points.filter(p => p.count > 0);
+    const display = active.length >= 2
+      ? points.slice(Math.max(0, points.findIndex(p => p.count > 0)), Math.min(12, points.map(p => p.count > 0).lastIndexOf(true) + 1)).slice(-6)
+      : points.slice(0, 6);
+    const hasData = display.some(p => p.count > 0);
+    const rawMax = Math.max(4, ...display.map(p => p.count));
+    const niceStep = Math.max(1, Math.ceil(rawMax / 4));
+    const maxVal = niceStep * 4;
+    const w = 820;
+    const h = 94;
+    const padLeft = 44;
+    const padRight = 32;
+    const padTop = 18;
+    const padBottom = 22;
+    const plotH = h - padTop - padBottom;
+    const step = display.length > 1 ? (w - padLeft - padRight) / (display.length - 1) : 0;
+    const yTicks = [4, 3, 2, 1].map(mult => {
+      const val = niceStep * mult;
+      const y = Math.round(padTop + plotH - ((val / maxVal) * plotH));
+      return { val, label: this.format(val), y };
+    });
+    const baseY = padTop + plotH;
+    const coords = display.map((p, i) => {
+      const x = padLeft + i * step;
+      const y = baseY - ((p.count / maxVal) * plotH);
+      return { ...p, x: Math.round(x), y: Math.round(y) };
+    });
+    const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x},${c.y}`).join(' ');
+    const areaPath = coords.length
+      ? `${linePath} L${coords[coords.length - 1].x},${baseY} L${coords[0].x},${baseY} Z`
+      : '';
+    return { hasData, coords, yTicks, padLeft, padRight, baseY, linePath, areaPath, width: w, height: h };
+  });
+
+  readonly invoiceSortBy = signal<string>('');
+  readonly invoiceSortDir = signal<'asc' | 'desc' | ''>('');
+  readonly taxSortBy = signal<string>('');
+  readonly taxSortDir = signal<'asc' | 'desc' | ''>('');
+
+  readonly sortedInvoices = computed(() => {
+    const rows = this.invoices();
+    const key = this.invoiceSortBy();
+    const dir = this.invoiceSortDir();
+    if (!key || !dir) return rows;
+
+    const mult = dir === 'desc' ? -1 : 1;
+    return [...rows].sort((a, b) => {
+      switch (key) {
+        case 'shdon':
+          return ((Number(a.shdon) || 0) - (Number(b.shdon) || 0)) * mult;
+        case 'khhdon':
+          return (a.khhdon || '').localeCompare(b.khhdon || '', 'vi', { numeric: true, sensitivity: 'base' }) * mult;
+        case 'tdlap': {
+          const ta = a.tdlap ? new Date(a.tdlap).getTime() : 0;
+          const tb = b.tdlap ? new Date(b.tdlap).getTime() : 0;
+          return (ta - tb) * mult;
+        }
+        case 'partnerTaxCode': {
+          const pa = (a.invoiceType === 'PURCHASE' ? a.nbmst : a.nmmst) || '';
+          const pb = (b.invoiceType === 'PURCHASE' ? b.nbmst : b.nmmst) || '';
+          return pa.localeCompare(pb, 'vi', { numeric: true, sensitivity: 'base' }) * mult;
+        }
+        case 'tgtcthue':
+          return ((a.tgtcthue ?? 0) - (b.tgtcthue ?? 0)) * mult;
+        case 'tgtthue':
+          return ((a.tgtthue ?? 0) - (b.tgtthue ?? 0)) * mult;
+        case 'tgtttbso':
+          return ((a.tgtttbso ?? 0) - (b.tgtttbso ?? 0)) * mult;
+        case 'tthai':
+          return ((Number(a.tthai) || 0) - (Number(b.tthai) || 0)) * mult;
+        default:
+          return 0;
+      }
+    });
+  });
+
+  readonly activeTaxRows = computed(() =>
+    this.taxSubTab() === 'DVC' ? this.dvcDeclarations() : this.tdtDeclarations()
+  );
+
+  readonly sortedActiveTaxRows = computed(() => {
+    const rows = this.activeTaxRows();
+    const key = this.taxSortBy();
+    const dir = this.taxSortDir();
+    if (!key || !dir) return rows;
+
+    const mult = dir === 'desc' ? -1 : 1;
+    return [...rows].sort((a, b) => {
+      if (key === 'ngayNop') {
+        const ta = a.ngayNop ? new Date(a.ngayNop).getTime() : 0;
+        const tb = b.ngayNop ? new Date(b.ngayNop).getTime() : 0;
+        return (ta - tb) * mult;
+      }
+      if (key === 'lanNop') {
+        const na = Number(a.lanNop);
+        const nb = Number(b.lanNop);
+        if (!Number.isNaN(na) && !Number.isNaN(nb)) return (na - nb) * mult;
+      }
+      const va = String((a as unknown as Record<string, unknown>)[key] ?? '');
+      const vb = String((b as unknown as Record<string, unknown>)[key] ?? '');
+      return va.localeCompare(vb, 'vi', { numeric: true, sensitivity: 'base' }) * mult;
+    });
+  });
+
+  readonly taxTotalCount = computed(() =>
+    this.taxSubTab() === 'GNT' ? this.filteredTaxVouchers().length : this.activeTaxRows().length
+  );
+
+  readonly taxTotalPages = computed(() =>
+    Math.max(1, Math.ceil(this.taxTotalCount() / this.taxPageSize()))
+  );
+
+  readonly pagedDeclarations = computed(() => {
+    const p = Math.min(this.taxPage(), this.taxTotalPages());
+    const sz = this.taxPageSize();
+    return this.sortedActiveTaxRows().slice((p - 1) * sz, p * sz);
+  });
+
+  readonly pagedTaxVouchers = computed(() => {
+    const p = Math.min(this.taxPage(), this.taxTotalPages());
+    const sz = this.taxPageSize();
+    return this.filteredTaxVouchers().slice((p - 1) * sz, p * sz);
+  });
+
+  taxStartIndex(): number {
+    const total = this.taxTotalCount();
+    if (!total) return 0;
+    return (Math.min(this.taxPage(), this.taxTotalPages()) - 1) * this.taxPageSize() + 1;
+  }
+
+  taxEndIndex(): number {
+    return Math.min(this.taxTotalCount(), Math.min(this.taxPage(), this.taxTotalPages()) * this.taxPageSize());
+  }
+
+  taxPageList(): number[] {
+    return this.buildPageWindow(Math.min(this.taxPage(), this.taxTotalPages()), this.taxTotalPages());
+  }
+
+  goToTaxPage(p: number) {
+    const clamped = Math.max(1, Math.min(this.taxTotalPages(), p));
+    this.taxPage.set(clamped);
+  }
+
+  setTaxPageSize(sz: number) {
+    this.taxPageSize.set(Number(sz) || 10);
+    this.taxPage.set(1);
+  }
+
+  async exportPgliteSnapshot() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    try {
+      const { blob, fileName, rowCount } = await this.pgliteVault.exportSnapshotBlob(taxCode);
+      await this.api.saveBlob(blob, fileName);
+      this.notice(`Đã xuất gói đồng bộ PGlite (${rowCount} hóa đơn) dạng ${fileName}.`);
+    } catch (err) {
+      this.failed(err, 'Không xuất được gói đồng bộ PGlite.');
+    }
+  }
+
+  async importPgliteSnapshot(event: Event) {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0];
+    if (input) input.value = '';
+    const taxCode = this.currentTaxCode();
+    if (!file || !taxCode) return;
+    try {
+      const { importedCount } = await this.pgliteVault.importSnapshotBlob(taxCode, file);
+      this.notice(`Đã nạp ${importedCount} hóa đơn vào PGlite cục bộ cho MST ${taxCode}.`);
+      this.load();
+    } catch (err) {
+      this.failed(err, 'Không nạp được gói đồng bộ PGlite.');
+    }
+  }
+
+  async clearPgliteLocalDb() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    try {
+      await this.pgliteVault.clearCompanyDb(taxCode);
+      this.notice(`Đã xóa cache PGlite cục bộ của MST ${taxCode}.`);
+    } catch (err) {
+      this.failed(err, 'Không xóa được cache PGlite.');
+    }
+  }
+
+  selectDriveCategory(category: DriveVaultCategory) {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    void this.vault.loadDriveFiles(taxCode, category);
+  }
+
+  refreshVaultPanel() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    void this.vault.loadVault(taxCode);
+  }
+
+  async linkCompanyDriveVault() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    this.driveLinkError.set(null);
+    const companyName = this.companies().find(c => c.taxCode === taxCode)?.companyName || taxCode;
+    try {
+      await this.auth.startLinkCompanyDriveVault(taxCode, companyName, '/etax');
+    } catch (err: unknown) {
+      const msg = (err as { error?: { message?: string }; message?: string })?.error?.message
+        || (err as { message?: string })?.message
+        || 'Không khởi tạo được luồng liên kết Google Drive.';
+      this.driveLinkError.set(msg);
+      this.notice(msg, true);
+    }
+  }
+
+  async uploadFileToDrive(event: Event) {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0];
+    if (input) input.value = '';
+    const taxCode = this.currentTaxCode();
+    if (!file || !taxCode) return;
+    try {
+      const uploaded = await this.vault.uploadDriveFile(taxCode, this.vault.driveCategory(), file);
+      this.notice(`Đã tải "${uploaded.name}" lên thư mục ${uploaded.folderCategory} trên Google Drive.`);
+    } catch (err) {
+      this.failed(err, 'Không tải được tệp lên Google Drive.');
+    }
+  }
+
+  async pushPgliteToDrive() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    try {
+      const { blob, fileName, rowCount } = await this.pgliteVault.exportSnapshotBlob(taxCode);
+      const uploaded = await this.vault.uploadDriveFile(taxCode, '04_GoiDongBo_PGlite', blob, fileName);
+      this.notice(`Đã đẩy gói PGlite (${rowCount} hóa đơn: ${uploaded.name}) lên Google Drive.`);
+    } catch (err) {
+      this.failed(err, 'Không đẩy được gói PGlite lên Google Drive.');
+    }
+  }
+
+  async downloadFileFromDrive(item: DriveVaultFile) {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    try {
+      const blob = await firstValueFrom(this.vault.downloadDriveFileBlob(taxCode, item.fileId));
+      await this.api.saveBlob(blob, item.name);
+      this.notice(`Đã tải tệp "${item.name}" từ Google Drive.`);
+    } catch (err) {
+      this.failed(err, `Không tải được tệp "${item.name}" từ Google Drive.`);
+    }
+  }
+
+  async restorePgliteFromDrive(item: DriveVaultFile) {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    try {
+      const blob = await firstValueFrom(this.vault.downloadDriveFileBlob(taxCode, item.fileId));
+      const file = new File([blob], item.name, { type: item.mimeType || 'application/gzip' });
+      const { importedCount } = await this.pgliteVault.importSnapshotBlob(taxCode, file);
+      this.notice(`Đã nạp ${importedCount} hóa đơn từ Drive "${item.name}" vào PGlite cục bộ.`);
+      this.load();
+    } catch (err) {
+      this.failed(err, `Không nạp được gói "${item.name}" từ Google Drive.`);
+    }
+  }
+
+  formatDriveSize(bytes: number): string {
+    if (!bytes) return '—';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  toggleInvoiceSort(column: string) {
+    const next = this.nextSortState(this.invoiceSortBy(), this.invoiceSortDir(), column);
+    this.invoiceSortBy.set(next.col);
+    this.invoiceSortDir.set(next.dir);
+    this.filter.sortBy = next.col || undefined;
+    this.filter.sortDir = next.dir || undefined;
+    this.filter.offset = 0;
+    this.load();
+  }
+
+  invoiceSortIcon(column: string): string {
+    return this.sortIconClass(this.invoiceSortBy(), this.invoiceSortDir(), column);
+  }
+
+  toggleTaxSort(column: string) {
+    const next = this.nextSortState(this.taxSortBy(), this.taxSortDir(), column);
+    this.taxSortBy.set(next.col);
+    this.taxSortDir.set(next.dir);
+    this.taxPage.set(1);
+  }
+
+  taxSortIcon(column: string): string {
+    return this.sortIconClass(this.taxSortBy(), this.taxSortDir(), column);
+  }
+
+  private nextSortState(
+    currentCol: string,
+    currentDir: 'asc' | 'desc' | '',
+    targetCol: string
+  ): { col: string; dir: 'asc' | 'desc' | '' } {
+    if (currentCol !== targetCol) return { col: targetCol, dir: 'asc' };
+    if (currentDir === 'asc') return { col: targetCol, dir: 'desc' };
+    return { col: '', dir: '' };
+  }
+
+  private sortIconClass(currentCol: string, currentDir: 'asc' | 'desc' | '', column: string): string {
+    if (currentCol !== column || !currentDir) return 'fa-sort';
+    return currentDir === 'asc' ? 'fa-sort-up' : 'fa-sort-down';
+  }
+
+  invoiceCurrentPage(): number {
+    return Math.floor(this.filter.offset / (this.filter.limit || 20)) + 1;
+  }
+
+  invoiceTotalPages(): number {
+    return Math.max(1, Math.ceil((this.total() || 0) / (this.filter.limit || 20)));
+  }
+
+  invoicePageList(): number[] {
+    return this.buildPageWindow(this.invoiceCurrentPage(), this.invoiceTotalPages());
+  }
+
+  goToInvoicePage(p: number) {
+    const clamped = Math.max(1, Math.min(this.invoiceTotalPages(), p));
+    this.filter.offset = (clamped - 1) * this.filter.limit;
+    this.load();
+  }
+
+  private buildPageWindow(cur: number, total: number): number[] {
+    const pages: number[] = [];
+    const start = Math.max(1, cur - 2);
+    const end = Math.min(total, start + 4);
+    for (let i = Math.max(1, end - 4); i <= end; i++) pages.push(i);
+    return pages;
+  }
+
+  invoiceStreamCount(item: FdiScheduleView): number {
+    return (item.purchaseRegular ? 1 : 0) + (item.purchaseSco ? 1 : 0) + (item.soldRegular ? 1 : 0) + (item.soldSco ? 1 : 0);
+  }
+
+  invoiceStreamTooltip(item: FdiScheduleView): string {
+    const names = [
+      item.purchaseRegular ? 'Mua vào thường' : '',
+      item.purchaseSco ? 'Mua vào máy tính tiền' : '',
+      item.soldRegular ? 'Bán ra thường' : '',
+      item.soldSco ? 'Bán ra máy tính tiền' : ''
+    ].filter(Boolean);
+    return names.length ? names.join(', ') : 'Chưa bật luồng hóa đơn';
+  }
+
+  taxStreamCount(item: FdiScheduleView): number {
+    return (item.taxToKhaiDvc ? 1 : 0) + (item.taxToKhaiTdt ? 1 : 0) + (item.taxGiayNopTien ? 1 : 0);
+  }
+
+  taxStreamTooltip(item: FdiScheduleView): string {
+    const names = [
+      item.taxToKhaiDvc ? 'Tờ khai Dịch vụ công' : '',
+      item.taxToKhaiTdt ? 'Tờ khai Thuế điện tử' : '',
+      item.taxGiayNopTien ? 'Giấy nộp tiền' : ''
+    ].filter(Boolean);
+    return names.length ? names.join(', ') : 'Chưa bật luồng tờ khai & GNT';
+  }
+
+  streamIconClass(stream: string): string {
+    switch (stream) {
+      case 'PURCHASE_REGULAR': return 'fa-solid fa-download';
+      case 'PURCHASE_SCO': return 'fa-solid fa-cash-register';
+      case 'SOLD_REGULAR': return 'fa-solid fa-upload';
+      case 'SOLD_SCO': return 'fa-solid fa-store';
+      case 'TO_KHAI_DVC': return 'fa-solid fa-landmark';
+      case 'TO_KHAI_TDT': return 'fa-solid fa-file-invoice';
+      case 'GIAY_NOP_TIEN': return 'fa-solid fa-money-bill-wave';
+      default: return 'fa-regular fa-file-lines';
+    }
+  }
+
+  streamIconTone(stream: string): string {
+    if (stream.startsWith('PURCHASE')) return 'teal';
+    if (stream.startsWith('SOLD')) return 'green';
+    if (stream.startsWith('TO_KHAI')) return 'blue';
+    return 'amber';
+  }
+
+  readonly taxSubTab = signal<'DVC' | 'TDT' | 'GNT'>('DVC');
+  readonly exportModalOpen = signal(false);
+  readonly accountsModalOpen = signal(false);
+  readonly showAccountPasswords = signal(false);
+  editingAccount: {
+    taxCode: string;
+    companyName: string;
+    companyType: string;
+    gdtUsername: string;
+    gdtPassword: string;
+    tdtUsername: string;
+    tdtPassword: string;
+  } | null = null;
+  readonly overviewFilterMode = signal<'ALL' | 'MISSING' | 'NO_AUTH' | 'COMPLETE'>('ALL');
+  overviewSearch = '';
+  taxFilter = { maGiaoDich: '', toKhai: '', kyTinhThue: '', loaiToKhai: '', noiNop: '', soChungTu: '' };
+
+  readonly dvcDeclarations = computed(() =>
+    this.taxDeclarations().filter(x => (x.source || 'DICH_VU_CONG') === 'DICH_VU_CONG' && this.matchesTaxFilter(x)));
+  readonly tdtDeclarations = computed(() =>
+    this.taxDeclarations().filter(x => x.source === 'THUE_DIEN_TU' && this.matchesTaxFilter(x)));
+  readonly filteredTaxVouchers = computed(() => {
+    const ref = this.taxFilter.maGiaoDich.trim().toLowerCase();
+    const ct = this.taxFilter.soChungTu.trim().toLowerCase();
+    return this.taxVouchers().filter(g =>
+      (!ref || (g.maGiaoDich || '').toLowerCase().includes(ref) || (g.soGnt || '').toLowerCase().includes(ref))
+      && (!ct || (g.soGnt || '').toLowerCase().includes(ct)));
+  });
+  readonly taxKpi = computed(() => {
+    const list = this.taxSubTab() === 'DVC' ? this.dvcDeclarations() : this.tdtDeclarations();
+    const accepted = list.filter(x => (x.trangThai || '').toLowerCase().includes('chấp nhận')).length;
+    const notifCount = list.reduce((s, x) => s + (x.notifications?.length || 0), 0);
+    const attCount = list.reduce((s, x) => s + (x.attachments?.length || 0), 0);
+    const gntList = this.filteredTaxVouchers();
+    const gntSuccess = gntList.filter(x => (x.trangThai || '').toLowerCase().includes('thành công')).length;
+    const gntTotal = gntList.reduce((s, x) => s + (Number(String(x.soTien || '0').replace(/[^\d.-]/g, '')) || 0), 0);
+    return { count: list.length, accepted, notifCount, attCount, gntCount: gntList.length, gntSuccess, gntTotal };
+  });
+
+  readonly filteredOverviewRows = computed(() => {
+    const q = this.overviewSearch.trim().toLowerCase();
+    const mode = this.overviewFilterMode();
+    return this.companyOverviewRows().filter(r => {
+      if (q && !r.companyName.toLowerCase().includes(q) && !r.taxCode.toLowerCase().includes(q)) return false;
+      if (mode === 'MISSING') return r.missingXmlCount > 0 || r.coveredMonths < 12;
+      if (mode === 'NO_AUTH') return !r.hasGdtAccount || !r.hasTdtAccount;
+      if (mode === 'COMPLETE') return r.hasGdtAccount && r.missingXmlCount === 0 && r.coveredMonths === 12;
+      return true;
+    });
+  });
+
+  readonly overviewStats = computed(() => {
+    const rows = this.companyOverviewRows();
+    return {
+      companies: rows.length,
+      withAuth: rows.filter(r => r.hasGdtAccount && r.hasTdtAccount).length,
+      missingAuth: rows.filter(r => !r.hasGdtAccount || !r.hasTdtAccount).length,
+      missingData: rows.filter(r => r.missingXmlCount > 0 || r.coveredMonths < 12).length,
+      complete: rows.filter(r => r.hasGdtAccount && r.missingXmlCount === 0 && r.coveredMonths === 12).length,
+      soldCount: rows.reduce((s, r) => s + r.soldCount, 0),
+      soldTotal: rows.reduce((s, r) => s + r.soldTotal, 0),
+      purchaseCount: rows.reduce((s, r) => s + r.purchaseCount, 0),
+      purchaseTotal: rows.reduce((s, r) => s + r.purchaseTotal, 0),
+      missingXml: rows.reduce((s, r) => s + r.missingXmlCount, 0),
+      taxDocs: rows.reduce((s, r) => s + (r.toKhaiCount || 0) + (r.gntCount || 0), 0)
+    };
+  });
+  readonly taxDeclarations = signal<Array<{
+    id: string; maGiaoDich: string; toKhai: string; kyTinhThue: string; loaiToKhai: string;
+    lanNop: string; ngayNop: string; trangThai: string; source: string;
+    notifications?: Array<{ id: string; stt: string; soThongBao: string; tieuDe: string; ngayGui: string; nguoiGui: string }>;
+    attachments?: Array<{ id: string; maTep: string; tenTep: string; dinhDangTep: string }>;
+  }>>([]);
+  readonly selectedTaxDeclaration = signal<{
+    id: string; maGiaoDich: string; toKhai: string; kyTinhThue: string;
+    notifications?: Array<{ id: string; stt: string; soThongBao: string; tieuDe: string; ngayGui: string; nguoiGui: string }>;
+    attachments?: Array<{ id: string; maTep: string; tenTep: string; dinhDangTep: string }>;
+  } | null>(null);
+  readonly taxHistory = signal<FdiSuiteHistory[]>([]);
+  readonly onlyRiskySuppliers = signal(false);
+  readonly filteredSuppliers = computed(() => {
+    const list = this.suppliers();
+    const mode = this.supplierStatusFilter();
+    return list.filter(s => {
+      const st = (s.status || '').toLowerCase();
+      const isChecked = Boolean(st) && !st.includes('chưa kiểm tra');
+      const isActive = st.includes('đang hoạt động');
+      const isRisky = isChecked && !isActive;
+      if (this.onlyRiskySuppliers() || mode === 'RISKY') return isRisky;
+      if (mode === 'ACTIVE') return isActive;
+      if (mode === 'UNCHECKED') return !isChecked;
+      return true;
+    });
+  });
+  readonly supplierStats = computed(() => {
+    const list = this.suppliers();
+    let active = 0;
+    let risky = 0;
+    let unchecked = 0;
+    for (const s of list) {
+      const st = (s.status || '').toLowerCase();
+      if (!st || st.includes('chưa kiểm tra')) unchecked++;
+      else if (st.includes('đang hoạt động')) active++;
+      else risky++;
+    }
+    return { total: list.length, active, risky, unchecked };
+  });
+
+  supplierStatusTone(status?: string): 'ok' | 'reauth' | 'off' {
+    const st = (status || '').toLowerCase();
+    if (!st || st.includes('chưa kiểm tra')) return 'off';
+    if (st.includes('đang hoạt động')) return 'ok';
+    return 'reauth';
+  }
+  readonly taxVouchers = signal<Array<{
+    id: string; maGiaoDich: string; soGnt: string; soTien: string; loaiTien: string;
+    trangThai: string; ngayLapGNT: string; ngayNopThue: string; nganHang: string;
+  }>>([]);
+  taxSourceFilter = '';
+  taxPortal: 'DICH_VU_CONG' | 'THUE_DIEN_TU' = 'DICH_VU_CONG';
+  taxSyncOpen = signal(false);
+  taxDocType: 'ALL' | 'TO_KHAI_DICH_VU_CONG' | 'TO_KHAI_THUE_DIEN_TU' | 'GIAY_NOP_TIEN' = 'ALL';
+  taxAccountType: 'DN' | 'CN' = 'DN';
+  taxSyncFrom = '';
+  taxSyncTo = '';
+  dvcSessionId = '';
+  dvcCaptchaImg = signal('');
+  dvcCaptchaValue = '';
+  readonly dvcCaptchaOcrStatus = signal('');
+  private dvcCaptchaVersion = 0;
+  private dvcCaptchaRetry?: ReturnType<typeof setTimeout>;
+  tdtSessionId = '';
+  tdtCaptchaImg = signal('');
+  tdtCaptchaValue = '';
+  readonly tdtCaptchaOcrStatus = signal('');
+  private tdtCaptchaVersion = 0;
+  private tdtCaptchaRetry?: ReturnType<typeof setTimeout>;
+  taxUsername = '';
+  taxPassword = '';
+  vaultActorSub = 'owner-sub';
+
+  readonly invoices = signal<FdiSuiteInvoice[]>([]);
+  readonly suppliers = signal<FdiSuiteSupplier[]>([]);
+  readonly history = signal<FdiSuiteHistory[]>([]);
+  readonly parity = signal<FdiParityReport | null>(null);
+  readonly syncJob = signal<FdiSuiteSyncJob | null>(null);
+
+  // Lịch đồng bộ & Độ phủ 7 luồng
+  readonly allSchedules = signal<FdiScheduleView[]>([]);
+  readonly coverageList = signal<FdiStreamCoverageSummary[]>([]);
+  readonly activeScheduleRun = signal<FdiScheduleRunStatus | null>(null);
+  readonly queueSummary = signal<FdiSchedulerQueueSummary | null>(null);
+  readonly scheduleModalOpen = signal(false);
+  readonly advancedScheduleOpen = signal(false);
+  readonly syncToastMinimized = signal(false);
+  readonly syncDoneToast = signal<{ text: string; hasWarnings: boolean } | null>(null);
+  private noticeTimer?: ReturnType<typeof setTimeout>;
+  private doneToastTimer?: ReturnType<typeof setTimeout>;
+
+  readonly syncIssueBadgeCount = computed(() => {
+    const jobErrs = (this.syncJob()?.warnings || []).filter(w => !/^ok\s/i.test(w)).length;
+    const schedErrs = this.allSchedules().filter(s =>
+      s.enabled && (s.connectionState === 'NEED_REAUTH' || s.lastRunStatus === 'FAILED' || s.lastRunStatus === 'PARTIAL')).length;
+    return jobErrs + schedErrs;
+  });
+
+  readonly syncJobErrorWarnings = computed(() =>
+    (this.syncJob()?.warnings || []).filter(w => !/^ok\s/i.test(w))
+  );
+
+  private cleanToastSubtitle(raw?: string): string {
+    if (!raw) return '';
+    return raw
+      .replace(/^\[Luồng\s*#\d+[^\]]*\]\s*/i, '')
+      .replace(/\s*·\s*Tạm tính\s+\d+\s*HĐ\.?$/i, '')
+      .replace(/\.{3}$/, '')
+      .trim();
+  }
+
+  readonly floatingSyncProgress = computed(() => {
+    const job = this.syncJob();
+    const srun = this.activeScheduleRun();
+    const qsum = this.queueSummary();
+
+    if (job && (job.status === 'RUNNING' || job.status === 'PENDING')) {
+      const m = /(\d+)\s*\/\s*(\d+)/.exec(job.progressMessage || '');
+      const isXmlPhase = /XML|chi tiết/i.test(job.progressMessage || '');
+      let pct = job.status === 'PENDING' ? 5 : 15;
+      if (m) {
+        const done = Number(m[1]);
+        const total = Math.max(1, Number(m[2]));
+        const ratio = Math.min(1, done / total);
+        pct = isXmlPhase ? Math.round(55 + ratio * 42) : Math.round(10 + ratio * 45);
+      }
+      return {
+        kind: 'MANUAL' as const,
+        title: 'Đang đồng bộ GDT',
+        mstTag: job.companyTaxCode,
+        subtitle: this.cleanToastSubtitle(job.progressMessage) || (job.fetched > 0 ? `Đã quét ${job.fetched} hóa đơn` : 'Đang kết nối cổng Thuế'),
+        percent: Math.max(4, Math.min(98, pct)),
+        extraBadge: job.fetched > 0 ? `${job.fetched} HĐ` : ''
+      };
+    }
+
+    if (srun && (srun.status === 'RUNNING' || srun.status === 'PENDING')) {
+      const done = (srun.completedChunks || 0) + (srun.skippedChunks || 0);
+      const total = srun.totalChunks || 0;
+      const pct = total > 0
+        ? Math.max(5, Math.min(98, Math.round((done / total) * 100)))
+        : (srun.status === 'PENDING' ? 5 : 12);
+      const parallelCount = qsum?.runningCount || 1;
+      const queuedCount = qsum?.queuedCount || 0;
+      return {
+        kind: 'SCHEDULE' as const,
+        title: srun.mode === 'ONBOARDING' ? 'Khởi tạo công ty' : 'Đồng bộ tự động',
+        mstTag: srun.companyTaxCode,
+        subtitle: this.cleanToastSubtitle(srun.progressMessage) || 'Đang xử lý dữ liệu',
+        percent: pct,
+        extraBadge: parallelCount > 1 || queuedCount > 0
+          ? `${parallelCount} luồng${queuedCount > 0 ? ' · +' + queuedCount : ''}`
+          : (total > 0 ? `${done}/${total} lát` : '')
+      };
+    }
+
+    if (qsum && (qsum.runningCount > 0 || qsum.queuedCount > 0)) {
+      const active = qsum.activeRuns?.[0];
+      const done = active ? (active.completedChunks + active.skippedChunks) : 0;
+      const total = active?.totalChunks || 0;
+      const pct = total > 0 ? Math.max(6, Math.min(98, Math.round((done / total) * 100))) : 20;
+      return {
+        kind: 'GLOBAL_QUEUE' as const,
+        title: `Đồng bộ ${qsum.runningCount}/${qsum.workerCount} luồng`,
+        mstTag: active?.companyTaxCode || '',
+        subtitle: this.cleanToastSubtitle(active?.progressMessage) || `Đang chạy: ${qsum.runningCompanies.join(', ')}`,
+        percent: pct,
+        extraBadge: qsum.queuedCount > 0 ? `+${qsum.queuedCount} chờ` : `${qsum.runningCount} Cty`
+      };
+    }
+
+    return null;
+  });
+
+  readonly total = signal(0);
+  readonly selected = signal<FdiSuiteInvoice | null>(null);
+  readonly previewHtml = signal('');
+  readonly previewFrameUrl = signal<SafeResourceUrl | null>(null);
+  readonly previewStatusText = signal('Sẵn sàng in hoặc lưu PDF');
+  private previewBlobRawUrl: string | null = null;
+  readonly standard = signal(true);
+  readonly syncOpen = signal(false);
+  readonly captchaUrl = signal<SafeUrl | null>(null);
+  readonly captchaOcrStatus = signal('');
+  private captchaVersion = 0;
+  readonly busy = signal(false);
+  readonly loading = signal(false);
+  readonly message = signal('');
+  readonly error = signal(false);
+
+  supplierSearch = '';
+  newTaxCode = '';
+  newCompanyName = '';
+  addCompanyForm = {
+    taxCode: '',
+    companyName: '',
+    companyType: 'DN' as 'DN' | 'CN',
+    gdtUsername: '',
+    gdtPassword: '',
+    tdtUsername: '',
+    tdtPassword: '',
+    gdtUserCustom: false,
+    tdtUserCustom: false,
+    samePasswordForTax: false
+  };
+  readonly showNewGdtPassword = signal(false);
+  readonly showNewTdtPassword = signal(false);
+  readonly showSyncGdtPassword = signal(false);
+  readonly gdtPasswordSavedHint = signal(false);
+  rememberGdtPassword = true;
+  readonly lookingUpMst = signal(false);
+  readonly addCompanyFormError = signal('');
+  readonly mstLookupHint = signal<{ status: string; address: string; isWarn?: boolean } | null>(null);
+  username = '';
+  password = '';
+  captchaKey = '';
+  captchaValue = '';
+  token = '';
+
+  // Bộ chọn đồng bộ thủ công / Khởi tạo công ty mới
+  manualMode: 'RANGE' | 'ONBOARDING' = 'RANGE';
+  onboardingScope: 'CURRENT_QUARTER' | 'CURRENT_YEAR' | 'TWO_YEARS' | 'CUSTOM' = 'CURRENT_YEAR';
+  syncPreset: FdiInvoicePreset = 'FULL_ALL';
+  syncPurchaseRegular = true;
+  syncPurchaseSco = true;
+  syncSoldRegular = true;
+  syncSoldSco = true;
+  syncDepth: FdiSyncDepth = 'FULL';
+  syncAutoVerifySuppliers = true;
+  syncForceRefresh = false;
+  onboardingAutoSchedule = true;
+
+  // Biểu mẫu cấu hình Lịch đồng bộ tự động
+  scheduleForm: FdiScheduleUpsertPayload = this.defaultScheduleForm();
+  customTimeSlot = '08:30';
+  scheduleTargetMode: 'SINGLE' | 'MULTI' = 'SINGLE';
+  readonly batchCompanyFilter = signal('');
+  readonly selectedBatchTaxCodes = signal<string[]>([]);
+  readonly selectedScheduleIds = signal<string[]>([]);
+
+  readonly filteredBatchCompanies = computed(() => {
+    const q = this.batchCompanyFilter().trim().toLowerCase();
+    const list = this.companies();
+    if (!q) return list;
+    return list.filter(c =>
+      c.taxCode.toLowerCase().includes(q) ||
+      (c.companyName || '').toLowerCase().includes(q));
+  });
+
+  readonly allSchedulesSelected = computed(() => {
+    const list = this.allSchedules();
+    return list.length > 0 && list.every(s => this.selectedScheduleIds().includes(s.id));
+  });
+
+  readonly weekdayOptions = [
+    { day: 1, label: 'T2' },
+    { day: 2, label: 'T3' },
+    { day: 3, label: 'T4' },
+    { day: 4, label: 'T5' },
+    { day: 5, label: 'T6' },
+    { day: 6, label: 'T7' },
+    { day: 0, label: 'CN' }
+  ];
+
+  readonly quickTimeSlots = [
+    { slot: '12:00', desc: 'Nghỉ trưa' },
+    { slot: '17:30', desc: 'Cuối ngày' },
+    { slot: '22:00', desc: 'Tối / VPS' }
+  ];
+
+  readonly filter: FdiSuiteFilter = {
+    type: 'SOLD', from: this.date(-30), to: this.date(0),
+    partnerTaxCode: '', buyerCccd: '', invoiceState: '', processingStatus: '',
+    templateCode: '', symbol: '', invoiceNumber: '', onlyAuthorized: false,
+    limit: 100, offset: 0
+  };
+
+  exportType = 'ALL';
+  includeHtml = true;
+  includeXml = true;
+  includePdf = true;
+  readonly format = (value?: number) => new Intl.NumberFormat('vi-VN').format(value || 0);
+  private pollHandle?: ReturnType<typeof setInterval>;
+  private pollTaxCode = '';
+  private schedulePollHandle?: ReturnType<typeof setInterval>;
+  private schedulePollTaxCode = '';
+  private autoSearchTimer?: ReturnType<typeof setTimeout>;
+  private autoTaxFilterTimer?: ReturnType<typeof setTimeout>;
+
+  readonly currentCompanySchedule = computed(() => {
+    const tax = this.currentTaxCode();
+    return this.allSchedules().find(x => x.companyTaxCode.toLowerCase() === tax.toLowerCase()) || null;
+  });
+
+  constructor() {
+
+    void this.auth.loadSession();
+    effect(() => {
+      const parentTaxCode = this.taxCode();
+      if (parentTaxCode) {
+        untracked(() => this.selectedTaxCode.set(parentTaxCode));
+      }
+    });
+    effect(() => {
+      const taxCode = this.currentTaxCode();
+      if (taxCode) {
+        untracked(() => {
+          if (!this.can('EINVOICE:VIEW')) this.section.set('TAX');
+          if (!this.can('ETAX:VIEW')) this.taxSubTab.set('GNT');
+          this.load();
+          if (this.can('EINVOICE:SYNC')) this.loadLatestJob(taxCode);
+        });
+      }
+    });
+    effect(() => {
+      const taxCode = this.currentTaxCode();
+      const list = this.companies();
+      if (taxCode) {
+        untracked(() => this.applyStoredCredentials(taxCode, list));
+      }
+    });
+  }
+
+  private applyStoredCredentials(taxCode: string, list: FdiSuiteCompany[] = this.companies()) {
+    const comp = list.find(c => c.taxCode.toLowerCase() === taxCode.toLowerCase());
+    this.username = comp?.gdtUsername || taxCode;
+    this.password = comp?.gdtPassword || '';
+    this.taxUsername = comp?.tdtUsername || (comp?.tdtPassword ? `${taxCode}-ql` : taxCode);
+    this.taxPassword = comp?.tdtPassword || '';
+  }
+
+  private defaultScheduleForm(): FdiScheduleUpsertPayload {
+    const now = new Date();
+    const firstOfMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    return {
+      targetGroup: 'ALL',
+      enabled: true,
+      frequency: 'DAILY',
+      timeSlots: ['12:00', '17:30'],
+      daysOfWeek: [1, 2, 3, 4, 5],
+      catchUpOnStartup: true,
+      autoResumeOnLogin: true,
+      overlapDays: 15,
+      chunkDays: 7,
+      invoicePreset: 'FULL_ALL',
+      purchaseRegular: true,
+      purchaseSco: true,
+      soldRegular: true,
+      soldSco: true,
+      syncDepth: 'FULL',
+      autoVerifySuppliers: true,
+      taxToKhaiDvc: true,
+      taxToKhaiTdt: true,
+      taxGiayNopTien: true,
+      taxSeasonPeakDaily: true,
+      anchorFromDate: firstOfMonth
+    };
+  }
+
+  private loadCompanies() {
+    this.api.companies().subscribe({
+      next: list => {
+        this.companies.set(list);
+        if (!this.currentTaxCode() && list.length) this.selectedTaxCode.set(list[0].taxCode);
+      },
+      error: value => this.failed(value, 'Không tải được danh sách công ty FDI.')
+    });
+  }
+
+  loadSchedules() {
+    this.api.schedules().subscribe({
+      next: list => this.allSchedules.set(list),
+      error: () => {}
+    });
+    this.loadQueueSummary();
+  }
+
+  loadQueueSummary() {
+    this.api.scheduleQueueSummary().subscribe({
+      next: summary => {
+        this.queueSummary.set(summary);
+        if ((summary.runningCount > 0 || summary.queuedCount > 0) && !this.schedulePollHandle) {
+          this.beginSchedulePolling(this.currentTaxCode() || summary.runningCompanies[0] || summary.queuedCompanies[0] || '');
+        }
+      },
+      error: () => {}
+    });
+  }
+
+  loadCoverage(taxCode = this.currentTaxCode()) {
+    if (!taxCode) return;
+    this.api.coverage(taxCode).subscribe({
+      next: list => this.coverageList.set(list),
+      error: () => this.coverageList.set([])
+    });
+  }
+
+  selectCompany(taxCode: string) { this.selectedTaxCode.set(taxCode); }
+
+  private date(offset: number) {
+    const value = new Date();
+    value.setDate(value.getDate() + offset);
+    return value.toLocaleDateString('sv-SE');
+  }
+  private notice(text: string, error = false) {
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    // Không đẩy lỗi mạng rải rác ("Failed to fetch", "Http failure") thành banner đỏ chình ình trên đầu trang
+    if (error && /Failed to fetch|Http failure response|0 Unknown Error/i.test(text || '')) {
+      return;
+    }
+    this.message.set(text);
+    this.error.set(error);
+    if (text) {
+      this.noticeTimer = setTimeout(() => {
+        if (this.message() === text) this.message.set('');
+      }, error ? 6500 : 4200);
+    }
+  }
+  dismissNotice() {
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    this.message.set('');
+  }
+  private showSyncDoneToast(text: string, hasWarnings = false) {
+    if (this.doneToastTimer) clearTimeout(this.doneToastTimer);
+    this.syncDoneToast.set({ text, hasWarnings });
+    this.doneToastTimer = setTimeout(() => this.syncDoneToast.set(null), 6000);
+  }
+  openSyncDiagnosticsTab() {
+    this.syncDoneToast.set(null);
+    this.utilitiesMenuOpen.set(false);
+    this.scheduleSubTab.set('SCHEDULES');
+    this.show('SCHEDULES');
+  }
+  private failed(error: unknown, fallback: string) {
+    const result = error as { status?: number; message?: string; error?: { message?: string } | string };
+    const rawMsg = typeof result?.error === 'string' ? result.error : (result?.error?.message || result?.message || '');
+    this.busy.set(false);
+    this.loading.set(false);
+    if (result?.status === 0 || /Failed to fetch|NetworkError|0 Unknown Error/i.test(rawMsg)) {
+      this.notice('Máy chủ đang bận hoặc vừa khởi động lại, vui lòng thử lại sau giây lát.', true);
+      return;
+    }
+    this.notice(rawMsg || fallback, true);
+  }
+
+  show(section: 'INVOICES' | 'TAX' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT') {
+    this.section.set(section);
+    this.load();
+  }
+
+  load() {
+    const taxCode = this.currentTaxCode();
+    if (this.section() === 'OVERVIEW') {
+      this.loadOverview();
+      return;
+    }
+    if (!taxCode) return;
+    if (this.section() === 'SCHEDULES') {
+      this.loadSchedules();
+      this.loadCoverage(taxCode);
+      return;
+    }
+    if (this.section() === 'VAULT') {
+      void this.vault.loadVault(taxCode);
+      void this.pgliteVault.refreshStats(taxCode);
+      return;
+    }
+    if (this.filter.from > this.filter.to) { this.notice('Khoảng ngày không hợp lệ.', true); return; }
+    if (this.section() === 'EXPORT' || this.section() === 'PARITY') return;
+    this.loading.set(true);
+    if (this.section() === 'INVOICES') {
+      if (this.invoiceViewMode() === 'LINES') {
+        this.api.lines(taxCode, this.filter).subscribe({
+          next: value => { this.flatLines.set(value as any); this.loading.set(false); },
+          error: value => this.failed(value, 'Không tải được chi tiết dòng hàng.')
+        });
+      } else {
+        void this.pullClientSyncPackages(taxCode).then(() =>
+          this.pgliteVault.queryInvoices(taxCode, this.filter)
+        ).then(local => {
+          if (local.total > 0) {
+            this.invoices.set(local.items);
+            this.total.set(local.total);
+            this.invoiceTotals.set({
+              preTax: local.totalPreTax,
+              tax: local.totalTax,
+              total: local.totalAmount
+            });
+            this.loading.set(false);
+            return;
+          }
+
+          this.api.invoices(taxCode, this.filter).subscribe({
+            next: value => {
+              this.invoices.set(value.items);
+              this.total.set(value.total);
+              if (value.totalAmount !== undefined) {
+                this.invoiceTotals.set({
+                  preTax: value.totalPreTax ?? 0,
+                  tax: value.totalTax ?? 0,
+                  total: value.totalAmount ?? 0
+                });
+              } else {
+                this.invoiceTotals.set(null);
+              }
+              this.loading.set(false);
+              if (value.items.length > 0) {
+                void this.pgliteVault.upsertInvoices(taxCode, value.items);
+              }
+            },
+            error: value => this.failed(value, 'Không tải được danh sách hóa đơn.')
+          });
+        }).catch(() => {
+          this.api.invoices(taxCode, this.filter).subscribe({
+            next: value => {
+              this.invoices.set(value.items);
+              this.total.set(value.total);
+              this.loading.set(false);
+            },
+            error: value => this.failed(value, 'Không tải được danh sách hóa đơn.')
+          });
+        });
+      }
+    } else if (this.section() === 'TAX') {
+      (this.can("ETAX:VIEW") ? this.api.taxDeclarations(taxCode, { from: this.filter.from, to: this.filter.to, source: this.taxSourceFilter }) : of([])).subscribe({
+        next: value => {
+          this.taxDeclarations.set(value);
+          if (!this.can("GNT:VIEW")) { this.loading.set(false); return; }
+          this.api.taxPaymentVouchers(taxCode, { from: this.filter.from, to: this.filter.to }).subscribe({
+            next: gnt => { this.taxVouchers.set(gnt); this.loading.set(false); },
+            error: value2 => this.failed(value2, 'Không tải được giấy nộp tiền.')
+          });
+        },
+        error: value => this.failed(value, 'Không tải được danh sách tờ khai thuế.')
+      });
+    } else if (this.section() === 'SUPPLIERS') {
+      this.api.suppliers(taxCode, this.supplierSearch).subscribe({
+        next: value => { this.suppliers.set(value); this.loading.set(false); },
+        error: value => this.failed(value, 'Không tải được nhà cung cấp.')
+      });
+    } else {
+      this.api.history(taxCode).subscribe({
+        next: value => {
+          this.history.set(value);
+          this.api.taxHistory(taxCode).subscribe({
+            next: th => { this.taxHistory.set(th); this.loading.set(false); },
+            error: () => this.loading.set(false)
+          });
+        },
+        error: value => this.failed(value, 'Không tải được lịch sử đồng bộ.')
+      });
+    }
+  }
+
+  search() { this.filter.offset = 0; this.load(); }
+  nextPage() { this.filter.offset += this.filter.limit; this.load(); }
+  previousPage() { this.filter.offset = Math.max(0, this.filter.offset - this.filter.limit); this.load(); }
+
+  openAddCompanyModal(prefill?: FdiSuiteCompany) {
+    this.companyPickerOpen.set(false);
+    this.addCompanyFormError.set('');
+    this.mstLookupHint.set(null);
+    this.showNewGdtPassword.set(false);
+    this.showNewTdtPassword.set(false);
+    if (prefill) {
+      this.prefillFromExistingCompany(prefill);
+    } else {
+      this.addCompanyForm = {
+        taxCode: '',
+        companyName: '',
+        companyType: 'DN',
+        gdtUsername: '',
+        gdtPassword: '',
+        tdtUsername: '',
+        tdtPassword: '',
+        gdtUserCustom: false,
+        tdtUserCustom: false,
+        samePasswordForTax: false
+      };
+    }
+    this.showAddCompanyForm.set(true);
+  }
+
+  prefillFromExistingCompany(c: FdiSuiteCompany) {
+    const type: 'DN' | 'CN' = c.companyType === 'CN' ? 'CN' : 'DN';
+    const defaultGdt = c.taxCode;
+    const defaultTdt = type === 'CN' ? c.taxCode : `${c.taxCode}-ql`;
+    const gdtUser = c.gdtUsername || defaultGdt;
+    const tdtUser = c.tdtUsername || defaultTdt;
+    this.addCompanyForm = {
+      taxCode: c.taxCode,
+      companyName: c.companyName || '',
+      companyType: type,
+      gdtUsername: gdtUser,
+      gdtPassword: c.gdtPassword || '',
+      tdtUsername: tdtUser,
+      tdtPassword: c.tdtPassword || '',
+      gdtUserCustom: gdtUser.toLowerCase() !== defaultGdt.toLowerCase(),
+      tdtUserCustom: Boolean(c.tdtUsername) && tdtUser.toLowerCase() !== defaultTdt.toLowerCase(),
+      samePasswordForTax: Boolean(c.gdtPassword && c.tdtPassword && c.gdtPassword === c.tdtPassword)
+    };
+    this.addCompanyFormError.set('');
+  }
+
+  existingMatchedCompany(): FdiSuiteCompany | null {
+    const clean = this.addCompanyForm.taxCode.trim().toLowerCase();
+    if (!clean) return null;
+    return this.companies().find(c => c.taxCode.toLowerCase() === clean) || null;
+  }
+
+  onNewTaxCodeInput(raw: string) {
+    const clean = (raw || '').replace(/\s+/g, '');
+    this.addCompanyForm.taxCode = clean;
+    this.addCompanyFormError.set('');
+    this.mstLookupHint.set(null);
+    if (!this.addCompanyForm.gdtUserCustom) {
+      this.addCompanyForm.gdtUsername = clean;
+    }
+    if (!this.addCompanyForm.tdtUserCustom) {
+      this.addCompanyForm.tdtUsername = clean
+        ? (this.addCompanyForm.companyType === 'CN' ? clean : `${clean}-ql`)
+        : '';
+    }
+  }
+
+  onNewCompanyTypeChange(type: 'DN' | 'CN') {
+    this.addCompanyForm.companyType = type;
+    const clean = this.addCompanyForm.taxCode.trim();
+    if (!this.addCompanyForm.tdtUserCustom) {
+      this.addCompanyForm.tdtUsername = clean ? (type === 'CN' ? clean : `${clean}-ql`) : '';
+    }
+  }
+
+  onNewGdtUsernameInput(val: string) {
+    this.addCompanyForm.gdtUsername = val;
+    const clean = this.addCompanyForm.taxCode.trim();
+    this.addCompanyForm.gdtUserCustom = val.trim().toLowerCase() !== clean.toLowerCase();
+  }
+
+  onNewTdtUsernameInput(val: string) {
+    this.addCompanyForm.tdtUsername = val;
+    const clean = this.addCompanyForm.taxCode.trim();
+    const expected = clean ? (this.addCompanyForm.companyType === 'CN' ? clean : `${clean}-ql`) : '';
+    this.addCompanyForm.tdtUserCustom = val.trim().toLowerCase() !== expected.toLowerCase();
+  }
+
+  resetNewGdtUsername() {
+    this.addCompanyForm.gdtUserCustom = false;
+    this.addCompanyForm.gdtUsername = this.addCompanyForm.taxCode.trim();
+  }
+
+  resetNewTdtUsername() {
+    this.addCompanyForm.tdtUserCustom = false;
+    const clean = this.addCompanyForm.taxCode.trim();
+    this.addCompanyForm.tdtUsername = clean
+      ? (this.addCompanyForm.companyType === 'CN' ? clean : `${clean}-ql`)
+      : '';
+  }
+
+  clearNewTdtAccount() {
+    this.addCompanyForm.tdtUserCustom = true;
+    this.addCompanyForm.tdtUsername = '';
+    this.addCompanyForm.tdtPassword = '';
+    this.addCompanyForm.samePasswordForTax = false;
+  }
+
+  onNewGdtPasswordInput(val: string) {
+    this.addCompanyForm.gdtPassword = val;
+    if (this.addCompanyForm.samePasswordForTax) {
+      this.addCompanyForm.tdtPassword = val;
+    }
+  }
+
+  onNewTdtPasswordInput(val: string) {
+    this.addCompanyForm.tdtPassword = val;
+    if (this.addCompanyForm.samePasswordForTax && val !== this.addCompanyForm.gdtPassword) {
+      this.addCompanyForm.samePasswordForTax = false;
+    }
+  }
+
+  onToggleSamePasswordForTax(checked: boolean) {
+    this.addCompanyForm.samePasswordForTax = checked;
+    if (checked) {
+      this.addCompanyForm.tdtPassword = this.addCompanyForm.gdtPassword;
+      if (!this.addCompanyForm.tdtUsername.trim() && this.addCompanyForm.taxCode.trim()) {
+        this.resetNewTdtUsername();
+      }
+    }
+  }
+
+  onNewTaxCodeBlur() {
+    const clean = this.addCompanyForm.taxCode.trim();
+    if (/^\d{10}(-?\d{3})?$/.test(clean) && !this.addCompanyForm.companyName.trim() && !this.existingMatchedCompany()) {
+      this.lookupNewTaxCode(true);
+    }
+  }
+
+  lookupNewTaxCode(silent = false) {
+    const taxCode = this.addCompanyForm.taxCode.trim();
+    if (!/^\d{10}(-?\d{3})?$/.test(taxCode)) {
+      if (!silent) {
+        this.addCompanyFormError.set('Nhập đúng Mã số thuế 10 hoặc 13 số trước khi tra cứu.');
+      }
+      return;
+    }
+    this.addCompanyFormError.set('');
+    this.lookingUpMst.set(true);
+    this.api.lookupCompany(taxCode).subscribe({
+      next: res => {
+        this.lookingUpMst.set(false);
+        if (res.companyName) {
+          if (!silent || !this.addCompanyForm.companyName.trim()) {
+            this.addCompanyForm.companyName = res.companyName;
+          }
+          this.mstLookupHint.set({
+            status: res.status || 'Đã tìm thấy thông tin NNT',
+            address: res.address || ''
+          });
+        } else if (!silent) {
+          this.mstLookupHint.set({
+            status: 'Không tìm thấy tên tự động — bạn có thể nhập tay tên công ty bên dưới.',
+            address: '',
+            isWarn: true
+          });
+        }
+      },
+      error: () => {
+        this.lookingUpMst.set(false);
+        if (!silent) {
+          this.mstLookupHint.set({
+            status: 'Chưa kết nối được dịch vụ tra cứu MST — vui lòng nhập tay tên công ty.',
+            address: '',
+            isWarn: true
+          });
+        }
+      }
+    });
+  }
+
+  registerCompany(afterAction: 'NONE' | 'SYNC_INVOICE' | 'SYNC_TAX' = 'NONE') {
+    const taxCode = (this.addCompanyForm.taxCode.trim() || this.newTaxCode.trim());
+    if (!taxCode) {
+      this.addCompanyFormError.set('Vui lòng nhập Mã số thuế doanh nghiệp (10 hoặc 13 chữ số).');
+      return;
+    }
+    if (!/^\d{10}(-?\d{3})?$/.test(taxCode)) {
+      this.addCompanyFormError.set('Mã số thuế không hợp lệ. Vui lòng nhập 10 số hoặc 13 số (VD: 0101234567 hoặc 0101234567-001).');
+      return;
+    }
+
+    const companyName = (this.addCompanyForm.companyName.trim() || this.newCompanyName.trim() || `MST ${taxCode}`);
+    const companyType = this.addCompanyForm.companyType || 'DN';
+    const gdtUsername = this.addCompanyForm.gdtUsername.trim() || taxCode;
+    const gdtPassword = this.addCompanyForm.gdtPassword;
+    const tdtPassword = this.addCompanyForm.samePasswordForTax
+      ? this.addCompanyForm.gdtPassword
+      : this.addCompanyForm.tdtPassword;
+    const tdtUsername = this.addCompanyForm.tdtUsername.trim();
+
+    this.addCompanyFormError.set('');
+    this.busy.set(true);
+    this.api.saveCompany(taxCode, {
+      companyName,
+      companyType,
+      gdtUsername,
+      gdtPassword: gdtPassword || undefined,
+      tdtUsername: tdtUsername || undefined,
+      tdtPassword: tdtPassword || undefined
+    }).subscribe({
+      next: saved => {
+        this.busy.set(false);
+        this.newTaxCode = '';
+        this.newCompanyName = '';
+        const merged: FdiSuiteCompany = {
+          taxCode: saved?.taxCode || taxCode,
+          companyName: saved?.companyName || companyName,
+          companyType: saved?.companyType || companyType,
+          gdtUsername: saved?.gdtUsername || gdtUsername,
+          gdtPassword: saved?.gdtPassword ?? (gdtPassword || undefined),
+          tdtUsername: saved?.tdtUsername ?? (tdtUsername || undefined),
+          tdtPassword: saved?.tdtPassword ?? (tdtPassword || undefined),
+          hasToken: saved?.hasToken,
+          tokenUpdatedAt: saved?.tokenUpdatedAt
+        };
+        const list = this.companies();
+        const idx = list.findIndex(x => x.taxCode.toLowerCase() === merged.taxCode.toLowerCase());
+        const updatedList = idx >= 0
+          ? list.map((x, i) => (i === idx ? merged : x))
+          : [...list, merged].sort((a, b) => a.taxCode.localeCompare(b.taxCode));
+        this.companies.set(updatedList);
+        this.selectedTaxCode.set(merged.taxCode);
+        this.applyStoredCredentials(merged.taxCode, updatedList);
+        this.showAddCompanyForm.set(false);
+        this.loadCompanies();
+        this.notice(`Đã lưu công ty "${merged.companyName}" (${merged.taxCode}) kèm cấu hình tài khoản Hóa đơn & Tờ khai.`);
+
+        if (afterAction === 'SYNC_INVOICE') {
+          this.section.set('INVOICES');
+          this.load();
+          this.openSync('RANGE');
+        } else if (afterAction === 'SYNC_TAX') {
+          this.section.set('TAX');
+          this.load();
+          this.openTaxSync();
+        } else {
+          this.load();
+        }
+      },
+      error: value => {
+        this.failed(value, 'Không lưu được thông tin công ty.');
+        this.addCompanyFormError.set(this.message());
+      }
+    });
+  }
+
+  openAccountsModal() {
+    this.editingAccount = null;
+    this.accountsModalOpen.set(true);
+    this.loadCompanies();
+  }
+
+  startEditAccount(c: FdiSuiteCompany) {
+    const type = c.companyType === 'CN' ? 'CN' : 'DN';
+    this.editingAccount = {
+      taxCode: c.taxCode,
+      companyName: c.companyName || '',
+      companyType: type,
+      gdtUsername: c.gdtUsername || c.taxCode,
+      gdtPassword: c.gdtPassword || '',
+      tdtUsername: c.tdtUsername || (type === 'CN' ? c.taxCode : `${c.taxCode}-ql`),
+      tdtPassword: c.tdtPassword || ''
+    };
+  }
+
+  onEditingAccountTypeChange() {
+    if (!this.editingAccount) return;
+    const mst = this.editingAccount.taxCode.trim();
+    const cur = this.editingAccount.tdtUsername.trim();
+    if (this.editingAccount.companyType === 'CN' && cur.toLowerCase() === `${mst}-ql`.toLowerCase()) {
+      this.editingAccount.tdtUsername = mst;
+    } else if (this.editingAccount.companyType === 'DN' && (!cur || cur.toLowerCase() === mst.toLowerCase())) {
+      this.editingAccount.tdtUsername = `${mst}-ql`;
+    }
+  }
+
+  saveEditingAccount() {
+    if (!this.editingAccount) return;
+    const req = this.editingAccount;
+    this.busy.set(true);
+    this.api.saveCompanyCredentials(req.taxCode, {
+      companyName: req.companyName,
+      companyType: req.companyType,
+      gdtUsername: req.gdtUsername,
+      gdtPassword: req.gdtPassword,
+      tdtUsername: req.tdtUsername,
+      tdtPassword: req.tdtPassword
+    }).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.editingAccount = null;
+        this.loadCompanies();
+        this.notice(`Đã lưu tài khoản & mật khẩu cho MST ${req.taxCode}.`);
+      },
+      error: value => this.failed(value, 'Không lưu được thông tin tài khoản.')
+    });
+  }
+
+  importFiles(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files || []);
+    input.value = '';
+    if (!files.length || !this.currentTaxCode()) return;
+    this.busy.set(true);
+    this.api.import(this.currentTaxCode(), files).subscribe({
+      next: result => {
+        this.busy.set(false);
+        this.notice(`Đã đọc ${result.parsed} hóa đơn: ${result.inserted} mới, ${result.updated} cập nhật.`);
+        this.load();
+      },
+      error: value => this.failed(value, 'Không nhập được XML/ZIP.')
+    });
+  }
+
+  // ==================== BỘ CHỌN PRESET 4 LUỒNG HÓA ĐƠN ====================
+  applySyncPreset(preset: FdiInvoicePreset) {
+    this.syncPreset = preset;
+    if (preset === 'FULL_ALL') {
+      this.syncPurchaseRegular = true; this.syncPurchaseSco = true;
+      this.syncSoldRegular = true; this.syncSoldSco = true;
+    } else if (preset === 'PURCHASE_ONLY') {
+      this.syncPurchaseRegular = true; this.syncPurchaseSco = true;
+      this.syncSoldRegular = false; this.syncSoldSco = false;
+    } else if (preset === 'SOLD_ONLY') {
+      this.syncPurchaseRegular = false; this.syncPurchaseSco = false;
+      this.syncSoldRegular = true; this.syncSoldSco = false;
+    } else if (preset === 'SCO_ONLY') {
+      this.syncPurchaseRegular = false; this.syncPurchaseSco = true;
+      this.syncSoldRegular = false; this.syncSoldSco = true;
+    }
+  }
+
+  onSyncStreamToggle() {
+    this.syncPreset = this.detectPreset(
+      this.syncPurchaseRegular, this.syncPurchaseSco, this.syncSoldRegular, this.syncSoldSco);
+  }
+
+  applySchedulePreset(preset: FdiInvoicePreset) {
+    this.scheduleForm.invoicePreset = preset;
+    if (preset === 'FULL_ALL') {
+      this.scheduleForm.purchaseRegular = true; this.scheduleForm.purchaseSco = true;
+      this.scheduleForm.soldRegular = true; this.scheduleForm.soldSco = true;
+    } else if (preset === 'PURCHASE_ONLY') {
+      this.scheduleForm.purchaseRegular = true; this.scheduleForm.purchaseSco = true;
+      this.scheduleForm.soldRegular = false; this.scheduleForm.soldSco = false;
+    } else if (preset === 'SOLD_ONLY') {
+      this.scheduleForm.purchaseRegular = false; this.scheduleForm.purchaseSco = false;
+      this.scheduleForm.soldRegular = true; this.scheduleForm.soldSco = false;
+    } else if (preset === 'SCO_ONLY') {
+      this.scheduleForm.purchaseRegular = false; this.scheduleForm.purchaseSco = true;
+      this.scheduleForm.soldRegular = false; this.scheduleForm.soldSco = true;
+    }
+  }
+
+  onScheduleStreamToggle() {
+    this.scheduleForm.invoicePreset = this.detectPreset(
+      this.scheduleForm.purchaseRegular, this.scheduleForm.purchaseSco,
+      this.scheduleForm.soldRegular, this.scheduleForm.soldSco);
+  }
+
+  private detectPreset(pr: boolean, ps: boolean, sr: boolean, ss: boolean): FdiInvoicePreset {
+    if (pr && ps && sr && ss) return 'FULL_ALL';
+    if (pr && ps && !sr && !ss) return 'PURCHASE_ONLY';
+    if (!pr && !ps && sr && !ss) return 'SOLD_ONLY';
+    if (!pr && ps && !sr && ss) return 'SCO_ONLY';
+    return 'CUSTOM';
+  }
+
+  // ==================== QUẢN LÝ MODAL HẸN GIỜ TỰ ĐỘNG ====================
+  openScheduleModal(existing?: FdiScheduleView | null) {
+    this.scheduleTargetMode = 'SINGLE';
+    this.batchCompanyFilter.set('');
+    const target = existing ?? this.currentCompanySchedule();
+    if (target) {
+      this.selectedTaxCode.set(target.companyTaxCode);
+      this.selectedBatchTaxCodes.set([target.companyTaxCode]);
+      this.scheduleForm = {
+        id: target.id,
+        scheduleName: target.scheduleName,
+        targetGroup: target.targetGroup,
+        enabled: target.enabled,
+        frequency: target.frequency,
+        timeSlots: [...target.timeSlots],
+        daysOfWeek: [...target.daysOfWeek],
+        catchUpOnStartup: target.catchUpOnStartup,
+        autoResumeOnLogin: target.autoResumeOnLogin,
+        overlapDays: target.overlapDays,
+        chunkDays: target.chunkDays,
+        invoicePreset: target.invoicePreset,
+        purchaseRegular: target.purchaseRegular,
+        purchaseSco: target.purchaseSco,
+        soldRegular: target.soldRegular,
+        soldSco: target.soldSco,
+        syncDepth: target.syncDepth,
+        autoVerifySuppliers: target.autoVerifySuppliers,
+        taxToKhaiDvc: target.taxToKhaiDvc,
+        taxToKhaiTdt: target.taxToKhaiTdt,
+        taxGiayNopTien: target.taxGiayNopTien,
+        taxSeasonPeakDaily: target.taxSeasonPeakDaily,
+        anchorFromDate: target.anchorFromDate ? target.anchorFromDate.slice(0, 10) : undefined
+      };
+    } else {
+      this.scheduleForm = this.defaultScheduleForm();
+      const comp = this.companies().find(c => c.taxCode === this.currentTaxCode());
+      this.scheduleForm.scheduleName = comp?.companyName || this.companyName() || this.currentTaxCode();
+      this.selectedBatchTaxCodes.set(this.currentTaxCode() ? [this.currentTaxCode()] : []);
+    }
+    this.scheduleModalOpen.set(true);
+  }
+
+  isBatchCompanySelected(taxCode: string) {
+    return this.selectedBatchTaxCodes().includes(taxCode);
+  }
+
+  toggleBatchCompany(taxCode: string) {
+    const cur = this.selectedBatchTaxCodes();
+    if (cur.includes(taxCode)) {
+      this.selectedBatchTaxCodes.set(cur.filter(x => x !== taxCode));
+    } else {
+      this.selectedBatchTaxCodes.set([...cur, taxCode]);
+    }
+  }
+
+  selectAllBatchCompanies() {
+    const visible = this.filteredBatchCompanies().map(c => c.taxCode);
+    this.selectedBatchTaxCodes.set([...new Set([...this.selectedBatchTaxCodes(), ...visible])]);
+  }
+
+  clearBatchCompanies() {
+    this.selectedBatchTaxCodes.set([]);
+  }
+
+  hasTimeSlot(slot: string) {
+    return this.scheduleForm.timeSlots.includes(slot);
+  }
+
+  toggleTimeSlot(slot: string) {
+    if (this.hasTimeSlot(slot)) {
+      if (this.scheduleForm.timeSlots.length > 1) {
+        this.scheduleForm.timeSlots = this.scheduleForm.timeSlots.filter(x => x !== slot);
+      }
+    } else {
+      this.scheduleForm.timeSlots = [...this.scheduleForm.timeSlots, slot].sort();
+    }
+  }
+
+  addCustomTimeSlot() {
+    const val = (this.customTimeSlot || '').trim();
+    if (!/^\d{2}:\d{2}$/.test(val)) return;
+    if (!this.scheduleForm.timeSlots.includes(val)) {
+      this.scheduleForm.timeSlots = [...this.scheduleForm.timeSlots, val].sort();
+    }
+  }
+
+  hasWeekday(day: number) {
+    return this.scheduleForm.daysOfWeek.includes(day);
+  }
+
+  toggleWeekday(day: number) {
+    if (this.hasWeekday(day)) {
+      if (this.scheduleForm.daysOfWeek.length > 1) {
+        this.scheduleForm.daysOfWeek = this.scheduleForm.daysOfWeek.filter(d => d !== day);
+      }
+    } else {
+      this.scheduleForm.daysOfWeek = [...this.scheduleForm.daysOfWeek, day];
+    }
+  }
+
+  saveSchedule(andRunNow = false) {
+    if (this.scheduleTargetMode === 'MULTI') {
+      const targets = this.selectedBatchTaxCodes();
+      if (targets.length === 0) {
+        this.notice('Vui lòng tích chọn ít nhất 1 doanh nghiệp trong danh sách.', true);
+        return;
+      }
+      this.busy.set(true);
+      this.api.batchSaveSchedules(targets, this.scheduleForm, andRunNow).subscribe({
+        next: savedList => {
+          this.busy.set(false);
+          this.scheduleModalOpen.set(false);
+          this.loadSchedules();
+          this.loadCoverage();
+          if (andRunNow && savedList.length > 0) {
+            const curMst = this.currentTaxCode();
+            const targetPoll = savedList.some(s => s.companyTaxCode.toLowerCase() === curMst.toLowerCase())
+              ? curMst : savedList[0].companyTaxCode;
+            this.loadLatestScheduleRun(targetPoll);
+            this.notice(`Đã áp dụng lịch cho ${savedList.length} công ty và kích hoạt chạy song song nhiều luồng.`);
+          } else {
+            this.notice(`Đã lưu cấu hình lịch đồng bộ tự động cho ${savedList.length} doanh nghiệp.`);
+          }
+        },
+        error: value => this.failed(value, 'Không lưu được lịch hàng loạt.')
+      });
+      return;
+    }
+
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) { this.notice('Vui lòng chọn hoặc nhập MST công ty trước.', true); return; }
+    this.busy.set(true);
+    this.api.saveSchedule(taxCode, this.scheduleForm).subscribe({
+      next: saved => {
+        this.busy.set(false);
+        this.scheduleModalOpen.set(false);
+        this.loadSchedules();
+        this.loadCoverage(taxCode);
+        if (andRunNow) {
+          this.runScheduleNow(saved);
+        } else {
+          this.notice(`Đã lưu lịch tự động cho ${saved.companyName}. ${saved.nextPlannedRangeText}.`);
+        }
+      },
+      error: value => this.failed(value, 'Không lưu được lịch đồng bộ.')
+    });
+  }
+
+  isScheduleRowSelected(id: string) {
+    return this.selectedScheduleIds().includes(id);
+  }
+
+  toggleScheduleRow(id: string) {
+    const cur = this.selectedScheduleIds();
+    if (cur.includes(id)) {
+      this.selectedScheduleIds.set(cur.filter(x => x !== id));
+    } else {
+      this.selectedScheduleIds.set([...cur, id]);
+    }
+  }
+
+  toggleAllScheduleRows(checked: boolean) {
+    this.selectedScheduleIds.set(checked ? this.allSchedules().map(s => s.id) : []);
+  }
+
+  batchRunSelectedSchedules() {
+    const ids = this.selectedScheduleIds();
+    if (!ids.length) { this.notice('Vui lòng tích chọn ít nhất 1 lịch công ty trong bảng.', true); return; }
+    this.busy.set(true);
+    this.api.batchRunSchedules(ids).subscribe({
+      next: runs => {
+        this.busy.set(false);
+        this.loadSchedules();
+        if (runs.length > 0) {
+          const curMst = this.currentTaxCode();
+          const curRun = runs.find(r => r.companyTaxCode.toLowerCase() === curMst.toLowerCase()) || runs[0];
+          if (curRun.companyTaxCode.toLowerCase() === curMst.toLowerCase()) {
+            this.activeScheduleRun.set(curRun);
+          }
+          this.beginSchedulePolling(curRun.companyTaxCode);
+        }
+        this.notice(`Đã kích hoạt đồng bộ song song đa luồng cho ${runs.length} doanh nghiệp.`);
+      },
+      error: value => this.failed(value, 'Không kích hoạt được đồng bộ hàng loạt.')
+    });
+  }
+
+  batchEditSelectedSchedules() {
+    const ids = this.selectedScheduleIds();
+    if (!ids.length) { this.notice('Vui lòng tích chọn các công ty cần sửa lịch chung.', true); return; }
+    const selectedRows = this.allSchedules().filter(s => ids.includes(s.id));
+    if (selectedRows.length === 1) {
+      this.openScheduleModal(selectedRows[0]);
+      return;
+    }
+    this.openScheduleModal(selectedRows[0]);
+    this.scheduleTargetMode = 'MULTI';
+    this.selectedBatchTaxCodes.set([...new Set(selectedRows.map(s => s.companyTaxCode))]);
+  }
+
+  batchToggleSelectedSchedules(enabled: boolean) {
+    const ids = this.selectedScheduleIds();
+    if (!ids.length) { this.notice('Vui lòng tích chọn ít nhất 1 lịch trong bảng.', true); return; }
+    this.busy.set(true);
+    this.api.batchToggleSchedules(ids, enabled).subscribe({
+      next: res => {
+        this.busy.set(false);
+        this.loadSchedules();
+        this.notice(enabled
+          ? `Đã bật lịch đồng bộ cho ${res.updatedCount} doanh nghiệp.`
+          : `Đã tạm dừng lịch đồng bộ của ${res.updatedCount} doanh nghiệp.`);
+      },
+      error: value => this.failed(value, 'Không cập nhật được trạng thái hàng loạt.')
+    });
+  }
+
+  batchDeleteSelectedSchedules() {
+    const ids = this.selectedScheduleIds();
+    if (!ids.length) { this.notice('Vui lòng tích chọn ít nhất 1 lịch trong bảng để xóa.', true); return; }
+    this.busy.set(true);
+    this.api.batchDeleteSchedules(ids).subscribe({
+      next: res => {
+        this.busy.set(false);
+        this.selectedScheduleIds.set([]);
+        this.loadSchedules();
+        this.notice(`Đã xóa ${res.deletedCount} lịch đồng bộ đã chọn.`);
+      },
+      error: value => this.failed(value, 'Không xóa được các lịch đã chọn.')
+    });
+  }
+
+  toggleScheduleActive(item: FdiScheduleView) {
+    this.api.toggleSchedule(item.id, !item.enabled).subscribe({
+      next: updated => {
+        this.loadSchedules();
+        this.notice(updated.enabled
+          ? `Đã bật lịch đồng bộ cho ${updated.companyName}.`
+          : `Đã tạm dừng lịch đồng bộ cho ${updated.companyName}.`);
+      },
+      error: value => this.failed(value, 'Không đổi được trạng thái lịch.')
+    });
+  }
+
+  removeSchedule(item: FdiScheduleView) {
+    this.api.deleteSchedule(item.id).subscribe({
+      next: () => {
+        this.loadSchedules();
+        this.notice(`Đã xóa lịch của ${item.companyName}.`);
+      },
+      error: value => this.failed(value, 'Không xóa được lịch đồng bộ.')
+    });
+  }
+
+  runScheduleNow(item: FdiScheduleView) {
+    this.busy.set(true);
+    const cleanToken = this.token.trim().replace(/^Bearer\s+/i, '');
+    this.api.runScheduleNow(item.id, cleanToken ? { token: cleanToken } : {}).subscribe({
+      next: run => {
+        this.busy.set(false);
+        this.selectedTaxCode.set(item.companyTaxCode);
+        this.activeScheduleRun.set(run);
+        this.notice(`Đã kích hoạt chạy đồng bộ ngay cho ${item.companyName}.`);
+        this.beginSchedulePolling(item.companyTaxCode);
+      },
+      error: value => this.failed(value, 'Không kích hoạt được tác vụ đồng bộ.')
+    });
+  }
+
+  // ==================== ĐỒNG BỘ THỦ CÔNG & KHỞI TẠO CÔNG TY MỚI ====================
+  openSync(mode: 'RANGE' | 'ONBOARDING' = 'RANGE') {
+    this.manualMode = mode;
+    this.showSyncGdtPassword.set(false);
+    this.gdtPasswordSavedHint.set(false);
+    if (this.currentTaxCode()) {
+      this.applyStoredCredentials(this.currentTaxCode());
+    }
+    this.syncOpen.set(true);
+    this.refreshCaptcha();
+  }
+
+  onSyncGdtCredentialBlur() {
+    const taxCode = this.currentTaxCode();
+    if (taxCode) {
+      this.persistGdtCredentialsIfNeeded(taxCode);
+    }
+  }
+
+  onRememberGdtPasswordChange(enabled: boolean) {
+    this.rememberGdtPassword = enabled;
+    if (!enabled) {
+      this.gdtPasswordSavedHint.set(false);
+      return;
+    }
+    const taxCode = this.currentTaxCode();
+    if (taxCode) {
+      this.persistGdtCredentialsIfNeeded(taxCode);
+    }
+  }
+
+  private persistGdtCredentialsIfNeeded(taxCode: string) {
+    if (!this.rememberGdtPassword || !taxCode || !this.password) return;
+    const gdtUsername = this.username.trim() || taxCode;
+    const gdtPassword = this.password;
+    const comp = this.companies().find(c => c.taxCode.toLowerCase() === taxCode.toLowerCase());
+    if (comp?.gdtPassword === gdtPassword && (comp?.gdtUsername || taxCode) === gdtUsername) {
+      this.gdtPasswordSavedHint.set(true);
+      return;
+    }
+
+    this.api.saveCompanyCredentials(taxCode, {
+      companyName: comp?.companyName,
+      companyType: comp?.companyType,
+      gdtUsername,
+      gdtPassword
+    }).subscribe({
+      next: saved => {
+        this.companies.update(list => {
+          const exists = list.some(c => c.taxCode.toLowerCase() === taxCode.toLowerCase());
+          return exists
+            ? list.map(c => c.taxCode.toLowerCase() === taxCode.toLowerCase() ? { ...c, ...saved } : c)
+            : [...list, saved];
+        });
+        this.gdtPasswordSavedHint.set(true);
+      },
+      error: () => {}
+    });
+  }
+
+  refreshCaptcha() {
+    const version = ++this.captchaVersion;
+    this.captchaKey = '';
+    this.captchaValue = '';
+    this.captchaUrl.set(null);
+    this.captchaOcrStatus.set('Đang tải CAPTCHA...');
+    this.api.captcha().subscribe({
+      next: value => {
+        if (version !== this.captchaVersion) return;
+        if (!value.success) { this.notice(value.message || 'Không tải được CAPTCHA.', true); return; }
+        this.captchaKey = value.key;
+        this.captchaUrl.set(this.sanitizer.bypassSecurityTrustUrl(
+          'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(value.svg)));
+        this.captchaOcrStatus.set('Đang nhận diện bằng RapidOCR...');
+        const image = new Image();
+        image.onload = () => {
+          if (version !== this.captchaVersion) return;
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = image.naturalWidth || 200;
+            canvas.height = image.naturalHeight || 40;
+            const context = canvas.getContext('2d');
+            if (!context) throw new Error('Canvas không khả dụng');
+            context.fillStyle = '#fff';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(image, 0, 0);
+            const imageBase64 = canvas.toDataURL('image/png').split(',')[1];
+            this.api.recognizeCaptcha(imageBase64).subscribe({
+              next: result => {
+                if (version !== this.captchaVersion) return;
+                if (this.captchaValue.trim()) {
+                  this.captchaOcrStatus.set('Đã giữ mã bạn nhập.');
+                } else if (result.answer) {
+                  this.captchaValue = result.answer;
+                  this.captchaOcrStatus.set('RapidOCR đã điền mã; hãy kiểm tra trước khi đăng nhập.');
+                } else {
+                  this.captchaOcrStatus.set(result.message || 'Chưa nhận diện được; hãy nhập mã trong ảnh.');
+                }
+              },
+              error: () => { if (version === this.captchaVersion) this.captchaOcrStatus.set('RapidOCR chưa sẵn sàng; hãy nhập mã trong ảnh.'); }
+            });
+          } catch {
+            this.captchaOcrStatus.set('Không xử lý được ảnh; hãy nhập mã trong ảnh.');
+          }
+        };
+        image.onerror = () => {
+          if (version === this.captchaVersion) this.captchaOcrStatus.set('Không xử lý được ảnh; hãy nhập mã trong ảnh.');
+        };
+        image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(value.svg);
+      },
+      error: value => {
+        if (version !== this.captchaVersion) return;
+        this.captchaOcrStatus.set('Không tải được CAPTCHA.');
+        this.failed(value, 'Không tải được CAPTCHA.');
+      }
+    });
+  }
+
+  login() {
+    if (!this.username || !this.password || !this.captchaValue || !this.captchaKey) {
+      this.notice('Nhập tài khoản, mật khẩu và CAPTCHA.', true); return;
+    }
+    const taxCode = this.currentTaxCode();
+    if (taxCode) this.persistGdtCredentialsIfNeeded(taxCode);
+    this.busy.set(true);
+    this.api.login(this.username, this.password, this.captchaKey, this.captchaValue, taxCode, this.syncOpen()).subscribe({
+      next: value => {
+        this.busy.set(false);
+        if (value.success) {
+          this.token = value.token;
+          this.loadCompanies();
+          this.loadSchedules();
+          if (!this.syncOpen() && taxCode) {
+            window.setTimeout(() => this.loadLatestScheduleRun(taxCode), 1400);
+            this.notice('Đăng nhập GDT thành công! Nếu công ty có lịch tạm dừng chờ Token, hệ thống sẽ tự chạy bù.');
+          } else {
+            this.notice('Đăng nhập GDT thành công! Đã lưu Token & mật khẩu — bấm "Bắt đầu đồng bộ" để chạy ngay.');
+          }
+        } else {
+          this.notice(value.message || 'Đăng nhập GDT thất bại.', true);
+          this.refreshCaptcha();
+        }
+      },
+      error: value => this.failed(value, 'Đăng nhập GDT thất bại.')
+    });
+  }
+
+  sync() {
+    const cleanToken = this.token.trim().replace(/^Bearer\s+/i, '');
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) { this.notice('Chưa chọn công ty.', true); return; }
+    this.persistGdtCredentialsIfNeeded(taxCode);
+    if (!this.syncPurchaseRegular && !this.syncPurchaseSco && !this.syncSoldRegular && !this.syncSoldSco) {
+      this.notice('Hãy tích chọn ít nhất 1 luồng hóa đơn cần lấy.', true); return;
+    }
+
+    const curComp = this.companies().find(c => c.taxCode.toLowerCase() === taxCode.toLowerCase());
+    const canServerAutoAuth = Boolean(curComp?.hasToken || curComp?.gdtPassword);
+
+    if (!cleanToken) {
+      if (this.username.trim() && this.password && this.captchaKey && this.captchaValue.trim()) {
+        this.busy.set(true);
+        this.api.login(this.username.trim(), this.password, this.captchaKey, this.captchaValue.trim(), taxCode, true).subscribe({
+          next: res => {
+            if (res.success && res.token) {
+              this.token = res.token;
+              this.busy.set(false);
+              this.sync();
+            } else {
+              this.busy.set(false);
+              this.notice(res.message || 'Đăng nhập GDT thất bại.', true);
+              this.refreshCaptcha();
+            }
+          },
+          error: err => {
+            this.failed(err, 'Đăng nhập GDT thất bại.');
+            this.refreshCaptcha();
+          }
+        });
+        return;
+      }
+      if (!canServerAutoAuth) {
+        this.notice('Vui lòng nhập tài khoản, mật khẩu và mã CAPTCHA (hoặc dán Token GDT).', true);
+        return;
+      }
+    }
+
+    this.busy.set(true);
+
+    if (this.manualMode === 'ONBOARDING') {
+      this.api.startOnboardingSync(taxCode, {
+        token: cleanToken,
+        scope: this.onboardingScope,
+        customFrom: this.onboardingScope === 'CUSTOM' ? this.filter.from : undefined,
+        invoicePreset: this.syncPreset,
+        purchaseRegular: this.syncPurchaseRegular,
+        purchaseSco: this.syncPurchaseSco,
+        soldRegular: this.syncSoldRegular,
+        soldSco: this.syncSoldSco,
+        syncDepth: this.syncDepth,
+        chunkDays: 7,
+        includeTaxPortals: true,
+        autoEnableDailySchedule: this.onboardingAutoSchedule,
+        autoVerifySuppliers: this.syncAutoVerifySuppliers
+      }).subscribe({
+        next: run => {
+          this.busy.set(false);
+          this.syncOpen.set(false);
+          this.activeScheduleRun.set(run);
+          this.notice('Đã bắt đầu khởi tạo công ty mới (Ưu tiên lấy kỳ hiện tại trước → tải lùi lịch sử).');
+          this.beginSchedulePolling(taxCode);
+        },
+        error: value => this.failed(value, 'Không bắt đầu được khởi tạo công ty mới.')
+      });
+      return;
+    }
+
+    this.api.startSyncJob(taxCode, {
+      token: cleanToken,
+      type: 'ALL',
+      from: this.filter.from,
+      to: this.filter.to,
+      includeLines: this.syncDepth === 'FULL',
+      downloadXml: this.syncDepth === 'FULL',
+      preset: this.syncPreset,
+      purchaseRegular: this.syncPurchaseRegular,
+      purchaseSco: this.syncPurchaseSco,
+      soldRegular: this.syncSoldRegular,
+      soldSco: this.syncSoldSco,
+      syncDepth: this.syncDepth,
+      autoVerifySuppliers: this.syncAutoVerifySuppliers,
+      forceRefresh: this.syncForceRefresh
+    }).subscribe({
+      next: job => {
+        this.busy.set(false);
+        this.syncOpen.set(false);
+        this.syncToastMinimized.set(false);
+        this.syncDoneToast.set(null);
+        this.syncJob.set(job);
+        this.beginPolling(taxCode, job.id);
+      },
+      error: value => this.failed(value, 'Không đồng bộ được GDT.')
+    });
+  }
+
+  private loadLatestJob(taxCode: string) {
+    const curJob = this.syncJob();
+    if (this.pollHandle && curJob && ['PENDING', 'RUNNING'].includes(curJob.status) && this.pollTaxCode !== taxCode) {
+      return;
+    }
+    this.stopPolling();
+    this.api.latestSyncJob(taxCode).subscribe({
+      next: job => {
+        if (this.currentTaxCode() !== taxCode) return;
+        this.syncJob.set(job);
+        if (job) this.beginPolling(taxCode, job.id);
+      },
+      error: () => {
+        if (!this.pollHandle) this.syncJob.set(null);
+      }
+    });
+  }
+
+  private loadLatestScheduleRun(taxCode: string) {
+    const curRun = this.activeScheduleRun();
+    if (this.schedulePollHandle && curRun && ['PENDING', 'RUNNING'].includes(curRun.status) && this.schedulePollTaxCode !== taxCode) {
+      return;
+    }
+    this.stopSchedulePolling();
+    this.api.latestScheduleRun(taxCode).subscribe({
+      next: run => {
+        if (this.currentTaxCode() !== taxCode) return;
+        this.activeScheduleRun.set(run);
+        this.beginSchedulePolling(taxCode);
+      },
+      error: () => {
+        if (!this.schedulePollHandle) this.activeScheduleRun.set(null);
+      }
+    });
+  }
+
+  private async pullClientSyncPackages(taxCode: string): Promise<void> {
+    try {
+      const manifest = await firstValueFrom(this.api.clientSyncManifest(taxCode, 0));
+      if (!manifest?.items?.length) return;
+
+      let maxSeq = 0;
+      for (const entry of manifest.items) {
+        const pkg = await firstValueFrom(this.api.clientSyncPackage(taxCode, entry.sequenceNumber));
+        if (pkg?.compressedPayloadBase64) {
+          await this.pgliteVault.importCompressedBase64(taxCode, pkg.compressedPayloadBase64);
+        }
+        if (entry.sequenceNumber > maxSeq) maxSeq = entry.sequenceNumber;
+      }
+
+      if (maxSeq > 0) {
+        await firstValueFrom(this.api.clientSyncAck(taxCode, maxSeq));
+      }
+    } catch {
+      // Relay might be empty or offline; keep current PGlite data intact.
+    }
+  }
+
+  private beginPolling(taxCode: string, id: string) {
+    this.stopPolling();
+    if (['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'].includes(this.syncJob()?.status || '')) return;
+    this.pollTaxCode = taxCode;
+    this.pollHandle = setInterval(() => this.api.syncJob(taxCode, id).subscribe({
+      next: job => {
+        this.syncJob.set(job);
+        if (['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'].includes(job.status)) {
+          this.stopPolling();
+          if (this.currentTaxCode() === taxCode) {
+            this.load();
+            this.loadCoverage(taxCode);
+          }
+          this.loadCompanies();
+          this.loadSchedules();
+          if (job.status !== 'CANCELLED') {
+            const errCount = (job.warnings || []).filter(w => !/^ok\s/i.test(w)).length;
+            const hasWarn = job.status === 'FAILED' || errCount > 0;
+            this.showSyncDoneToast(
+              job.status === 'FAILED'
+                ? `Đồng bộ MST ${taxCode} gặp sự cố — xem tại tab Lịch đồng bộ`
+                : `Hoàn tất MST ${taxCode}: ${job.fetched} HĐ (${job.inserted} mới, ${job.updated} cập nhật)`,
+              hasWarn
+            );
+          }
+        }
+      },
+      error: () => {
+        // Bỏ qua lỗi mạng chớp nhoáng khi poll ngầm để không làm phiền người dùng bằng thông báo lỗi đỏ
+      }
+    }), 1500);
+  }
+
+  private beginSchedulePolling(taxCode: string) {
+    this.stopSchedulePolling();
+    const current = this.activeScheduleRun();
+    const q = this.queueSummary();
+    const hasGlobalQueue = Boolean(q && (q.runningCount > 0 || q.queuedCount > 0));
+    if (current && !['PENDING', 'RUNNING'].includes(current.status) && !hasGlobalQueue) return;
+    this.schedulePollTaxCode = taxCode;
+    this.schedulePollHandle = setInterval(() => {
+      const targetMst = this.currentTaxCode() || taxCode;
+      this.loadSchedules();
+      this.api.latestScheduleRun(targetMst).subscribe({
+        next: run => {
+          const prevStatus = this.activeScheduleRun()?.status;
+          const prevFast = this.activeScheduleRun()?.fastReadyCompleted;
+          this.activeScheduleRun.set(run);
+          if (run && !prevFast && run.fastReadyCompleted && this.currentTaxCode() === targetMst) {
+            this.load();
+            this.loadCoverage(targetMst);
+          }
+          const summary = this.queueSummary();
+          const globalActive = Boolean(summary && (summary.runningCount > 0 || summary.queuedCount > 0));
+          const curActive = Boolean(run && ['PENDING', 'RUNNING'].includes(run.status));
+          if (!curActive && (prevStatus === 'RUNNING' || prevStatus === 'PENDING') && run) {
+            if (this.currentTaxCode() === targetMst) {
+              this.load();
+              this.loadCoverage(targetMst);
+            }
+            this.loadCompanies();
+            if (run.status !== 'CANCELLED') {
+              const hasIssue = run.status === 'FAILED' || run.status === 'NEED_REAUTH' || run.status === 'PARTIAL';
+              this.showSyncDoneToast(
+                `Hoàn tất đồng bộ MST ${targetMst} (${run.totalFetched} chứng từ)`,
+                hasIssue
+              );
+            }
+          }
+          if (!curActive && !globalActive) {
+            this.stopSchedulePolling();
+          }
+        },
+        error: () => {}
+      });
+    }, 1800);
+  }
+
+  stopFloatingSync() {
+    const p = this.floatingSyncProgress();
+    if (!p) return;
+    if (p.kind === 'MANUAL') this.cancelActiveSyncJob();
+    else if (p.kind === 'SCHEDULE') this.cancelActiveScheduleRun();
+    else this.stopAllBackgroundSchedules();
+  }
+
+  private stopPolling() { if (this.pollHandle) clearInterval(this.pollHandle); this.pollHandle = undefined; this.pollTaxCode = ''; }
+  private stopSchedulePolling() { if (this.schedulePollHandle) clearInterval(this.schedulePollHandle); this.schedulePollHandle = undefined; this.schedulePollTaxCode = ''; }
+  ngOnDestroy() {
+    this.stopTaxCaptchaRetries();
+    this.stopPolling();
+    this.stopSchedulePolling();
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    if (this.doneToastTimer) clearTimeout(this.doneToastTimer);
+  }
+
+  weekdaySummary(days: number[]) {
+    if (!days?.length) return 'T2–T6';
+    if (days.length === 7) return 'Cả tuần (T2–CN)';
+    if (days.length === 5 && [1, 2, 3, 4, 5].every(d => days.includes(d))) return 'T2–T6';
+    const map: Record<number, string> = { 1: 'T2', 2: 'T3', 3: 'T4', 4: 'T5', 5: 'T6', 6: 'T7', 0: 'CN' };
+    return days.map(d => map[d] || '').filter(Boolean).join(', ');
+  }
+
+  statusBadgeLabel(item: FdiScheduleView) {
+    if (!item.enabled) return 'Tạm dừng';
+    if (item.activeRun?.status === 'RUNNING') return 'Đang chạy song song...';
+    if (item.activeRun?.status === 'PENDING') return 'Chờ luồng trống...';
+    if (item.connectionState === 'SKIPPED_NO_ACCOUNT' || item.lastRunStatus === 'SKIPPED') return 'Bỏ qua (Chưa có TK)';
+    if (item.connectionState === 'NEED_REAUTH') return 'Cần kết nối lại';
+    if (item.retryCount > 0 && item.nextRetryAt) return `Chờ thử lại (${item.retryCount}/4)`;
+    if (item.lastRunStatus === 'PARTIAL') return 'Đủ một phần (Chờ lấy bù)';
+    return 'Đang hoạt động';
+  }
+
+  openInvoice(invoice: FdiSuiteInvoice, autoPrint = false) {
+    this.previewStatusText.set('Đang tải chi tiết hóa đơn...');
+    this.api.detail(this.currentTaxCode(), invoice.id).subscribe({
+      next: result => { this.selected.set(result); this.renderPreview(autoPrint); },
+      error: value => this.failed(value, 'Không tải được hóa đơn.')
+    });
+  }
+  renderPreview(autoPrint = false) {
+    const invoice = this.selected();
+    if (!invoice) return;
+    this.previewStatusText.set('Đang dựng bản thể hiện hóa đơn...');
+    this.api.html(this.currentTaxCode(), invoice.id, this.standard()).subscribe({
+      next: value => {
+        this.previewHtml.set(value);
+        if (this.previewBlobRawUrl) {
+          URL.revokeObjectURL(this.previewBlobRawUrl);
+          this.previewBlobRawUrl = null;
+        }
+        const blob = new Blob([value], { type: 'text/html;charset=utf-8' });
+        this.previewBlobRawUrl = URL.createObjectURL(blob);
+        this.previewFrameUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.previewBlobRawUrl));
+        this.previewStatusText.set('Sẵn sàng in hoặc lưu PDF');
+        if (autoPrint) {
+          window.setTimeout(() => this.printPreview(), 450);
+        }
+      },
+      error: value => {
+        this.previewStatusText.set('Không dựng được bản xem trước');
+        this.failed(value, 'Không tạo được bản xem trước.');
+      }
+    });
+  }
+  closeInvoice() {
+    this.selected.set(null);
+    this.previewHtml.set('');
+    this.previewFrameUrl.set(null);
+    if (this.previewBlobRawUrl) {
+      URL.revokeObjectURL(this.previewBlobRawUrl);
+      this.previewBlobRawUrl = null;
+    }
+  }
+  async downloadPdf() {
+    const invoice = this.selected();
+    if (!invoice) return;
+    const fileName = `HoaDon_${invoice.shdon}.pdf`;
+    const handle = await this.api.pickSaveFile(fileName);
+    if (handle === 'cancelled') return;
+
+    this.previewStatusText.set('Đang kết xuất tệp PDF chuẩn...');
+    try {
+      const blob = await firstValueFrom(this.api.pdf(this.currentTaxCode(), invoice.id, this.standard()));
+      await this.api.saveBlob(blob, fileName, handle);
+      this.previewStatusText.set('Đã tải tệp PDF thành công');
+    } catch (value) {
+      this.previewStatusText.set('Lỗi khi tạo PDF');
+      this.failed(value, 'Không tạo được PDF.');
+    }
+  }
+  async downloadXml() {
+    const invoice = this.selected();
+    if (!invoice) return;
+    const fileName = `HoaDon_${invoice.shdon}.xml`;
+    const handle = await this.api.pickSaveFile(fileName);
+    if (handle === 'cancelled') return;
+
+    this.previewStatusText.set('Đang lấy tệp XML gốc...');
+    try {
+      const blob = await firstValueFrom(this.api.xml(this.currentTaxCode(), invoice.id));
+      await this.api.saveBlob(blob, fileName, handle);
+      this.previewStatusText.set('Đã tải tệp XML gốc');
+    } catch (value) {
+      this.previewStatusText.set('Hóa đơn chưa có tệp XML gốc trên máy chủ');
+      this.failed(value, 'Hóa đơn chưa có XML gốc.');
+    }
+  }
+  setFlag(invoice: FdiSuiteInvoice, key: string, checked: boolean) {
+    this.api.flags(this.currentTaxCode(), invoice.id, { [key]: checked }).subscribe({
+      next: () => { this.load(); if (this.selected()?.id === invoice.id) this.openInvoice(invoice); },
+      error: value => this.failed(value, 'Không lưu được trạng thái kê khai.')
+    });
+  }
+  extractSuppliers() {
+    this.busy.set(true);
+    this.api.extractSuppliers(this.currentTaxCode()).subscribe({
+      next: value => { this.busy.set(false); this.notice(`Đã trích xuất ${value.count} nhà cung cấp.`); this.load(); },
+      error: value => this.failed(value, 'Không trích xuất được nhà cung cấp.')
+    });
+  }
+  verifySuppliers() {
+    this.busy.set(true);
+    this.api.verifySuppliers(this.currentTaxCode()).subscribe({
+      next: value => {
+        this.busy.set(false);
+        this.notice(`Đã kiểm tra ${value.checkedCount} nhà cung cấp; ${value.riskyCount} cần rà soát.`);
+        this.load();
+      },
+      error: value => this.failed(value, 'Không kiểm tra được MST nhà cung cấp.')
+    });
+  }
+  async exportSuppliers() {
+    const fileName = `Nha_Cung_Cap_${this.currentTaxCode()}.xlsx`;
+    const handle = await this.api.pickSaveFile(fileName);
+    if (handle === 'cancelled') return;
+
+    try {
+      const blob = await firstValueFrom(this.api.suppliersExcel(this.currentTaxCode()));
+      await this.api.saveBlob(blob, fileName, handle);
+    } catch (value) {
+      this.failed(value, 'Không xuất được Excel nhà cung cấp.');
+    }
+  }
+  async exportPackage() {
+    if (this.filter.from > this.filter.to) { this.notice('Khoảng ngày không hợp lệ.', true); return; }
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+
+    if (this.directoryExportSupported) {
+      let dirHandle;
+      try {
+        dirHandle = await pickExportDirectory();
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        this.notice('Không thể mở hộp thoại chọn thư mục.', true);
+        return;
+      }
+
+      this.exportModalOpen.set(false);
+      this.busy.set(true);
+      try {
+        const blob = await firstValueFrom(this.api.export(taxCode, {
+          type: this.exportType, from: this.filter.from, to: this.filter.to,
+          includeHtml: this.includeHtml, includeXml: this.includeXml, includePdf: this.includePdf
+        }));
+        const pickedSameMst = dirHandle.name.toLowerCase() === taxCode.toLowerCase();
+        const mstDir = pickedSameMst
+          ? dirHandle
+          : await dirHandle.getDirectoryHandle(taxCode, { create: true });
+        const { fileCount } = await extractZipBlobToDirectory(blob, mstDir);
+        this.busy.set(false);
+        const targetName = pickedSameMst ? dirHandle.name : `${dirHandle.name}/${taxCode}`;
+        this.notice(`Đã xuất ${fileCount} tệp Hóa đơn điện tử vào thư mục "${targetName}".`);
+      } catch (value) {
+        this.failed(value, 'Không xuất được thư mục hồ sơ Hóa đơn điện tử.');
+      }
+      return;
+    }
+
+    const fileName = `ETax_${taxCode}_${this.filter.from}_${this.filter.to}.zip`;
+    const handle = await this.api.pickSaveFile(fileName);
+    if (handle === 'cancelled') return;
+
+    this.exportModalOpen.set(false);
+    this.busy.set(true);
+    try {
+      const blob = await firstValueFrom(this.api.export(taxCode, {
+        type: this.exportType, from: this.filter.from, to: this.filter.to,
+        includeHtml: this.includeHtml, includeXml: this.includeXml, includePdf: this.includePdf
+      }));
+      this.busy.set(false);
+      await this.api.saveBlob(blob, fileName, handle);
+      this.notice('Đã xuất gói hóa đơn điện tử chuẩn FDI.');
+    } catch (value) {
+      this.failed(value, 'Không xuất được gói hồ sơ eTax.');
+    }
+  }
+  compare() {
+    this.busy.set(true);
+    this.api.parity(this.currentTaxCode()).subscribe({
+      next: value => { this.busy.set(false); this.parity.set(value); },
+      error: value => this.failed(value, 'Không đối chiếu được cơ sở dữ liệu tham chiếu.')
+    });
+  }
+
+  // ==================== TỜ KHAI THUẾ, GNT & KHO DRIVE ====================
+  async downloadToKhai(id: string) {
+    const fileName = `ToKhai_${id}.pdf`;
+    const handle = await this.api.pickSaveFile(fileName);
+    if (handle === 'cancelled') return;
+
+    try {
+      const blob = await firstValueFrom(this.api.downloadToKhaiFile(this.currentTaxCode(), id));
+      await this.api.saveBlob(blob, fileName, handle);
+    } catch (value) {
+      this.failed(value, 'Chưa có tệp tờ khai đính kèm.');
+    }
+  }
+  async downloadTaxNotification(declarationId: string, notifId: string) {
+    const fileName = `ThongBao_${notifId}.pdf`;
+    const handle = await this.api.pickSaveFile(fileName);
+    if (handle === 'cancelled') return;
+
+    try {
+      const blob = await firstValueFrom(this.api.downloadTaxNotificationFile(this.currentTaxCode(), declarationId, notifId));
+      await this.api.saveBlob(blob, fileName, handle);
+    } catch (value) {
+      this.failed(value, 'Chưa có tệp thông báo CQT.');
+    }
+  }
+  async downloadTaxAttachment(declarationId: string, attId: string, fileName: string) {
+    const targetName = fileName || `DinhKem_${attId}`;
+    const handle = await this.api.pickSaveFile(targetName);
+    if (handle === 'cancelled') return;
+
+    try {
+      const blob = await firstValueFrom(this.api.downloadTaxAttachmentFile(this.currentTaxCode(), declarationId, attId));
+      await this.api.saveBlob(blob, targetName, handle);
+    } catch (value) {
+      this.failed(value, 'Chưa có tệp đính kèm.');
+    }
+  }
+  async downloadGnt(id: string) {
+    const fileName = `GNT_${id}.pdf`;
+    const handle = await this.api.pickSaveFile(fileName);
+    if (handle === 'cancelled') return;
+
+    try {
+      const blob = await firstValueFrom(this.api.downloadGntFile(this.currentTaxCode(), id));
+      await this.api.saveBlob(blob, fileName, handle);
+    } catch (value) {
+      this.failed(value, 'Chưa có tệp giấy nộp tiền đính kèm.');
+    }
+  }
+  async exportTaxZip() {
+    if (this.directoryExportSupported) {
+      await this.runTaxExportFolder();
+      return;
+    }
+    const fileName = `ToKhai_GNT_${this.currentTaxCode()}.zip`;
+    const handle = await this.api.pickSaveFile(fileName);
+    if (handle === 'cancelled') return;
+
+    this.busy.set(true);
+    try {
+      const blob = await firstValueFrom(this.api.taxExport(this.currentTaxCode(), { from: this.filter.from, to: this.filter.to }));
+      this.busy.set(false);
+      await this.api.saveBlob(blob, fileName, handle);
+      this.notice('Đã xuất gói Tờ khai & Giấy nộp tiền.');
+    } catch (value) {
+      this.failed(value, 'Không xuất được gói Tờ khai & GNT.');
+    }
+  }
+  needsDvcPortal(): boolean {
+    return this.taxDocType === 'ALL' || this.taxDocType === 'TO_KHAI_DICH_VU_CONG';
+  }
+  needsTdtPortal(): boolean {
+    return this.taxDocType === 'ALL' || this.taxDocType === 'TO_KHAI_THUE_DIEN_TU' || this.taxDocType === 'GIAY_NOP_TIEN';
+  }
+  tdtPortalCode(): 'THUE_DIEN_TU' | 'CA_NHAN' {
+    return this.taxAccountType === 'CN' ? 'CA_NHAN' : 'THUE_DIEN_TU';
+  }
+  onTaxAccountTypeChange() {
+    const baseMst = this.currentTaxCode().trim();
+    const cur = this.taxUsername.trim();
+    if (this.taxAccountType === 'DN' && (!cur || cur.toLowerCase() === baseMst.toLowerCase())) {
+      this.taxUsername = `${baseMst}-ql`;
+    } else if (this.taxAccountType === 'CN' && cur.toLowerCase() === `${baseMst}-ql`.toLowerCase()) {
+      this.taxUsername = baseMst;
+    }
+    if (this.needsTdtPortal()) this.refreshTdtCaptcha(true);
+  }
+  onTaxDocTypeChange() {
+    if (!this.needsDvcPortal()) {
+      this.stopTaxCaptchaRetry('DICH_VU_CONG');
+      ++this.dvcCaptchaVersion;
+      this.dvcCaptchaImg.set('');
+      this.dvcSessionId = '';
+      this.dvcCaptchaValue = '';
+    }
+    if (!this.needsTdtPortal()) {
+      this.stopTaxCaptchaRetry('THUE_DIEN_TU');
+      ++this.tdtCaptchaVersion;
+      this.tdtCaptchaImg.set('');
+      this.tdtSessionId = '';
+      this.tdtCaptchaValue = '';
+    }
+    if (this.needsDvcPortal() && !this.dvcCaptchaImg()) this.refreshDvcCaptcha(false);
+    if (this.needsTdtPortal() && !this.tdtCaptchaImg()) this.refreshTdtCaptcha(false);
+  }
+  applyTaxSyncQuickPeriod(preset: 'MONTH' | 'QUARTER' | 'YEAR' | 'LAST_YEAR' | 'SINCE_2022') {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const fmt = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (preset === 'MONTH') {
+      this.taxSyncFrom = fmt(new Date(y, m, 1));
+      this.taxSyncTo = fmt(now);
+    } else if (preset === 'QUARTER') {
+      const qStart = Math.floor(m / 3) * 3;
+      this.taxSyncFrom = fmt(new Date(y, qStart, 1));
+      this.taxSyncTo = fmt(now);
+    } else if (preset === 'YEAR') {
+      this.taxSyncFrom = `${y}-01-01`;
+      this.taxSyncTo = fmt(now);
+    } else if (preset === 'LAST_YEAR') {
+      this.taxSyncFrom = `${y - 1}-01-01`;
+      this.taxSyncTo = `${y - 1}-12-31`;
+    } else {
+      this.taxSyncFrom = '2022-01-01';
+      this.taxSyncTo = fmt(now);
+    }
+  }
+  openTaxSync() {
+    this.stopTaxCaptchaRetries();
+    const taxCode = this.currentTaxCode();
+    if (taxCode) {
+      this.applyStoredCredentials(taxCode);
+      const comp = this.companies().find(c => c.taxCode.toLowerCase() === taxCode.toLowerCase());
+      this.taxAccountType = (comp?.companyType === 'CN' ? 'CN' : 'DN');
+      this.api.taxHistory(taxCode).subscribe({ next: h => this.taxHistory.set(h), error: () => {} });
+    }
+    if (!this.taxSyncFrom) this.taxSyncFrom = this.filter.from || `${new Date().getFullYear()}-01-01`;
+    if (!this.taxSyncTo) this.taxSyncTo = this.filter.to || this.date(0);
+    this.applyStoredCredentials(this.currentTaxCode());
+    this.dvcCaptchaValue = '';
+    this.tdtCaptchaValue = '';
+    this.taxSyncOpen.set(true);
+    if (this.needsDvcPortal()) this.refreshDvcCaptcha(true);
+    if (this.needsTdtPortal()) this.refreshTdtCaptcha(true);
+  }
+  refreshDvcCaptcha(forceNew = true) {
+    this.stopTaxCaptchaRetry('DICH_VU_CONG');
+    const version = ++this.dvcCaptchaVersion;
+    const sessionId = forceNew ? undefined : (this.dvcSessionId || undefined);
+    this.dvcSessionId = '';
+    this.dvcCaptchaValue = '';
+    this.dvcCaptchaImg.set('');
+    this.dvcCaptchaOcrStatus.set('Đang tải CAPTCHA...');
+    this.api.taxCaptcha('DICH_VU_CONG', sessionId).subscribe({
+      next: res => {
+        if (version !== this.dvcCaptchaVersion) return;
+        this.dvcSessionId = res.sessionId;
+        const image = res.captchaBase64 || '';
+        this.dvcCaptchaImg.set(image);
+        if (res.success && image) this.recognizeTaxCaptcha('DICH_VU_CONG', image, version);
+        else this.dvcCaptchaOcrStatus.set(res.message || 'Không tải được CAPTCHA.');
+      },
+      error: value => {
+        if (version !== this.dvcCaptchaVersion) return;
+        this.dvcCaptchaOcrStatus.set('Không tải được CAPTCHA.');
+        this.failed(value, 'Không lấy được Captcha cổng Dịch vụ công.');
+      }
+    });
+  }
+  refreshTdtCaptcha(forceNew = true) {
+    this.stopTaxCaptchaRetry('THUE_DIEN_TU');
+    const portal = this.tdtPortalCode();
+    const version = ++this.tdtCaptchaVersion;
+    const sessionId = forceNew ? undefined : (this.tdtSessionId || undefined);
+    this.tdtSessionId = '';
+    this.tdtCaptchaValue = '';
+    this.tdtCaptchaImg.set('');
+    this.tdtCaptchaOcrStatus.set('Đang tải CAPTCHA...');
+    this.api.taxCaptcha(portal, sessionId).subscribe({
+      next: res => {
+        if (version !== this.tdtCaptchaVersion) return;
+        this.tdtSessionId = res.sessionId;
+        const image = res.captchaBase64 || '';
+        this.tdtCaptchaImg.set(image);
+        if (res.success && image) this.recognizeTaxCaptcha(portal, image, version);
+        else this.tdtCaptchaOcrStatus.set(res.message || 'Không tải được CAPTCHA.');
+      },
+      error: value => {
+        if (version !== this.tdtCaptchaVersion) return;
+        this.tdtCaptchaOcrStatus.set('Không tải được CAPTCHA.');
+        this.failed(value, 'Không lấy được Captcha cổng Thuế điện tử.');
+      }
+    });
+  }
+  private recognizeTaxCaptcha(portal: 'DICH_VU_CONG' | 'THUE_DIEN_TU' | 'CA_NHAN',
+    imageUrl: string, version: number) {
+    const isDvc = portal === 'DICH_VU_CONG';
+    const current = () => this.taxSyncOpen() &&
+      (isDvc ? this.needsDvcPortal() && version === this.dvcCaptchaVersion
+        : this.needsTdtPortal() && portal === this.tdtPortalCode() && version === this.tdtCaptchaVersion);
+    const status = isDvc ? this.dvcCaptchaOcrStatus : this.tdtCaptchaOcrStatus;
+    if (!/^data:image\/(png|jpeg);base64,/.test(imageUrl)) {
+      status.set('Ảnh CAPTCHA không hợp lệ; hãy đổi mã.');
+      return;
+    }
+    status.set('Đang nhận diện bằng RapidOCR...');
+    const image = new Image();
+    image.onload = () => {
+      if (!current()) return;
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('Canvas không khả dụng');
+        context.fillStyle = '#fff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0);
+        const imageBase64 = canvas.toDataURL('image/png').split(',')[1];
+        this.api.recognizeTaxCaptcha(portal, imageBase64).subscribe({
+          next: result => {
+            if (!current()) return;
+            if ((isDvc ? this.dvcCaptchaValue : this.tdtCaptchaValue).trim()) {
+              status.set('Đã giữ mã bạn nhập.');
+            } else if (result.answer) {
+              if (isDvc) this.dvcCaptchaValue = result.answer;
+              else this.tdtCaptchaValue = result.answer;
+              status.set('RapidOCR đã điền mã; hãy kiểm tra trước khi đăng nhập.');
+            } else {
+              if (result.message) status.set(result.message);
+              else this.scheduleTaxCaptchaRetry(portal, version);
+            }
+          },
+          error: () => { if (current()) status.set('RapidOCR chưa sẵn sàng; hãy nhập mã trong ảnh.'); }
+        });
+      } catch {
+        status.set('Không xử lý được ảnh; hãy nhập mã trong ảnh.');
+      }
+    };
+    image.onerror = () => { if (current()) status.set('Không xử lý được ảnh; hãy nhập mã trong ảnh.'); };
+    image.src = imageUrl;
+  }
+  private scheduleTaxCaptchaRetry(portal: 'DICH_VU_CONG' | 'THUE_DIEN_TU' | 'CA_NHAN', version: number) {
+    const isDvc = portal === 'DICH_VU_CONG';
+    const delay = isDvc ? 5000 : 2000;
+    const status = isDvc ? this.dvcCaptchaOcrStatus : this.tdtCaptchaOcrStatus;
+    status.set(`Chưa nhận diện được; tự đổi mã sau ${delay / 1000} giây. Bạn vẫn có thể nhập tay.`);
+    const timer = setTimeout(() => {
+      if (!this.taxSyncOpen()) return;
+      if (isDvc) {
+        this.dvcCaptchaRetry = undefined;
+        if (version === this.dvcCaptchaVersion && this.needsDvcPortal() && !this.dvcCaptchaValue.trim())
+          this.refreshDvcCaptcha(true);
+      } else {
+        this.tdtCaptchaRetry = undefined;
+        if (version === this.tdtCaptchaVersion && portal === this.tdtPortalCode() &&
+            this.needsTdtPortal() && !this.tdtCaptchaValue.trim()) this.refreshTdtCaptcha(true);
+      }
+    }, delay);
+    if (isDvc) this.dvcCaptchaRetry = timer;
+    else this.tdtCaptchaRetry = timer;
+  }
+  private stopTaxCaptchaRetry(portal: 'DICH_VU_CONG' | 'THUE_DIEN_TU') {
+    if (portal === 'DICH_VU_CONG' && this.dvcCaptchaRetry) clearTimeout(this.dvcCaptchaRetry);
+    if (portal === 'THUE_DIEN_TU' && this.tdtCaptchaRetry) clearTimeout(this.tdtCaptchaRetry);
+    if (portal === 'DICH_VU_CONG') this.dvcCaptchaRetry = undefined;
+    else this.tdtCaptchaRetry = undefined;
+  }
+  private stopTaxCaptchaRetries() {
+    this.stopTaxCaptchaRetry('DICH_VU_CONG');
+    this.stopTaxCaptchaRetry('THUE_DIEN_TU');
+  }
+  closeTaxSync() {
+    this.taxSyncOpen.set(false);
+    this.stopTaxCaptchaRetries();
+    ++this.dvcCaptchaVersion;
+    ++this.tdtCaptchaVersion;
+  }
+  onTaxCaptchaManualInput(portal: 'DICH_VU_CONG' | 'THUE_DIEN_TU', value: string) {
+    if (portal === 'DICH_VU_CONG') this.dvcCaptchaValue = value;
+    else this.tdtCaptchaValue = value;
+    if (value.trim()) {
+      this.stopTaxCaptchaRetry(portal);
+      (portal === 'DICH_VU_CONG' ? this.dvcCaptchaOcrStatus : this.tdtCaptchaOcrStatus)
+        .set('Đã giữ mã bạn nhập.');
+    }
+  }
+  runTaxSync() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    if (!this.taxUsername.trim() || !this.taxPassword) {
+      this.notice('Vui lòng nhập Tên đăng nhập và Mật khẩu cổng thuế.', true);
+      return;
+    }
+    if (this.needsDvcPortal() && (!this.dvcSessionId || !this.dvcCaptchaValue.trim())) {
+      this.notice('Vui lòng nhập mã Captcha cổng Dịch vụ công.', true);
+      return;
+    }
+    if (this.needsTdtPortal() && (!this.tdtSessionId || !this.tdtCaptchaValue.trim())) {
+      this.notice('Vui lòng nhập mã Captcha cổng Thuế điện tử.', true);
+      return;
+    }
+
+    this.busy.set(true);
+    const loginCalls: Array<ReturnType<ETaxApiService['taxPortalLogin']>> = [];
+    const needDvc = this.needsDvcPortal();
+    const needTdt = this.needsTdtPortal();
+    if (needDvc) {
+      loginCalls.push(this.api.taxPortalLogin({
+        portal: 'DICH_VU_CONG',
+        sessionId: this.dvcSessionId,
+        taxCode,
+        username: this.taxUsername.trim(),
+        password: this.taxPassword,
+        captchaCode: this.dvcCaptchaValue.trim(),
+        accountType: this.taxAccountType
+      }));
+    }
+    if (needTdt) {
+      loginCalls.push(this.api.taxPortalLogin({
+        portal: this.tdtPortalCode(),
+        sessionId: this.tdtSessionId,
+        taxCode,
+        username: this.taxUsername.trim(),
+        password: this.taxPassword,
+        captchaCode: this.tdtCaptchaValue.trim(),
+        accountType: this.taxAccountType
+      }));
+    }
+
+    forkJoin(loginCalls).subscribe({
+      next: results => {
+        const failed = results.find(r => !r.success);
+        if (failed) {
+          this.busy.set(false);
+          this.notice(failed.message || 'Đăng nhập cổng Thuế thất bại.', true);
+          return;
+        }
+        let idx = 0;
+        const dvcSid = needDvc ? results[idx++].sessionId : '';
+        const tdtSid = needTdt ? results[idx++].sessionId : '';
+
+        this.api.saveCompanyCredentials(taxCode, {
+          companyType: this.taxAccountType,
+          tdtUsername: this.taxUsername.trim(),
+          tdtPassword: this.taxPassword
+        }).subscribe({ next: () => this.loadCompanies(), error: () => {} });
+
+        const jobs: Array<ReturnType<ETaxApiService['startTaxSyncJob']>> = [];
+        if (this.taxDocType === 'ALL' || this.taxDocType === 'TO_KHAI_DICH_VU_CONG') {
+          jobs.push(this.api.startTaxSyncJob(taxCode, {
+            sessionId: dvcSid,
+            documentType: 'TO_KHAI_DICH_VU_CONG',
+            accountType: this.taxAccountType,
+            tdtUsername: this.taxUsername.trim(),
+            from: this.taxSyncFrom,
+            to: this.taxSyncTo
+          }));
+        }
+        if (this.taxDocType === 'ALL' || this.taxDocType === 'TO_KHAI_THUE_DIEN_TU') {
+          jobs.push(this.api.startTaxSyncJob(taxCode, {
+            sessionId: tdtSid,
+            documentType: 'TO_KHAI_THUE_DIEN_TU',
+            accountType: this.taxAccountType,
+            tdtUsername: this.taxUsername.trim(),
+            from: this.taxSyncFrom,
+            to: this.taxSyncTo
+          }));
+        }
+        if (this.taxDocType === 'GIAY_NOP_TIEN' || (this.taxDocType === 'ALL' && this.taxAccountType === 'DN')) {
+          jobs.push(this.api.startTaxSyncJob(taxCode, {
+            sessionId: tdtSid,
+            documentType: 'GIAY_NOP_TIEN',
+            accountType: this.taxAccountType,
+            tdtUsername: this.taxUsername.trim(),
+            from: this.taxSyncFrom,
+            to: this.taxSyncTo
+          }));
+        }
+
+        forkJoin(jobs).subscribe({
+          next: () => {
+            this.busy.set(false);
+            this.closeTaxSync();
+            this.notice(`Đã gửi ${jobs.length} luồng đồng bộ Tờ khai & Giấy nộp tiền chạy nền.`);
+            this.load();
+          },
+          error: err => this.failed(err, 'Không khởi tạo được tác vụ đồng bộ Thuế.')
+        });
+      },
+      error: err => this.failed(err, 'Đăng nhập cổng Thuế thất bại.')
+    });
+  }
+  deleteSyncedTaxData() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    if (!confirm(`Xóa dữ liệu Tờ khai & Giấy nộp tiền đã đồng bộ của MST ${taxCode} từ ${this.taxSyncFrom} đến ${this.taxSyncTo}?`)) {
+      return;
+    }
+    this.busy.set(true);
+    this.api.deleteTaxData(taxCode, {
+      dataType: 'ALL',
+      from: this.taxSyncFrom,
+      to: this.taxSyncTo,
+      deleteFiles: true
+    }).subscribe({
+      next: res => {
+        this.busy.set(false);
+        this.notice(`Đã xóa ${res.deletedToKhai} tờ khai và ${res.deletedGiayNopTien} giấy nộp tiền.`);
+        this.load();
+      },
+      error: err => this.failed(err, 'Không xóa được dữ liệu đã đồng bộ.')
+    });
+  }
+  async pickLocalDocumentsFolder() {
+    const ok = await this.documentsFolder.pickDocumentsFolder();
+    this.notice(ok
+      ? `Đã gắn thư mục lưu cục bộ: ${this.documentsFolder.linkedFolderName()}`
+      : 'Trình duyệt chưa cấp quyền thư mục Documents.', !ok);
+  }
+  scheduleAutoSearch() {
+    if (this.autoSearchTimer) clearTimeout(this.autoSearchTimer);
+    this.autoSearchTimer = setTimeout(() => {
+      this.search();
+    }, 250);
+  }
+
+  scheduleAutoTaxFilter() {
+    if (this.autoTaxFilterTimer) clearTimeout(this.autoTaxFilterTimer);
+    this.autoTaxFilterTimer = setTimeout(() => {
+      this.taxPage.set(1);
+      this.load();
+    }, 250);
+  }
+
+  private resolveVaultActorSub(): string {
+    return (
+      this.auth.currentUser()?.googleSub ||
+      this.vault.vaultStatus()?.ownerGoogleSub ||
+      this.vaultActorSub
+    );
+  }
+
+  async logoutGoogleSession() {
+    await this.auth.logout();
+    await this.router.navigateByUrl('/login');
+  }
+
+  async approveVaultMember(memberId: string, role: 'ADMIN' | 'ACCOUNTANT' | 'VIEWER') {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    try {
+      await this.vault.approveMember(taxCode, memberId, this.resolveVaultActorSub(), role);
+      this.notice('Đã duyệt quyền truy cập kho công ty.');
+    } catch (e: any) {
+      this.notice(e?.error?.message || 'Không duyệt được thành viên.', true);
+    }
+  }
+  async revokeVaultMember(memberId: string) {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    try {
+      await this.vault.revokeMember(taxCode, memberId, this.resolveVaultActorSub());
+      this.notice('Đã thu hồi quyền truy cập kho.');
+    } catch (e: any) {
+      this.notice(e?.error?.message || 'Không thu hồi được quyền.', true);
+    }
+  }
+
+  setInvoiceSubTab(tab: 'SOLD' | 'PURCHASE' | 'SUPPLIERS') {
+    this.invoiceSubTab.set(tab);
+    if (tab === 'SUPPLIERS') {
+      this.section.set('SUPPLIERS');
+      this.load();
+    } else {
+      this.section.set('INVOICES');
+      this.filter.type = tab;
+      this.search();
+    }
+  }
+
+  setInvoiceView(mode: 'SUMMARY' | 'LINES') {
+    this.invoiceViewMode.set(mode);
+    this.load();
+  }
+
+  clearInvoiceFilters() {
+    this.filter.partnerTaxCode = '';
+    this.filter.buyerCccd = '';
+    this.filter.invoiceState = '';
+    this.filter.processingStatus = '';
+    this.filter.templateCode = '';
+    this.filter.symbol = '';
+    this.filter.invoiceNumber = '';
+    this.filter.onlyAuthorized = false;
+    this.filter.offset = 0;
+    this.load();
+  }
+
+  setPageSize(limit: number) {
+    this.filter.limit = Number(limit) || 20;
+    this.filter.offset = 0;
+    this.load();
+  }
+
+  invoiceStatusLabel(tthai: number): string {
+    switch (tthai) {
+      case 2: return 'Thay thế';
+      case 3: return 'Điều chỉnh';
+      case 4: return 'Bị thay thế';
+      case 5: return 'Bị điều chỉnh';
+      case 6: return 'Đã hủy';
+      default: return 'Mới';
+    }
+  }
+
+  loadOverview() {
+    this.loading.set(true);
+    this.api.overview(this.overviewYear).subscribe({
+      next: rows => {
+        this.companyOverviewRows.set(rows);
+        const taxCode = this.currentTaxCode();
+        if (taxCode) {
+          this.api.companyMonthlyOverview(taxCode, this.overviewYear).subscribe({
+            next: m => { this.monthlyOverviewRows.set(m); this.loading.set(false); },
+            error: () => this.loading.set(false)
+          });
+        } else {
+          this.loading.set(false);
+        }
+      },
+      error: err => this.failed(err, 'Không tải được tổng quan dữ liệu.')
+    });
+  }
+
+  deleteTaxPeriodData() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    if (!confirm(`Xóa dữ liệu Tờ khai & Giấy nộp tiền của MST ${taxCode} từ ${this.filter.from} đến ${this.filter.to}?`)) return;
+    this.busy.set(true);
+    this.api.deleteTaxData(taxCode, {
+      dataType: 'ALL',
+      from: this.filter.from,
+      to: this.filter.to,
+      deleteFiles: true
+    }).subscribe({
+      next: res => {
+        this.busy.set(false);
+        this.notice(`Đã xóa ${res.deletedToKhai} tờ khai và ${res.deletedGiayNopTien} giấy nộp tiền.`);
+        this.load();
+      },
+      error: err => this.failed(err, 'Không xóa được dữ liệu Thuế.')
+    });
+  }
+
+  private matchesTaxFilter(x: { maGiaoDich: string; toKhai: string; kyTinhThue: string; loaiToKhai: string }): boolean {
+    const f = this.taxFilter;
+    if (f.maGiaoDich && !(x.maGiaoDich || '').toLowerCase().includes(f.maGiaoDich.trim().toLowerCase())) return false;
+    if (f.toKhai && !(x.toKhai || '').toLowerCase().includes(f.toKhai.trim().toLowerCase())) return false;
+    if (f.kyTinhThue && !(x.kyTinhThue || '').toLowerCase().includes(f.kyTinhThue.trim().toLowerCase())) return false;
+    if (f.loaiToKhai && !(x.loaiToKhai || '').toLowerCase().includes(f.loaiToKhai.trim().toLowerCase())) return false;
+    return true;
+  }
+
+  applyQuickPeriod(preset: 'THIS_MONTH' | 'THIS_QUARTER' | 'THIS_YEAR' | 'LAST_YEAR' | 'FROM_2022') {
+    this.activeQuickPeriod.set(preset);
+    this.taxPage.set(1);
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const toIso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    this.filter.to = toIso(now);
+    if (preset === 'THIS_MONTH') this.filter.from = `${y}-${pad(m + 1)}-01`;
+    else if (preset === 'THIS_QUARTER') this.filter.from = `${y}-${pad(Math.floor(m / 3) * 3 + 1)}-01`;
+    else if (preset === 'THIS_YEAR') this.filter.from = `${y}-01-01`;
+    else if (preset === 'LAST_YEAR') {
+      this.filter.from = `${y - 1}-01-01`;
+      this.filter.to = `${y - 1}-12-31`;
+    } else {
+      this.filter.from = '2022-01-01';
+    }
+    this.load();
+  }
+
+  clearTaxFilters() {
+    this.taxFilter = { maGiaoDich: '', toKhai: '', kyTinhThue: '', loaiToKhai: '', noiNop: '', soChungTu: '' };
+    this.applyQuickPeriod('THIS_YEAR');
+  }
+
+  syncMonthRange(month: number, year: number) {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const lastDay = new Date(year, month, 0).getDate();
+    this.filter.from = `${year}-${pad(month)}-01`;
+    this.filter.to = `${year}-${pad(month)}-${pad(lastDay)}`;
+    this.openSync('RANGE');
+  }
+}

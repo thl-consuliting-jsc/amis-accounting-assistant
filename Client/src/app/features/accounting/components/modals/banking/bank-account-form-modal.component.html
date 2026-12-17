@@ -1,0 +1,63 @@
+@if (isOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">{{ bankAccountFormData.id ? 'Sửa tài khoản ngân hàng' : 'Thêm tài khoản ngân hàng mới' }}</h3>
+        <button class="modal-close-btn" (click)="close.emit()">
+          <ng-icon [svg]="closeIcon" size="18"></ng-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="subpanel-grid">
+          <div class="form-group">
+            <label>TÊN NGÂN HÀNG</label>
+            <input type="text" class="form-control" placeholder="VD: MB Bank, VPBank, Techcombank" [(ngModel)]="bankAccountFormData.bankName">
+          </div>
+
+          <div class="form-group">
+            <label>MÃ NGÂN HÀNG VIẾT TẮT</label>
+            <input type="text" class="form-control" placeholder="VD: MB, VP, TCB, VCB" [(ngModel)]="bankAccountFormData.bankCode">
+          </div>
+
+          <div class="form-group">
+            <label>SỐ TÀI KHOẢN</label>
+            <input type="text" class="form-control" placeholder="VD: 19932568, 011115419688" [(ngModel)]="bankAccountFormData.accountNumber">
+          </div>
+
+          <div class="form-group">
+            <label>TÀI KHOẢN KẾ TOÁN (GL ACCOUNT)</label>
+            <input type="text" class="form-control" placeholder="VD: 1121, 11211, 11212" [(ngModel)]="bankAccountFormData.glAccount">
+          </div>
+
+          <div class="form-group full-width">
+            <label>TÊN CHỦ TÀI KHOẢN</label>
+            <input type="text" class="form-control" [(ngModel)]="bankAccountFormData.accountName">
+          </div>
+
+          <div class="form-group">
+            <label>TIỀN TỐ PHIẾU THU</label>
+            <input type="text" class="form-control" placeholder="PTNH" [(ngModel)]="bankAccountFormData.voucherPrefixReceipt">
+          </div>
+
+          <div class="form-group">
+            <label>TIỀN TỐ PHIẾU CHI</label>
+            <input type="text" class="form-control" placeholder="PCNH" [(ngModel)]="bankAccountFormData.voucherPrefixPayment">
+          </div>
+
+          <div class="form-group">
+            <label>SỐ DƯ ĐẦU KỲ (VNĐ)</label>
+            <input type="number" class="form-control" [(ngModel)]="bankAccountFormData.initialBalance">
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-modal-cancel" (click)="close.emit()" [disabled]="isSaving()">Hủy</button>
+        <button class="btn-modal-save" (click)="saveBankAccount()" [disabled]="isSaving()">
+          {{ isSaving() ? 'Đang lưu...' : 'Lưu tài khoản' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}

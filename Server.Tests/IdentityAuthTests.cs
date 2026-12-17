@@ -1,0 +1,103 @@
+using AmisAssistant.Server.Modules.Identity.Application;
+using AmisAssistant.Server.Modules.Identity.Contracts;
+using AmisAssistant.Server.Modules.Identity.Infrastructure;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+
+namespace Server.Tests;
+
+public sealed class IdentityAuthTests
+{
+    [Fact]
+    public void StartGoogleAuth_ThrowsNotImplemented_WhenCredentialsMissing()
+    {
+        var auth = CreateAuthService(new Dictionary<string, string?>());
+        Assert.Throws<NotImplementedException>(() =>
+            auth.StartGoogleAuth("/etax", "http://localhost:9092", "http://localhost:1420"));
+    }
+
+    [Fact]
+    public void StartGoogleAuth_GeneratesPkceAndStateUrl_WhenConfigured()
+    {
+        var auth = CreateAuthService(new Dictionary<string, string?>
+        {
+            ["Authentication:Google:ClientId"] = "test-client-id.apps.googleusercontent.com",
+            ["Authentication:Google:ClientSecret"] = "test-secret"
+        });
+
+        var res = auth.StartGoogleAuth("/etax", "http://localhost:9092", "http://localhost:1420");
+
+        Assert.StartsWith("https://accounts.google.com/o/oauth2/v2/auth?", res.AuthorizationUrl);
+        Assert.Contains("client_id=test-client-id.apps.googleusercontent.com", res.AuthorizationUrl);
+        Assert.Contains("code_challenge_method=S256", res.AuthorizationUrl);
+        Assert.Contains("redirect_uri=" + Uri.EscapeDataString("http://localhost:9092/api/identity/auth/google/callback"), res.AuthorizationUrl);
+    }
+
+    [Fact]
+    public async Task Callback_HandlesAccessDeniedAndInvalidState()
+    {
+        var auth = CreateAuthService(new Dictionary<string, string?>
+        {
+            ["Authentication:Google:ClientId"] = "test-client-id",
+            ["Authentication:Google:ClientSecret"] = "test-secret",
+            ["Authentication:Google:FrontendBaseUrl"] = "http://localhost:1420"
+        });
+
+        var denied = await auth.HandleGoogleCallbackAsync(
+            code: null, state: "missing", error: "access_denied", errorDescription: null, "http://localhost:9092");
+        Assert.Equal("http://localhost:1420/login?error=access_denied", denied.RedirectUrl);
+        Assert.Null(denied.ProtectedSessionCookieValue);
+
+        var invalidState = await auth.HandleGoogleCallbackAsync(
+            code: "abc", state: "unknown-state", error: null, errorDescription: null, "http://localhost:9092");
+        Assert.Equal("http://localhost:1420/login?error=invalid_state", invalidState.RedirectUrl);
+        Assert.Null(invalidState.ProtectedSessionCookieValue);
+    }
+
+    [Fact]
+    public void SessionCookie_AuthenticatesIdentityWithoutEmbeddingPermissions()
+    {
+        var dp = DataProtectionProvider.Create("THL.Tests");
+        var vault = new CompanyVaultService(new StubQuotaClient(), dp);
+        var auth = CreateAuthService(new Dictionary<string, string?>(), vault, dp);
+
+        string cookie = auth.ProtectSession("sub-user-1", "user@thl.vn", "Kế toán A", null);
+        var session = auth.ReadSession(cookie);
+        Assert.True(session.Authenticated);
+        Assert.Equal("sub-user-1", session.User!.GoogleSub);
+        Assert.Null(session.User.MembershipStatus);
+
+        Assert.Null(session.User.Role);
+        Assert.Null(session.User.CompanyTaxCode);
+        Assert.False(auth.ReadSession("invalid").Authenticated);
+    }
+
+    private static GoogleAuthService CreateAuthService(
+        Dictionary<string, string?> settings,
+        CompanyVaultService? vault = null,
+        IDataProtectionProvider? dp = null)
+    {
+        dp ??= DataProtectionProvider.Create("THL.Tests");
+        vault ??= new CompanyVaultService(new StubQuotaClient(), dp);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+        return new GoogleAuthService(config, new DummyHttpFactory(), vault, dp);
+    }
+
+    private sealed class DummyHttpFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new();
+    }
+
+    private sealed class StubQuotaClient : IGoogleDriveQuotaClient
+    {
+        public Task<QuotaEvaluationResult> EvaluateQuotaAsync(
+            string? accessToken, long? reportedLimitBytes, long? reportedUsageBytes, CancellationToken ct = default)
+        {
+            long limit = reportedLimitBytes ?? 15L * 1024 * 1024 * 1024;
+            long usage = reportedUsageBytes ?? 0;
+            return Task.FromResult(new QuotaEvaluationResult(
+                limit, usage, limit - usage, true, QuotaVerificationStatus.Sufficient10Gb, "OK"));
+        }
+    }
+}

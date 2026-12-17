@@ -1,0 +1,54 @@
+using AmisAssistant.Server.Modules.Identity.Infrastructure;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Routing;
+using Xunit;
+
+public class WorkspaceGateTests
+{
+    private readonly Workspace access = new(Guid.NewGuid(), "THL", "VIEWER", new(), new()
+    {
+        ["1234567890"] = new() {"EINVOICE:VIEW","ETAX:VIEW"}
+    });
+
+    private bool Can(string name,string verb,string route,string mst="1234567890",Guid? org=null)
+    {
+        var req = new DefaultHttpContext().Request;
+        req.Method = verb;
+        if (name == "Iam") req.RouteValues["orgId"] = org ?? access.OrgId;
+        else if (mst != "") req.RouteValues["taxCode"] = mst;
+        return WorkspaceGate.Allows(access,req,new ControllerActionDescriptor
+        {
+            ControllerName = name, ActionName = "Test",
+            AttributeRouteInfo = new AttributeRouteInfo { Template = route }
+        });
+    }
+
+    [Theory]
+    [InlineData("FdiEInvoice","GET","/invoices",true)]
+    [InlineData("FdiEInvoice","GET","/export",false)]
+    [InlineData("FdiEInvoice","PUT","/invoices/{id}/flags",false)]
+    [InlineData("FdiEInvoice","POST","/gdt/jobs",false)]
+    [InlineData("FdiTax","GET","/tax/declarations",true)]
+    [InlineData("FdiTax","GET","/tax/payment-vouchers",false)]
+    [InlineData("FdiTax","GET","/tax/declarations/{id}/file",false)]
+    [InlineData("FdiTax","POST","/tax/jobs",false)]
+    public void EnforcesScope(string name,string verb,string path,bool expected)
+    {
+        var route = "api/etax/companies/{taxCode}"+path;
+        Assert.Equal(expected,Can(name,verb,route));
+        Assert.False(Can(name,verb,route,"9876543210"));
+    }
+
+    [Fact]
+    public void SeparatesDriveFromAdministration()
+    {
+        access.Permissions.Add("DRIVE:MANAGE");
+        Assert.True(Can("Iam","GET","orgs/{orgId}/drives"));
+        Assert.False(Can("Iam","GET","orgs/{orgId}/members"));
+        access.Permissions.Add("IAM:MANAGE");
+        Assert.True(Can("Iam","GET","orgs/{orgId}/members"));
+        Assert.False(Can("Iam","GET","orgs/{orgId}/members",org:Guid.NewGuid()));
+        Assert.False(Can("FdiEInvoice","GET","api/etax/overview",""));
+    }
+}

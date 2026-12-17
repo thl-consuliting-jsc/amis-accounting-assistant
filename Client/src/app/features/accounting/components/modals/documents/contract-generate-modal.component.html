@@ -1,0 +1,83 @@
+@if (isOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-dialog large">
+      <div class="modal-header">
+        <h3 class="modal-title">Soạn thảo văn bản & Hợp đồng tự động theo mẫu</h3>
+        <button class="modal-close-btn" (click)="close.emit()">
+          <ng-icon [svg]="closeIcon" size="18"></ng-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="modal-form-grid">
+          <div class="form-group full-width">
+            <label>MẪU VĂN BẢN / BIỂU MẪU ÁP DỤNG <span class="req">*</span></label>
+            <select class="form-control" [(ngModel)]="contractFormData.templateCode">
+              @for (t of svc.contractTemplates(); track t.code) {
+                <option [value]="t.code">{{ t.name }} ({{ t.code }})</option>
+              }
+            </select>
+          </div>
+
+          <div class="form-group full-width">
+            <label>TIÊU ĐỀ VĂN BẢN / TRÍCH YẾU (ĐỂ TRỐNG SẼ TỰ SINH THEO MẪU)</label>
+            <input type="text" class="form-control" [(ngModel)]="contractFormData.title" placeholder="VD: Hợp đồng cung cấp dịch vụ máy chủ..." />
+          </div>
+
+          <div class="form-group full-width">
+            <label>TÊN ĐỐI TÁC / NGƯỜI LAO ĐỘNG / BÊN B <span class="req">*</span></label>
+            <input type="text" class="form-control" [(ngModel)]="contractFormData.partnerName" placeholder="Tên công ty hoặc họ tên cá nhân..." />
+          </div>
+
+          <div class="form-group">
+            <label>MÃ SỐ THUẾ / SỐ CCCD ĐỐI TÁC</label>
+            <input type="text" class="form-control" [(ngModel)]="contractFormData.partnerTaxCode" placeholder="MST hoặc số định danh cá nhân..." />
+          </div>
+
+          <div class="form-group">
+            <label>NGƯỜI ĐẠI DIỆN KÝ TÊN</label>
+            <input type="text" class="form-control" [(ngModel)]="contractFormData.representative" placeholder="Họ tên người đại diện..." />
+          </div>
+
+          <div class="form-group full-width">
+            <label>ĐỊA CHỈ ĐỐI TÁC</label>
+            <input type="text" class="form-control" [(ngModel)]="contractFormData.partnerAddress" placeholder="Địa chỉ trụ sở hoặc nơi ở..." />
+          </div>
+
+          <div class="form-group">
+            <label>CHỨC VỤ ĐẠI DIỆN</label>
+            <input type="text" class="form-control" [(ngModel)]="contractFormData.position" placeholder="VD: Giám đốc, Kế toán trưởng..." />
+          </div>
+
+          <div class="form-group">
+            <label>GIÁ TRỊ HỢP ĐỒNG (VNĐ)</label>
+            <input type="number" class="form-control" [(ngModel)]="contractFormData.contractValue" placeholder="Số tiền thanh toán..." />
+          </div>
+
+          <div class="form-group">
+            <label>NGÀY KÝ HỢP ĐỒNG</label>
+            <input type="date" class="form-control" [(ngModel)]="contractFormData.signDate" />
+          </div>
+
+          <div class="form-group">
+            <label>NGÀY HIỆU LỰC</label>
+            <input type="date" class="form-control" [(ngModel)]="contractFormData.effectiveDate" />
+          </div>
+
+          <div class="form-group full-width">
+            <label>CHI TIẾT NỘI DUNG / ĐIỀU KHOẢN BỔ SUNG</label>
+            <textarea class="form-control" rows="3" [(ngModel)]="contractFormData.details" placeholder="Nhập thêm các điều khoản cụ thể hoặc mô tả công việc..."></textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-modal-cancel" (click)="close.emit()" [disabled]="isGenerating()">Hủy</button>
+        <button class="btn-modal-save" (click)="submitGenerateContract()" [disabled]="isGenerating()">
+          <ng-icon [svg]="downloadIcon" size="14"></ng-icon>
+          <span>{{ isGenerating() ? 'Đang tạo văn bản...' : 'Sinh văn bản & Tải file Word (.doc)' }}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+}

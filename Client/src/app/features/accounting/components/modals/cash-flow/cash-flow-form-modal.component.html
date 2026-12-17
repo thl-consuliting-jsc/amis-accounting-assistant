@@ -1,0 +1,61 @@
+@if (isOpen()) {
+  <div class="modal-backdrop">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 class="modal-title">Thêm khoản dự kiến thu / chi trong kỳ</h3>
+        <button class="modal-close-btn" (click)="close.emit()">
+          <ng-icon [svg]="closeIcon" size="18"></ng-icon>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="modal-form-grid">
+          <div class="form-group full-width">
+            <label>LOẠI DÒNG TIỀN <span class="req">*</span></label>
+            <select class="form-control" [(ngModel)]="cashFlowFormData.flowType">
+              <option value="EXPENSE">Dự chi (Chi phí / Mua sắm / Thanh toán NCC)</option>
+              <option value="REVENUE">Dự thu (Doanh thu / Thu hồi công nợ khách hàng)</option>
+            </select>
+          </div>
+
+          <div class="form-group full-width">
+            <label>TÊN KHOẢN THU / CHI <span class="req">*</span></label>
+            <input type="text" class="form-control" [(ngModel)]="cashFlowFormData.title" placeholder="VD: Chi phí thuê máy chủ Cloud, Thu tiền hợp đồng ABC..." />
+          </div>
+
+          <div class="form-group">
+            <label>HẠNG MỤC CHI PHÍ</label>
+            <input type="text" class="form-control" [(ngModel)]="cashFlowFormData.category" placeholder="VD: Chi phí CNTT, Thuê ngoài, Nhân công..." />
+          </div>
+
+          <div class="form-group">
+            <label>SỐ TIỀN DỰ KIẾN (VNĐ) <span class="req">*</span></label>
+            <input type="number" class="form-control" [(ngModel)]="cashFlowFormData.estimatedAmount" placeholder="VD: 15000000" />
+          </div>
+
+          <div class="form-group full-width">
+            <label>NGUỒN DỮ LIỆU</label>
+            <select class="form-control" [(ngModel)]="cashFlowFormData.source">
+              <option value="Phát sinh mới">Phát sinh mới trong kỳ</option>
+              <option value="Báo cáo AMIS">Từ báo cáo AMIS</option>
+              <option value="Đề xuất phòng ban">Đề xuất phòng ban gửi sếp</option>
+            </select>
+          </div>
+
+          <div class="form-group full-width">
+            <label>GHI CHÚ CHI TIẾT CHO SẾP DUYỆT</label>
+            <textarea class="form-control" rows="2" [(ngModel)]="cashFlowFormData.note" placeholder="Diễn giải lý do chi hoặc tiến độ thu..."></textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn-modal-cancel" (click)="close.emit()" [disabled]="isSaving()">Hủy</button>
+        <button class="btn-modal-save" (click)="saveCashFlowItem()" [disabled]="isSaving()">
+          <ng-icon [svg]="checkCircleIcon" size="14"></ng-icon>
+          <span>{{ isSaving() ? 'Đang lưu...' : 'Lưu khoản dự kiến' }}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+}

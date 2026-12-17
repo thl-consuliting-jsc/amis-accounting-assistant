@@ -1,0 +1,2346 @@
+<section class="suite">
+
+
+  <nav class="suite-tabs" aria-label="Phân hệ eTax">
+    <div class="suite-tabs-main">
+      @if (can('EINVOICE:VIEW')) {
+      <button type="button" [class.active]="section() === 'INVOICES' || section() === 'SUPPLIERS'" (click)="utilitiesMenuOpen.set(false); setInvoiceSubTab(invoiceSubTab())">
+        <i class="fa-regular fa-file-lines" aria-hidden="true"></i> Hóa đơn điện tử
+      </button>
+      }
+      @if (can('ETAX:VIEW') || can('GNT:VIEW')) {
+      <button type="button" [class.active]="section() === 'TAX'" (click)="utilitiesMenuOpen.set(false); show('TAX')">
+        <i class="fa-regular fa-file-lines" aria-hidden="true"></i> Tờ khai, giấy nộp tiền
+      </button>
+      }
+    </div>
+  </nav>
+
+  @if (section() === 'INVOICES' || section() === 'SUPPLIERS') {
+    <div class="subtab-strip">
+      <div class="subtab-left">
+        <button type="button" [class.active]="section() === 'INVOICES' && filter.type === 'SOLD'" (click)="setInvoiceSubTab('SOLD')">Bán ra</button>
+        <button type="button" [class.active]="section() === 'INVOICES' && filter.type === 'PURCHASE'" (click)="setInvoiceSubTab('PURCHASE')">Mua vào</button>
+        <button type="button" [class.active]="section() === 'SUPPLIERS'" (click)="setInvoiceSubTab('SUPPLIERS')">Kiểm tra nhà cung cấp</button>
+      </div>
+      <div class="subtab-right">
+      @if (can('EINVOICE:CREATE')) {
+        <label class="upload"><i class="fa-solid fa-upload" aria-hidden="true"></i> Nhập XML / ZIP<input type="file" accept=".xml,.zip" multiple hidden (change)="importFiles($event)"></label>
+      }
+      @if (can('EINVOICE:EXPORT')) {
+        <button type="button" (click)="exportModalOpen.set(true)" [disabled]="busy()"><i class="fa-regular fa-file-excel" aria-hidden="true"></i> Xuất Excel &amp; HĐ</button>
+      }
+
+      @if (can('EINVOICE:SYNC')) {
+        <button type="button" class="btn-green" (click)="openSync('RANGE')" [disabled]="busy()"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> Đồng bộ GDT</button>
+      }
+      </div>
+    </div>
+  }
+
+  @if (section() === 'SCHEDULES' || section() === 'HISTORY') {
+    <div class="subtab-strip">
+      <div class="subtab-left">
+        <button type="button" [class.active]="section() === 'SCHEDULES'" (click)="scheduleSubTab.set('SCHEDULES'); show('SCHEDULES')">Lịch &amp; tiến độ</button>
+        <button type="button" [class.active]="section() === 'HISTORY'" (click)="scheduleSubTab.set('HISTORY'); show('HISTORY')">Lịch sử đồng bộ</button>
+      </div>
+      <div class="subtab-right">
+        <button type="button" (click)="loadSchedules(); loadCoverage()"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới</button>
+        <button type="button" class="btn-green" (click)="openScheduleModal(null)"><i class="fa-solid fa-gear" aria-hidden="true"></i> Cài đặt lịch</button>
+      </div>
+    </div>
+  }
+
+  @if (section() === 'VAULT' || section() === 'EXPORT' || section() === 'PARITY') {
+    <div class="subtab-strip">
+      <div class="subtab-left">
+        <button type="button" [class.active]="section() === 'VAULT'" (click)="vaultSubTab.set('VAULT'); show('VAULT')">Kho Drive 10GB &amp; Phân quyền</button>
+        <button type="button" [class.active]="section() === 'EXPORT'" (click)="vaultSubTab.set('EXPORT'); show('EXPORT')">Xuất bộ hồ sơ ZIP</button>
+        <button type="button" [class.active]="section() === 'PARITY'" (click)="vaultSubTab.set('PARITY'); show('PARITY')">Đối chiếu dữ liệu</button>
+      </div>
+    </div>
+  }
+
+  @if (section() === 'INVOICES') {
+
+    <div class="kpi-strip">
+      <div class="kpi-card kpi-card-row">
+        <span class="kpi-icon teal"><i class="fa-regular fa-file-lines" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Số hóa đơn</small>
+          <strong>{{kpiSummary().count}}</strong>
+        </div>
+      </div>
+      <div class="kpi-card kpi-card-row">
+        <span class="kpi-icon green"><i class="fa-solid fa-coins" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Tổng chưa thuế</small>
+          <strong>{{format(kpiSummary().preTax)}} đ</strong>
+        </div>
+      </div>
+      <div class="kpi-card kpi-card-row">
+        <span class="kpi-icon amber"><i class="fa-solid fa-percent" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Tổng tiền thuế</small>
+          <strong>{{format(kpiSummary().tax)}} đ</strong>
+        </div>
+      </div>
+      <div class="kpi-card kpi-card-row highlight">
+        <span class="kpi-icon blue"><i class="fa-solid fa-calculator" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Tổng thanh toán</small>
+          <strong>{{format(kpiSummary().total)}} đ</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="filter-grid">
+      <label>Từ ngày
+        <span class="vn-date-wrap">
+          <span class="vn-date-text">{{formatDateVi(filter.from)}}</span>
+          <i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i>
+          <input class="vn-date-native" type="date" [(ngModel)]="filter.from" (ngModelChange)="search()">
+        </span>
+      </label>
+      <label>Đến ngày
+        <span class="vn-date-wrap">
+          <span class="vn-date-text">{{formatDateVi(filter.to)}}</span>
+          <i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i>
+          <input class="vn-date-native" type="date" [(ngModel)]="filter.to" (ngModelChange)="search()">
+        </span>
+      </label>
+      <label>MST đối tác<input [(ngModel)]="filter.partnerTaxCode" (ngModelChange)="scheduleAutoSearch()" placeholder="Nhập MST"></label>
+      <label>Số hóa đơn<input type="number" [(ngModel)]="filter.invoiceNumber" (ngModelChange)="scheduleAutoSearch()" placeholder="Nhập số hóa đơn"></label>
+      <label>Trạng thái<select [(ngModel)]="filter.invoiceState" (ngModelChange)="search()"><option value="">Tất cả trạng thái</option><option value="1">Mới</option><option value="2">Thay thế</option><option value="3">Điều chỉnh</option><option value="4">Bị thay thế</option><option value="5">Bị điều chỉnh</option><option value="6">Đã hủy</option></select></label>
+      <button type="button" (click)="showAdvancedFilters.set(!showAdvancedFilters())"><i class="fa-solid fa-filter" aria-hidden="true"></i> {{showAdvancedFilters() ? 'Ẩn nâng cao' : 'Nâng cao'}}</button>
+      <button type="button" class="active" (click)="search()" [disabled]="loading()"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Tìm kiếm</button>
+    </div>
+
+    @if (showAdvancedFilters()) {
+      <div class="filter-grid" style="padding-top: 0;">
+        <label>CCCD người mua<input [(ngModel)]="filter.buyerCccd" (ngModelChange)="scheduleAutoSearch()"></label>
+        <label>Kết quả xử lý<select [(ngModel)]="filter.processingStatus" (ngModelChange)="search()"><option value="">Tất cả</option><option value="5">Đã cấp mã</option><option value="6">Không mã CQT</option><option value="8">Máy tính tiền</option></select></label>
+        <label>Mẫu số<input type="number" [(ngModel)]="filter.templateCode" (ngModelChange)="scheduleAutoSearch()"></label>
+        <label>Ký hiệu<input [(ngModel)]="filter.symbol" (ngModelChange)="scheduleAutoSearch()"></label>
+        <label class="check"><input type="checkbox" [(ngModel)]="filter.onlyAuthorized" (ngModelChange)="search()"> Hóa đơn ủy nhiệm</label>
+        <button type="button" (click)="clearInvoiceFilters()"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Xóa lọc</button>
+      </div>
+    }
+
+    <div class="suite-actions" style="justify-content: space-between; padding: 0 20px 10px;">
+      <div class="view-pill-group">
+        <button type="button" [class.active]="invoiceViewMode() === 'SUMMARY'" (click)="setInvoiceView('SUMMARY')">Tổng quát</button>
+        <button type="button" [class.active]="invoiceViewMode() === 'LINES'" (click)="setInvoiceView('LINES')">Chi tiết hóa đơn</button>
+      </div>
+      <div class="suite-actions">
+        <button type="button" [class.btn-soft-blue]="showInvoiceFlags()" (click)="showInvoiceFlags.set(!showInvoiceFlags())">
+          <i class="fa-regular fa-square-check" aria-hidden="true"></i> Cờ kê khai
+        </button>
+      </div>
+    </div>
+
+    @if (invoiceViewMode() === 'SUMMARY') {
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th><button type="button" class="th-sort-btn" [class.sorted]="invoiceSortBy() === 'shdon'" (click)="toggleInvoiceSort('shdon')">Số HĐ <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('shdon')" aria-hidden="true"></i></button></th>
+              <th><button type="button" class="th-sort-btn" [class.sorted]="invoiceSortBy() === 'khhdon'" (click)="toggleInvoiceSort('khhdon')">Ký hiệu <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('khhdon')" aria-hidden="true"></i></button></th>
+              <th><button type="button" class="th-sort-btn" [class.sorted]="invoiceSortBy() === 'tdlap'" (click)="toggleInvoiceSort('tdlap')">Ngày lập <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('tdlap')" aria-hidden="true"></i></button></th>
+              <th>{{filter.type === 'PURCHASE' ? 'Tên bên bán' : 'Tên bên mua'}}</th>
+              <th><button type="button" class="th-sort-btn" [class.sorted]="invoiceSortBy() === 'partnerTaxCode'" (click)="toggleInvoiceSort('partnerTaxCode')">{{filter.type === 'PURCHASE' ? 'MST bên bán' : 'MST bên mua'}} <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('partnerTaxCode')" aria-hidden="true"></i></button></th>
+              <th class="num"><button type="button" class="th-sort-btn th-sort-btn--num" [class.sorted]="invoiceSortBy() === 'tgtcthue'" (click)="toggleInvoiceSort('tgtcthue')">Chưa thuế <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('tgtcthue')" aria-hidden="true"></i></button></th>
+              <th class="num"><button type="button" class="th-sort-btn th-sort-btn--num" [class.sorted]="invoiceSortBy() === 'tgtthue'" (click)="toggleInvoiceSort('tgtthue')">Thuế <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('tgtthue')" aria-hidden="true"></i></button></th>
+              <th class="num"><button type="button" class="th-sort-btn th-sort-btn--num" [class.sorted]="invoiceSortBy() === 'tgtttbso'" (click)="toggleInvoiceSort('tgtttbso')">Tổng thanh toán <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('tgtttbso')" aria-hidden="true"></i></button></th>
+              <th><button type="button" class="th-sort-btn" [class.sorted]="invoiceSortBy() === 'tthai'" (click)="toggleInvoiceSort('tthai')">Trạng thái <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('tthai')" aria-hidden="true"></i></button></th>
+              @if (showInvoiceFlags()) {
+                <th>Mẫu</th>
+                <th class="chk-col">Không KK</th>
+                <th class="chk-col">Từ chối KK</th>
+                <th class="chk-col">Không ĐK KT</th>
+              }
+              <th style="text-align:center;">Xem / In</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (invoice of sortedInvoices(); track invoice.id) {
+              <tr>
+                <td><button type="button" class="link-id-btn code-link" style="border:0;background:transparent;padding:0;height:auto;" (click)="openInvoice(invoice)">{{invoice.shdon}}</button></td>
+                <td>{{invoice.khhdon}}</td>
+                <td>{{invoice.tdlap | date:'dd/MM/yyyy'}}</td>
+                <td style="max-width:210px;overflow:hidden;text-overflow:ellipsis;" [title]="(filter.type === 'PURCHASE' ? invoice.nbten : invoice.nmten) || ''">
+                  {{filter.type === 'PURCHASE' ? invoice.nbten : invoice.nmten}}
+                </td>
+                <td>{{filter.type === 'PURCHASE' ? invoice.nbmst : invoice.nmmst}}</td>
+                <td class="num">{{format(invoice.tgtcthue)}}</td>
+                <td class="num">{{format(invoice.tgtthue)}}</td>
+                <td class="num"><strong>{{format(invoice.tgtttbso)}}</strong></td>
+                <td>
+                  <span class="pill" [class.ok]="invoice.tthai === 1" [class.reauth]="invoice.tthai === 6" [class.running]="invoice.tthai !== 1 && invoice.tthai !== 6">
+                    @if (invoice.tthai === 1) { <i class="fa-solid fa-circle" style="font-size:6px;margin-right:5px;" aria-hidden="true"></i> }
+                    @else if (invoice.tthai === 6) { <i class="fa-solid fa-xmark" style="margin-right:4px;" aria-hidden="true"></i> }
+                    @else { <i class="fa-solid fa-rotate" style="font-size:10px;margin-right:4px;" aria-hidden="true"></i> }
+                    {{invoiceStatusLabel(invoice.tthai)}}
+                  </span>
+                </td>
+                @if (showInvoiceFlags()) {
+                  <td>{{invoice.khmshdon}}</td>
+                  <td class="chk-col"><input type="checkbox" [checked]="invoice.isNotForDeclaration" (change)="setFlag(invoice, 'isNotForDeclaration', $any($event.target).checked)"></td>
+                  <td class="chk-col"><input type="checkbox" [checked]="invoice.isTuChoiKeKhai" (change)="setFlag(invoice, 'isRejectedForDeclaration', $any($event.target).checked)"></td>
+                  <td class="chk-col">
+                    @if (invoice.invoiceType === 'PURCHASE') {
+                      <input type="checkbox" [checked]="invoice.isKhongDuDieuKienKhauTru" (change)="setFlag(invoice, 'isNotDeductible', $any($event.target).checked)">
+                    } @else { — }
+                  </td>
+                }
+                <td style="text-align:center;">
+                  <div class="row-btns" style="justify-content:center;">
+                    <button type="button" class="icon-action-btn" (click)="openInvoice(invoice)" title="Xem hóa đơn"><i class="fa-regular fa-eye" aria-hidden="true"></i></button>
+                    <button type="button" class="icon-action-btn" (click)="openInvoice(invoice, true)" title="In / Xuất"><i class="fa-solid fa-print" aria-hidden="true"></i></button>
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td [attr.colspan]="showInvoiceFlags() ? 14 : 10" class="empty">Không có hóa đơn phù hợp điều kiện lọc.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <footer class="pager">
+        <span>Hiển thị {{filter.offset + (invoices().length ? 1 : 0)}} – {{filter.offset + invoices().length}} / {{format(total())}} hóa đơn</span>
+        <select [ngModel]="filter.limit" (ngModelChange)="setPageSize($event)" style="width:auto;min-width:96px;height:30px;min-height:30px;">
+          <option [value]="10">10 / trang</option>
+          <option [value]="20">20 / trang</option>
+          <option [value]="50">50 / trang</option>
+          <option [value]="100">100 / trang</option>
+        </select>
+        <button type="button" class="page-btn" (click)="previousPage()" [disabled]="filter.offset === 0"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+        @for (p of invoicePageList(); track p) {
+          <button type="button" class="page-btn" [class.active]="p === invoiceCurrentPage()" (click)="goToInvoicePage(p)">{{p}}</button>
+        }
+        <button type="button" class="page-btn" (click)="nextPage()" [disabled]="filter.offset + filter.limit >= total()"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+      </footer>
+    } @else {
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>STT</th><th>Mẫu</th><th>Ký hiệu</th><th>Số HĐ</th><th>Ngày lập</th><th>MST đối tác</th><th>Mã hàng</th><th>Tên hàng hóa, dịch vụ</th><th>ĐVT</th><th class="num">SL</th><th class="num">Đơn giá</th><th class="num">Thành tiền</th><th>Thuế suất</th><th class="num">Tiền thuế</th></tr></thead>
+          <tbody>
+            @for (line of flatLines(); track $index; let idx = $index) {
+              <tr>
+                <td>{{idx + 1}}</td>
+                <td>{{line.khmshdon}}</td><td>{{line.khhdon}}</td><td>{{line.shdon}}</td>
+                <td>{{line.tdlap | date:'dd/MM/yyyy'}}</td>
+                <td>{{line.partnerTaxCode}}</td>
+                <td>{{line.mhhdvu}}</td><td>{{line.ten}}</td><td>{{line.dvtinh}}</td>
+                <td class="num">{{line.sluong}}</td><td class="num">{{format(line.dgia)}}</td>
+                <td class="num">{{format(line.thtien)}}</td><td>{{line.ltsuat}}</td><td class="num">{{format(line.tthue)}}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="14" class="empty">Chưa có dòng chi tiết hóa đơn trong kỳ đã chọn.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+
+  @if (section() === 'SCHEDULES') {
+    <div class="schedule-section">
+      @if (queueSummary(); as qsum) {
+        @if (qsum.runningCount > 0 || qsum.queuedCount > 0) {
+          <div class="sched-diagnostics-card running">
+            <div class="sched-diag-left">
+              <i class="fa-solid fa-bolt" aria-hidden="true"></i>
+              <div>
+                <strong>Cụm đồng bộ đa luồng đang chạy {{qsum.runningCount}}/{{qsum.workerCount}} luồng song song</strong>
+                <small>Đang xử lý: {{qsum.runningCompanies.join(', ')}} @if (qsum.queuedCount > 0) { &middot; Hàng chờ: {{qsum.queuedCount}} công ty }</small>
+              </div>
+            </div>
+            <div class="suite-actions">
+              <button type="button" class="danger-btn" (click)="stopAllBackgroundSchedules()">Dừng toàn bộ hàng đợi</button>
+            </div>
+          </div>
+        }
+      }
+
+      @if (syncJob(); as job) {
+        @if (job.status === 'FAILED' || syncJobErrorWarnings().length > 0 || job.status === 'COMPLETED' || job.status === 'PARTIAL') {
+          <div class="sched-diagnostics-card" [class.warn]="job.status === 'FAILED' || syncJobErrorWarnings().length > 0">
+            <div class="sched-diag-left">
+              <i class="fa-solid" [class.fa-triangle-exclamation]="job.status === 'FAILED' || syncJobErrorWarnings().length > 0" [class.fa-circle-check]="job.status === 'COMPLETED' && syncJobErrorWarnings().length === 0" aria-hidden="true"></i>
+              <div>
+                <strong>
+                  Phiên đồng bộ GDT gần nhất (MST {{job.companyTaxCode}}): {{job.fetched}} hóa đơn ({{job.inserted}} mới · {{job.updated}} cập nhật)
+                </strong>
+                @if (job.error) {
+                  <small class="diag-err-line">{{job.error}}</small>
+                } @else if (syncJobErrorWarnings().length > 0) {
+                  <small class="diag-err-line">Có {{syncJobErrorWarnings().length}} cảnh báo từ cổng Thuế: {{syncJobErrorWarnings()[0]}}</small>
+                } @else {
+                  <small>Tất cả lượt quét hoàn tất bình thường, không có cảnh báo lỗi.</small>
+                }
+              </div>
+            </div>
+            <div class="suite-actions">
+              @if (job.warnings?.length) {
+                <button type="button" (click)="syncWarningsModalOpen.set(true)">Xem chi tiết ({{job.warnings?.length}})</button>
+              }
+              <button type="button" class="btn-soft-blue" (click)="scheduleSubTab.set('HISTORY'); show('HISTORY')">Nhật ký đồng bộ</button>
+            </div>
+          </div>
+        }
+      }
+
+      @if (currentCompanySchedule(); as curSched) {
+        @if (curSched.lastError && (curSched.lastRunStatus === 'FAILED' || curSched.lastRunStatus === 'PARTIAL' || curSched.connectionState === 'NEED_REAUTH')) {
+          <div class="sched-diagnostics-card warn">
+            <div class="sched-diag-left">
+              <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+              <div>
+                <strong>Cảnh báo lịch tự động của {{curSched.companyName}} ({{curSched.companyTaxCode}})</strong>
+                <small class="diag-err-line">{{curSched.lastError}}</small>
+              </div>
+            </div>
+            <div class="suite-actions">
+              <button type="button" class="active" (click)="runScheduleNow(curSched)" [disabled]="busy()">Chạy bù ngay</button>
+            </div>
+          </div>
+        }
+      }
+
+      @if (currentTaxCode() && coverageList().length) {
+        <div class="sched-top-grid">
+          <div class="sched-left-col">
+            <h4 class="sched-section-title">
+              <span>Tiến độ đồng bộ 7 luồng</span>
+              <span class="sched-comp-badge">{{currentCompanyObj()?.companyName || currentTaxCode()}}</span>
+            </h4>
+            <div class="table-scroll" style="margin:0;max-height:none;">
+              <table style="min-width:580px;">
+                <thead>
+                  <tr>
+                    <th style="width:38px;">#</th>
+                    <th>Luồng dữ liệu</th>
+                    <th>Đã xác nhận đến</th>
+                    <th>Trạng thái</th>
+                    <th>Khoảng lấy lần tới</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (stream of coverageList(); track stream.stream; let idx = $index) {
+                    <tr>
+                      <td>{{idx + 1}}</td>
+                      <td>
+                        <span class="stream-cell">
+                          <span class="stream-icon-box" [ngClass]="streamIconTone(stream.stream)">
+                            <i [class]="streamIconClass(stream.stream)" aria-hidden="true"></i>
+                          </span>
+                          <strong>{{stream.streamLabel}}</strong>
+                        </span>
+                      </td>
+                      <td>{{stream.confirmedWatermark ? (stream.confirmedWatermark | date:'dd/MM/yyyy') : 'Chưa chốt mốc'}}</td>
+                      <td>
+                        <span class="pill" [class.ok]="stream.enabled && stream.missingDaysCount === 0"
+                              [class.gap]="stream.enabled && stream.missingDaysCount > 0"
+                              [class.off]="!stream.enabled">
+                          @if (!stream.enabled) {
+                            <i class="fa-solid fa-power-off" style="margin-right:5px;font-size:10px;" aria-hidden="true"></i> Đang tắt
+                          } @else if (stream.missingDaysCount === 0) {
+                            <i class="fa-solid fa-circle-check" style="margin-right:5px;" aria-hidden="true"></i> Đã đồng bộ đủ
+                          } @else {
+                            <i class="fa-solid fa-circle-exclamation" style="margin-right:5px;" aria-hidden="true"></i> Còn thiếu {{stream.missingDaysCount}} ngày
+                          }
+                        </span>
+                      </td>
+                      <td>
+                        @if (stream.enabled && stream.plannedFrom) {
+                          {{stream.plannedFrom | date:'dd/MM/yyyy'}} – {{stream.plannedTo | date:'dd/MM/yyyy'}}
+                        } @else { — }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="sched-panel-card">
+            <div class="sched-panel-head">
+              <i class="fa-regular fa-calendar" style="color:#0d9488;" aria-hidden="true"></i>
+              <span>Lịch chạy của {{currentCompanyObj()?.companyName || currentTaxCode()}}</span>
+            </div>
+            @if (currentCompanySchedule(); as curSched) {
+              <div class="sched-run-box next">
+                <span class="kpi-icon teal" style="border-radius:50%;width:40px;height:40px;flex:0 0 40px;"><i class="fa-solid fa-play" style="font-size:13px;" aria-hidden="true"></i></span>
+                <div>
+                  <small>Lượt chạy tiếp theo</small>
+                  <strong>{{curSched.nextScheduledAt ? (curSched.nextScheduledAt | date:'dd/MM/yyyy HH:mm') : (curSched.timeSlots.length ? curSched.timeSlots.join(', ') : 'Chưa lên lịch')}}</strong>
+                </div>
+              </div>
+              <div class="sched-run-box">
+                <span class="kpi-icon blue" style="border-radius:50%;width:40px;height:40px;flex:0 0 40px;background:#e2e8f0;color:#334155;"><i class="fa-regular fa-clock" style="font-size:15px;" aria-hidden="true"></i></span>
+                <div>
+                  <small>Lần chạy gần nhất</small>
+                  <strong>{{curSched.lastRunAt ? (curSched.lastRunAt | date:'dd/MM/yyyy HH:mm') : 'Chưa chạy'}}</strong>
+                </div>
+              </div>
+              <div style="border-top:1px solid #edf2f7;padding-top:10px;display:grid;gap:8px;">
+                <div class="sched-meta-line">
+                  <i class="fa-regular fa-calendar" style="color:#475569;" aria-hidden="true"></i>
+                  <span>Gối đầu <strong>{{curSched.overlapDays}} ngày</strong></span>
+                </div>
+                <div class="sched-meta-line">
+                  <i class="fa-solid fa-arrows-rotate" style="color:#475569;" aria-hidden="true"></i>
+                  <span>{{curSched.autoResumeOnLogin ? 'Chạy bù khi kết nối lại' : 'Chạy theo khung giờ cố định'}}</span>
+                </div>
+              </div>
+            } @else {
+              <p style="font-size:12.5px;color:#64748b;margin:4px 0;">Công ty chưa có lịch đồng bộ tự động.</p>
+              <button type="button" class="btn-green" (click)="openScheduleModal(null)">Cài đặt lịch ngay</button>
+            }
+          </div>
+        </div>
+      }
+
+      <div class="batch-sched-bar" style="margin:6px 0 4px;">
+        <div class="batch-sched-left">
+          <h4 class="sched-section-title"><i class="fa-solid fa-layer-group" style="color:#0d9488;" aria-hidden="true"></i>Lịch đồng bộ của các công ty</h4>
+          @if (selectedScheduleIds().length > 0) {
+            <span class="slot-pill">Đã chọn {{selectedScheduleIds().length}} công ty</span>
+          }
+        </div>
+        @if (selectedScheduleIds().length > 0) {
+          <div class="suite-actions">
+            <button type="button" class="active" (click)="batchRunSelectedSchedules()" [disabled]="busy()"><i class="fa-solid fa-play" aria-hidden="true"></i> Chạy đã chọn</button>
+            <button type="button" (click)="batchEditSelectedSchedules()" [disabled]="busy()"><i class="fa-solid fa-pen" aria-hidden="true"></i> Sửa đã chọn</button>
+            <button type="button" (click)="batchToggleSelectedSchedules(true)" [disabled]="busy()">Bật đã chọn</button>
+            <button type="button" (click)="batchToggleSelectedSchedules(false)" [disabled]="busy()">Tạm dừng</button>
+            <button type="button" class="danger-btn" (click)="batchDeleteSelectedSchedules()" [disabled]="busy()">Xóa đã chọn</button>
+          </div>
+        }
+      </div>
+      <div class="table-scroll" style="margin:0;">
+        <table style="min-width:760px;">
+          <thead>
+            <tr>
+              <th style="width:36px;text-align:center">
+                <input type="checkbox" [checked]="allSchedulesSelected()" (change)="toggleAllScheduleRows($any($event.target).checked)" title="Chọn tất cả công ty">
+              </th>
+              <th>Công ty</th>
+              <th>Luồng hóa đơn</th>
+              <th>Tờ khai &amp; GNT</th>
+              <th>Khung giờ</th>
+              <th>Lượt kế tiếp</th>
+              <th>Trạng thái</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of allSchedules(); track item.id) {
+              <tr [class.selected-row]="isScheduleRowSelected(item.id)">
+                <td style="text-align:center">
+                  <input type="checkbox" [checked]="isScheduleRowSelected(item.id)" (change)="toggleScheduleRow(item.id)">
+                </td>
+                <td>
+                  <strong class="code-link">{{item.scheduleName}}</strong>
+                  <div class="muted-sub">{{item.companyTaxCode}}</div>
+                  @if (item.lastError && (item.lastRunStatus === 'PARTIAL' || item.lastRunStatus === 'FAILED' || item.connectionState === 'NEED_REAUTH')) {
+                    <div class="err-trunc" [title]="item.lastError">{{item.lastError}}</div>
+                  }
+                </td>
+                <td>
+                  <span class="ratio-pill"
+                        [class.full]="invoiceStreamCount(item) === 4"
+                        [class.part]="invoiceStreamCount(item) > 0 && invoiceStreamCount(item) < 4"
+                        [class.zero]="invoiceStreamCount(item) === 0"
+                        [title]="invoiceStreamTooltip(item)">
+                    {{invoiceStreamCount(item)}}/4
+                  </span>
+                </td>
+                <td>
+                  <span class="ratio-pill"
+                        [class.full]="taxStreamCount(item) === 3"
+                        [class.part]="taxStreamCount(item) > 0 && taxStreamCount(item) < 3"
+                        [class.zero]="taxStreamCount(item) === 0"
+                        [title]="taxStreamTooltip(item)">
+                    {{taxStreamCount(item)}}/3
+                  </span>
+                </td>
+                <td>
+                  <i class="fa-regular fa-calendar" style="color:#64748b;margin-right:6px;" aria-hidden="true"></i>
+                  <span>{{item.timeSlots.join(', ')}} {{weekdaySummary(item.daysOfWeek) | lowercase}}</span>
+                </td>
+                <td>
+                  @if (item.nextScheduledAt && item.enabled) {
+                    {{item.nextScheduledAt | date:'dd/MM/yyyy HH:mm'}}
+                  } @else if (item.nextRetryAt) {
+                    <span class="retry-note">{{item.nextRetryAt | date:'dd/MM/yyyy HH:mm'}}</span>
+                  } @else {
+                    —
+                  }
+                </td>
+                <td>
+                  <span class="pill"
+                        [class.ok]="item.enabled && item.connectionState === 'READY' && item.retryCount === 0"
+                        [class.reauth]="item.connectionState === 'NEED_REAUTH'"
+                        [class.gap]="item.retryCount > 0 || item.lastRunStatus === 'PARTIAL'"
+                        [class.off]="!item.enabled">
+                    @if (!item.enabled) { <i class="fa-regular fa-circle-pause" style="margin-right:5px;" aria-hidden="true"></i> }
+                    @else if (item.retryCount > 0) { <i class="fa-solid fa-arrows-rotate" style="margin-right:5px;" aria-hidden="true"></i> }
+                    @else { <i class="fa-solid fa-circle-check" style="margin-right:5px;" aria-hidden="true"></i> }
+                    {{statusBadgeLabel(item)}}
+                  </span>
+                </td>
+                <td class="row-btns">
+                  <button type="button" class="btn-soft-blue" (click)="runScheduleNow(item)" [disabled]="busy()"><i class="fa-solid fa-play" style="font-size:10px;" aria-hidden="true"></i> Chạy ngay</button>
+                  <button type="button" (click)="openScheduleModal(item)"><i class="fa-solid fa-pen" style="font-size:10px;" aria-hidden="true"></i> Sửa</button>
+                  <button type="button" class="icon-action-btn" (click)="toggleScheduleActive(item)" [title]="item.enabled ? 'Tạm dừng' : 'Bật'">
+                    <i class="fa-solid" [class.fa-pause]="item.enabled" [class.fa-play]="!item.enabled" aria-hidden="true"></i>
+                  </button>
+                  <button type="button" class="icon-action-btn danger-btn" (click)="removeSchedule(item)" title="Xóa lịch">
+                    <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
+                  </button>
+                </td>
+              </tr>
+            }
+            @if (allSchedules().length === 0) {
+              <tr>
+                <td colspan="8" class="empty-cell">Chưa có lịch tự động nào. Bấm <strong>“Cài đặt lịch”</strong> để thiết lập.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  }
+
+  @if (section() === 'SUPPLIERS') {
+    <div class="kpi-strip">
+      <div class="kpi-card kpi-card-row" style="cursor:pointer;" (click)="supplierStatusFilter.set('ALL'); onlyRiskySuppliers.set(false)">
+        <span class="kpi-icon teal"><i class="fa-solid fa-building" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Tổng nhà cung cấp</small>
+          <strong>{{supplierStats().total}}</strong>
+        </div>
+      </div>
+      <div class="kpi-card kpi-card-row" style="cursor:pointer;" (click)="supplierStatusFilter.set('ACTIVE'); onlyRiskySuppliers.set(false)">
+        <span class="kpi-icon green"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Đang hoạt động</small>
+          <strong>{{supplierStats().active}}</strong>
+        </div>
+      </div>
+      <div class="kpi-card kpi-card-row" style="cursor:pointer;" (click)="supplierStatusFilter.set('UNCHECKED'); onlyRiskySuppliers.set(false)">
+        <span class="kpi-icon blue"><i class="fa-regular fa-clock" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Chưa kiểm tra</small>
+          <strong>{{supplierStats().unchecked}}</strong>
+        </div>
+      </div>
+      <div class="kpi-card kpi-card-row highlight" style="cursor:pointer;" (click)="supplierStatusFilter.set('RISKY'); onlyRiskySuppliers.set(false)">
+        <span class="kpi-icon amber"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Rủi ro / Ngừng HĐ</small>
+          <strong>{{supplierStats().risky}}</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="filter-grid">
+      <label style="flex:2 1 220px;">Tìm kiếm NCC
+        <input placeholder="Nhập MST hoặc tên nhà cung cấp..." [(ngModel)]="supplierSearch" (keyup.enter)="load()">
+      </label>
+      <label>Trạng thái
+        <select [ngModel]="supplierStatusFilter()" (ngModelChange)="supplierStatusFilter.set($event); onlyRiskySuppliers.set(false)">
+          <option value="ALL">Tất cả ({{supplierStats().total}})</option>
+          <option value="ACTIVE">Đang hoạt động ({{supplierStats().active}})</option>
+          <option value="UNCHECKED">Chưa kiểm tra ({{supplierStats().unchecked}})</option>
+          <option value="RISKY">Rủi ro / Ngừng HĐ ({{supplierStats().risky}})</option>
+        </select>
+      </label>
+      <button type="button" class="active" (click)="load()" [disabled]="loading()"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Tìm kiếm</button>
+      <button type="button" (click)="extractSuppliers()" [disabled]="busy()"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Trích xuất từ HĐ</button>
+      <button type="button" class="btn-green" (click)="verifySuppliers()" [disabled]="busy()"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Kiểm tra MST</button>
+      <button type="button" (click)="supplierByDateModalOpen.set(true)" [disabled]="busy()"><i class="fa-regular fa-calendar" aria-hidden="true"></i> Đồng bộ theo ngày</button>
+      <button type="button" (click)="exportSuppliers()"><i class="fa-regular fa-file-excel" aria-hidden="true"></i> Xuất Excel</button>
+    </div>
+
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>MST</th>
+            <th>MST mới</th>
+            <th>Nhà cung cấp</th>
+            <th>Địa chỉ</th>
+            <th>Trạng thái</th>
+            <th class="num">Số HĐ</th>
+            <th class="num">Tổng tiền</th>
+            <th>Cập nhật</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (supplier of filteredSuppliers(); track supplier.mst) {
+            <tr>
+              <td><strong>{{supplier.mst}}</strong></td>
+              <td>{{supplier.newMst || '—'}}</td>
+              <td class="partner-cell" [title]="supplier.name || ''">{{supplier.name || '—'}}</td>
+              <td class="partner-cell" [title]="supplier.address || ''">{{supplier.address || '—'}}</td>
+              <td>
+                <span class="pill"
+                  [class.ok]="supplierStatusTone(supplier.status) === 'ok'"
+                  [class.reauth]="supplierStatusTone(supplier.status) === 'reauth'"
+                  [class.off]="supplierStatusTone(supplier.status) === 'off'">
+                  {{supplier.status || 'Chưa kiểm tra'}}
+                </span>
+              </td>
+              <td class="num">{{supplier.invoiceCount}}</td>
+              <td class="num"><strong>{{format(supplier.totalAmount)}}</strong></td>
+              <td>{{supplier.updatedAt ? (supplier.updatedAt | date:'dd/MM/yyyy HH:mm') : '—'}}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="8" class="empty-cell">Chưa có dữ liệu nhà cung cấp. Bấm "Trích xuất từ HĐ" để lấy danh sách MST từ hóa đơn mua vào.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  @if (section() === 'HISTORY') {
+    <div class="suite-actions top-actions"><button type="button" (click)="load()">Làm mới</button></div>
+    <h4>Lịch sử đồng bộ Hóa đơn</h4>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Thời gian</th><th>Loại</th><th>Tài liệu</th><th>Từ ngày</th><th>Đến ngày</th><th>Tổng lấy</th><th>Đã lưu</th><th>Trạng thái</th><th>Mô tả</th></tr></thead>
+      <tbody>@for (item of history(); track item.id) {
+        <tr><td>{{item.createdAt | date:'dd/MM/yyyy HH:mm'}}</td><td>{{item.type}}</td><td>{{item.documentTye}}</td><td>{{item.dateFrom | date:'dd/MM/yyyy'}}</td><td>{{item.dateTo | date:'dd/MM/yyyy'}}</td><td>{{item.totalDocument}}</td><td>{{item.syncedDocument}}</td><td>{{item.status}}</td><td>{{item.description}}</td></tr>
+      } @empty { <tr><td colspan="9" class="empty">Chưa có lịch sử đồng bộ hóa đơn.</td></tr> }</tbody>
+    </table></div>
+    <h4 style="margin-top:16px">Lịch sử đồng bộ Tờ khai &amp; Giấy nộp tiền</h4>
+    <div class="table-scroll"><table>
+      <thead><tr><th>Thời gian</th><th>Loại</th><th>Tài liệu</th><th>Từ ngày</th><th>Đến ngày</th><th>Tổng lấy</th><th>Đã lưu</th><th>Trạng thái</th><th>Mô tả</th></tr></thead>
+      <tbody>@for (item of taxHistory(); track item.id) {
+        <tr><td>{{item.createdAt | date:'dd/MM/yyyy HH:mm'}}</td><td>{{item.type}}</td><td>{{item.documentTye}}</td><td>{{item.dateFrom | date:'dd/MM/yyyy'}}</td><td>{{item.dateTo | date:'dd/MM/yyyy'}}</td><td>{{item.totalDocument}}</td><td>{{item.syncedDocument}}</td><td>{{item.status}}</td><td>{{item.description}}</td></tr>
+      } @empty { <tr><td colspan="9" class="empty">Chưa có lịch sử đồng bộ tờ khai / GNT.</td></tr> }</tbody>
+    </table></div>
+  }
+
+  @if (section() === 'EXPORT') {
+    <div class="export-panel">
+      <p>Xuất bộ Excel chuẩn THL và các tệp hóa đơn trong kỳ thành ZIP.</p>
+      <div class="filter-grid">
+        <label>Loại hóa đơn<select [(ngModel)]="exportType"><option value="ALL">Mua vào và bán ra</option><option value="SOLD">Bán ra</option><option value="PURCHASE">Mua vào</option></select></label>
+        <label>Từ ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(filter.from)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="filter.from"></span></label>
+        <label>Đến ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(filter.to)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="filter.to"></span></label>
+        <label class="check"><input type="checkbox" [(ngModel)]="includeHtml"> HTML</label>
+        <label class="check"><input type="checkbox" [(ngModel)]="includeXml"> XML gốc</label>
+        <label class="check"><input type="checkbox" [(ngModel)]="includePdf"> PDF và PDF gộp</label>
+      </div>
+      <button type="button" (click)="exportPackage()" [disabled]="busy()">Tạo và tải bộ hồ sơ</button>
+    </div>
+  }
+
+  @if (section() === 'TAX') {
+    <div class="subtab-strip">
+      <div class="subtab-left">
+        <button [style.display]="can('ETAX:VIEW') ? null : 'none'" type="button" [class.active]="taxSubTab() === 'DVC'" (click)="taxSubTab.set('DVC'); taxPage.set(1)">
+          Tờ khai (Dịch vụ công)
+        </button>
+        <button [style.display]="can('ETAX:VIEW') ? null : 'none'" type="button" [class.active]="taxSubTab() === 'TDT'" (click)="taxSubTab.set('TDT'); taxPage.set(1)">
+          Tờ khai (Thuế điện tử)
+        </button>
+        <button [style.display]="can('GNT:VIEW') ? null : 'none'" type="button" [class.active]="taxSubTab() === 'GNT'" (click)="taxSubTab.set('GNT'); taxPage.set(1)">
+          Giấy nộp tiền
+        </button>
+      </div>
+      <div class="subtab-right">
+        <button [style.display]="can('ETAX:EXPORT') && can('GNT:EXPORT') ? null : 'none'" type="button" (click)="taxExportForm.source = 'ALL'; taxExportModalOpen.set(true)" [disabled]="busy()"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Xuất đối soát Thuế</button>
+        <button [style.display]="can('ETAX:SYNC') && can('GNT:SYNC') ? null : 'none'" type="button" class="btn-green" (click)="openTaxSync()" [disabled]="busy()"><i class="fa-solid fa-database" aria-hidden="true"></i> Đồng bộ thuế điện tử</button>
+        <div class="utilities-wrap">
+          <button type="button" class="icon-action-btn" (click)="taxMenuOpen.set(!taxMenuOpen())" title="Thao tác khác"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
+          @if (taxMenuOpen()) {
+            <div class="utilities-menu">
+              <button type="button" (click)="taxMenuOpen.set(false); clearTaxFilters()">
+                <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Bỏ bộ lọc tìm kiếm
+              </button>
+              <button [style.display]="can('ETAX:DELETE') ? null : 'none'" type="button" class="danger-btn" (click)="taxMenuOpen.set(false); taxDeleteModalOpen.set(true)" [disabled]="busy()">
+                <i class="fa-regular fa-trash-can" aria-hidden="true"></i> Xóa dữ liệu kỳ
+              </button>
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+
+    @if (taxSubTab() === 'GNT') {
+      <div class="kpi-strip">
+        <div class="kpi-card kpi-card-row"><span class="kpi-icon teal"><i class="fa-solid fa-file-invoice-dollar" aria-hidden="true"></i></span><div class="kpi-text"><small>Tổng giấy nộp tiền</small><strong>{{taxKpi().gntCount}}</strong></div></div>
+        <div class="kpi-card kpi-card-row"><span class="kpi-icon green"><i class="fa-regular fa-circle-check" aria-hidden="true"></i></span><div class="kpi-text"><small>Nộp thuế thành công</small><strong>{{taxKpi().gntSuccess}}/{{taxKpi().gntCount}}</strong></div></div>
+        <div class="kpi-card kpi-card-row"><span class="kpi-icon amber"><i class="fa-solid fa-coins" aria-hidden="true"></i></span><div class="kpi-text"><small>Tổng số tiền đã nộp</small><strong>{{format(taxKpi().gntTotal)}} đ</strong></div></div>
+        <div class="kpi-card kpi-card-row"><span class="kpi-icon blue"><i class="fa-solid fa-desktop" aria-hidden="true"></i></span><div class="kpi-text"><small>Nguồn hồ sơ</small><strong>Thuế điện tử</strong></div></div>
+      </div>
+    } @else {
+      <div class="kpi-strip">
+        <div class="kpi-card kpi-card-row"><span class="kpi-icon teal"><i class="fa-regular fa-file-lines" aria-hidden="true"></i></span><div class="kpi-text"><small>Tờ khai hiển thị</small><strong>{{taxKpi().count}}</strong></div></div>
+        <div class="kpi-card kpi-card-row"><span class="kpi-icon green"><i class="fa-regular fa-circle-check" aria-hidden="true"></i></span><div class="kpi-text"><small>CQT đã chấp nhận</small><strong>{{taxKpi().accepted}}/{{taxKpi().count}}</strong></div></div>
+        <div class="kpi-card kpi-card-row"><span class="kpi-icon blue"><i class="fa-solid fa-paperclip" aria-hidden="true"></i></span><div class="kpi-text"><small>Thông báo &amp; tệp đính kèm</small><strong>{{taxKpi().notifCount}} thông báo &middot; {{taxKpi().attCount}} tệp</strong></div></div>
+        <div class="kpi-card kpi-card-row"><span class="kpi-icon blue"><i class="fa-solid fa-desktop" aria-hidden="true"></i></span><div class="kpi-text"><small>Nguồn hồ sơ</small><strong>{{taxSubTab() === 'DVC' ? 'Dịch vụ công' : 'Thuế điện tử'}}</strong></div></div>
+      </div>
+    }
+
+    <div class="quick-period-bar">
+      <button type="button" class="period-pill" [class.active]="activeQuickPeriod() === 'THIS_MONTH'" (click)="applyQuickPeriod('THIS_MONTH')">Tháng này</button>
+      <button type="button" class="period-pill" [class.active]="activeQuickPeriod() === 'THIS_QUARTER'" (click)="applyQuickPeriod('THIS_QUARTER')">Quý này</button>
+      <button type="button" class="period-pill" [class.active]="activeQuickPeriod() === 'THIS_YEAR'" (click)="applyQuickPeriod('THIS_YEAR')">Năm nay</button>
+      <button type="button" class="period-pill" [class.active]="activeQuickPeriod() === 'LAST_YEAR'" (click)="applyQuickPeriod('LAST_YEAR')">Năm trước</button>
+      <button type="button" class="period-pill" [class.active]="activeQuickPeriod() === 'FROM_2022'" (click)="applyQuickPeriod('FROM_2022')">Từ 2022</button>
+    </div>
+
+    <div class="filter-grid">
+      <label>Mã giao dịch<input [(ngModel)]="taxFilter.maGiaoDich" (ngModelChange)="scheduleAutoTaxFilter()" placeholder="Nhập mã giao dịch"></label>
+      @if (taxSubTab() !== 'GNT') {
+        <label>Tờ khai / Phụ lục<input [(ngModel)]="taxFilter.toKhai" (ngModelChange)="scheduleAutoTaxFilter()" placeholder="Chọn tờ khai / phụ lục"></label>
+        <label>Kỳ tính thuế<input [(ngModel)]="taxFilter.kyTinhThue" (ngModelChange)="scheduleAutoTaxFilter()" placeholder="Chọn kỳ tính thuế"></label>
+      } @else {
+        <label>Số giấy nộp tiền<input [(ngModel)]="taxFilter.soChungTu" (ngModelChange)="scheduleAutoTaxFilter()" placeholder="Số chứng từ / GNT"></label>
+      }
+      <label>Từ ngày
+        <span class="vn-date-wrap">
+          <span class="vn-date-text">{{formatDateVi(filter.from)}}</span>
+          <i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i>
+          <input class="vn-date-native" type="date" [(ngModel)]="filter.from" (ngModelChange)="taxPage.set(1); load()">
+        </span>
+      </label>
+      <label>Đến ngày
+        <span class="vn-date-wrap">
+          <span class="vn-date-text">{{formatDateVi(filter.to)}}</span>
+          <i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i>
+          <input class="vn-date-native" type="date" [(ngModel)]="filter.to" (ngModelChange)="taxPage.set(1); load()">
+        </span>
+      </label>
+      <button type="button" class="active" (click)="taxPage.set(1); load()" [disabled]="loading()"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Tìm kiếm</button>
+    </div>
+
+    @if (taxSubTab() !== 'GNT') {
+      <div class="table-scroll">
+        <table style="min-width:760px;">
+          <thead>
+            <tr>
+              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'maGiaoDich'" (click)="toggleTaxSort('maGiaoDich')">Mã giao dịch <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('maGiaoDich')" aria-hidden="true"></i></button></th>
+              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'toKhai'" (click)="toggleTaxSort('toKhai')">Tờ khai / Phụ lục <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('toKhai')" aria-hidden="true"></i></button></th>
+              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'kyTinhThue'" (click)="toggleTaxSort('kyTinhThue')">Kỳ tính thuế <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('kyTinhThue')" aria-hidden="true"></i></button></th>
+              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'loaiToKhai'" (click)="toggleTaxSort('loaiToKhai')">Loại tờ khai <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('loaiToKhai')" aria-hidden="true"></i></button></th>
+              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'lanNop'" (click)="toggleTaxSort('lanNop')">Lần nộp <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('lanNop')" aria-hidden="true"></i></button></th>
+              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'ngayNop'" (click)="toggleTaxSort('ngayNop')">Ngày nộp <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('ngayNop')" aria-hidden="true"></i></button></th>
+              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'trangThai'" (click)="toggleTaxSort('trangThai')">Trạng thái <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('trangThai')" aria-hidden="true"></i></button></th>
+              <th>Tệp &amp; Thông báo</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (tk of pagedDeclarations(); track tk.id) {
+              <tr>
+                <td><span class="code-link">{{tk.maGiaoDich}}</span></td>
+                <td style="max-width:260px;white-space:normal;line-height:1.35;"><strong>{{tk.toKhai}}</strong></td>
+                <td>{{tk.kyTinhThue}}</td>
+                <td>{{tk.loaiToKhai}}</td>
+                <td>{{tk.lanNop}}</td>
+                <td>{{tk.ngayNop | date:'dd/MM/yyyy HH:mm'}}</td>
+                <td>
+                  <span class="pill" [class.ok]="(tk.trangThai || '').toLowerCase().includes('chấp nhận')" [class.gap]="!(tk.trangThai || '').toLowerCase().includes('chấp nhận')">
+                    <i class="fa-solid" [class.fa-circle-check]="(tk.trangThai || '').toLowerCase().includes('chấp nhận')" [class.fa-clock]="!(tk.trangThai || '').toLowerCase().includes('chấp nhận')" style="margin-right:5px;" aria-hidden="true"></i>
+                    {{tk.trangThai}}
+                  </span>
+                </td>
+                <td class="suite-actions">
+                  <button [style.display]="can('ETAX:EXPORT') ? null : 'none'" type="button" (click)="downloadToKhai(tk.id)"><i class="fa-solid fa-download" aria-hidden="true"></i> Tải tệp</button>
+                  <button type="button" class="btn-soft-blue" (click)="selectedTaxDeclaration.set(tk)"><i class="fa-regular fa-bell" aria-hidden="true"></i> Thông báo &amp; đính kèm</button>
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="8" class="empty">Chưa có dữ liệu tờ khai trong kỳ đã chọn.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="table-scroll">
+        <table style="min-width:760px;">
+          <thead><tr><th>Mã giao dịch</th><th>Số giấy nộp tiền</th><th class="num">Số tiền</th><th>Loại tiền</th><th>Trạng thái</th><th>Ngày lập GNT</th><th>Ngày nộp thuế</th><th>Ngân hàng</th><th>Tệp</th></tr></thead>
+          <tbody>
+            @for (gnt of pagedTaxVouchers(); track gnt.id) {
+              <tr>
+                <td><span class="code-link">{{gnt.maGiaoDich}}</span></td>
+                <td>{{gnt.soGnt}}</td>
+                <td class="num"><strong>{{gnt.soTien}}</strong></td>
+                <td>{{gnt.loaiTien}}</td>
+                <td><span class="pill ok"><i class="fa-solid fa-circle-check" style="margin-right:5px;" aria-hidden="true"></i> {{gnt.trangThai}}</span></td>
+                <td>{{gnt.ngayLapGNT | date:'dd/MM/yyyy'}}</td>
+                <td>{{gnt.ngayNopThue}}</td>
+                <td>{{gnt.nganHang}}</td>
+                <td><button [style.display]="can('GNT:EXPORT') ? null : 'none'" type="button" (click)="downloadGnt(gnt.id)"><i class="fa-solid fa-download" aria-hidden="true"></i> Tải tệp</button></td>
+              </tr>
+            } @empty { <tr><td colspan="9" class="empty">Chưa có giấy nộp tiền trong kỳ đã chọn.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    }
+    <footer class="pager">
+      <span>Hiển thị {{taxStartIndex()}} – {{taxEndIndex()}} trên {{format(taxTotalCount())}} {{taxSubTab() === 'GNT' ? 'chứng từ' : 'tờ khai'}}</span>
+      <select [ngModel]="taxPageSize()" (ngModelChange)="setTaxPageSize($event)" style="width:auto;min-width:96px;height:30px;min-height:30px;">
+        <option [value]="10">10 / trang</option>
+        <option [value]="20">20 / trang</option>
+        <option [value]="50">50 / trang</option>
+      </select>
+      <button type="button" class="page-btn" (click)="goToTaxPage(taxPage() - 1)" [disabled]="taxPage() <= 1"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+      @for (p of taxPageList(); track p) {
+        <button type="button" class="page-btn" [class.active]="p === taxPage()" (click)="goToTaxPage(p)">{{p}}</button>
+      }
+      <button type="button" class="page-btn" (click)="goToTaxPage(taxPage() + 1)" [disabled]="taxPage() >= taxTotalPages()"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+    </footer>
+  }
+
+  @if (section() === 'OVERVIEW') {
+    <div class="export-panel">
+      <div class="suite-actions" style="justify-content: space-between; margin-bottom: 12px;">
+        <div class="suite-actions">
+          <button type="button" [class.active]="overviewSubTab() === 'ALL_COMPANIES'" (click)="overviewSubTab.set('ALL_COMPANIES')">Toàn bộ công ty</button>
+          <button type="button" [class.active]="overviewSubTab() === 'MONTHLY_12'" (click)="overviewSubTab.set('MONTHLY_12')">Chi tiết 12 tháng ({{currentTaxCode() || 'Chọn Cty'}})</button>
+          <label class="inline-field"><span>Năm:</span><input type="number" [(ngModel)]="overviewYear" (ngModelChange)="loadOverview()" style="width:90px"></label>
+        </div>
+        <div class="suite-actions">
+          <button type="button" (click)="loadOverview()" [disabled]="loading()">Làm mới số liệu</button>
+          <button type="button" class="btn-green" (click)="openBatchSyncMissingCompanies()">Đồng bộ bù các Cty thiếu</button>
+        </div>
+      </div>
+
+      @if (overviewSubTab() === 'ALL_COMPANIES') {
+        <div class="kpi-strip" style="padding:0;margin-bottom:14px;">
+          <div class="kpi-card"><small>Doanh nghiệp</small><strong>{{overviewStats().companies}} doanh nghiệp</strong><small>Đủ TK: {{overviewStats().withAuth}} - Thiếu TK: {{overviewStats().missingAuth}}</small></div>
+          <div class="kpi-card"><small>Hóa đơn bán ra</small><strong style="color:#0369a1">{{overviewStats().soldCount}} hóa đơn</strong><small>Tổng: {{format(overviewStats().soldTotal)}} đ</small></div>
+          <div class="kpi-card"><small>Hóa đơn mua vào</small><strong style="color:#15803d">{{overviewStats().purchaseCount}} hóa đơn</strong><small>Tổng: {{format(overviewStats().purchaseTotal)}} đ</small></div>
+          <div class="kpi-card"><small>Tờ khai &amp; XML gốc</small><strong style="color:#b45309">{{overviewStats().taxDocs}} tờ khai &amp; GNT</strong><small>Thiếu XML: {{overviewStats().missingXml}} HĐ - {{overviewStats().missingData}} Cty thiếu kỳ</small></div>
+        </div>
+
+        <div class="suite-actions" style="justify-content: space-between; margin-bottom: 10px;">
+          <div class="suite-actions">
+            <span style="font-size:12px;color:#64748b;">Lọc tình trạng:</span>
+            <button type="button" class="chip-btn" [class.active]="overviewFilterMode() === 'ALL'" (click)="overviewFilterMode.set('ALL')">Tất cả ({{overviewStats().companies}})</button>
+            <button type="button" class="chip-btn" [class.active]="overviewFilterMode() === 'MISSING'" (click)="overviewFilterMode.set('MISSING')">Thiếu dữ liệu ({{overviewStats().missingData}})</button>
+            <button type="button" class="chip-btn" [class.active]="overviewFilterMode() === 'NO_AUTH'" (click)="overviewFilterMode.set('NO_AUTH')">Thiếu TK ({{overviewStats().missingAuth}})</button>
+            <button type="button" class="chip-btn" [class.active]="overviewFilterMode() === 'COMPLETE'" (click)="overviewFilterMode.set('COMPLETE')">Đầy đủ ({{overviewStats().complete}})</button>
+          </div>
+          <input [(ngModel)]="overviewSearch" placeholder="Tìm tên công ty hoặc MST..." style="width:260px">
+        </div>
+
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>STT</th><th>Công ty (MST)</th><th>Tài khoản kết nối</th><th class="num">HĐ Bán ra</th><th class="num">HĐ Mua vào</th><th class="num">XML gốc</th><th class="num">Tờ khai &amp; GNT</th><th>Độ phủ kỳ</th><th>Tình trạng thiếu</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              @for (row of filteredOverviewRows(); track row.taxCode; let idx = $index) {
+                <tr>
+                  <td>{{idx + 1}}</td>
+                  <td><strong>{{row.companyName}}</strong><div class="muted-sub">{{row.taxCode}}</div></td>
+                  <td>
+                    <span class="pill" [class.ok]="row.hasGdtAccount && row.hasTdtAccount" [class.gap]="!row.hasGdtAccount || !row.hasTdtAccount">
+                      {{row.hasGdtAccount ? 'HĐĐT ✓' : 'Thiếu HĐĐT'}} - {{row.hasTdtAccount ? 'TĐT ✓' : 'Thiếu TĐT'}}
+                    </span>
+                  </td>
+                  <td class="num">{{row.soldCount}} HĐ - {{format(row.soldTotal)}} đ<div class="muted-sub">Thường: {{row.soldRegularCount}} - MTT: {{row.soldScoCount}}</div></td>
+                  <td class="num">{{row.purchaseCount}} HĐ - {{format(row.purchaseTotal)}} đ<div class="muted-sub">Thường: {{row.purchaseRegularCount}} - MTT: {{row.purchaseScoCount}}</div></td>
+                  <td class="num">
+                    <span class="pill" [class.ok]="row.missingXmlCount === 0" [class.gap]="row.missingXmlCount > 0">
+                      {{row.missingXmlCount === 0 ? 'Đủ 100%' : 'Thiếu ' + row.missingXmlCount + ' XML'}}
+                    </span>
+                  </td>
+                  <td class="num">TK: {{row.toKhaiCount}} - GNT: {{row.gntCount}}<div class="muted-sub">DVC: {{row.dvcCount}} - TĐT: {{row.tdtCount}}</div></td>
+                  <td><strong>{{row.coveredMonths}} / 12 tháng</strong></td>
+                  <td style="white-space:normal;max-width:220px;">
+                    @if (!row.hasGdtAccount) { <span style="color:#b45309">Thiếu TK HĐĐT</span> }
+                    @if (row.missingXmlCount > 0) { <span style="color:#dc2626"> - Thiếu {{row.missingXmlCount}} XML</span> }
+                    @if (row.hasGdtAccount && row.missingXmlCount === 0 && row.coveredMonths === 12) { <span style="color:#15803d">Đầy đủ</span> }
+                  </td>
+                  <td class="suite-actions">
+                    <button type="button" (click)="selectCompany(row.taxCode); overviewSubTab.set('MONTHLY_12'); loadOverview()">Chi tiết 12T</button>
+                    <button type="button" class="active" (click)="selectCompany(row.taxCode); openSync('RANGE')">Đồng bộ</button>
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="10" class="empty">Chưa có dữ liệu tổng quan.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        @if (selectedOverviewCompany(); as co) {
+          <div class="suite-actions" style="justify-content:space-between;background:#f8fbfc;border:1px solid #d9e5ed;border-radius:10px;padding:10px 14px;margin-bottom:12px;">
+            <div class="suite-actions">
+              <button type="button" (click)="overviewSubTab.set('ALL_COMPANIES')">← Tất cả công ty</button>
+              <strong>{{co.taxCode}} - {{co.companyName}}</strong>
+              <span class="pill" [class.ok]="co.hasGdtAccount && co.hasTdtAccount" [class.gap]="!co.hasGdtAccount || !co.hasTdtAccount">
+                {{co.hasGdtAccount && co.hasTdtAccount ? 'Đủ TK HĐ & Thuế' : 'Thiếu TK cổng Thuế'}}
+              </span>
+              <small style="color:#64748b;">Năm {{overviewYear}} - Độ phủ {{co.coveredMonths}}/12 tháng</small>
+            </div>
+            <button type="button" class="active" (click)="openSync('RANGE')">Đồng bộ HĐ công ty này</button>
+          </div>
+
+          <div class="kpi-strip" style="padding:0;grid-template-columns:repeat(5,minmax(130px,1fr));margin-bottom:14px;">
+            <div class="kpi-card"><small>Hóa đơn Bán ra</small><strong style="color:#0369a1">{{co.soldCount}} HĐ</strong><small>{{format(co.soldTotal)}} đ (Thường {{co.soldRegularCount}} - MTT {{co.soldScoCount}})</small></div>
+            <div class="kpi-card"><small>Hóa đơn Mua vào</small><strong style="color:#15803d">{{co.purchaseCount}} HĐ</strong><small>{{format(co.purchaseTotal)}} đ (Thường {{co.purchaseRegularCount}} - MTT {{co.purchaseScoCount}})</small></div>
+            <div class="kpi-card"><small>XML gốc &amp; Dòng hàng</small><strong style="color:#b45309">{{co.missingXmlCount === 0 ? 'Đủ 100%' : 'Thiếu ' + co.missingXmlCount + ' HĐ'}}</strong><small>Thiếu {{co.missingXmlCount}} XML</small></div>
+            <div class="kpi-card"><small>Tờ khai &amp; Giấy nộp tiền</small><strong>{{co.toKhaiCount + co.gntCount}} chứng từ</strong><small>DVC: {{co.dvcCount}} - TĐT: {{co.tdtCount}} - GNT: {{co.gntCount}}</small></div>
+            <div class="kpi-card"><small>Nhà cung cấp đầu vào</small><strong>{{co.supplierCount}} NCC</strong><small>Đã kiểm tra: {{co.verifiedSupplierCount}}</small></div>
+          </div>
+        }
+
+        <div style="display:grid;grid-template-columns:2fr 1fr;gap:14px;align-items:start;">
+          <div>
+            <h4 style="margin-bottom:10px">Bản đồ khối lượng dữ liệu 12 tháng — Năm {{overviewYear}}</h4>
+            <div class="month-grid">
+              @for (m of monthlyOverviewRows(); track m.month) {
+                <div class="month-card" [class.warn]="m.missingXmlCount > 0" [class.ok]="m.missingXmlCount === 0 && (m.soldCount + m.purchaseCount) > 0">
+                  <div class="month-card-top">
+                    <strong>Tháng {{m.month < 10 ? '0' + m.month : m.month}}/{{m.year}}</strong>
+                    <span class="pill" [class.ok]="m.missingXmlCount === 0 && (m.soldCount + m.purchaseCount) > 0" [class.gap]="m.missingXmlCount > 0">
+                      {{m.missingXmlCount > 0 ? 'Thiếu ' + m.missingXmlCount + ' XML' : ((m.soldCount + m.purchaseCount) > 0 ? 'Đã chốt đủ' : 'Chưa đồng bộ')}}
+                    </span>
+                  </div>
+                  <div class="month-card-body">
+                    <div>Bán ra: <strong>{{m.soldCount}} HĐ</strong> ({{format(m.soldTotal)}} đ)</div>
+                    <div>Mua vào: <strong>{{m.purchaseCount}} HĐ</strong> ({{format(m.purchaseTotal)}} đ)</div>
+                    <div>Tờ khai: <strong>{{m.toKhaiCount}}</strong> - GNT: <strong>{{m.gntCount}}</strong></div>
+                  </div>
+                  <button type="button" (click)="syncMonthRange(m.month, m.year)">Đồng bộ tháng này</button>
+                </div>
+              } @empty { <p class="empty">Chọn công ty để xem chi tiết 12 tháng.</p> }
+            </div>
+          </div>
+
+          @if (selectedOverviewCompany(); as co) {
+            <div style="background:#f8fbfc;border:1px solid #d9e5ed;border-radius:10px;padding:14px;display:grid;gap:10px;">
+              <h4 style="margin:0">Mục còn thiếu</h4>
+              @if (co.missingXmlCount > 0) {
+                <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px;display:grid;gap:6px;">
+                  <small style="color:#92400e;font-weight:800;">THIẾU HỒ SƠ GỐC</small>
+                  <strong>Có {{co.missingXmlCount}} hóa đơn thiếu tệp XML gốc</strong>
+                  <button type="button" class="active" (click)="openSync('RANGE')">Tải bù XML &amp; Chi tiết</button>
+                </div>
+              }
+              @if (co.supplierCount > co.verifiedSupplierCount) {
+                <div style="background:#fff;border:1px solid #dbe7ee;border-radius:8px;padding:10px;display:grid;gap:6px;">
+                  <small style="color:#0369a1;font-weight:800;">TRA CỨU NCC</small>
+                  <strong>Còn {{co.supplierCount - co.verifiedSupplierCount}}/{{co.supplierCount}} NCC chưa kiểm tra trạng thái MST</strong>
+                  <button type="button" (click)="setInvoiceSubTab('SUPPLIERS')">Mở Kiểm tra NCC</button>
+                </div>
+              }
+              @if (co.missingXmlCount === 0 && co.supplierCount <= co.verifiedSupplierCount) {
+                <p class="notice">Không có mục thiếu hụt nào cần xử lý thêm.</p>
+              }
+            </div>
+          }
+        </div>
+      }
+    </div>
+  }
+
+  @if (section() === 'PARITY') {
+    <div class="export-panel">
+      <p>So từng hóa đơn và dòng hàng với cơ sở dữ liệu tham chiếu đã cấu hình trên Server.</p>
+      <div class="suite-actions top-actions"><button type="button" (click)="compare()" [disabled]="busy()">Chạy đối chiếu</button></div>
+      @if (parity(); as report) {
+        <p>Nguồn: {{report.expectedCount}} - Server: {{report.actualCount}} - Khớp: {{report.matchedInvoices}} - Sai khác: {{report.differences.length}}</p>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Hóa đơn</th><th>Trường</th><th>Nguồn đối chiếu</th><th>Server</th></tr></thead>
+          <tbody>@for (diff of report.differences; track $index) {
+            <tr><td>{{diff.invoiceKey}}</td><td>{{diff.field}}</td><td>{{diff.expectedFdi}}</td><td>{{diff.actualCSharp}}</td></tr>
+          }</tbody>
+        </table></div>
+      }
+    </div>
+  }
+
+  @if (section() === 'VAULT') {
+    <div class="vault-shell">
+      <div class="vault-grid-2">
+        <!-- Card 1: Local PGlite & Documents -->
+        <section class="vault-card">
+          <div class="vault-card-head">
+            <div class="vault-card-title">
+              <span class="vault-icon teal"><i class="fa-solid fa-database" aria-hidden="true"></i></span>
+              <div>
+                <h4>Lưu trữ cục bộ tại máy</h4>
+                <small>PGlite PostgreSQL (ổ C:) &amp; Thư mục Documents</small>
+              </div>
+            </div>
+            <span class="vault-chip" [class.ok]="documentsFolder.opfsPersisted()">
+              {{documentsFolder.opfsPersisted() ? 'OPFS đã bảo vệ' : 'OPFS mặc định'}}
+            </span>
+          </div>
+
+          <div class="vault-meta-grid">
+            <div class="vault-meta-item">
+              <span>Thư mục Documents</span>
+              <strong>{{documentsFolder.linkedFolderName() || 'Chưa gắn'}}</strong>
+            </div>
+            @if (pgliteVault.stats(); as pg) {
+              <div class="vault-meta-item">
+                <span>Hóa đơn trong PGlite</span>
+                <strong>{{pg.invoiceCount}} HĐ · Schema v{{pg.schemaVersion}}</strong>
+              </div>
+              <div class="vault-meta-item">
+                <span>Định danh DB</span>
+                <code>{{pg.storageUri}}</code>
+              </div>
+            } @else {
+              <div class="vault-meta-item">
+                <span>Trạng thái PGlite</span>
+                <strong>Chờ tải hoặc đồng bộ hóa đơn</strong>
+              </div>
+            }
+          </div>
+
+          <div class="suite-actions">
+            <button type="button" class="active" (click)="pickLocalDocumentsFolder()">
+              <i class="fa-regular fa-folder-open" aria-hidden="true"></i> Chọn thư mục Documents
+            </button>
+            <button type="button" (click)="exportPgliteSnapshot()" [disabled]="pgliteVault.busy()">
+              <i class="fa-solid fa-file-export" aria-hidden="true"></i> Xuất gói (.json.gz)
+            </button>
+            <label class="file-btn vault-upload-lbl">
+              <i class="fa-solid fa-file-import" aria-hidden="true"></i>
+              <span>Nạp gói (.json.gz)</span>
+              <input type="file" accept=".gz,.json,application/gzip,application/json" style="display:none;" (change)="importPgliteSnapshot($event)" />
+            </label>
+            <button type="button" class="danger-btn" (click)="clearPgliteLocalDb()" [disabled]="pgliteVault.busy()">
+              Xóa cache
+            </button>
+          </div>
+          @if (pgliteVault.lastError(); as pgErr) {
+            <p class="vault-err">{{pgErr}}</p>
+          }
+        </section>
+
+        <!-- Card 2: Google Drive Vault Connection -->
+        <section class="vault-card">
+          <div class="vault-card-head">
+            <div class="vault-card-title">
+              <span class="vault-icon blue"><i class="fa-brands fa-google-drive" aria-hidden="true"></i></span>
+              <div>
+                <h4>Kho Google Drive Công ty</h4>
+                <small>Lưu trữ tập trung theo MST {{currentTaxCode()}} (yêu cầu ≥ 10 GB)</small>
+              </div>
+            </div>
+            @if (vault.vaultStatus()?.isConnected) {
+              <span class="vault-chip ok">Đã kết nối</span>
+            } @else {
+              <span class="vault-chip warn">Chưa liên kết</span>
+            }
+          </div>
+
+          @if (vault.vaultStatus(); as vs) {
+            @if (vs.isConnected) {
+              <div class="vault-meta-grid">
+                <div class="vault-meta-item">
+                  <span>Mail chủ kho (OWNER)</span>
+                  <strong>{{vs.ownerEmail}}</strong>
+                </div>
+                <div class="vault-meta-item">
+                  <span>Dung lượng kiểm tra</span>
+                  <strong>{{vs.quotaStatus}}</strong>
+                </div>
+                <div class="vault-meta-item">
+                  <span>Số thành viên đã duyệt</span>
+                  <strong>{{vs.approvedSeats}} / {{vs.maxSeats}} ghế</strong>
+                </div>
+              </div>
+              <div class="suite-actions">
+                <button type="button" (click)="refreshVaultPanel()" [disabled]="vault.loading()">
+                  <i class="fa-solid fa-rotate" aria-hidden="true"></i> Làm mới trạng thái
+                </button>
+              </div>
+            } @else {
+              <p class="vault-desc">
+                Chủ kho đăng nhập Google để gắn Drive làm kho chung cho công ty <strong>{{currentTaxCode()}}</strong>. Nhân viên dùng Google cá nhân và chờ duyệt quyền.
+              </p>
+              <div class="suite-actions">
+                <button type="button" class="active" (click)="linkCompanyDriveVault()">
+                  <i class="fa-brands fa-google" aria-hidden="true"></i> Liên kết Google Drive làm kho công ty
+                </button>
+              </div>
+              @if (driveLinkError(); as linkErr) {
+                <p class="vault-err">{{linkErr}}</p>
+              }
+            }
+          }
+        </section>
+      </div>
+
+      <!-- Card 3: Members & Permissions -->
+      @if (vault.vaultStatus()?.isConnected) {
+        <section class="vault-card">
+          <div class="vault-card-head">
+            <div class="vault-card-title">
+              <span class="vault-icon amber"><i class="fa-solid fa-user-shield" aria-hidden="true"></i></span>
+              <div>
+                <h4>Phân quyền thành viên công ty</h4>
+                <small>OWNER ủy quyền ADMIN; OWNER/ADMIN duyệt Kế toán hoặc Chỉ xem</small>
+              </div>
+            </div>
+            <button type="button" (click)="refreshVaultPanel()" [disabled]="vault.loading()">
+              <i class="fa-solid fa-rotate" aria-hidden="true"></i> Làm mới danh sách
+            </button>
+          </div>
+
+          <div class="table-scroll" style="margin:0;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nhân viên</th>
+                  <th>Email Google</th>
+                  <th>Vai trò</th>
+                  <th>Trạng thái</th>
+                  <th>Thao tác phân quyền</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (m of vault.members(); track m.memberId) {
+                  <tr>
+                    <td><strong>{{m.displayName}}</strong></td>
+                    <td>{{m.email}}</td>
+                    <td>
+                      <span class="role-badge" [class]="'role-badge role-' + m.role.toLowerCase()">{{m.role}}</span>
+                    </td>
+                    <td>
+                      <span class="pill" [class.ok]="m.status === 'APPROVED'" [class.running]="m.status === 'PENDING'" [class.reauth]="m.status === 'REVOKED'">
+                        {{m.status}}
+                      </span>
+                    </td>
+                    <td class="suite-actions">
+                      @if (m.role !== 'OWNER' && canManageVaultMembers()) {
+                        @if (isVaultOwner()) {
+                          <button type="button" class="btn-soft-blue" (click)="approveVaultMember(m.memberId, 'ADMIN')">Ủy quyền ADMIN</button>
+                        }
+                        <button type="button" class="active" (click)="approveVaultMember(m.memberId, 'ACCOUNTANT')">Duyệt Kế toán</button>
+                        <button type="button" (click)="approveVaultMember(m.memberId, 'VIEWER')">Chỉ xem</button>
+                        @if (m.role !== 'ADMIN' || isVaultOwner()) {
+                          <button type="button" class="danger-btn" (click)="revokeVaultMember(m.memberId)">Thu hồi</button>
+                        }
+                      } @else if (m.role === 'OWNER') {
+                        <span class="vault-muted">Chủ kho mặc định</span>
+                      } @else {
+                        <span class="vault-muted">Chỉ OWNER / ADMIN mới duyệt được</span>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="5" class="empty">Chưa có nhân viên nào xin tham gia kho.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+
+          @if (vault.auditLogs().length > 0) {
+            <details class="vault-audit-details">
+              <summary>
+                <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+                Nhật ký phân quyền &amp; thao tác kho ({{vault.auditLogs().length}})
+              </summary>
+              <div class="table-scroll" style="margin:8px 0 0;max-height:200px;">
+                <table>
+                  <thead><tr><th>Thời gian</th><th>Hành động</th><th>Chi tiết</th></tr></thead>
+                  <tbody>
+                    @for (log of vault.auditLogs(); track log.logId) {
+                      <tr>
+                        <td>{{log.createdAtUtc | date:'dd/MM/yyyy HH:mm:ss'}}</td>
+                        <td><code>{{log.action}}</code></td>
+                        <td>{{log.detail}}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          }
+        </section>
+      }
+
+      <!-- Card 4: Google Drive File Manager -->
+      <section class="vault-card">
+        <div class="vault-card-head">
+          <div class="vault-card-title">
+            <span class="vault-icon teal"><i class="fa-regular fa-folder-open" aria-hidden="true"></i></span>
+            <div>
+              <h4>Kho tệp Google Drive (TroLyKeToan_THL / {{currentTaxCode()}})</h4>
+              <small>Phân loại 4 thư mục chuẩn: Dữ liệu thô, Chứng từ gốc Thuế, File tổng hợp &amp; Gói đồng bộ PGlite</small>
+            </div>
+          </div>
+          <div class="suite-actions">
+            <label class="file-btn vault-upload-lbl">
+              <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
+              <span>Tải tệp lên {{vault.driveCategory()}}</span>
+              <input type="file" style="display:none;" (change)="uploadFileToDrive($event)" />
+            </label>
+            <button type="button" class="active" (click)="pushPgliteToDrive()" [disabled]="vault.driveLoading() || pgliteVault.busy()">
+              <i class="fa-solid fa-upload" aria-hidden="true"></i> Đẩy gói PGlite (.json.gz) lên Drive
+            </button>
+            <button type="button" (click)="selectDriveCategory(vault.driveCategory())" [disabled]="vault.driveLoading()">
+              <i class="fa-solid fa-rotate" aria-hidden="true"></i> Làm mới
+            </button>
+          </div>
+        </div>
+
+        <div class="vault-folder-tabs">
+          <button type="button" class="vault-folder-tab" [class.active]="vault.driveCategory() === '01_DuLieuRaw'" (click)="selectDriveCategory('01_DuLieuRaw')">
+            <strong>01_DuLieuRaw</strong>
+            <small>Dữ liệu thô khách hàng</small>
+          </button>
+          <button type="button" class="vault-folder-tab" [class.active]="vault.driveCategory() === '02_ChungTuGoc_ETax'" (click)="selectDriveCategory('02_ChungTuGoc_ETax')">
+            <strong>02_ChungTuGoc_ETax</strong>
+            <small>XML / PDF hóa đơn &amp; tờ khai</small>
+          </button>
+          <button type="button" class="vault-folder-tab" [class.active]="vault.driveCategory() === '03_FileTongHop'" (click)="selectDriveCategory('03_FileTongHop')">
+            <strong>03_FileTongHop</strong>
+            <small>Excel tổng hợp kế toán</small>
+          </button>
+          <button type="button" class="vault-folder-tab" [class.active]="vault.driveCategory() === '04_GoiDongBo_PGlite'" (click)="selectDriveCategory('04_GoiDongBo_PGlite')">
+            <strong>04_GoiDongBo_PGlite</strong>
+            <small>Gói đồng bộ DB (.json.gz)</small>
+          </button>
+        </div>
+
+        @if (vault.driveError(); as dErr) {
+          <p class="vault-err">{{dErr}}</p>
+        }
+
+        <div class="table-scroll" style="margin:0;">
+          <table>
+            <thead>
+              <tr>
+                <th>Tên tệp</th>
+                <th>Thư mục</th>
+                <th class="num">Dung lượng</th>
+                <th>Cập nhật</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (f of vault.driveFiles(); track f.fileId) {
+                <tr>
+                  <td><strong>{{f.name}}</strong></td>
+                  <td><code>{{f.folderCategory}}</code></td>
+                  <td class="num">{{formatDriveSize(f.sizeBytes)}}</td>
+                  <td>{{f.modifiedTimeUtc ? (f.modifiedTimeUtc | date:'dd/MM/yyyy HH:mm') : '—'}}</td>
+                  <td class="suite-actions">
+                    <button type="button" (click)="downloadFileFromDrive(f)">
+                      <i class="fa-solid fa-download" aria-hidden="true"></i> Tải xuống
+                    </button>
+                    @if (f.folderCategory === '04_GoiDongBo_PGlite') {
+                      <button type="button" class="btn-soft-blue" (click)="restorePgliteFromDrive(f)">
+                        <i class="fa-solid fa-database" aria-hidden="true"></i> Nạp vào PGlite
+                      </button>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="5" class="empty">Chưa có tệp nào trong thư mục {{vault.driveCategory()}}.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  }
+</section>
+
+<!-- ==================== MODAL 1: HẸN GIỜ TỰ ĐỒNG BỘ THÔNG MINH ==================== -->
+@if (scheduleModalOpen()) {
+  <div class="modal-shade" (click)="scheduleModalOpen.set(false)">
+    <section class="modal schedule-modal" role="dialog" aria-modal="true" aria-label="Hẹn giờ tự đồng bộ" (click)="$event.stopPropagation()">
+      <header>
+        <h3>Cấu hình lịch đồng bộ tự động</h3>
+        <button type="button" (click)="scheduleModalOpen.set(false)">Đóng</button>
+      </header>
+
+      <div class="modal-body">
+        <div class="master-toggle-box">
+          <label class="check master-check">
+            <input type="checkbox" [(ngModel)]="scheduleForm.enabled">
+            <span>
+              @if (scheduleTargetMode === 'MULTI') {
+                Bật lịch đồng bộ cho <strong>{{selectedBatchTaxCodes().length}} doanh nghiệp</strong>
+              } @else {
+                Bật lịch đồng bộ cho <strong>{{scheduleForm.scheduleName || currentTaxCode()}}</strong>
+              }
+            </span>
+          </label>
+        </div>
+
+        <div class="cfg-block">
+          <div class="cfg-title"><i class="fa-solid fa-building" aria-hidden="true"></i> Doanh nghiệp áp dụng</div>
+          <div class="slot-row">
+            <button type="button" class="chip-btn" [class.active]="scheduleTargetMode === 'SINGLE'" (click)="scheduleTargetMode = 'SINGLE'">
+              Công ty đang chọn ({{currentTaxCode() || 'Chưa chọn'}})
+            </button>
+            <button type="button" class="chip-btn" [class.active]="scheduleTargetMode === 'MULTI'" (click)="scheduleTargetMode = 'MULTI'; selectedBatchTaxCodes().length === 0 && selectAllBatchCompanies()">
+              Nhiều công ty ({{selectedBatchTaxCodes().length}}/{{companies().length}})
+            </button>
+          </div>
+
+          @if (scheduleTargetMode === 'MULTI') {
+            <div class="multi-company-box">
+              <div class="multi-company-toolbar">
+                <input placeholder="Tìm nhanh MST hoặc tên công ty..." [ngModel]="batchCompanyFilter()" (ngModelChange)="batchCompanyFilter.set($event)">
+                <button type="button" (click)="selectAllBatchCompanies()">Chọn tất cả</button>
+                <button type="button" (click)="clearBatchCompanies()">Bỏ chọn</button>
+              </div>
+              <div class="multi-company-grid">
+                @for (comp of filteredBatchCompanies(); track comp.taxCode) {
+                  <label class="company-pick-item" [class.picked]="isBatchCompanySelected(comp.taxCode)">
+                    <input type="checkbox" [checked]="isBatchCompanySelected(comp.taxCode)" (change)="toggleBatchCompany(comp.taxCode)">
+                    <div>
+                      <strong>{{comp.companyName || comp.taxCode}}</strong>
+                      <small>{{comp.taxCode}}</small>
+                    </div>
+                  </label>
+                }
+              </div>
+            </div>
+          }
+        </div>
+
+        <div class="cfg-block">
+          <div class="cfg-title"><i class="fa-regular fa-clock" aria-hidden="true"></i> Thời gian chạy</div>
+          <div class="slot-row">
+            <span class="field-lbl">Khung giờ:</span>
+            @for (q of quickTimeSlots; track q.slot) {
+              <button type="button" class="chip-btn" [class.active]="hasTimeSlot(q.slot)" (click)="toggleTimeSlot(q.slot)">
+                {{q.slot}}
+              </button>
+            }
+            <div class="custom-slot-add">
+              <input type="time" [(ngModel)]="customTimeSlot">
+              <button type="button" (click)="addCustomTimeSlot()"><i class="fa-solid fa-plus" aria-hidden="true"></i> Thêm giờ</button>
+            </div>
+          </div>
+          <div class="selected-slots">
+            Đã chọn:
+            @for (s of scheduleForm.timeSlots; track s) {
+              <span class="slot-pill">{{s}} @if (scheduleForm.timeSlots.length > 1) { <b (click)="toggleTimeSlot(s)">×</b> }</span>
+            }
+          </div>
+
+          <div class="slot-row">
+            <span class="field-lbl">Ngày trong tuần:</span>
+            @for (d of weekdayOptions; track d.day) {
+              <button type="button" class="day-pill" [class.active]="hasWeekday(d.day)" (click)="toggleWeekday(d.day)">
+                {{d.label}}
+              </button>
+            }
+          </div>
+
+          <div class="two-col-checks">
+            <label class="check"><input type="checkbox" [(ngModel)]="scheduleForm.catchUpOnStartup"> Tự chạy bù khi mở ứng dụng</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="scheduleForm.autoResumeOnLogin"> Tự chạy bù sau khi đăng nhập lại</label>
+          </div>
+        </div>
+
+        <div class="cfg-block">
+          <div class="cfg-title"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Luồng Hóa đơn điện tử</div>
+          <div class="preset-bar">
+            <button type="button" class="chip-btn" [class.active]="scheduleForm.invoicePreset === 'FULL_ALL'" (click)="applySchedulePreset('FULL_ALL')">
+              Đầy đủ 4 luồng
+            </button>
+            <button type="button" class="chip-btn" [class.active]="scheduleForm.invoicePreset === 'PURCHASE_ONLY'" (click)="applySchedulePreset('PURCHASE_ONLY')">
+              Chỉ Mua vào
+            </button>
+            <button type="button" class="chip-btn" [class.active]="scheduleForm.invoicePreset === 'SOLD_ONLY'" (click)="applySchedulePreset('SOLD_ONLY')">
+              Chỉ Bán ra
+            </button>
+            <button type="button" class="chip-btn" [class.active]="scheduleForm.invoicePreset === 'SCO_ONLY'" (click)="applySchedulePreset('SCO_ONLY')">
+              Chỉ Máy tính tiền
+            </button>
+          </div>
+
+          <div class="stream-matrix">
+            <div class="matrix-card">
+              <h5><i class="fa-solid fa-download" aria-hidden="true"></i> HÓA ĐƠN MUA VÀO</h5>
+              <label class="check">
+                <input type="checkbox" [(ngModel)]="scheduleForm.purchaseRegular" (ngModelChange)="onScheduleStreamToggle()">
+                <span>Mua vào thông thường</span>
+              </label>
+              <label class="check">
+                <input type="checkbox" [(ngModel)]="scheduleForm.purchaseSco" (ngModelChange)="onScheduleStreamToggle()">
+                <span>Mua vào từ máy tính tiền</span>
+              </label>
+            </div>
+
+            <div class="matrix-card">
+              <h5><i class="fa-solid fa-upload" aria-hidden="true"></i> HÓA ĐƠN BÁN RA</h5>
+              <label class="check">
+                <input type="checkbox" [(ngModel)]="scheduleForm.soldRegular" (ngModelChange)="onScheduleStreamToggle()">
+                <span>Bán ra thông thường</span>
+              </label>
+              <label class="check">
+                <input type="checkbox" [(ngModel)]="scheduleForm.soldSco" (ngModelChange)="onScheduleStreamToggle()">
+                <span>Bán ra từ máy tính tiền</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="cfg-block">
+          <div class="cfg-title"><i class="fa-solid fa-landmark" aria-hidden="true"></i> Tờ khai &amp; Giấy nộp tiền</div>
+          <div class="three-col-checks">
+            <label class="check"><input type="checkbox" [(ngModel)]="scheduleForm.taxToKhaiDvc"> Tờ khai (Dịch vụ công)</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="scheduleForm.taxToKhaiTdt"> Tờ khai (Thuế điện tử)</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="scheduleForm.taxGiayNopTien"> Giấy nộp tiền NSNN</label>
+          </div>
+          <label class="check" style="margin-top:4px">
+            <input type="checkbox" [(ngModel)]="scheduleForm.taxSeasonPeakDaily">
+            <span>Tăng tần suất hàng ngày vào kỳ kê khai (15–22 hàng tháng)</span>
+          </label>
+        </div>
+
+        <div class="cfg-block">
+          <button type="button" class="accordion-btn" (click)="advancedScheduleOpen.set(!advancedScheduleOpen())">
+            <i class="fa-solid" [class.fa-chevron-down]="advancedScheduleOpen()" [class.fa-chevron-right]="!advancedScheduleOpen()" aria-hidden="true"></i>
+            Tùy chọn nâng cao
+          </button>
+          @if (advancedScheduleOpen()) {
+            <div class="filter-grid compact-grid">
+              <label>Mức độ tải
+                <select [(ngModel)]="scheduleForm.syncDepth">
+                  <option value="FULL">Đầy đủ XML &amp; dòng hàng</option>
+                  <option value="HEADER_ONLY">Chỉ bảng kê tổng hợp</option>
+                  <option value="STATUS_ONLY">Chỉ cập nhật trạng thái</option>
+                </select>
+              </label>
+              <label>Biên gối đầu
+                <select [(ngModel)]="scheduleForm.overlapDays">
+                  <option [ngValue]="7">7 ngày</option>
+                  <option [ngValue]="15">15 ngày</option>
+                  <option [ngValue]="20">20 ngày</option>
+                  <option [ngValue]="30">30 ngày</option>
+                </select>
+              </label>
+              <label>Cỡ lát cắt
+                <select [(ngModel)]="scheduleForm.chunkDays">
+                  <option [ngValue]="5">5 ngày / lượt</option>
+                  <option [ngValue]="7">7 ngày / lượt</option>
+                  <option [ngValue]="15">15 ngày / lượt</option>
+                </select>
+              </label>
+              <label>Mốc bắt đầu
+                <span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(scheduleForm.anchorFromDate)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="scheduleForm.anchorFromDate"></span>
+              </label>
+            </div>
+            <label class="check" style="padding: 0 4px">
+              <input type="checkbox" [(ngModel)]="scheduleForm.autoVerifySuppliers">
+              Tự động trích xuất nhà cung cấp mới
+            </label>
+          }
+        </div>
+      </div>
+
+      <footer class="modal-foot">
+        <button type="button" (click)="scheduleModalOpen.set(false)">Hủy</button>
+        <button type="button" (click)="saveSchedule(false)" [disabled]="busy()">Lưu lịch hẹn</button>
+        <button type="button" class="active" (click)="saveSchedule(true)" [disabled]="busy()">Lưu &amp; Đồng bộ ngay</button>
+      </footer>
+    </section>
+  </div>
+}
+
+<!-- ==================== MODAL 2: ĐỒNG BỘ GDT NGAY & KHỞI TẠO CÔNG TY MỚI ==================== -->
+@if (syncOpen()) {
+  <div class="modal-shade" (click)="syncOpen.set(false)">
+    <section class="modal schedule-modal" role="dialog" aria-modal="true" aria-label="Đồng bộ GDT FDI" (click)="$event.stopPropagation()">
+      <header>
+        <div>
+          <small class="eyebrow">CỔNG HÓA ĐƠN ĐIỆN TỬ TỔNG CỤC THUẾ - MST {{currentTaxCode()}}</small>
+          <h3>{{manualMode === 'ONBOARDING' ? 'Khởi tạo lần đầu Công ty mới (Mới trước – Cũ sau)' : 'Đồng bộ Hóa đơn theo luồng chọn'}}</h3>
+        </div>
+        <button type="button" (click)="syncOpen.set(false)">Đóng</button>
+      </header>
+
+      <div class="modal-body">
+        <div class="mode-switch">
+          <button type="button" class="chip-btn" [class.active]="manualMode === 'RANGE'" (click)="manualMode = 'RANGE'">
+            <i class="fa-regular fa-calendar" aria-hidden="true"></i> Đồng bộ theo khoảng ngày
+          </button>
+          <button type="button" class="chip-btn" [class.active]="manualMode === 'ONBOARDING'" (click)="manualMode = 'ONBOARDING'">
+            <i class="fa-solid fa-rocket" aria-hidden="true"></i> Lần đầu đồng bộ Công ty mới (Tải kỳ hiện tại trước → Lùi lịch sử)
+          </button>
+        </div>
+
+        <!-- Đăng nhập GDT / Token -->
+        <div class="cfg-block">
+          <div class="filter-grid compact-grid">
+            <label>Tài khoản GDT
+              <input
+                name="gdtUsername"
+                autocomplete="username"
+                [(ngModel)]="username"
+                (blur)="onSyncGdtCredentialBlur()"
+                placeholder="MST công ty">
+            </label>
+            <label>Mật khẩu
+              <div class="pwd-wrap">
+                <input
+                  name="gdtPassword"
+                  [type]="showSyncGdtPassword() ? 'text' : 'password'"
+                  [(ngModel)]="password"
+                  (blur)="onSyncGdtCredentialBlur()"
+                  autocomplete="current-password"
+                  placeholder="Nhập mật khẩu GDT">
+                <button
+                  type="button"
+                  class="pwd-eye-btn"
+                  (click)="showSyncGdtPassword.set(!showSyncGdtPassword())"
+                  [title]="showSyncGdtPassword() ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'">
+                  <i class="fa-regular" [class.fa-eye]="!showSyncGdtPassword()" [class.fa-eye-slash]="showSyncGdtPassword()" aria-hidden="true"></i>
+                </button>
+              </div>
+            </label>
+            <div class="captcha">
+              @if (captchaUrl()) { <img [src]="captchaUrl()" alt="Mã CAPTCHA"> }
+              <button type="button" (click)="refreshCaptcha()">Đổi mã</button>
+            </div>
+            <label>CAPTCHA<input [(ngModel)]="captchaValue" placeholder="Nhập mã hình bên"></label>
+            <small class="captcha-ocr-status" role="status">{{captchaOcrStatus()}}</small>
+            <button type="button" (click)="login()" [disabled]="busy()">Đăng nhập lấy Token</button>
+          </div>
+          <div class="two-col-checks" style="margin-top:8px; align-items:center">
+            <label class="check">
+              <input type="checkbox" [(ngModel)]="rememberGdtPassword" (ngModelChange)="onRememberGdtPasswordChange($event)">
+              Nhớ mật khẩu cho công ty này (tự điền lần sau)
+            </label>
+            @if (gdtPasswordSavedHint()) {
+              <small class="captcha-ocr-status" style="color: #0f766e">
+                <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Đã lưu mật khẩu cho MST {{currentTaxCode()}}
+              </small>
+            }
+          </div>
+          <label style="margin-top:8px">Hoặc dán trực tiếp Bearer Token GDT<input type="password" [(ngModel)]="token" placeholder="Token phiên đăng nhập GDT"></label>
+        </div>
+
+        <!-- Phạm vi thời gian -->
+        @if (manualMode === 'ONBOARDING') {
+          <div class="cfg-block">
+            <div class="cfg-title">Phạm vi dữ liệu khởi tạo lần đầu (Chia lát 7 ngày — Ưu tiên mở khóa tháng này trong 30s đầu)</div>
+            <div class="preset-bar">
+              <button type="button" class="chip-btn" [class.active]="onboardingScope === 'CURRENT_QUARTER'" (click)="onboardingScope = 'CURRENT_QUARTER'">Quý hiện tại</button>
+              <button type="button" class="chip-btn" [class.active]="onboardingScope === 'CURRENT_YEAR'" (click)="onboardingScope = 'CURRENT_YEAR'"><i class="fa-solid fa-star" aria-hidden="true"></i> Từ đầu năm nay (01/01 → Nay)</button>
+              <button type="button" class="chip-btn" [class.active]="onboardingScope === 'TWO_YEARS'" (click)="onboardingScope = 'TWO_YEARS'">Từ đầu năm trước (2 năm)</button>
+              <button type="button" class="chip-btn" [class.active]="onboardingScope === 'CUSTOM'" (click)="onboardingScope = 'CUSTOM'">Tự chọn ngày bắt đầu</button>
+            </div>
+            @if (onboardingScope === 'CUSTOM') {
+              <label style="max-width:220px; margin-top:8px">Lùi về đến ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(filter.from)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="filter.from"></span></label>
+            }
+            <label class="check" style="margin-top:8px">
+              <input type="checkbox" [(ngModel)]="onboardingAutoSchedule">
+              Sau khi khởi tạo xong, tự động bật <strong>Lịch đồng bộ hàng ngày (12:00 &amp; 17:30)</strong> cho công ty này
+            </label>
+          </div>
+        } @else {
+          <div class="cfg-block">
+            <div class="filter-grid compact-grid">
+              <label>Từ ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(filter.from)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="filter.from"></span></label>
+              <label>Đến ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(filter.to)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="filter.to"></span></label>
+              <label>Mức độ tải dữ liệu
+                <select [(ngModel)]="syncDepth">
+                  <option value="FULL">Đầy đủ XML gốc &amp; dòng hàng</option>
+                  <option value="HEADER_ONLY">Siêu tốc — Chỉ bảng kê</option>
+                  <option value="STATUS_ONLY">Chỉ quét trạng thái Hủy/Thay thế</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        }
+
+        <!-- Ma trận 4 luồng Hóa đơn -->
+        <div class="cfg-block">
+          <div class="cfg-title">Chọn luồng Hóa đơn cần lấy</div>
+          <div class="preset-bar">
+            <button type="button" class="chip-btn" [class.active]="syncPreset === 'FULL_ALL'" (click)="applySyncPreset('FULL_ALL')">Đầy đủ 4 luồng</button>
+            <button type="button" class="chip-btn" [class.active]="syncPreset === 'PURCHASE_ONLY'" (click)="applySyncPreset('PURCHASE_ONLY')">Chỉ Mua vào</button>
+            <button type="button" class="chip-btn" [class.active]="syncPreset === 'SOLD_ONLY'" (click)="applySyncPreset('SOLD_ONLY')">Chỉ Bán ra</button>
+            <button type="button" class="chip-btn" [class.active]="syncPreset === 'SCO_ONLY'" (click)="applySyncPreset('SCO_ONLY')">Chỉ Máy tính tiền</button>
+          </div>
+          <div class="stream-matrix">
+            <div class="matrix-card">
+              <h5><i class="fa-solid fa-download" aria-hidden="true"></i> MUA VÀO</h5>
+              <label class="check"><input type="checkbox" [(ngModel)]="syncPurchaseRegular" (ngModelChange)="onSyncStreamToggle()"> Mua vào thông thường (Có mã &amp; Không mã)</label>
+              <label class="check"><input type="checkbox" [(ngModel)]="syncPurchaseSco" (ngModelChange)="onSyncStreamToggle()"> Mua vào máy tính tiền</label>
+            </div>
+            <div class="matrix-card">
+              <h5><i class="fa-solid fa-upload" aria-hidden="true"></i> BÁN RA</h5>
+              <label class="check"><input type="checkbox" [(ngModel)]="syncSoldRegular" (ngModelChange)="onSyncStreamToggle()"> Bán ra thông thường (Có mã &amp; Không mã)</label>
+              <label class="check"><input type="checkbox" [(ngModel)]="syncSoldSco" (ngModelChange)="onSyncStreamToggle()"> Bán ra máy tính tiền (POS)</label>
+            </div>
+          </div>
+          <div class="two-col-checks" style="margin-top:8px">
+            <label class="check"><input type="checkbox" [(ngModel)]="syncAutoVerifySuppliers"> Tự động trích xuất Nhà cung cấp đầu vào</label>
+            @if (manualMode === 'RANGE') {
+              <label class="check"><input type="checkbox" [(ngModel)]="syncForceRefresh"> Tải đè lại cả XML đã có sẵn trong kho</label>
+            }
+          </div>
+        </div>
+      </div>
+
+      <footer class="modal-foot">
+        <button type="button" (click)="syncOpen.set(false)">Đóng</button>
+        <button type="button" class="active" (click)="sync()" [disabled]="busy()">
+          @if (manualMode === 'ONBOARDING') {
+            <i class="fa-solid fa-rocket" aria-hidden="true"></i> Bắt đầu khởi tạo Công ty
+          } @else {
+            <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> Bắt đầu đồng bộ
+          }
+        </button>
+      </footer>
+    </section>
+  </div>
+}
+
+@if (selected(); as invoice) {
+  <div class="modal-shade" (click)="closeInvoice()">
+    <section class="modal wpf-preview-modal" role="dialog" aria-modal="true" aria-label="Bản in hóa đơn điện tử" (click)="$event.stopPropagation()">
+      <div class="wpf-preview-toolbar">
+        <div class="wpf-preview-left">
+          <span class="wpf-preview-badge">BẢN THỂ HIỆN HÓA ĐƠN</span>
+          <strong class="wpf-preview-title">Hóa đơn số {{invoice.shdon}} &middot; {{invoice.khhdon}}</strong>
+          <div class="wpf-tpl-switch">
+            <button type="button" [class.active]="standard()" (click)="standard.set(true); renderPreview()">
+              <i class="fa-solid fa-star" aria-hidden="true"></i> Bản in chuẩn THL / DN
+            </button>
+            <button type="button" [class.active]="!standard()" (click)="standard.set(false); renderPreview()">
+              <i class="fa-solid fa-globe" aria-hidden="true"></i> Mẫu Web Cổng Thuế GDT
+            </button>
+          </div>
+        </div>
+        <div class="wpf-preview-right">
+          <button type="button" class="wpf-btn green" (click)="printPreview()">
+            <i class="fa-solid fa-print" aria-hidden="true"></i> In hóa đơn
+          </button>
+          <button type="button" class="wpf-btn blue" (click)="downloadPdf()">
+            <i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Tải file PDF
+          </button>
+          <button type="button" class="wpf-btn light" (click)="downloadXml()">
+            <i class="fa-solid fa-code" aria-hidden="true"></i> Xem XML gốc
+          </button>
+          <button type="button" class="wpf-btn light-blue" (click)="openPreviewInNewTab()">
+            <i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i> Mở trình duyệt
+          </button>
+          <button type="button" class="wpf-btn slate" (click)="closeInvoice()">Đóng</button>
+        </div>
+      </div>
+
+      <div class="wpf-preview-stage">
+        @if (previewFrameUrl(); as frameUrl) {
+          <iframe class="preview-frame" [src]="frameUrl" title="Bản thể hiện hóa đơn điện tử"></iframe>
+        } @else {
+          <div style="display:grid;place-items:center;height:100%;color:#475569;font-size:13px;">Đang dựng bản thể hiện hóa đơn...</div>
+        }
+      </div>
+
+      <div class="wpf-preview-footer">
+        <span>{{previewStatusText()}}</span>
+        <span>Mẫu chuẩn Nghị định 123/2020/NĐ-CP</span>
+      </div>
+    </section>
+  </div>
+}
+
+@if (taxSyncOpen()) {
+  <div class="modal-shade" (click)="closeTaxSync()">
+    <section class="modal sync-modal" role="dialog" aria-modal="true" aria-label="Đồng bộ dữ liệu thuế điện tử" (click)="$event.stopPropagation()">
+      <header>
+        <div>
+          <small class="eyebrow">CỔNG THUẾ ĐIỆN TỬ &amp; DỊCH VỤ CÔNG - {{currentTaxCode()}} — {{currentCompanyObj()?.companyName || companyName()}}</small>
+          <h3>Đồng bộ dữ liệu thuế điện tử ({{taxAccountType === 'CN' ? 'Hộ kinh doanh / Cá nhân' : 'Doanh nghiệp'}})</h3>
+        </div>
+        <button type="button" (click)="closeTaxSync()">Đóng</button>
+      </header>
+
+      <div class="sync-body">
+        <div class="sync-section">
+          <div class="sync-section-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <span class="field-lbl">1. Kỳ đồng bộ &amp; Loại giấy tờ</span>
+            <div class="quick-periods" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <span class="muted" style="font-size:12px;">Chọn nhanh:</span>
+              <button type="button" class="chip-btn" (click)="applyTaxSyncQuickPeriod('MONTH')">Tháng này</button>
+              <button type="button" class="chip-btn" (click)="applyTaxSyncQuickPeriod('QUARTER')">Quý này</button>
+              <button type="button" class="chip-btn" (click)="applyTaxSyncQuickPeriod('YEAR')">Năm nay</button>
+              <button type="button" class="chip-btn" (click)="applyTaxSyncQuickPeriod('LAST_YEAR')">Năm trước</button>
+              <button type="button" class="chip-btn" (click)="applyTaxSyncQuickPeriod('SINCE_2022')">Từ 2022</button>
+            </div>
+          </div>
+          <div class="filter-grid" style="margin-top:8px;">
+            <label>Từ ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(taxSyncFrom)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="taxSyncFrom"></span></label>
+            <label>Đến ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(taxSyncTo)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="taxSyncTo"></span></label>
+            <label>Loại giấy tờ
+              <select [(ngModel)]="taxDocType" (ngModelChange)="onTaxDocTypeChange()">
+                <option value="ALL">Tất cả (DVC + TĐT + GNT)</option>
+                <option value="TO_KHAI_DICH_VU_CONG">Tờ khai (Dịch vụ công)</option>
+                <option value="TO_KHAI_THUE_DIEN_TU">Tờ khai (Thuế điện tử)</option>
+                <option value="GIAY_NOP_TIEN">Giấy nộp tiền (Thuế điện tử)</option>
+              </select>
+            </label>
+            <label>Đối tượng
+              <select [(ngModel)]="taxAccountType" (ngModelChange)="onTaxAccountTypeChange()">
+                <option value="DN">Doanh nghiệp (DN)</option>
+                <option value="CN">Hộ kinh doanh / Cá nhân (CN)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="sync-section">
+          <span class="field-lbl">2. Tài khoản cổng thuế dùng chung</span>
+          <div class="filter-grid" style="margin-top:8px;">
+            <label>Tên đăng nhập (dùng chung 2 cổng)<input [(ngModel)]="taxUsername" [placeholder]="taxAccountType === 'DN' ? currentTaxCode() + '-ql' : currentTaxCode()"></label>
+            <label>Mật khẩu cổng thuế<input type="password" [(ngModel)]="taxPassword"></label>
+          </div>
+
+          <div class="stream-matrix" style="margin-top:10px;">
+            @if (needsDvcPortal()) {
+              <div class="matrix-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <h5 style="margin:0;">Cổng Dịch vụ công (dichvucong.gdt.gov.vn)</h5>
+                  <button type="button" (click)="refreshDvcCaptcha(true)">Đổi mã</button>
+                </div>
+                <div class="captcha-row">
+                  @if (dvcCaptchaImg()) { <img [src]="dvcCaptchaImg()" alt="Captcha Dịch vụ công" style="height:38px;border:1px solid #cbd5e1;border-radius:4px;" /> }
+                  <input [ngModel]="dvcCaptchaValue" (ngModelChange)="onTaxCaptchaManualInput('DICH_VU_CONG', $event)" placeholder="Nhập mã Captcha DVC">
+                </div>
+                <small class="captcha-ocr-status" role="status">{{dvcCaptchaOcrStatus()}}</small>
+              </div>
+            }
+            @if (needsTdtPortal()) {
+              <div class="matrix-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <h5 style="margin:0;">{{taxAccountType === 'CN' ? 'Cổng Thuế cá nhân (canhan.gdt.gov.vn)' : 'Cổng Thuế điện tử (thuedientu.gdt.gov.vn)'}}</h5>
+                  <button type="button" (click)="refreshTdtCaptcha(true)">Đổi mã</button>
+                </div>
+                <div class="captcha-row">
+                  @if (tdtCaptchaImg()) { <img [src]="tdtCaptchaImg()" alt="Captcha Thuế điện tử" style="height:38px;border:1px solid #cbd5e1;border-radius:4px;" /> }
+                  <input [ngModel]="tdtCaptchaValue" (ngModelChange)="onTaxCaptchaManualInput('THUE_DIEN_TU', $event)" placeholder="Nhập mã Captcha TĐT">
+                </div>
+                <small class="captcha-ocr-status" role="status">{{tdtCaptchaOcrStatus()}}</small>
+              </div>
+            }
+          </div>
+        </div>
+
+        <div class="sync-section">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span class="field-lbl">Lịch sử đồng bộ theo từng tab giấy tờ</span>
+            <span class="muted" style="font-size:12px;">{{taxHistory().length}} lượt đồng bộ</span>
+          </div>
+          <div class="table-scroll" style="max-height:170px;">
+            <table>
+              <thead>
+                <tr><th>Từ ngày</th><th>Đến ngày</th><th class="num">Số lượng</th><th>Trạng thái</th><th>Diễn giải</th><th>Ngày đồng bộ</th></tr>
+              </thead>
+              <tbody>
+                @for (h of taxHistory().slice(0, 8); track h.id) {
+                  <tr>
+                    <td>{{h.dateFrom | date:'dd/MM/yyyy'}}</td>
+                    <td>{{h.dateTo | date:'dd/MM/yyyy'}}</td>
+                    <td class="num">{{h.syncedDocument}}</td>
+                    <td><span class="pill" [class.active]="h.status === 'COMPLETED'">{{h.status}}</span></td>
+                    <td>{{h.description || h.documentTye}}</td>
+                    <td>{{h.createdAt | date:'dd/MM/yyyy HH:mm'}}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="6" class="empty">Chưa có lịch sử đồng bộ cổng thuế.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <footer class="modal-foot" style="justify-content:space-between;">
+        <button type="button" style="background:#dc2626;color:#fff;border-color:#dc2626;" (click)="deleteSyncedTaxData()" [disabled]="busy()">
+          🗑 Xóa dữ liệu đã đồng bộ
+        </button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" (click)="closeTaxSync()">Đóng</button>
+          <button type="button" class="active" (click)="runTaxSync()" [disabled]="busy() || (needsDvcPortal() && !dvcCaptchaValue.trim()) || (needsTdtPortal() && !tdtCaptchaValue.trim())">Đồng bộ thuế điện tử</button>
+        </div>
+      </footer>
+    </section>
+  </div>
+}
+
+@if (exportModalOpen()) {
+  <div class="modal-shade" (click)="exportModalOpen.set(false)">
+    <section class="modal" role="dialog" aria-modal="true" aria-label="Xuất file excel tổng hợp và hóa đơn" (click)="$event.stopPropagation()">
+      <header>
+        <h3>Xuất file excel tổng hợp và hóa đơn</h3>
+        <button type="button" (click)="exportModalOpen.set(false)">Đóng</button>
+      </header>
+      <div class="modal-body">
+        <div class="auth-hint-banner">
+          Bạn chỉ xuất được hóa đơn trong khoảng thời gian đã đồng bộ. Quá trình tạo file PDF có thể mất vài giây nếu số lượng hóa đơn lớn.
+        </div>
+        <div class="filter-grid compact-grid">
+          <label>Loại hóa đơn
+            <select [(ngModel)]="exportType">
+              <option value="ALL">Tất cả hóa đơn (Mua vào + Bán ra)</option>
+              <option value="SOLD">Hóa đơn bán ra</option>
+              <option value="PURCHASE">Hóa đơn mua vào</option>
+            </select>
+          </label>
+          <label>Từ ngày (*)<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(filter.from)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="filter.from"></span></label>
+          <label>Đến ngày (*)<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(filter.to)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="filter.to"></span></label>
+        </div>
+        <div>
+          <span class="field-lbl" style="display:block;margin-bottom:8px;">Xuất kèm hóa đơn dạng</span>
+          <div class="three-col-checks">
+            <label class="check"><input type="checkbox" [(ngModel)]="includeHtml"> Hóa đơn HTML</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="includeXml"> Hóa đơn XML</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="includePdf"> Hóa đơn PDF</label>
+          </div>
+        </div>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" (click)="exportModalOpen.set(false)">Hủy</button>
+        <button type="button" class="active" (click)="exportPackage()" [disabled]="busy()">Xuất file</button>
+      </footer>
+    </section>
+  </div>
+}
+
+@if (selectedTaxDeclaration(); as tkDetail) {
+  <div class="modal-shade" (click)="selectedTaxDeclaration.set(null)">
+    <section class="modal invoice-modal" role="dialog" aria-modal="true" aria-label="Thông báo và Tệp đính kèm Tờ khai" (click)="$event.stopPropagation()">
+      <header>
+        <div>
+          <small class="eyebrow">MÃ GIAO DỊCH: {{tkDetail.maGiaoDich}} - KỲ {{tkDetail.kyTinhThue}}</small>
+          <h3>{{tkDetail.toKhai}}</h3>
+        </div>
+        <button type="button" (click)="selectedTaxDeclaration.set(null)">Đóng</button>
+      </header>
+      <h4>Thông báo Cơ quan Thuế ({{tkDetail.notifications?.length || 0}})</h4>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>STT</th><th>Số thông báo / Mã VAN</th><th>Tiêu đề</th><th>Ngày gửi</th><th>Người gửi</th><th></th></tr></thead>
+          <tbody>
+            @for (n of tkDetail.notifications || []; track n.id) {
+              <tr>
+                <td>{{n.stt}}</td><td>{{n.soThongBao}}</td><td>{{n.tieuDe}}</td><td>{{n.ngayGui}}</td><td>{{n.nguoiGui}}</td>
+                <td><button type="button" (click)="downloadTaxNotification(tkDetail.id, n.id)">Tải thông báo</button></td>
+              </tr>
+            } @empty { <tr><td colspan="6" class="empty">Chưa có thông báo CQT đính kèm.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+      <h4 style="margin-top:14px">Tệp đính kèm tờ khai ({{tkDetail.attachments?.length || 0}})</h4>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Mã tệp</th><th>Tên tệp</th><th>Định dạng</th><th></th></tr></thead>
+          <tbody>
+            @for (a of tkDetail.attachments || []; track a.id) {
+              <tr>
+                <td>{{a.maTep}}</td><td>{{a.tenTep}}</td><td>{{a.dinhDangTep}}</td>
+                <td><button type="button" (click)="downloadTaxAttachment(tkDetail.id, a.id, a.tenTep)">Tải tệp</button></td>
+              </tr>
+            } @empty { <tr><td colspan="4" class="empty">Chưa có tệp đính kèm.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+}
+
+@if (showAddCompanyForm()) {
+  <div class="modal-shade" (click)="showAddCompanyForm.set(false)">
+    <section class="modal add-company-modal" role="dialog" aria-modal="true" aria-label="Thêm mới công ty và tài khoản cổng thuế" (click)="$event.stopPropagation()">
+      <header>
+        <h3>{{existingMatchedCompany() ? 'Cập nhật thông tin công ty' : 'Thêm công ty mới'}}</h3>
+        <button type="button" (click)="showAddCompanyForm.set(false)">Đóng</button>
+      </header>
+
+      <div class="modal-body add-company-body">
+        @if (addCompanyFormError()) {
+          <div class="add-company-alert error" role="alert">
+            <span>{{addCompanyFormError()}}</span>
+          </div>
+        }
+
+        <div class="company-form-section">
+          <div class="section-label">Thông tin doanh nghiệp</div>
+
+          <div class="acct-two-col mst-row">
+            <label>
+              <span>Mã số thuế <b class="req-star">*</b></span>
+              <div class="input-with-btn">
+                <input
+                  [ngModel]="addCompanyForm.taxCode"
+                  (ngModelChange)="onNewTaxCodeInput($event)"
+                  (blur)="onNewTaxCodeBlur()"
+                  placeholder="10 hoặc 13 số"
+                  autocomplete="off"
+                  autofocus>
+                <button
+                  type="button"
+                  (click)="lookupNewTaxCode(false)"
+                  [disabled]="lookingUpMst() || busy()"
+                  title="Tra cứu tên công ty theo MST">
+                  {{lookingUpMst() ? 'Đang tra...' : 'Tra cứu'}}
+                </button>
+              </div>
+            </label>
+
+            <label>
+              <span>Đối tượng</span>
+              <select [ngModel]="addCompanyForm.companyType" (ngModelChange)="onNewCompanyTypeChange($event)">
+                <option value="DN">Doanh nghiệp (DN)</option>
+                <option value="CN">Hộ kinh doanh / Cá nhân (CN)</option>
+              </select>
+            </label>
+          </div>
+
+          @if (existingMatchedCompany(); as dup) {
+            <div class="add-company-alert warn">
+              <span>MST <strong>{{dup.taxCode}}</strong> đã tồn tại ({{dup.companyName}}). Lưu sẽ cập nhật thông tin công ty này.</span>
+              <button type="button" (click)="prefillFromExistingCompany(dup)">Nạp dữ liệu cũ</button>
+            </div>
+          }
+
+          @if (mstLookupHint(); as hint) {
+            <div class="add-company-alert" [class.warn]="hint.isWarn" [class.ok]="!hint.isWarn">
+              <span>{{hint.status}}@if (hint.address) { — {{hint.address}} }</span>
+            </div>
+          }
+
+          <label>
+            <span>Tên công ty</span>
+            <input
+              [(ngModel)]="addCompanyForm.companyName"
+              placeholder="Nhập tên công ty hoặc bấm Tra cứu theo MST">
+          </label>
+        </div>
+
+        <div class="company-form-section bordered">
+          <div class="section-head-row">
+            <div class="section-label">1. Tài khoản Hóa đơn điện tử <span class="section-domain">(hoadondientu.gdt.gov.vn)</span></div>
+            @if (addCompanyForm.gdtUserCustom && addCompanyForm.taxCode) {
+              <button type="button" class="text-action-btn" (click)="resetNewGdtUsername()">Đặt lại theo MST</button>
+            }
+          </div>
+
+          <div class="acct-two-col">
+            <label>
+              <span>Tên đăng nhập HĐĐT</span>
+              <input
+                [ngModel]="addCompanyForm.gdtUsername"
+                (ngModelChange)="onNewGdtUsernameInput($event)"
+                [placeholder]="addCompanyForm.taxCode || 'Mặc định là MST'"
+                autocomplete="off">
+            </label>
+
+            <label>
+              <span>Mật khẩu HĐĐT</span>
+              <div class="pwd-wrap">
+                <input
+                  [type]="showNewGdtPassword() ? 'text' : 'password'"
+                  [ngModel]="addCompanyForm.gdtPassword"
+                  (ngModelChange)="onNewGdtPasswordInput($event)"
+                  placeholder="Nhập mật khẩu (nếu có)"
+                  autocomplete="new-password">
+                <button
+                  type="button"
+                  class="pwd-eye-btn"
+                  (click)="showNewGdtPassword.set(!showNewGdtPassword())"
+                  [title]="showNewGdtPassword() ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'">
+                  <i class="fa-regular" [class.fa-eye]="!showNewGdtPassword()" [class.fa-eye-slash]="showNewGdtPassword()" aria-hidden="true"></i>
+                </button>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <div class="company-form-section bordered">
+          <div class="section-head-row">
+            <div class="section-label">2. Tài khoản Thuế điện tử / Tờ khai <span class="section-domain">(thuedientu &amp; dichvucong)</span></div>
+            <label class="inline-check-opt">
+              <input
+                type="checkbox"
+                [ngModel]="addCompanyForm.samePasswordForTax"
+                (ngModelChange)="onToggleSamePasswordForTax($event)">
+              <span>Dùng chung MK HĐĐT</span>
+            </label>
+          </div>
+
+          <div class="acct-two-col">
+            <label>
+              <span>Tên đăng nhập Tờ khai / Thuế ĐT</span>
+              <input
+                [ngModel]="addCompanyForm.tdtUsername"
+                (ngModelChange)="onNewTdtUsernameInput($event)"
+                [placeholder]="addCompanyForm.taxCode ? (addCompanyForm.companyType === 'CN' ? addCompanyForm.taxCode : addCompanyForm.taxCode + '-ql') : 'VD: MST-ql (DN) hoặc MST (CN)'"
+                autocomplete="off">
+            </label>
+
+            <label>
+              <span>Mật khẩu Tờ khai / Thuế ĐT</span>
+              <div class="pwd-wrap">
+                <input
+                  [type]="showNewTdtPassword() ? 'text' : 'password'"
+                  [ngModel]="addCompanyForm.tdtPassword"
+                  (ngModelChange)="onNewTdtPasswordInput($event)"
+                  placeholder="Nhập mật khẩu (nếu có)"
+                  autocomplete="new-password">
+                <button
+                  type="button"
+                  class="pwd-eye-btn"
+                  (click)="showNewTdtPassword.set(!showNewTdtPassword())"
+                  [title]="showNewTdtPassword() ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'">
+                  <i class="fa-regular" [class.fa-eye]="!showNewTdtPassword()" [class.fa-eye-slash]="showNewTdtPassword()" aria-hidden="true"></i>
+                </button>
+              </div>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <footer class="modal-foot">
+        <button type="button" (click)="showAddCompanyForm.set(false)">Hủy</button>
+        <button type="button" (click)="registerCompany('SYNC_INVOICE')" [disabled]="busy()">Lưu &amp; ĐB Hóa đơn</button>
+        <button type="button" (click)="registerCompany('SYNC_TAX')" [disabled]="busy()">Lưu &amp; ĐB Tờ khai</button>
+        <button type="button" class="active" (click)="registerCompany('NONE')" [disabled]="busy()">Lưu công ty</button>
+      </footer>
+    </section>
+  </div>
+}
+
+@if (accountsModalOpen()) {
+  <div class="modal-shade" (click)="accountsModalOpen.set(false)">
+    <section class="modal accounts-modal" role="dialog" aria-modal="true" aria-label="Danh sách Tài khoản & Mật khẩu Doanh nghiệp" (click)="$event.stopPropagation()">
+      <header>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3>Danh sách tài khoản cổng Thuế</h3>
+          <span class="pill">{{companies().length}} doanh nghiệp</span>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <button type="button" class="active" (click)="accountsModalOpen.set(false); openAddCompanyModal()">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i> Thêm công ty
+          </button>
+          <button type="button" (click)="showAccountPasswords.set(!showAccountPasswords())">
+            <i class="fa-regular" [class.fa-eye]="!showAccountPasswords()" [class.fa-eye-slash]="showAccountPasswords()" aria-hidden="true"></i>
+            {{showAccountPasswords() ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}}
+          </button>
+          <button type="button" (click)="accountsModalOpen.set(false)">Đóng</button>
+        </div>
+      </header>
+
+      @if (editingAccount; as acc) {
+        <div class="filter-grid company-panel" style="margin-bottom:10px;">
+          <label>MST<input [value]="acc.taxCode" disabled></label>
+          <label>Tên công ty<input [(ngModel)]="acc.companyName"></label>
+          <label>Loại<select [(ngModel)]="acc.companyType" (ngModelChange)="onEditingAccountTypeChange()"><option value="DN">Doanh nghiệp (DN)</option><option value="CN">HKD / Cá nhân (CN)</option></select></label>
+          <label>TK HĐĐT (GDT)<input [(ngModel)]="acc.gdtUsername"></label>
+          <label>MK HĐĐT (GDT)<input [type]="showAccountPasswords() ? 'text' : 'password'" [(ngModel)]="acc.gdtPassword"></label>
+          <label>TK Tờ khai / Thuế ĐT<input [(ngModel)]="acc.tdtUsername" [placeholder]="acc.companyType === 'CN' ? acc.taxCode : acc.taxCode + '-ql'"></label>
+          <label>MK Tờ khai / Thuế ĐT<input [type]="showAccountPasswords() ? 'text' : 'password'" [(ngModel)]="acc.tdtPassword"></label>
+          <div style="display:flex;gap:8px;align-items:flex-end;">
+            <button type="button" class="active" (click)="saveEditingAccount()" [disabled]="busy()">Lưu TK</button>
+            <button type="button" (click)="editingAccount = null">Hủy</button>
+          </div>
+        </div>
+      }
+
+      <div class="table-scroll accounts-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:44px;">STT</th>
+              <th>MST</th>
+              <th>Tên công ty</th>
+              <th style="width:60px;">Loại</th>
+              <th>TK HĐĐT</th>
+              <th>MK HĐĐT</th>
+              <th>TK Tờ khai</th>
+              <th>MK Tờ khai</th>
+              <th style="width:128px;text-align:right;">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (c of companies(); track c.taxCode; let i = $index) {
+              <tr>
+                <td>{{i + 1}}</td>
+                <td><strong>{{c.taxCode}}</strong></td>
+                <td class="acc-company-name" [title]="c.companyName">{{c.companyName}}</td>
+                <td><span class="pill">{{c.companyType || 'DN'}}</span></td>
+                <td><code>{{c.gdtUsername || c.taxCode}}</code></td>
+                <td>
+                  @if (c.gdtPassword) {
+                    <code>{{showAccountPasswords() ? c.gdtPassword : '••••••••'}}</code>
+                  } @else { <span class="muted">Chưa có</span> }
+                </td>
+                <td>
+                  @if (c.tdtUsername) { <code>{{c.tdtUsername}}</code> }
+                  @else { <span class="muted">—</span> }
+                </td>
+                <td>
+                  @if (c.tdtPassword) {
+                    <code>{{showAccountPasswords() ? c.tdtPassword : '••••••••'}}</code>
+                  } @else { <span class="muted">Chưa có</span> }
+                </td>
+                <td style="text-align:right;white-space:nowrap;">
+                  <div class="row-btns" style="justify-content:flex-end;">
+                    <button type="button" class="tbl-btn" (click)="startEditAccount(c)">Sửa</button>
+                    <button type="button" class="tbl-btn" (click)="selectCompany(c.taxCode); accountsModalOpen.set(false)">Chọn</button>
+                  </div>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="9" class="empty">Chưa có doanh nghiệp nào trong DB.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+}
+
+@if (batchSyncModalOpen()) {
+  <div class="modal-shade" (click)="batchSyncModalOpen.set(false)">
+    <section class="modal schedule-modal" role="dialog" aria-modal="true" aria-label="Đồng bộ nhiều công ty song song" (click)="$event.stopPropagation()">
+      <header>
+        <div>
+          <small class="eyebrow">ĐỒNG BỘ ĐA DOANH NGHIỆP (SONG SONG)</small>
+          <h3>Đồng bộ hóa đơn nhiều công ty cùng lúc</h3>
+        </div>
+        <button type="button" (click)="batchSyncModalOpen.set(false)">Đóng</button>
+      </header>
+      <div class="modal-body">
+        <div class="filter-grid compact-grid">
+          <label>Từ ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(batchSyncForm.from)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="batchSyncForm.from"></span></label>
+          <label>Đến ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(batchSyncForm.to)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="batchSyncForm.to"></span></label>
+          <label>Số Cty chạy song song
+            <select [(ngModel)]="batchSyncParallelism">
+              <option [ngValue]="1">1 công ty (tuần tự)</option>
+              <option [ngValue]="3">3 công ty song song</option>
+              <option [ngValue]="5">5 công ty song song</option>
+              <option [ngValue]="8">8 công ty song song</option>
+            </select>
+          </label>
+          <button type="button" (click)="selectCompaniesWithToken()">+ Chọn Cty đã có Token</button>
+        </div>
+        <div class="table-scroll" style="max-height:240px;border:1px solid #e2e8f0;border-radius:8px;">
+          <table style="min-width:100%;">
+            <thead><tr><th class="chk-col">Chọn</th><th>MST</th><th>Doanh nghiệp</th><th>Token GDT</th></tr></thead>
+            <tbody>
+              @for (c of companies(); track c.taxCode) {
+                <tr>
+                  <td class="chk-col"><input type="checkbox" [checked]="batchSyncSelected.has(c.taxCode)" (change)="toggleBatchSyncCompany(c.taxCode)"></td>
+                  <td>{{c.taxCode}}</td>
+                  <td>{{c.companyName}}</td>
+                  <td><span class="pill" [class.ok]="c.hasToken" [class.gap]="!c.hasToken">{{c.hasToken ? 'Đã có Token' : 'Chưa có Token'}}</span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (batchSyncJob(); as bj) {
+          <div class="cfg-block">
+            <div class="cfg-title">
+              <span>Tiến trình đồng bộ ({{bj.status}} - {{bj.parallelism}} luồng)</span>
+              @if (bj.status === 'RUNNING') {
+                <button type="button" class="danger-btn" (click)="cancelBatchSyncRun()">Hủy tất cả</button>
+              }
+            </div>
+            <div class="table-scroll" style="max-height:220px;">
+              <table>
+                <thead><tr><th>MST</th><th>Công ty</th><th>Trạng thái</th><th>Kết quả</th></tr></thead>
+                <tbody>
+                  @for (it of bj.items; track it.taxCode) {
+                    <tr>
+                      <td>{{it.taxCode}}</td>
+                      <td>{{it.companyName}}</td>
+                      <td><span class="pill" [class.ok]="it.status === 'COMPLETED'" [class.running]="it.status === 'RUNNING'" [class.gap]="it.status === 'PARTIAL' || it.status === 'FAILED'">{{it.status}}</span></td>
+                      <td>{{it.message || 'Đang chờ...'}}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        }
+      </div>
+      <div class="modal-foot">
+        <button type="button" (click)="batchSyncModalOpen.set(false)">Đóng</button>
+        <button type="button" class="btn-green" (click)="startBatchSyncRun()" [disabled]="busy() || batchSyncSelected.size === 0">
+          Bắt đầu đồng bộ ({{batchSyncSelected.size}} Cty)
+        </button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (taxExportModalOpen()) {
+  <div class="modal-shade" (click)="taxExportModalOpen.set(false)">
+    <section class="modal" style="width:min(520px,100%);" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <header><h3>Xuất đối soát 12 sheet &amp; file gốc Thuế</h3><button type="button" (click)="taxExportModalOpen.set(false)">Đóng</button></header>
+      <div class="modal-body">
+        <label>Nguồn dữ liệu
+          <select [(ngModel)]="taxExportForm.source">
+            <option value="ALL">Tất cả (Gộp DVC + TĐT)</option>
+            <option value="DICH_VU_CONG">Cổng Dịch vụ công (DVC)</option>
+            <option value="THUE_DIEN_TU">Cổng Thuế điện tử (TĐT)</option>
+          </select>
+        </label>
+        <div class="filter-grid compact-grid">
+          <label>Từ ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(taxExportForm.from)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="taxExportForm.from"></span></label>
+          <label>Đến ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(taxExportForm.to)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="taxExportForm.to"></span></label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" (click)="taxExportModalOpen.set(false)">Hủy</button>
+        @if (directoryExportSupported) {
+          <button type="button" class="active" (click)="runTaxExportFolder()" [disabled]="busy()">Xuất thành thư mục</button>
+        } @else {
+          <button type="button" class="active" (click)="runTaxExportModal()" [disabled]="busy()">Xuất gói ZIP</button>
+        }
+      </div>
+    </section>
+  </div>
+}
+
+@if (taxDeleteModalOpen()) {
+  <div class="modal-shade" (click)="taxDeleteModalOpen.set(false)">
+    <section class="modal" style="width:min(520px,100%);" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <header><h3>Xóa dữ liệu Tờ khai / Giấy nộp tiền</h3><button [style.display]="can('ETAX:DELETE') ? null : 'none'" type="button" (click)="taxDeleteModalOpen.set(false)">Đóng</button></header>
+      <div class="modal-body">
+        <label>Loại dữ liệu cần xóa
+          <select [(ngModel)]="taxDeleteForm.dataType">
+            <option value="ALL">Tất cả (Tờ khai + Giấy nộp tiền)</option>
+            <option value="tokhai">Chỉ xóa Tờ khai</option>
+            <option value="giayNopTien">Chỉ xóa Giấy nộp tiền</option>
+          </select>
+        </label>
+        <div class="filter-grid compact-grid">
+          <label>Từ ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(taxDeleteForm.from)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="taxDeleteForm.from"></span></label>
+          <label>Đến ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(taxDeleteForm.to)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="taxDeleteForm.to"></span></label>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button [style.display]="can('ETAX:DELETE') ? null : 'none'" type="button" (click)="taxDeleteModalOpen.set(false)">Hủy</button>
+        <button type="button" class="danger-btn" (click)="runTaxDeleteModal()" [disabled]="busy()">Xác nhận xóa</button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (supplierByDateModalOpen()) {
+  <div class="modal-shade" (click)="supplierByDateModalOpen.set(false)">
+    <section class="modal" style="width:min(520px,100%);" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <header><h3>Đồng bộ Nhà cung cấp theo khoảng thời gian</h3><button type="button" (click)="supplierByDateModalOpen.set(false)">Đóng</button></header>
+      <div class="modal-body">
+        <div class="filter-grid compact-grid">
+          <label>Từ ngày HĐ<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(supplierByDateForm.from)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="supplierByDateForm.from"></span></label>
+          <label>Đến ngày HĐ<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(supplierByDateForm.to)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="supplierByDateForm.to"></span></label>
+        </div>
+        <label class="check">
+          <input type="checkbox" [(ngModel)]="supplierByDateForm.onlyMissing">
+          <span>Chỉ kiểm tra các MST chưa có trạng thái</span>
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button type="button" (click)="supplierByDateModalOpen.set(false)">Hủy</button>
+        <button type="button" class="active" (click)="runSuppliersSyncByDate()" [disabled]="busy()">Trích xuất &amp; Kiểm tra MST</button>
+      </div>
+    </section>
+  </div>
+}
+
+@if (syncWarningsModalOpen() && syncJob(); as job) {
+  <div class="modal-shade" (click)="syncWarningsModalOpen.set(false)">
+    <section class="modal" style="width:min(680px,100%);" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <header><h3>Chi tiết kết quả &amp; cảnh báo đồng bộ</h3><button type="button" (click)="syncWarningsModalOpen.set(false)">Đóng</button></header>
+      <div class="modal-body">
+        <p><strong>Trạng thái:</strong> {{job.status}} - Lấy {{job.fetched}} HĐ - Mới {{job.inserted}} - Cập nhật {{job.updated}}</p>
+        <div style="max-height:320px;overflow:auto;display:grid;gap:6px;">
+          @for (w of (job.warnings || []); track $index) {
+            <div style="padding:8px 10px;background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;font-size:12.5px;">{{w}}</div>
+          }
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" (click)="syncWarningsModalOpen.set(false)">Đóng</button>
+      </div>
+    </section>
+  </div>
+}
+
+<!-- ==================== FLOATING TOAST STACK (TIẾN TRÌNH % GỌN GÀNG & THÔNG BÁO NHANH) ==================== -->
+<div class="sync-toast-stack" aria-live="polite">
+  @if (message()) {
+    <div class="mini-toast" [class.err]="error()">
+      <i class="fa-solid" [class.fa-circle-exclamation]="error()" [class.fa-circle-check]="!error()" aria-hidden="true"></i>
+      <span class="mini-toast-text">{{message()}}</span>
+      <button type="button" class="mini-toast-close" (click)="dismissNotice()" title="Đóng">×</button>
+    </div>
+  }
+
+  @if (syncDoneToast(); as done) {
+    <div class="mini-toast done" [class.warn]="done.hasWarnings">
+      <i class="fa-solid" [class.fa-circle-check]="!done.hasWarnings" [class.fa-circle-info]="done.hasWarnings" aria-hidden="true"></i>
+      <span class="mini-toast-text">{{done.text}}</span>
+      @if (done.hasWarnings) {
+        <button type="button" class="mini-toast-link" (click)="openSyncDiagnosticsTab()">Xem tab Đồng bộ</button>
+      }
+      <button type="button" class="mini-toast-close" (click)="syncDoneToast.set(null)" title="Đóng">×</button>
+    </div>
+  }
+
+  @if (floatingSyncProgress(); as fp) {
+    @if (syncToastMinimized()) {
+      <button type="button" class="sync-toast-pill" (click)="syncToastMinimized.set(false)" title="Mở chi tiết tiến trình đồng bộ">
+        <span class="pill-pulse-dot"></span>
+        <i class="fa-solid fa-arrows-rotate fa-spin" aria-hidden="true"></i>
+        <span>{{fp.title}}</span>
+        @if (fp.extraBadge) { <small class="pill-sub-count">{{fp.extraBadge}}</small> }
+        <strong>{{fp.percent}}%</strong>
+      </button>
+    } @else {
+      <div class="sync-progress-toast">
+        <div class="spt-head">
+          <div class="spt-title-wrap">
+            <span class="spt-spin"><i class="fa-solid fa-arrows-rotate fa-spin" aria-hidden="true"></i></span>
+            <div class="spt-heading">
+              <div class="spt-title-line">
+                <strong class="spt-title">{{fp.title}}</strong>
+                @if (fp.mstTag) {
+                  <code class="spt-mst">{{fp.mstTag}}</code>
+                }
+              </div>
+            </div>
+          </div>
+          <div class="spt-right">
+            <span class="spt-pct">{{fp.percent}}%</span>
+            <button type="button" class="spt-icon-btn" (click)="syncToastMinimized.set(true)" title="Thu gọn">
+              <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="spt-bar-track">
+          <div class="spt-bar-fill" [style.width.%]="fp.percent"></div>
+        </div>
+
+        <div class="spt-foot">
+          <div class="spt-meta">
+            @if (fp.extraBadge) {
+              <span class="spt-badge">{{fp.extraBadge}}</span>
+            }
+            <span class="spt-sub" [title]="fp.subtitle">{{fp.subtitle}}</span>
+          </div>
+          <div class="spt-actions">
+            <button type="button" class="spt-link-btn" (click)="openSyncDiagnosticsTab()" title="Mở tab Lịch đồng bộ">Chi tiết</button>
+            <button type="button" class="spt-stop-btn" (click)="stopFloatingSync()">Dừng</button>
+          </div>
+        </div>
+      </div>
+    }
+  }
+</div>

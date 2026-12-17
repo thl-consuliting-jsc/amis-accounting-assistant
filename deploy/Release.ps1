@@ -1,0 +1,92 @@
+# Windows PowerShell 5.1. All paths refer to a fixed IIS installation.
+function Get-PayloadFiles($Source,$Site) {
+    foreach($part in 'Server','Client'){
+        # TEMP may use an 8.3 alias while enumerated names use the long path.
+        $root=Get-Item -LiteralPath (Join-Path $Source $part) -Force
+        foreach($file in Get-ChildItem -LiteralPath $root.FullName -File -Recurse -Force){
+            $rel=$file.Name
+            $parent=$file.Directory
+            while($parent.FullName -ne $root.FullName){
+                if(!$parent){throw 'Invalid payload root'}
+                $rel=$parent.Name+'\'+$rel
+                $parent=$parent.Parent
+            }
+            $rel=$part+'\'+$rel
+            if(($rel -match '(^|[\\/])Data[\\/]' -and $rel -ne 'Client\assets\data\misa_reports_full.json') -or
+                $rel -match '(^|[\\/])(appsettings[^\\/]*\.json|web\.config|app_offline\.htm|\.env[^\\/]*|App_Data|DataProtectionKeys|Logs|Uploads|6\. APP|\.git)([\\/]|$)' -or
+                $file.Extension -in @('.key','.pem','.pfx','.p12','.sqlite','.db','.mdf','.ldf') -or $rel.Contains(':')){
+                throw "Refusing reserved path $rel"
+            }
+            $p=Join-Path $Site $rel
+            while($p -ne $Site){
+                if(!$p.StartsWith($Site+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Unsafe target'}
+                if((Test-Path -LiteralPath $p) -and ((Get-Item -Force -LiteralPath $p).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw "Reparse point $p"}
+                $p=Split-Path -Parent $p
+            }
+            $rel
+        }
+    }
+}
+function Copy-ReleaseFile($src,$dst){
+    $null=[IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
+    $temp=$dst+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+    try {
+        [IO.File]::Copy($src,$temp)
+        if([IO.File]::Exists($dst)){[IO.File]::Replace($temp,$dst,[System.Management.Automation.Language.NullString]::Value)}
+        else{[IO.File]::Move($temp,$dst)}
+    } finally {if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
+}
+function Set-Offline($Site,[bool]$offline){
+    foreach($part in 'Server','Client'){
+        $path=Join-Path $Site "$part\app_offline.htm"
+        if($offline){[IO.File]::WriteAllText($path,'THL release in progress')}
+        elseif([IO.File]::Exists($path)){[IO.File]::Delete($path)}
+    }
+    if($offline -and (Test-Path "$Site\Server\web.config")){Start-Sleep -Seconds 6}
+}
+function Restore-Release($Site,$Backup){
+    $record=Get-Content "$Backup\restore.json" -Raw | ConvertFrom-Json
+    Set-Offline $Site $true
+    try {
+        foreach($rel in $record.files){
+            if($rel -notmatch '^(Server|Client)\\' -or $rel -match '(\.\.|:|/)' ){throw 'Invalid restore list'}
+            $dst=Join-Path $Site $rel
+            $old=Join-Path $Backup $rel
+            if([IO.File]::Exists($old)){Copy-ReleaseFile $old $dst}
+            elseif([IO.File]::Exists($dst)){[IO.File]::Delete($dst)}
+        }
+    } finally {Set-Offline $Site $false}
+}
+function Install-Release($Site,$Source,$Backup,$Revision,[scriptblock]$Check){
+    foreach($part in 'Server','Client'){
+        if((Get-Content "$Source\$part\thl-release.txt" -Raw).Trim() -cne $Revision){throw 'Wrong release'}
+        if(Test-Path "$Site\$part\app_offline.htm"){throw 'Site already offline'}
+    }
+    foreach($rel in 'Server\AmisAssistant.Server.dll','Client\index.html'){
+        if(!(Test-Path "$Source\$rel" -PathType Leaf)){throw "Incomplete package $rel"}
+    }
+    $files=@(Get-PayloadFiles $Source $Site)
+    $null=New-Item -ItemType Directory -Path $Backup
+    foreach($rel in $files){
+        $dst=Join-Path $Site $rel
+        if([IO.File]::Exists($dst)){Copy-ReleaseFile $dst (Join-Path $Backup $rel)}
+    }
+    @{revision=$Revision;files=$files} | ConvertTo-Json -Depth 4 | Set-Content "$Backup\restore.json" -Encoding UTF8
+    $pending=Join-Path (Split-Path $Backup -Parent) 'pending.txt'
+    Set-Content $pending -Value (Split-Path $Backup -Leaf) -Encoding ascii
+    try {
+        Set-Offline $Site $true
+        foreach($rel in $files | Sort-Object {$_ -eq 'Client\index.html'}){
+            Copy-ReleaseFile (Join-Path $Source $rel) (Join-Path $Site $rel)
+        }
+        Set-Offline $Site $false
+        & $Check
+        New-Item -ItemType File -Path "$Backup\ok" | Out-Null
+        Remove-Item -LiteralPath $pending
+    } catch {
+        $why=$_.Exception.Message
+        Restore-Release $Site $Backup
+        Remove-Item -LiteralPath $pending
+        throw "Rolled back. $why"
+    }
+}

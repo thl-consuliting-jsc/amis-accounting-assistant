@@ -1,0 +1,476 @@
+using System.IO.Compression;
+using System.Text.Json;
+using FdiEInvoice.Core.Models;
+using FdiEInvoice.Core.Services;
+
+namespace AmisAssistant.Server.Modules.FdiEInvoice;
+
+public sealed class FdiTaxSuiteService
+{
+    private readonly IEInvoiceRepository _einvoiceRepo;
+    private readonly ITaxDocumentRepository _taxRepo;
+    private readonly TaxPortalSessionStore _sessions;
+    private readonly DichVuCongPortalClient _dvcClient;
+    private readonly ThueDienTuPortalClient _tdtClient;
+    private readonly IConfiguration _configuration;
+    private readonly IFdiAuthResumeNotifier? _authNotifier;
+    private readonly SemaphoreSlim _schemaGate = new(1, 1);
+    private bool _schemaEnsured;
+
+    public FdiTaxSuiteService(
+        IEInvoiceRepository einvoiceRepo,
+        ITaxDocumentRepository taxRepo,
+        TaxPortalSessionStore sessions,
+        DichVuCongPortalClient dvcClient,
+        ThueDienTuPortalClient tdtClient,
+        IConfiguration configuration,
+        IFdiAuthResumeNotifier? authNotifier = null)
+    {
+        _einvoiceRepo = einvoiceRepo;
+        _taxRepo = taxRepo;
+        _sessions = sessions;
+        _dvcClient = dvcClient;
+        _tdtClient = tdtClient;
+        _configuration = configuration;
+        _authNotifier = authNotifier;
+    }
+
+    public static string NormalizePortal(string? portal) =>
+        portal?.Trim().ToUpperInvariant() switch
+        {
+            "DICH_VU_CONG" or "DVC" or "TO_KHAI_THUE" => TaxPortalKindConstants.DichVuCong,
+            "THUE_DIEN_TU" or "TDT" or "GIAY_NOP_TIEN" or "TO_KHAI_THUE_TDT" => TaxPortalKindConstants.ThueDienTu,
+            "CA_NHAN" or "CN" or "CANHAN" => TaxPortalKindConstants.CaNhan,
+            _ => throw new ArgumentException("Cổng thuế điện tử không hợp lệ (DICH_VU_CONG, THUE_DIEN_TU, CA_NHAN).")
+        };
+
+    public async Task<TaxPortalCaptchaResult> InitOrRefreshCaptchaAsync(
+        string portal, string? sessionId = null, CancellationToken ct = default)
+    {
+        string normPortal = NormalizePortal(portal);
+        if (!string.IsNullOrWhiteSpace(sessionId))
+        {
+            var existing = _sessions.Get(sessionId);
+            if (existing != null && existing.Portal.Equals(normPortal, StringComparison.OrdinalIgnoreCase))
+            {
+                return normPortal switch
+                {
+                    TaxPortalKindConstants.DichVuCong => await _dvcClient.RefreshCaptchaAsync(existing, ct),
+                    TaxPortalKindConstants.CaNhan => await _tdtClient.RefreshPersonalCaptchaAsync(existing, ct),
+                    _ => await _tdtClient.RefreshEnterpriseCaptchaAsync(existing, ct)
+                };
+            }
+        }
+
+        var session = _sessions.Create(normPortal);
+        return normPortal switch
+        {
+            TaxPortalKindConstants.DichVuCong => await _dvcClient.InitSessionAsync(session, ct),
+            TaxPortalKindConstants.CaNhan => await _tdtClient.InitPersonalAsync(session, ct),
+            _ => await _tdtClient.InitEnterpriseAsync(session, ct)
+        };
+    }
+
+    public async Task<TaxPortalLoginResult> LoginPortalAsync(
+        FdiTaxPortalLoginRequest request, CancellationToken ct = default)
+    {
+        string normPortal = NormalizePortal(request.Portal);
+        var session = _sessions.Get(request.SessionId)
+            ?? throw new ArgumentException("Phiên captcha không tồn tại hoặc đã hết hạn. Vui lòng lấy lại mã captcha.");
+
+        if (!session.Portal.Equals(normPortal, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Phiên làm việc không khớp cổng đã chọn.");
+
+        string accType = string.Equals(request.AccountType?.Trim(), "CN", StringComparison.OrdinalIgnoreCase) ? "CN" : "DN";
+        TaxPortalLoginResult result = normPortal switch
+        {
+            TaxPortalKindConstants.DichVuCong => await _dvcClient.LoginAsync(
+                session, request.Username, request.Password, accType, request.CaptchaCode, ct),
+            TaxPortalKindConstants.CaNhan => await _tdtClient.LoginPersonalAsync(
+                session, request.Username, request.Password, request.CaptchaCode, ct),
+            _ => await _tdtClient.LoginEnterpriseAsync(
+                session, request.Username, request.Password, request.CaptchaCode, ct)
+        };
+
+        if (result.Success)
+        {
+            string? taxCode = !string.IsNullOrWhiteSpace(request.TaxCode)
+                ? FdiSuiteService.TaxCode(request.TaxCode)
+                : ExtractBaseTaxCode(request.Username);
+
+            if (!string.IsNullOrWhiteSpace(taxCode))
+            {
+                session.CompanyTaxCode = taxCode;
+                await EnsurePrimarySchemaAsync();
+                var companies = await _einvoiceRepo.GetCompaniesAsync();
+                var existing = companies.FirstOrDefault(c => c.TaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase));
+                if (existing != null)
+                {
+                    await _einvoiceRepo.UpsertCompanyAsync(new CompanyAccountEntity
+                    {
+                        Id = existing.Id,
+                        TaxCode = existing.TaxCode,
+                        CompanyName = existing.CompanyName,
+                        TdtUsername = request.Username.Trim(),
+                        CompanyType = accType
+                    });
+                }
+
+                _authNotifier?.NotifyTaxPortalSessionReady(taxCode, normPortal, result.SessionId);
+            }
+        }
+
+        return result;
+    }
+
+    public async Task<List<ToKhaiMainEntity>> QueryToKhaiAsync(string taxCode, FdiTaxQueryRequest query)
+    {
+        taxCode = FdiSuiteService.TaxCode(taxCode);
+        if (query.From > query.To) throw new ArgumentException("Khoảng ngày không hợp lệ.");
+        await EnsurePrimarySchemaAsync();
+        string user = await ResolveTaxUserAsync(taxCode);
+
+        return await _taxRepo.QueryToKhaiAsync(new ToKhaiFilter
+        {
+            UserName = user,
+            Source = string.IsNullOrWhiteSpace(query.Source) ? null : ToKhaiSourceConstants.Normalize(query.Source),
+            MaGiaoDich = query.MaGiaoDich,
+            ToKhai = query.ToKhai,
+            KyTinhThue = query.KyTinhThue,
+            LoaiToKhai = query.LoaiToKhai,
+            NoiNop = query.NoiNop,
+            TrangThai = query.TrangThai,
+            NgayNopFrom = query.From,
+            NgayNopTo = query.To
+        });
+    }
+
+    public async Task<List<GiayNopTienEntity>> QueryGiayNopTienAsync(string taxCode, FdiGntQueryRequest query)
+    {
+        taxCode = FdiSuiteService.TaxCode(taxCode);
+        if (query.From > query.To) throw new ArgumentException("Khoảng ngày không hợp lệ.");
+        await EnsurePrimarySchemaAsync();
+        string user = await ResolveTaxUserAsync(taxCode);
+
+        return await _taxRepo.QueryGiayNopTienAsync(new GiayNopTienFilter
+        {
+            UserName = user,
+            MaGiaoDich = query.MaGiaoDich,
+            SoChungTu = query.SoChungTu,
+            NgayLapGNTFrom = query.From,
+            NgayLapGNTTo = query.To
+        });
+    }
+
+    public async Task<string?> GetToKhaiFilePathAsync(string taxCode, string id)
+    {
+        taxCode = FdiSuiteService.TaxCode(taxCode);
+        await EnsurePrimarySchemaAsync();
+        var item = await _taxRepo.GetToKhaiByIdAsync(id);
+        if (item == null || !await IsOwnedByCompanyAsync(taxCode, item.UserName)) return null;
+        return item.FileUrl;
+    }
+
+    public async Task<string?> GetNotificationFilePathAsync(string taxCode, string toKhaiId, string notifId)
+    {
+        taxCode = FdiSuiteService.TaxCode(taxCode);
+        await EnsurePrimarySchemaAsync();
+        var item = await _taxRepo.GetToKhaiByIdAsync(toKhaiId);
+        if (item == null || !await IsOwnedByCompanyAsync(taxCode, item.UserName)) return null;
+        return item.ThongBao.FirstOrDefault(x => x.Id.Equals(notifId, StringComparison.OrdinalIgnoreCase))?.FileUrl;
+    }
+
+    public async Task<string?> GetAttachmentFilePathAsync(string taxCode, string toKhaiId, string attId)
+    {
+        taxCode = FdiSuiteService.TaxCode(taxCode);
+        await EnsurePrimarySchemaAsync();
+        var item = await _taxRepo.GetToKhaiByIdAsync(toKhaiId);
+        if (item == null || !await IsOwnedByCompanyAsync(taxCode, item.UserName)) return null;
+        return item.ToKhaiAttachments.FirstOrDefault(x => x.Id.Equals(attId, StringComparison.OrdinalIgnoreCase))?.FileUrl;
+    }
+
+    public async Task<string?> GetGntFilePathAsync(string taxCode, string id)
+    {
+        taxCode = FdiSuiteService.TaxCode(taxCode);
+        await EnsurePrimarySchemaAsync();
+        var item = await _taxRepo.GetGiayNopTienByIdAsync(id);
+        if (item == null || !await IsOwnedByCompanyAsync(taxCode, item.UserName)) return null;
+        return item.FileUrl;
+    }
+
+    public async Task<TaxSyncResult> SyncAsync(
+        string taxCode,
+        FdiTaxSyncRequest request,
+        Action<TaxSyncProgressInfo>? progress = null,
+        CancellationToken ct = default)
+    {
+        taxCode = FdiSuiteService.TaxCode(taxCode);
+        string docType = TaxSyncDocumentTypeConstants.Normalize(request.DocumentType);
+        if (request.From.Date > request.To.Date || request.To.Date > DateTime.Today)
+            throw new ArgumentException("Khoảng ngày đồng bộ không hợp lệ.");
+
+        string accType = string.Equals(request.AccountType?.Trim(), "CN", StringComparison.OrdinalIgnoreCase) ? "CN" : "DN";
+        string requiredPortal = ResolveRequiredPortal(docType, accType);
+
+        var session = !string.IsNullOrWhiteSpace(request.SessionId)
+            ? _sessions.Get(request.SessionId)
+            : _sessions.FindLatestAuthenticated(taxCode, requiredPortal);
+
+        if (session == null || !session.IsAuthenticated)
+            throw new UnauthorizedAccessException($"Chưa đăng nhập phiên cổng {requiredPortal}. Vui lòng nhập captcha và đăng nhập trước.");
+        if (!session.Portal.Equals(requiredPortal, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"Phiên làm việc hiện tại thuộc cổng {session.Portal}, không khớp loại giấy tờ {docType}.");
+
+        await EnsurePrimarySchemaAsync();
+        string user = await ResolveTaxUserAsync(taxCode, !string.IsNullOrWhiteSpace(request.TdtUsername) ? request.TdtUsername : session.Username);
+        string storageDir = Path.Combine(AppContext.BaseDirectory, "FdiEInvoiceData", "ThueDienTu",
+            DichVuCongPortalClient.SanitizeFileName(user));
+
+        var historyId = Guid.NewGuid().ToString();
+        string desc = docType switch
+        {
+            TaxSyncDocumentTypeConstants.ToKhaiDichVuCong => "Đồng bộ tờ khai (Dịch vụ công)",
+            TaxSyncDocumentTypeConstants.ToKhaiThueDienTu => "Đồng bộ tờ khai (Thuế điện tử)",
+            _ => "Đồng bộ giấy nộp tiền"
+        };
+
+        await _einvoiceRepo.AddSyncHistoryAsync(new SyncHistoryEntity
+        {
+            Id = historyId,
+            CompanyTaxCode = user,
+            Type = "TDT",
+            DocumentTye = TaxSyncDocumentTypeConstants.ToSyncHistoryDocumentType(docType),
+            DateFrom = request.From,
+            DateTo = request.To,
+            TotalDocument = 0,
+            SyncedDocument = 0,
+            Status = "IN_PROGRESS",
+            Description = desc
+        });
+
+        try
+        {
+            int fetched = 0, inserted = 0, updated = 0;
+            List<string> warnings;
+            bool hasError;
+
+            if (docType == TaxSyncDocumentTypeConstants.ToKhaiDichVuCong)
+            {
+                var (items, w, err) = await _dvcClient.FetchDeclarationsAsync(
+                    session, user, accType, request.From, request.To, storageDir, progress, null, ct);
+                warnings = w;
+                hasError = err;
+                fetched = items.Count;
+                if (items.Count > 0)
+                    (inserted, updated) = await _taxRepo.UpsertToKhaiAsync(user, items);
+            }
+            else if (docType == TaxSyncDocumentTypeConstants.ToKhaiThueDienTu)
+            {
+                var (items, w, err) = accType == "CN"
+                    ? await _tdtClient.FetchPersonalDeclarationsAsync(
+                        session, user, request.From, request.To, storageDir, progress, null, ct)
+                    : await _tdtClient.FetchEnterpriseDeclarationsAsync(
+                        session, user, request.From, request.To, storageDir, progress, null, ct);
+                warnings = w;
+                hasError = err;
+                fetched = items.Count;
+                if (items.Count > 0)
+                    (inserted, updated) = await _taxRepo.UpsertToKhaiAsync(user, items);
+            }
+            else
+            {
+                var (items, w, err) = await _tdtClient.FetchPaymentVouchersAsync(
+                    session, user, request.From, request.To, storageDir, progress, null, ct);
+                warnings = w;
+                hasError = err;
+                fetched = items.Count;
+                if (items.Count > 0)
+                    (inserted, updated) = await _taxRepo.UpsertGiayNopTienAsync(user, items);
+            }
+
+            string finalStatus = hasError && (inserted + updated == 0) ? "ERROR" : "COMPLETED";
+            string finalDesc = warnings.Count > 0 ? $"{desc} | {string.Join(" | ", warnings.Take(5))}" : desc;
+            await _taxRepo.UpdateSyncHistoryAsync(historyId, finalStatus, fetched, inserted + updated, finalDesc);
+
+            if (_einvoiceRepo is ISyncScheduleRepository scheduleRepo)
+            {
+                await scheduleRepo.UpsertCoverageAsync(new SyncCoverageEntry
+                {
+                    CompanyTaxCode = taxCode,
+                    Stream = docType,
+                    DateFrom = request.From.Date,
+                    DateTo = request.To.Date,
+                    SyncDepth = FdiSyncDepthConstants.Full,
+                    Status = !hasError ? "COMPLETED" : (fetched > 0 ? "PARTIAL" : "FAILED"),
+                    FetchedCount = fetched,
+                    ErrorMessage = hasError ? string.Join(" | ", warnings.Take(3)) : null
+                });
+            }
+
+            return new TaxSyncResult
+            {
+                Success = !hasError || (inserted + updated > 0),
+                Fetched = fetched,
+                Inserted = inserted,
+                Updated = updated,
+                Warnings = warnings,
+                ErrorMessage = hasError ? string.Join(" | ", warnings) : null
+            };
+        }
+        catch (Exception ex)
+        {
+            await _taxRepo.UpdateSyncHistoryAsync(historyId, "ERROR", 0, 0, $"{desc} | Lỗi: {ex.Message}");
+            throw;
+        }
+    }
+
+    public async Task<(int DeletedToKhai, int DeletedGiayNopTien)> DeleteTaxDataAsync(
+        string taxCode, FdiTaxDeleteRequest request)
+    {
+        taxCode = FdiSuiteService.TaxCode(taxCode);
+        if (request.From.Date > request.To.Date) throw new ArgumentException("Khoảng ngày không hợp lệ.");
+        await EnsurePrimarySchemaAsync();
+        string user = await ResolveTaxUserAsync(taxCode);
+        var (delTk, delGnt, _) = await _taxRepo.DeleteTaxDataAsync(
+            user, request.DataType, request.From, request.To, request.DeleteFiles);
+        return (delTk, delGnt);
+    }
+
+    public async Task<(string Directory, string ZipPath, FdiTaxExportResult Result)> ExportPackageZipAsync(
+        string taxCode, FdiTaxExportRequest request, CancellationToken ct)
+    {
+        taxCode = FdiSuiteService.TaxCode(taxCode);
+        if (request.From.Date > request.To.Date) throw new ArgumentException("Khoảng ngày không hợp lệ.");
+        await EnsurePrimarySchemaAsync();
+        string user = await ResolveTaxUserAsync(taxCode);
+        string source = ToKhaiSourceConstants.Normalize(request.Source);
+
+        var declarations = await _taxRepo.QueryToKhaiAsync(new ToKhaiFilter
+        {
+            UserName = user,
+            Source = source,
+            NgayNopFrom = request.From,
+            NgayNopTo = request.To
+        });
+
+        var vouchers = await _taxRepo.QueryGiayNopTienAsync(new GiayNopTienFilter
+        {
+            UserName = user,
+            NgayLapGNTFrom = request.From,
+            NgayLapGNTTo = request.To
+        });
+
+        if (declarations.Count == 0 && vouchers.Count == 0)
+            throw new InvalidOperationException("Không có tờ khai hoặc giấy nộp tiền trong khoảng ngày đã chọn.");
+
+        string temp = Path.Combine(Path.GetTempPath(), "fdi-tax-export-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        try
+        {
+            string output = Path.Combine(temp, "files");
+            var exportResult = new FdiTaxExportService().ExportPackage(
+                user, source, request.From, request.To, declarations, vouchers, output);
+
+            await File.WriteAllTextAsync(Path.Combine(exportResult.CompanyDir, "ket-qua.json"),
+                JsonSerializer.Serialize(new
+                {
+                    ExcelFile = Path.GetFileName(exportResult.ExcelFile),
+                    exportResult.CopiedToKhaiFiles,
+                    exportResult.CopiedGntFiles,
+                    exportResult.ToKhaiCount,
+                    exportResult.GiayNopTienCount,
+                    exportResult.Warnings
+                }), ct);
+
+            string zipPath = Path.Combine(temp, $"FDI_TDT_{user}_{source}_{request.From:yyyyMMdd}_{request.To:yyyyMMdd}.zip");
+            ZipFile.CreateFromDirectory(exportResult.CompanyDir, zipPath, CompressionLevel.Fastest, false);
+            return (temp, zipPath, exportResult);
+        }
+        catch
+        {
+            if (Directory.Exists(temp)) Directory.Delete(temp, true);
+            throw;
+        }
+    }
+
+    public async Task<List<SyncHistoryEntity>> HistoryAsync(string taxCode)
+    {
+        taxCode = FdiSuiteService.TaxCode(taxCode);
+        string user = await ResolveTaxUserAsync(taxCode);
+        var list = await _einvoiceRepo.GetSyncHistoriesAsync(user);
+        if (!user.Equals(taxCode, StringComparison.OrdinalIgnoreCase))
+        {
+            var extra = await _einvoiceRepo.GetSyncHistoriesAsync(taxCode);
+            list = list.Concat(extra).DistinctBy(x => x.Id).OrderByDescending(x => x.CreatedAt).ToList();
+        }
+        return list.Where(h => string.Equals(h.Type, "TDT", StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    public async Task<TaxParityReport> CompareWithReferenceAsync(string taxCode)
+    {
+        taxCode = FdiSuiteService.TaxCode(taxCode);
+        var connection = _configuration.GetConnectionString("FdiEInvoiceReferencePostgres");
+        if (string.IsNullOrWhiteSpace(connection))
+            throw new InvalidOperationException("Chưa cấu hình ConnectionStrings:FdiEInvoiceReferencePostgres.");
+
+        await EnsurePrimarySchemaAsync();
+        string user = await ResolveTaxUserAsync(taxCode);
+        var reference = new PostgresFdiRepository(connection);
+
+        var expectedTk = await reference.QueryToKhaiAsync(new ToKhaiFilter { UserName = user });
+        var actualTk = await _taxRepo.QueryToKhaiAsync(new ToKhaiFilter { UserName = user });
+        var expectedGnt = await reference.QueryGiayNopTienAsync(new GiayNopTienFilter { UserName = user });
+        var actualGnt = await _taxRepo.QueryGiayNopTienAsync(new GiayNopTienFilter { UserName = user });
+
+        return FdiParityBot.CompareTaxDocuments(user, expectedTk, actualTk, expectedGnt, actualGnt);
+    }
+
+    internal static string ResolveRequiredPortal(string normalizedDocType, string accountType) =>
+        normalizedDocType switch
+        {
+            TaxSyncDocumentTypeConstants.ToKhaiDichVuCong => TaxPortalKindConstants.DichVuCong,
+            TaxSyncDocumentTypeConstants.ToKhaiThueDienTu when accountType == "CN" => TaxPortalKindConstants.CaNhan,
+            _ => TaxPortalKindConstants.ThueDienTu
+        };
+
+    private async Task<string> ResolveTaxUserAsync(string taxCode, string? overrideUser = null)
+    {
+        if (!string.IsNullOrWhiteSpace(overrideUser)) return overrideUser.Trim();
+        var comp = (await _einvoiceRepo.GetCompaniesAsync())
+            .FirstOrDefault(c => c.TaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase));
+        return !string.IsNullOrWhiteSpace(comp?.TdtUsername) ? comp.TdtUsername.Trim() : taxCode;
+    }
+
+    private async Task<bool> IsOwnedByCompanyAsync(string taxCode, string recordUserName)
+    {
+        if (recordUserName.Equals(taxCode, StringComparison.OrdinalIgnoreCase)) return true;
+        var comp = (await _einvoiceRepo.GetCompaniesAsync())
+            .FirstOrDefault(c => c.TaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase));
+        return !string.IsNullOrWhiteSpace(comp?.TdtUsername)
+            && recordUserName.Equals(comp.TdtUsername.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task EnsurePrimarySchemaAsync()
+    {
+        if (_schemaEnsured || _einvoiceRepo is not PostgresFdiRepository pg) return;
+        await _schemaGate.WaitAsync();
+        try
+        {
+            if (!_schemaEnsured)
+            {
+                await pg.EnsureSchemaAsync();
+                _schemaEnsured = true;
+            }
+        }
+        finally { _schemaGate.Release(); }
+    }
+
+    private static string? ExtractBaseTaxCode(string? username)
+    {
+        if (string.IsNullOrWhiteSpace(username)) return null;
+        string s = username.Trim();
+        int qlIdx = s.IndexOf("-QL", StringComparison.OrdinalIgnoreCase);
+        if (qlIdx > 0) s = s[..qlIdx];
+        return System.Text.RegularExpressions.Regex.IsMatch(s, @"^\d{10}(-?\d{3})?$") ? s : null;
+    }
+}
