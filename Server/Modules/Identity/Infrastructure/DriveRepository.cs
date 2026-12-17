@@ -3,7 +3,7 @@ using AmisAssistant.Server.Modules.Identity.Contracts;
 namespace AmisAssistant.Server.Modules.Identity.Infrastructure;
 
 public record VaultKey(Guid Id,string Root,string Cipher);
-public record StoredDocument(Guid Id,string Name,long Bytes,DateTime Created);
+public record StoredDocument(Guid Id,string Name,long Bytes,DateTime Created,string Category="01_DuLieuRaw",string? UploadedBy=null);
 public sealed partial class SqlIdentityRepository
 {
     private async Task ChangeDrive(Guid org,string actor,string mst,string action,string sql,
@@ -19,22 +19,24 @@ public sealed partial class SqlIdentityRepository
         cmd.Parameters.AddWithValue("@mst",mst);
         foreach(var (key,value) in args) cmd.Parameters.AddWithValue(key,value);
         if(await cmd.ExecuteNonQueryAsync(ct)<1) throw new InvalidOperationException("Không thể cập nhật kho.");
-        await InsertPermissionLogAsync(db,org,mst,actor,action,mst,action,ct,tx);
+        string? logMst = string.IsNullOrWhiteSpace(mst) ? null : mst;
+        await InsertPermissionLogAsync(db,org,logMst,actor,action,logMst ?? "ORG_VAULT",action,ct,tx);
         await tx.CommitAsync(ct);
     }
 
     public Task LinkDrive(Guid org,string actor,string mst,AuthUserSessionDto account,string cipher,
         string root,QuotaEvaluationResult quota,CancellationToken ct) =>
-        ChangeDrive(org,actor,mst,"LINK_DRIVE","""
+        ChangeDrive(org,actor,mst ?? "","LINK_DRIVE","""
             DECLARE @account uniqueidentifier,@vault uniqueidentifier;
-            SELECT @account=DriveAccountId FROM storage.DriveAccounts WITH(UPDLOCK)
-              WHERE OrgId=@org AND GoogleSub=@sub;
+            SELECT TOP 1 @account=DriveAccountId FROM storage.DriveAccounts WITH(UPDLOCK)
+              WHERE OrgId=@org AND (GoogleSub=@sub OR LOWER(OwnerEmail)=LOWER(@email));
             IF @account IS NULL BEGIN
               SET @account=NEWID();
-              INSERT storage.DriveAccounts(DriveAccountId,OrgId,GoogleSub,OwnerEmail)
-                VALUES(@account,@org,@sub,@email);
+              INSERT storage.DriveAccounts(DriveAccountId,OrgId,GoogleSub,OwnerEmail,DisplayName)
+                VALUES(@account,@org,@sub,@email,@displayName);
             END;
-            UPDATE storage.DriveAccounts SET EncryptedRefreshToken=@cipher,OwnerEmail=@email,
+            UPDATE storage.DriveAccounts SET GoogleSub=@sub,EncryptedRefreshToken=@cipher,OwnerEmail=@email,
+              DisplayName=COALESCE(@displayName,DisplayName),
               StorageQuotaLimitBytes=@lim,StorageQuotaUsageBytes=@used,FreeBytes=@free,
               QuotaStatus=@status,IsActive=1,UpdatedAtUtc=SYSUTCDATETIME() WHERE DriveAccountId=@account;
             SELECT @vault=VaultId FROM storage.DriveVaults WITH(UPDLOCK)
@@ -49,12 +51,95 @@ public sealed partial class SqlIdentityRepository
             WHERE m.OrgId=@org AND m.GoogleSub=@sub AND m.PrimaryRoleCode='DRIVE_MANAGER'
               AND m.Status='ACTIVE' AND NOT EXISTS(SELECT 1 FROM storage.VaultManagers
                  WHERE VaultId=@vault AND MemberId=m.MemberId);
+            IF LEN(@mst)>0 BEGIN
+              UPDATE storage.CompanyVaults SET VaultId=@vault,DriveRootFolderId=@root,Status='ACTIVE',
+                UpdatedAtUtc=SYSUTCDATETIME() WHERE OrgId=@org AND CompanyTaxCode=@mst;
+              IF @@ROWCOUNT=0 INSERT storage.CompanyVaults(OrgId,CompanyTaxCode,VaultId,DriveRootFolderId)
+                VALUES(@org,@mst,@vault,@root);
+            END;
+            INSERT audit.StorageLogs(OrgId,CompanyTaxCode,VaultId,ActorSub,Action,Detail)
+              VALUES(@org,NULLIF(@mst,''),@vault,@actor,'LINK_DRIVE',CONCAT(N'Liên kết kho Drive ',@email));
+            """,
+            ct,
+            ("@sub",account.GoogleSub),
+            ("@email",account.Email),
+            ("@displayName",(object?)account.DisplayName??DBNull.Value),
+            ("@cipher",cipher),
+            ("@root",root),
+            ("@lim",(object?)quota.LimitBytes??DBNull.Value),
+            ("@used",quota.UsageBytes),
+            ("@free",(object?)quota.FreeBytes??DBNull.Value),
+            ("@status",quota.QuotaStatus));
+
+    public Task AssignCompanyToVaultAsync(Guid org,string actor,string mst,Guid vaultId,CancellationToken ct) =>
+        ChangeDrive(org,actor,mst,"ASSIGN_COMPANY_VAULT","""
+            DECLARE @root nvarchar(256);
+            SELECT @root=v.DriveRootFolderId
+            FROM storage.DriveVaults v WITH(UPDLOCK)
+            JOIN storage.DriveAccounts a ON a.DriveAccountId=v.DriveAccountId AND a.OrgId=v.OrgId
+            JOIN core.Companies c ON c.OrgId=v.OrgId AND c.TaxCode=@mst AND c.IsActive=1
+            WHERE v.OrgId=@org AND v.VaultId=@vault AND v.IsActive=1 AND a.IsActive=1
+              AND a.EncryptedRefreshToken IS NOT NULL;
+            IF @root IS NULL THROW 50002,'Invalid vault or company',1;
             UPDATE storage.CompanyVaults SET VaultId=@vault,DriveRootFolderId=@root,Status='ACTIVE',
               UpdatedAtUtc=SYSUTCDATETIME() WHERE OrgId=@org AND CompanyTaxCode=@mst;
             IF @@ROWCOUNT=0 INSERT storage.CompanyVaults(OrgId,CompanyTaxCode,VaultId,DriveRootFolderId)
               VALUES(@org,@mst,@vault,@root);
-            """,ct,("@sub",account.GoogleSub),("@email",account.Email),("@cipher",cipher),("@root",root),
-            ("@lim",quota.LimitBytes!.Value),("@used",quota.UsageBytes),("@free",quota.FreeBytes!.Value),("@status",quota.QuotaStatus));
+            INSERT audit.StorageLogs(OrgId,CompanyTaxCode,VaultId,ActorSub,Action,Detail)
+              VALUES(@org,@mst,@vault,@actor,'ASSIGN_COMPANY_VAULT',CONCAT(N'Gán MST ',@mst,N' vào kho Drive'));
+            """,ct,("@vault",vaultId));
+
+    public async Task<CompanyDriveStatusDto> GetCompanyDriveStatusAsync(Guid org,string mst,CancellationToken ct)
+    {
+        await using var db=await OpenAsync(ct);
+        await using var cmd=db.CreateCommand();
+        cmd.CommandText="""
+            SELECT
+                c.Status,
+                v.VaultId,
+                v.VaultName,
+                a.OwnerEmail,
+                a.StorageQuotaLimitBytes,
+                a.StorageQuotaUsageBytes,
+                a.FreeBytes,
+                a.QuotaStatus,
+                c.UpdatedAtUtc,
+                (SELECT COUNT(1) FROM storage.FileManifests f WHERE f.OrgId=@org AND f.CompanyTaxCode=@mst) AS DocCount,
+                ISNULL((SELECT SUM(f.SizeBytes) FROM storage.FileManifests f WHERE f.OrgId=@org AND f.CompanyTaxCode=@mst),0) AS TotalBytes
+            FROM storage.CompanyVaults c
+            JOIN storage.DriveVaults v ON v.OrgId=c.OrgId AND v.VaultId=c.VaultId AND v.IsActive=1
+            JOIN storage.DriveAccounts a ON a.OrgId=v.OrgId AND a.DriveAccountId=v.DriveAccountId AND a.IsActive=1
+            WHERE c.OrgId=@org AND c.CompanyTaxCode=@mst AND c.Status='ACTIVE';
+            """;
+        cmd.Parameters.AddWithValue("@org",org);
+        cmd.Parameters.AddWithValue("@mst",mst);
+        await using var r=await cmd.ExecuteReaderAsync(ct);
+        if(await r.ReadAsync(ct))
+        {
+            return new CompanyDriveStatusDto(
+                mst,
+                true,
+                r.GetGuid(1),
+                r.GetString(2),
+                r.GetString(3),
+                r.IsDBNull(4)?null:r.GetInt64(4),
+                r.GetInt64(5),
+                r.IsDBNull(6)?null:r.GetInt64(6),
+                r.GetString(7),
+                r.GetInt32(9),
+                r.GetInt64(10),
+                r.GetDateTime(8));
+        }
+        await r.CloseAsync();
+        await using var cntCmd=db.CreateCommand();
+        cntCmd.CommandText="SELECT COUNT(1),ISNULL(SUM(SizeBytes),0) FROM storage.FileManifests WHERE OrgId=@org AND CompanyTaxCode=@mst;";
+        cntCmd.Parameters.AddWithValue("@org",org);
+        cntCmd.Parameters.AddWithValue("@mst",mst);
+        await using var r2=await cntCmd.ExecuteReaderAsync(ct);
+        int docCnt=0; long docBytes=0;
+        if(await r2.ReadAsync(ct)){ docCnt=r2.GetInt32(0); docBytes=r2.GetInt64(1); }
+        return new CompanyDriveStatusDto(mst,false,null,null,null,null,0,null,null,docCnt,docBytes,null);
+    }
 
     public async Task<string?> QuotaKey(Guid org,Guid vault,string? manager,CancellationToken ct)
     {
@@ -94,7 +179,10 @@ public sealed partial class SqlIdentityRepository
     }
 
     public Task UnlinkDrive(Guid org,string actor,string mst,CancellationToken ct) =>
-        ChangeDrive(org,actor,mst,"UNLINK_DRIVE","UPDATE storage.CompanyVaults SET Status='DISABLED' WHERE OrgId=@org AND CompanyTaxCode=@mst AND Status='ACTIVE'",ct);
+        ChangeDrive(org,actor,mst,"UNLINK_DRIVE","""
+            UPDATE storage.CompanyVaults SET Status='DISABLED', UpdatedAtUtc=SYSUTCDATETIME()
+            WHERE OrgId=@org AND CompanyTaxCode=@mst AND Status='ACTIVE'
+            """,ct);
 
     public async Task<(VaultKey Key,string FileId)?> ResolveDrive(Guid org,string mst,Guid? document,CancellationToken ct)
     {
@@ -118,16 +206,26 @@ public sealed partial class SqlIdentityRepository
         return (new(r.GetGuid(0),r.GetString(1),r.GetString(2)),r.GetString(3));
     }
 
-    public async Task<List<StoredDocument>> Documents(Guid org,string mst,CancellationToken ct)
+    public async Task<List<StoredDocument>> Documents(Guid org,string mst,CancellationToken ct,string? category=null)
     {
         await using var db=await OpenAsync(ct);
         await using var cmd=db.CreateCommand();
-        cmd.CommandText="SELECT ManifestId,FileName,SizeBytes,UploadedAtUtc FROM storage.FileManifests WHERE OrgId=@org AND CompanyTaxCode=@mst ORDER BY UploadedAtUtc DESC";
+        cmd.CommandText="""
+            SELECT f.ManifestId,f.FileName,f.SizeBytes,f.UploadedAtUtc,f.FolderCategory,
+                   COALESCE(m.Email,f.UploadedBySub)
+            FROM storage.FileManifests f
+            LEFT JOIN core.OrganizationMembers m ON m.OrgId=f.OrgId AND m.GoogleSub=f.UploadedBySub
+            WHERE f.OrgId=@org AND f.CompanyTaxCode=@mst
+              AND (@cat IS NULL OR f.FolderCategory=@cat)
+            ORDER BY f.UploadedAtUtc DESC
+            """;
         cmd.Parameters.AddWithValue("@org",org);
         cmd.Parameters.AddWithValue("@mst",mst);
+        cmd.Parameters.AddWithValue("@cat",string.IsNullOrWhiteSpace(category)?DBNull.Value:DriveVaultCategories.Normalize(category));
         var rows=new List<StoredDocument>();
         await using var r=await cmd.ExecuteReaderAsync(ct);
-        while(await r.ReadAsync(ct))rows.Add(new(r.GetGuid(0),r.GetString(1),r.GetInt64(2),r.GetDateTime(3)));
+        while(await r.ReadAsync(ct))
+            rows.Add(new(r.GetGuid(0),r.GetString(1),r.GetInt64(2),r.GetDateTime(3),r.GetString(4),r.IsDBNull(5)?null:r.GetString(5)));
         return rows;
     }
 

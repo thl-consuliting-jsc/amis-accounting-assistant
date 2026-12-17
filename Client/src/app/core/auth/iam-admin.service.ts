@@ -103,6 +103,57 @@ export interface IamDashboardDto {
   pendingMembers: OrgMemberDto[];
 }
 
+export interface OrgCompanySummaryDto {
+  companyId: string;
+  orgId: string;
+  taxCode: string;
+  companyName: string;
+  linkedVaultId?: string | null;
+  linkedVaultName?: string | null;
+  linkedOwnerEmail?: string | null;
+  quotaStatus?: string | null;
+  freeBytes?: number | null;
+  documentCount: number;
+  totalDocumentBytes: number;
+  teamNames: string[];
+}
+
+export interface AvailableEtaxCompanyDto {
+  taxCode: string;
+  companyName: string;
+  alreadyInThisOrg: boolean;
+}
+
+export interface OrgCompaniesCatalogDto {
+  registered: OrgCompanySummaryDto[];
+  availableFromEtax: AvailableEtaxCompanyDto[];
+}
+
+export interface TeamDetailDto {
+  teamId: string;
+  orgId: string;
+  teamName: string;
+  leadMemberId?: string | null;
+  defaultRoleCode: string;
+  memberIds: string[];
+  companyTaxCodes: string[];
+}
+
+export interface CompanyDriveStatusDto {
+  taxCode: string;
+  isLinked: boolean;
+  vaultId?: string | null;
+  vaultName?: string | null;
+  ownerEmail?: string | null;
+  limitBytes?: number | null;
+  usageBytes: number;
+  freeBytes?: number | null;
+  quotaStatus?: string | null;
+  documentCount: number;
+  totalDocumentBytes: number;
+  updatedAtUtc?: string | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class IamAdminService {
   private readonly http = inject(HttpClient);
@@ -190,6 +241,51 @@ export class IamAdminService {
   getDrives(orgId: string): Promise<DriveVaultSummaryDto[]> {
     return firstValueFrom(
       this.http.get<DriveVaultSummaryDto[]>(`${this.baseUrl}/orgs/${orgId}/drives`, { withCredentials: true })
+    );
+  }
+
+  getCompaniesCatalog(orgId: string): Promise<OrgCompaniesCatalogDto> {
+    return firstValueFrom(
+      this.http.get<OrgCompaniesCatalogDto>(`${this.baseUrl}/orgs/${orgId}/companies`, { withCredentials: true })
+    );
+  }
+
+  registerCompany(orgId: string, taxCode: string, companyName?: string): Promise<void> {
+    const params: Record<string, string> = {};
+    if (companyName?.trim()) params['companyName'] = companyName.trim();
+    return firstValueFrom(
+      this.http.post<void>(`${this.baseUrl}/orgs/${orgId}/companies/${encodeURIComponent(taxCode)}`, {}, {
+        params,
+        withCredentials: true
+      })
+    );
+  }
+
+  assignCompanyVault(orgId: string, taxCode: string, vaultId: string): Promise<{ success: boolean }> {
+    return firstValueFrom(
+      this.http.post<{ success: boolean }>(
+        `${this.baseUrl}/orgs/${orgId}/companies/${encodeURIComponent(taxCode)}/vault`,
+        { vaultId },
+        { withCredentials: true }
+      )
+    );
+  }
+
+  getTeamDetail(orgId: string, teamId: string): Promise<TeamDetailDto> {
+    return firstValueFrom(
+      this.http.get<TeamDetailDto>(`${this.baseUrl}/orgs/${orgId}/teams/${teamId}`, { withCredentials: true })
+    );
+  }
+
+  updateTeam(
+    orgId: string,
+    teamId: string,
+    payload: { teamName?: string; defaultRoleCode?: string; memberIds?: string[]; companyTaxCodes?: string[] }
+  ): Promise<TeamDetailDto> {
+    return firstValueFrom(
+      this.http.put<TeamDetailDto>(`${this.baseUrl}/orgs/${orgId}/teams/${teamId}`, payload, {
+        withCredentials: true
+      })
     );
   }
 

@@ -73,6 +73,30 @@ public sealed class IdentityAuthTests
         Assert.False(auth.ReadSession("invalid").Authenticated);
     }
 
+    [Fact]
+    public void StartGoogleAuth_AllowsOrgLevelLinkVault_WithoutTaxCode()
+    {
+        var auth = CreateAuthService(new Dictionary<string, string?>
+        {
+            ["GoogleOAuth:ClientId"] = "test-client-id.apps.googleusercontent.com",
+            ["GoogleOAuth:ClientSecret"] = "test-secret"
+        });
+
+        var res = auth.StartGoogleAuth(
+            returnUrl: "/admin/iam",
+            serverBaseUrl: "https://app.thlconsulting.vn",
+            frontendOrigin: "https://app.thlconsulting.vn",
+            mode: "link_vault",
+            taxCode: null,
+            companyName: null,
+            orgId: Guid.NewGuid(),
+            actor: "owner-sub");
+
+        Assert.Contains("access_type=offline", res.AuthorizationUrl);
+        Assert.Contains("prompt=consent", res.AuthorizationUrl);
+        Assert.Contains("drive.file", res.AuthorizationUrl);
+    }
+
     private static GoogleAuthService CreateAuthService(
         Dictionary<string, string?> settings,
         CompanyVaultService? vault = null,

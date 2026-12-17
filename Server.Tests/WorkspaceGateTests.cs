@@ -70,5 +70,18 @@ public class WorkspaceGateTests
         Assert.True(Can("Iam","GET","orgs/{orgId}/members"));
         Assert.False(Can("Iam","GET","orgs/{orgId}/members",org:Guid.NewGuid()));
         Assert.False(Can("FdiEInvoice","GET","api/etax/overview",""));
+
+        var req = new DefaultHttpContext().Request;
+        req.Method = "GET";
+        req.RouteValues["taxCode"] = "1234567890";
+        var statusAction = new ControllerActionDescriptor
+        {
+            ControllerName = "Drive",
+            ActionName = "Status",
+            AttributeRouteInfo = new AttributeRouteInfo { Template = "api/identity/drive/{taxCode}/status" }
+        };
+        Assert.False(WorkspaceGate.Allows(access, req, statusAction));
+        access.Companies["1234567890"].Add("DRIVE:READ");
+        Assert.True(WorkspaceGate.Allows(access, req, statusAction));
     }
 }

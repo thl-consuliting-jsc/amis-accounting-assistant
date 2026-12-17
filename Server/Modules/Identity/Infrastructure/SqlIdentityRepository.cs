@@ -45,7 +45,7 @@ public sealed partial class SqlIdentityRepository
                 await dbCmd.ExecuteNonQueryAsync(ct);
             }
 
-            string sqlPath = ResolveInitScriptPath();
+            string sqlPath = ResolveInitScriptPath("001_init_hung_db3.sql");
             if (File.Exists(sqlPath))
             {
                 string script = await File.ReadAllTextAsync(sqlPath, ct);
@@ -60,6 +60,19 @@ public sealed partial class SqlIdentityRepository
                     cmd.CommandTimeout = 60;
                     await cmd.ExecuteNonQueryAsync(ct);
                 }
+
+                string roleSeedPath = ResolveInitScriptPath("002_role_permissions.sql");
+                if (File.Exists(roleSeedPath))
+                {
+                    string seedSql = await File.ReadAllTextAsync(roleSeedPath, ct);
+                    if (!string.IsNullOrWhiteSpace(seedSql))
+                    {
+                        await using var seedCmd = conn.CreateCommand();
+                        seedCmd.CommandText = seedSql;
+                        seedCmd.CommandTimeout = 30;
+                        await seedCmd.ExecuteNonQueryAsync(ct);
+                    }
+                }
             }
 
             _initialized = true;
@@ -71,13 +84,13 @@ public sealed partial class SqlIdentityRepository
         }
     }
 
-    private static string ResolveInitScriptPath()
+    private static string ResolveInitScriptPath(string fileName)
     {
         string[] candidates =
         {
-            Path.Combine(AppContext.BaseDirectory, "Modules", "Identity", "Infrastructure", "Sql", "001_init_hung_db3.sql"),
-            Path.Combine(Directory.GetCurrentDirectory(), "Modules", "Identity", "Infrastructure", "Sql", "001_init_hung_db3.sql"),
-            Path.Combine(Directory.GetCurrentDirectory(), "Server", "Modules", "Identity", "Infrastructure", "Sql", "001_init_hung_db3.sql")
+            Path.Combine(AppContext.BaseDirectory, "Modules", "Identity", "Infrastructure", "Sql", fileName),
+            Path.Combine(Directory.GetCurrentDirectory(), "Modules", "Identity", "Infrastructure", "Sql", fileName),
+            Path.Combine(Directory.GetCurrentDirectory(), "Server", "Modules", "Identity", "Infrastructure", "Sql", fileName)
         };
         return candidates.FirstOrDefault(File.Exists) ?? candidates[0];
     }
@@ -608,6 +621,202 @@ public sealed partial class SqlIdentityRepository
         }
         await InsertPermissionLogAsync(conn, orgId, null, actorSub, "CREATE_TEAM", req.TeamName.Trim(), "Tạo nhóm nhân sự mới", ct);
         return new TeamSummaryDto(teamId, orgId, req.TeamName.Trim(), req.LeadMemberId, req.DefaultRoleCode, 0, 0);
+    }
+
+    public async Task<TeamDetailDto?> GetTeamDetailAsync(Guid orgId, Guid teamId, CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct);
+        string? name = null;
+        Guid? lead = null;
+        string role = IamRoleCodes.Accountant;
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT TeamName, LeadMemberId, DefaultRoleCode FROM core.Teams WHERE OrgId=@orgId AND TeamId=@teamId;";
+            cmd.Parameters.AddWithValue("@orgId", orgId);
+            cmd.Parameters.AddWithValue("@teamId", teamId);
+            await using var rd = await cmd.ExecuteReaderAsync(ct);
+            if (!await rd.ReadAsync(ct)) return null;
+            name = rd.GetString(0);
+            lead = rd.IsDBNull(1) ? null : rd.GetGuid(1);
+            role = rd.GetString(2);
+        }
+
+        var memberIds = new List<Guid>();
+        await using (var mCmd = conn.CreateCommand())
+        {
+            mCmd.CommandText = "SELECT tm.MemberId FROM core.TeamMembers tm JOIN core.OrganizationMembers m ON m.MemberId=tm.MemberId WHERE tm.TeamId=@teamId AND m.OrgId=@orgId;";
+            mCmd.Parameters.AddWithValue("@teamId", teamId);
+            mCmd.Parameters.AddWithValue("@orgId", orgId);
+            await using var rd = await mCmd.ExecuteReaderAsync(ct);
+            while (await rd.ReadAsync(ct)) memberIds.Add(rd.GetGuid(0));
+        }
+
+        var taxCodes = new List<string>();
+        await using (var cCmd = conn.CreateCommand())
+        {
+            cCmd.CommandText = "SELECT c.TaxCode FROM core.TeamCompanies tc JOIN core.Companies c ON c.CompanyId=tc.CompanyId WHERE tc.TeamId=@teamId AND c.OrgId=@orgId AND c.IsActive=1 ORDER BY c.TaxCode;";
+            cCmd.Parameters.AddWithValue("@teamId", teamId);
+            cCmd.Parameters.AddWithValue("@orgId", orgId);
+            await using var rd = await cCmd.ExecuteReaderAsync(ct);
+            while (await rd.ReadAsync(ct)) taxCodes.Add(rd.GetString(0));
+        }
+
+        return new TeamDetailDto(teamId, orgId, name!, lead, role, memberIds, taxCodes);
+    }
+
+    public async Task<TeamDetailDto> UpdateTeamAsync(Guid orgId, Guid teamId, UpdateTeamMembershipRequest req, string actorSub, CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct);
+        await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(ct);
+        try
+        {
+            await using (var chk = conn.CreateCommand())
+            {
+                chk.Transaction = tx;
+                chk.CommandText = "SELECT COUNT(1) FROM core.Teams WITH(UPDLOCK,HOLDLOCK) WHERE OrgId=@orgId AND TeamId=@teamId;";
+                chk.Parameters.AddWithValue("@orgId", orgId);
+                chk.Parameters.AddWithValue("@teamId", teamId);
+                if (Convert.ToInt32(await chk.ExecuteScalarAsync(ct)) == 0)
+                    throw new KeyNotFoundException("Không tìm thấy nhóm nhân sự.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(req.TeamName) || !string.IsNullOrWhiteSpace(req.DefaultRoleCode))
+            {
+                await using var upd = conn.CreateCommand();
+                upd.Transaction = tx;
+                upd.CommandText = @"
+                    UPDATE core.Teams
+                    SET TeamName = COALESCE(@name, TeamName),
+                        DefaultRoleCode = COALESCE(@role, DefaultRoleCode)
+                    WHERE OrgId=@orgId AND TeamId=@teamId;";
+                upd.Parameters.AddWithValue("@name", string.IsNullOrWhiteSpace(req.TeamName) ? DBNull.Value : req.TeamName.Trim());
+                upd.Parameters.AddWithValue("@role", string.IsNullOrWhiteSpace(req.DefaultRoleCode) ? DBNull.Value : req.DefaultRoleCode.Trim().ToUpperInvariant());
+                upd.Parameters.AddWithValue("@orgId", orgId);
+                upd.Parameters.AddWithValue("@teamId", teamId);
+                await upd.ExecuteNonQueryAsync(ct);
+            }
+
+            if (req.MemberIds != null)
+            {
+                await using var del = conn.CreateCommand();
+                del.Transaction = tx;
+                del.CommandText = "DELETE FROM core.TeamMembers WHERE TeamId=@teamId;";
+                del.Parameters.AddWithValue("@teamId", teamId);
+                await del.ExecuteNonQueryAsync(ct);
+
+                foreach (var mid in req.MemberIds.Distinct())
+                {
+                    await using var ins = conn.CreateCommand();
+                    ins.Transaction = tx;
+                    ins.CommandText = @"
+                        INSERT INTO core.TeamMembers(TeamId, MemberId)
+                        SELECT @teamId, MemberId FROM core.OrganizationMembers WHERE OrgId=@orgId AND MemberId=@mid;
+                        UPDATE core.OrganizationMembers SET PermissionVersion = PermissionVersion + 1 WHERE OrgId=@orgId AND MemberId=@mid;";
+                    ins.Parameters.AddWithValue("@teamId", teamId);
+                    ins.Parameters.AddWithValue("@orgId", orgId);
+                    ins.Parameters.AddWithValue("@mid", mid);
+                    await ins.ExecuteNonQueryAsync(ct);
+                }
+            }
+
+            if (req.CompanyTaxCodes != null)
+            {
+                await using var del = conn.CreateCommand();
+                del.Transaction = tx;
+                del.CommandText = "DELETE FROM core.TeamCompanies WHERE TeamId=@teamId;";
+                del.Parameters.AddWithValue("@teamId", teamId);
+                await del.ExecuteNonQueryAsync(ct);
+
+                foreach (var code in req.CompanyTaxCodes.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    await using var ins = conn.CreateCommand();
+                    ins.Transaction = tx;
+                    ins.CommandText = @"
+                        INSERT INTO core.TeamCompanies(TeamId, CompanyId)
+                        SELECT @teamId, CompanyId FROM core.Companies WHERE OrgId=@orgId AND TaxCode=@code AND IsActive=1;";
+                    ins.Parameters.AddWithValue("@teamId", teamId);
+                    ins.Parameters.AddWithValue("@orgId", orgId);
+                    ins.Parameters.AddWithValue("@code", code);
+                    await ins.ExecuteNonQueryAsync(ct);
+                }
+            }
+
+            await InsertPermissionLogAsync(
+                conn, orgId, null, actorSub, "UPDATE_TEAM", teamId.ToString(),
+                $"Cập nhật nhóm: {req.MemberIds?.Count ?? 0} thành viên, {req.CompanyTaxCodes?.Count ?? 0} MST", ct, tx);
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            throw;
+        }
+
+        return (await GetTeamDetailAsync(orgId, teamId, ct))!;
+    }
+
+    public async Task<IReadOnlyList<OrgCompanySummaryDto>> GetOrgCompaniesAsync(Guid orgId, CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct);
+        var raw = new List<(Guid CompanyId, Guid OrgId, string TaxCode, string CompanyName, Guid? VaultId, string? VaultName, string? OwnerEmail, string? QuotaStatus, long? FreeBytes, int DocCount, long DocBytes)>();
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = @"
+                SELECT
+                    c.CompanyId,
+                    c.OrgId,
+                    c.TaxCode,
+                    c.CompanyName,
+                    v.VaultId,
+                    v.VaultName,
+                    a.OwnerEmail,
+                    a.QuotaStatus,
+                    a.FreeBytes,
+                    (SELECT COUNT(1) FROM storage.FileManifests f WHERE f.OrgId=c.OrgId AND f.CompanyTaxCode=c.TaxCode) AS DocCount,
+                    ISNULL((SELECT SUM(f.SizeBytes) FROM storage.FileManifests f WHERE f.OrgId=c.OrgId AND f.CompanyTaxCode=c.TaxCode), 0) AS DocBytes
+                FROM core.Companies c
+                LEFT JOIN storage.CompanyVaults cv ON cv.OrgId=c.OrgId AND cv.CompanyTaxCode=c.TaxCode AND cv.Status=N'ACTIVE'
+                LEFT JOIN storage.DriveVaults v ON v.OrgId=c.OrgId AND v.VaultId=cv.VaultId AND v.IsActive=1
+                LEFT JOIN storage.DriveAccounts a ON a.OrgId=c.OrgId AND a.DriveAccountId=v.DriveAccountId AND a.IsActive=1
+                WHERE c.OrgId=@orgId AND c.IsActive=1
+                ORDER BY c.TaxCode ASC;";
+            cmd.Parameters.AddWithValue("@orgId", orgId);
+            await using var rd = await cmd.ExecuteReaderAsync(ct);
+            while (await rd.ReadAsync(ct))
+            {
+                raw.Add((
+                    rd.GetGuid(0), rd.GetGuid(1), rd.GetString(2), rd.GetString(3),
+                    rd.IsDBNull(4) ? null : rd.GetGuid(4),
+                    rd.IsDBNull(5) ? null : rd.GetString(5),
+                    rd.IsDBNull(6) ? null : rd.GetString(6),
+                    rd.IsDBNull(7) ? null : rd.GetString(7),
+                    rd.IsDBNull(8) ? null : rd.GetInt64(8),
+                    rd.GetInt32(9), rd.GetInt64(10)));
+            }
+        }
+
+        var result = new List<OrgCompanySummaryDto>();
+        foreach (var r in raw)
+        {
+            var teams = new List<string>();
+            await using var tCmd = conn.CreateCommand();
+            tCmd.CommandText = @"
+                SELECT t.TeamName
+                FROM core.TeamCompanies tc
+                JOIN core.Teams t ON t.TeamId=tc.TeamId
+                WHERE tc.CompanyId=@cid AND t.OrgId=@orgId
+                ORDER BY t.TeamName;";
+            tCmd.Parameters.AddWithValue("@cid", r.CompanyId);
+            tCmd.Parameters.AddWithValue("@orgId", orgId);
+            await using var rd = await tCmd.ExecuteReaderAsync(ct);
+            while (await rd.ReadAsync(ct)) teams.Add(rd.GetString(0));
+
+            result.Add(new OrgCompanySummaryDto(
+                r.CompanyId, r.OrgId, r.TaxCode, r.CompanyName,
+                r.VaultId, r.VaultName, r.OwnerEmail, r.QuotaStatus, r.FreeBytes,
+                r.DocCount, r.DocBytes, teams));
+        }
+        return result;
     }
 
     public async Task<IReadOnlyList<DriveVaultSummaryDto>> GetDriveVaultsAsync(Guid orgId, CancellationToken ct = default, string? manager = null)

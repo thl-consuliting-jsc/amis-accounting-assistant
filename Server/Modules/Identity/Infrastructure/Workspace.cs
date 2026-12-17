@@ -52,7 +52,14 @@ public sealed partial class SqlIdentityRepository
             SELECT m.OrgId,c.TaxCode FROM #mine m JOIN core.Companies c ON c.OrgId=m.OrgId
             LEFT JOIN iam.MemberCompanies a ON a.MemberId=m.MemberId AND a.CompanyTaxCode=c.TaxCode
               AND (a.ExpiresAtUtc IS NULL OR a.ExpiresAtUtc>SYSUTCDATETIME())
-            WHERE c.IsActive=1 AND (a.Effect='ALLOW' OR (m.PrimaryRoleCode='OWNER' AND a.Effect IS NULL))
+            WHERE c.IsActive=1 AND (
+              a.Effect='ALLOW'
+              OR (a.Effect IS NULL AND (
+                   m.PrimaryRoleCode='OWNER'
+                   OR EXISTS(SELECT 1 FROM core.TeamMembers tm JOIN core.TeamCompanies tc ON tc.TeamId=tm.TeamId
+                             WHERE tm.MemberId=m.MemberId AND tc.CompanyId=c.CompanyId)
+                 ))
+            )
               AND NOT EXISTS(SELECT 1 FROM core.Companies d WHERE d.TaxCode=c.TaxCode AND d.OrgId<>c.OrgId);
             SELECT m.OrgId,p.PermissionCode,NULL AS TaxCode,'ALLOW' AS Effect
             FROM #mine m JOIN iam.RolePermissions p ON m.PrimaryRoleCode=p.RoleCode

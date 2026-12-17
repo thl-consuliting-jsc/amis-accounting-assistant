@@ -143,3 +143,58 @@ public sealed record SetPeriodLockRequest(
     string CompanyTaxCode,
     DateOnly LockBeforeDate,
     string? Reason = null);
+
+public sealed record OrgCompanySummaryDto(
+    Guid CompanyId,
+    Guid OrgId,
+    string TaxCode,
+    string CompanyName,
+    Guid? LinkedVaultId,
+    string? LinkedVaultName,
+    string? LinkedOwnerEmail,
+    string? QuotaStatus,
+    long? FreeBytes,
+    int DocumentCount,
+    long TotalDocumentBytes,
+    IReadOnlyList<string> TeamNames);
+
+public sealed record AvailableEtaxCompanyDto(
+    string TaxCode,
+    string CompanyName,
+    bool AlreadyInThisOrg);
+
+public sealed record OrgCompaniesCatalogDto(
+    IReadOnlyList<OrgCompanySummaryDto> Registered,
+    IReadOnlyList<AvailableEtaxCompanyDto> AvailableFromEtax);
+
+public sealed record AssignCompanyVaultRequest(
+    Guid VaultId);
+
+public sealed record TeamDetailDto(
+    Guid TeamId,
+    Guid OrgId,
+    string TeamName,
+    Guid? LeadMemberId,
+    string DefaultRoleCode,
+    IReadOnlyList<Guid> MemberIds,
+    IReadOnlyList<string> CompanyTaxCodes);
+
+public sealed record UpdateTeamMembershipRequest(
+    string? TeamName,
+    string? DefaultRoleCode,
+    IReadOnlyList<Guid>? MemberIds,
+    IReadOnlyList<string>? CompanyTaxCodes);
+
+public sealed record CompanyDriveStatusDto(
+    string TaxCode,
+    bool IsLinked,
+    Guid? VaultId,
+    string? VaultName,
+    string? OwnerEmail,
+    long? LimitBytes,
+    long UsageBytes,
+    long? FreeBytes,
+    string? QuotaStatus,
+    int DocumentCount,
+    long TotalDocumentBytes,
+    DateTime? UpdatedAtUtc);

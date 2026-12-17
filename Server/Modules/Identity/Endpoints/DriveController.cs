@@ -25,6 +25,12 @@ public sealed class DriveController(SqlIdentityRepository repo,IGoogleDriveStora
         return Ok(value);
     }
 
+    [HttpGet("status")]
+    public async Task<IActionResult> Status(string taxCode,CancellationToken ct)
+    {
+        return Ok(await repo.GetCompanyDriveStatusAsync(Scope.OrgId,taxCode,ct));
+    }
+
     [HttpPost("unlink")]
     public async Task<IActionResult> Unlink(string taxCode,CancellationToken ct)
     {
@@ -33,10 +39,10 @@ public sealed class DriveController(SqlIdentityRepository repo,IGoogleDriveStora
     }
 
     [HttpGet("files")]
-    public async Task<IActionResult> List(string taxCode,CancellationToken ct)
+    public async Task<IActionResult> List(string taxCode,[FromQuery] string? category=null,CancellationToken ct=default)
     {
         if(await repo.ResolveDrive(Scope.OrgId,taxCode,null,ct)==null)return NotFound();
-        return Ok(await repo.Documents(Scope.OrgId,taxCode,ct));
+        return Ok(await repo.Documents(Scope.OrgId,taxCode,ct,category));
     }
 
     private Task<string> Token(VaultKey vault,CancellationToken ct) =>
@@ -52,10 +58,11 @@ public sealed class DriveController(SqlIdentityRepository repo,IGoogleDriveStora
     }
 
     [HttpPost("files"),RequestSizeLimit(26*1024*1024)]
-    public async Task<IActionResult> Upload(string taxCode,IFormFile file,CancellationToken ct)
+    public async Task<IActionResult> Upload(string taxCode,IFormFile file,[FromForm] string? category=null,CancellationToken ct=default)
     {
         if(file.Length is <=0 or >25*1024*1024 || file.FileName.Length>255)return BadRequest();
         var org=Scope.OrgId;
+        var resolvedCategory=DriveVaultCategories.Normalize(category);
         await using var stream=file.OpenReadStream();
         var hash=Convert.ToHexString(await SHA256.HashDataAsync(stream,ct));
         stream.Position=0;
@@ -71,11 +78,10 @@ public sealed class DriveController(SqlIdentityRepository repo,IGoogleDriveStora
             var check=await quota.EvaluateQuotaAsync(token,null,null,ct);
             await repo.SaveQuota(org,key.Id,check,ct);
             if(!check.Meets10GbRequirement)return Conflict(new {message=check.Message});
-            const string category=DriveVaultCategories.RawInput;
-            var folder=await storage.EnsureCategoryFolderAsync(token,key.Root,taxCode,category,ct);
-            var uploaded=await storage.UploadFileAsync(token,folder,category,Path.GetFileName(file.FileName),"application/octet-stream",stream,ct,hash);
+            var folder=await storage.EnsureCategoryFolderAsync(token,key.Root,taxCode,resolvedCategory,ct);
+            var uploaded=await storage.UploadFileAsync(token,folder,resolvedCategory,Path.GetFileName(file.FileName),"application/octet-stream",stream,ct,hash);
             await repo.RecordDocument(org,Actor,taxCode,key.Id,uploaded,hash,CancellationToken.None);
-            return Ok(new {duplicate=false});
+            return Ok(new {duplicate=false, category=resolvedCategory});
         }
         finally {gate.Release();}
     }

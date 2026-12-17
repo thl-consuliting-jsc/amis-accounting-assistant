@@ -1,93 +1,526 @@
-import {Component,inject,input,signal,computed} from '@angular/core';
-import {HttpClient} from '@angular/common/http';
-import {firstValueFrom} from 'rxjs';
-import {apiBaseUrl} from '../../core/api-base-url';
-import {Workspace} from '../../core/auth/workspace';
+import { CommonModule } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
+import { Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
+import { apiBaseUrl } from '../../core/api-base-url';
+import { CompanyDriveStatusDto, DriveVaultSummaryDto, IamAdminService } from '../../core/auth/iam-admin.service';
+import { Workspace } from '../../core/auth/workspace';
+
+export interface StoredDriveDoc {
+  id: string;
+  name: string;
+  bytes: number;
+  created?: string;
+  category?: string;
+  uploadedBy?: string | null;
+}
+
+const DRIVE_FOLDERS = [
+  { code: 'ALL', short: 'Tất cả', label: 'Tất cả thư mục' },
+  { code: '01_DuLieuRaw', short: '01 · Dữ liệu thô', label: '01_DuLieuRaw — Chứng từ đầu vào & Sao kê' },
+  { code: '02_ChungTuGoc_ETax', short: '02 · Hóa đơn & Thuế', label: '02_ChungTuGoc_ETax — Hóa đơn XML/PDF & Tờ khai' },
+  { code: '03_FileTongHop', short: '03 · Báo cáo tổng hợp', label: '03_FileTongHop — Sổ sách & Báo cáo Excel' },
+  { code: '04_GoiDongBo_PGlite', short: '04 · Gói đồng bộ', label: '04_GoiDongBo_PGlite — Gói sao lưu dữ liệu' }
+] as const;
 
 @Component({
-  standalone:true,selector:'app-drive-panel',
-  styles:[`
-    :host{display:block;min-width:min(560px,75vw)}
-    section{border-top:1px solid #ddd;padding:12px 0}
-    button,select{padding:9px 12px;margin:4px;border-radius:7px;background:white;border:1px solid #bfd2db;color:#075e61;cursor:pointer}
-    button:disabled{opacity:.5}
-    p{overflow-wrap:anywhere}
+  standalone: true,
+  selector: 'app-drive-panel',
+  imports: [CommonModule, FormsModule, RouterLink],
+  styles: [`
+    :host { display: block; width: 100%; }
+    .dp-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; margin-bottom: 16px; }
+    .dp-card { background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    .dp-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .dp-card-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: #0f172a; }
+    .dp-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .dp-badge.ok { background: #dcfce7; color: #166534; }
+    .dp-badge.warn { background: #fef3c7; color: #92400e; }
+    .dp-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .dp-select, .dp-input { padding: 8px 11px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; }
+    .dp-btn { padding: 8px 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .15s; }
+    .dp-btn:hover:not(:disabled) { background: #f1f5f9; }
+    .dp-btn:disabled { opacity: .55; cursor: not-allowed; }
+    .dp-btn-primary { background: #0f766e; border-color: #0f766e; color: #fff; }
+    .dp-btn-primary:hover:not(:disabled) { background: #0d5f59; }
+    .dp-btn-danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+    .dp-btn-danger:hover:not(:disabled) { background: #fee2e2; }
+    .dp-meta-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin: 10px 0; font-size: 13px; }
+    .dp-bar-track { height: 8px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin: 8px 0 6px; }
+    .dp-bar-fill { height: 100%; background: #0f766e; border-radius: 999px; transition: width .25s ease; }
+    .dp-bar-fill.warn { background: #d97706; }
+    .dp-bar-fill.err { background: #dc2626; }
+    .dp-dropzone { border: 1.5px dashed #94a3b8; border-radius: 10px; padding: 16px; text-align: center; background: #f8fafc; transition: border-color .15s, background .15s; }
+    .dp-dropzone.dragging { border-color: #0f766e; background: #f0fdfa; }
+    .dp-folders { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .dp-folder-tab { padding: 7px 12px; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .dp-folder-tab.active { background: #0f766e; border-color: #0f766e; color: #fff; }
+    .dp-status-msg { margin: 8px 0 0; font-size: 13px; color: #0f766e; font-weight: 500; overflow-wrap: anywhere; }
+    .dp-status-msg.err { color: #b91c1c; }
+    .dp-table-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+    th { background: #f8fafc; color: #64748b; font-weight: 600; white-space: nowrap; }
+    tr:last-child td { border-bottom: 0; }
+    .dp-cat-tag { display: inline-block; padding: 2px 8px; border-radius: 6px; background: #f1f5f9; color: #334155; font-size: 11.5px; font-weight: 600; }
+    @media (max-width: 860px) {
+      .dp-grid { grid-template-columns: 1fr; }
+    }
   `],
-  template:`
-    @if(codes().length){
-      <section>
-        <label>Chứng từ theo MST
-          <select [value]="mst()" (change)="pick($any($event.target).value)" [disabled]="busy()">
-            @for(code of codes();track code){<option [value]="code">{{code}}</option>}
-          </select>
-        </label>
-        @if(['OWNER','DRIVE_MANAGER'].includes(workspace().role) && can('MANAGE')){
-          <p>Chọn Gmail lưu trữ của công ty. Kho cần còn trống ít nhất 10 GB. Khi đổi kho, tệp mới sẽ vào kho mới.</p>
-          <button [disabled]="busy()" (click)="link()">Liên kết hoặc đổi Gmail kho</button>
-          @if(workspace().role==='OWNER'){
-            <button [disabled]="busy()" (click)="unlink()">Ngắt kho cho MST này</button>
-          } @else {<p>Liên kết bằng chính tài khoản Google quản lý Drive đang đăng nhập.</p>}
-          <p>Ứng dụng tạo Bước 1–9 và Nhóm A theo MST. Bảng kê và chi tiết sản phẩm được cập nhật theo tháng trong Bước 1.</p>
+  template: `
+    @if (!codes().length) {
+      <div class="dp-card">
+        <h3 style="margin:0 0 8px;font-size:15px;">Chưa có doanh nghiệp (MST) nào được cấp quyền Kho Drive</h3>
+        @if (workspace().role === 'OWNER') {
+          <p style="margin:0 0 12px;color:#475569;font-size:13px;">
+            Hãy sang trang <strong>Quản trị tài khoản</strong> để gắn MST doanh nghiệp vào tổ chức và liên kết Kho Google Drive.
+          </p>
+          <a routerLink="/admin/iam" class="dp-btn dp-btn-primary" style="text-decoration:none;display:inline-block;">Mở Quản trị tài khoản &amp; Kho Drive →</a>
+        } @else {
+          <p style="margin:0;color:#64748b;font-size:13px;">
+            Tài khoản của bạn chưa được phân quyền đọc/tải chứng từ theo MST cụ thể. Nếu bạn là Quản lý Drive, xem danh sách kho dung lượng được giao ở mục bên dưới.
+          </p>
         }
-        @if(can('READ')){<button [disabled]="busy()" (click)="load()">Xem chứng từ</button>}
-        @if(can('WRITE')){
-          <p><label>Tải chứng từ lên (tối đa 25 MB) <input type="file" [disabled]="busy()" (change)="upload($any($event.target))"/></label></p>
-        }
-        <p role="status">{{busy()?'Đang xử lý…':message()}}</p>
-        @for(doc of files();track doc.id){
-          <p><button [disabled]="busy()" (click)="download(doc)">Tải xuống</button> {{doc.name}} · {{doc.bytes}} byte</p>
+      </div>
+    } @else {
+      <div class="dp-grid">
+        <!-- Card 1: Company Drive Connection & Quota -->
+        <section class="dp-card">
+          <div class="dp-card-head">
+            <h3>1. Kho Google Drive của Doanh nghiệp</h3>
+            @if (driveStatus()?.isLinked) {
+              <span class="dp-badge ok">● Đã kết nối Drive</span>
+            } @else {
+              <span class="dp-badge warn">○ Chưa gắn kho Drive</span>
+            }
+          </div>
+
+          <div class="dp-row">
+            <label style="font-size:13px;font-weight:600;color:#334155;">
+              Chứng từ theo MST
+              <select class="dp-select" style="margin-left:6px;" [value]="mst()" (change)="pick($any($event.target).value)" [disabled]="busy()">
+                @for (code of codes(); track code) {
+                  <option [value]="code">{{ code }}</option>
+                }
+              </select>
+            </label>
+          </div>
+
+          @if (driveStatus(); as st) {
+            @if (st.isLinked) {
+              <div class="dp-meta-box">
+                <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <span>Gmail chủ kho: <strong>{{ st.ownerEmail }}</strong></span>
+                  <span style="color:#0f766e;font-weight:600;">{{ st.documentCount }} chứng từ ({{ formatBytes(st.totalDocumentBytes) }})</span>
+                </div>
+                <div class="dp-bar-track">
+                  <div class="dp-bar-fill"
+                       [class.warn]="usagePercent(st) >= 80 && usagePercent(st) < 90"
+                       [class.err]="usagePercent(st) >= 90"
+                       [style.width.%]="usagePercent(st)"></div>
+                </div>
+                <div style="display:flex;justify-content:space-between;font-size:12px;color:#64748b;flex-wrap:wrap;">
+                  <span>Đã dùng: <strong>{{ formatGb(st.usageBytes) }}</strong>@if (st.limitBytes) { / {{ formatGb(st.limitBytes) }} }</span>
+                  <span>Còn trống: <strong style="color:#0f172a;">{{ st.freeBytes != null ? formatGb(st.freeBytes) : 'Chưa xác minh' }}</strong></span>
+                </div>
+              </div>
+            } @else {
+              <div class="dp-meta-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e;">
+                MST <strong>{{ mst() }}</strong> chưa được gắn với kho Google Drive nào.
+                @if (workspace().role === 'OWNER' && can('MANAGE')) {
+                  Hãy chọn kho Drive sẵn có bên dưới hoặc bấm <strong>Liên kết hoặc đổi Gmail kho</strong> để kết nối Gmail mới (cần trống ≥ 10 GB).
+                } @else {
+                  Vui lòng báo Chủ công ty gắn kho Google Drive cho MST này.
+                }
+              </div>
+            }
+          }
+
+          @if (['OWNER', 'DRIVE_MANAGER'].includes(workspace().role) && can('MANAGE')) {
+            @if (workspace().role === 'OWNER' && availableVaults().length > 0) {
+              <div class="dp-row" style="margin-top:10px;padding-top:10px;border-top:1px dashed #e2e8f0;">
+                <select class="dp-select" style="flex:1;min-width:180px;" [(ngModel)]="selectedExistingVaultId" [disabled]="busy()">
+                  <option value="">— Chọn kho Drive đã có của tổ chức —</option>
+                  @for (v of availableVaults(); track v.vaultId) {
+                    <option [value]="v.vaultId">{{ v.ownerEmail }} (Trống {{ v.freeBytes != null ? formatGb(v.freeBytes) : '?' }})</option>
+                  }
+                </select>
+                <button type="button" class="dp-btn" [disabled]="busy() || !selectedExistingVaultId" (click)="assignExistingVault()">
+                  Gán kho sẵn có (1 chạm)
+                </button>
+              </div>
+            }
+
+            <div class="dp-row" style="margin-top:8px;">
+              <button type="button" class="dp-btn dp-btn-primary" [disabled]="busy()" (click)="link()">
+                Liên kết hoặc đổi Gmail kho
+              </button>
+              @if (workspace().role === 'OWNER') {
+                <button type="button" class="dp-btn dp-btn-danger" [disabled]="busy()" (click)="unlink()">
+                  Ngắt kho cho MST này
+                </button>
+              }
+            </div>
+            <div style="font-size:12px;color:#475569;margin-top:6px;line-height:1.45;">
+              @if (workspace().role === 'DRIVE_MANAGER') {
+                <div>• Liên kết bằng chính tài khoản Google quản lý Drive đang đăng nhập.</div>
+              }
+              <div>• Ứng dụng tự tạo thư mục <strong>Bước 1–9</strong> và <strong>Nhóm A</strong> theo MST; bảng kê hóa đơn tự cập nhật theo tháng trong Bước 1.</div>
+            </div>
+          }
+        </section>
+
+        <!-- Card 2: Upload Documents -->
+        <section class="dp-card">
+          <div class="dp-card-head">
+            <h3>2. Tải chứng từ lên Kho Drive</h3>
+            <span style="font-size:12px;color:#64748b;">Tối đa 25 MB / tệp · Chống trùng SHA-256</span>
+          </div>
+
+          @if (can('WRITE')) {
+            <div class="dp-row">
+              <label style="font-size:12.5px;font-weight:600;color:#334155;width:100%;">
+                Lưu vào thư mục chuẩn trên Google Drive:
+                <select class="dp-select" style="width:100%;margin-top:5px;" [(ngModel)]="uploadCategory" [disabled]="busy()">
+                  @for (f of uploadFolders; track f.code) {
+                    <option [value]="f.code">{{ f.label }}</option>
+                  }
+                </select>
+              </label>
+            </div>
+
+            <div class="dp-dropzone"
+                 [class.dragging]="isDragging()"
+                 (dragover)="onDragOver($event)"
+                 (dragleave)="isDragging.set(false)"
+                 (drop)="onDrop($event)">
+              <div style="font-weight:600;font-size:13.5px;color:#0f172a;margin-bottom:4px;">
+                Kéo &amp; thả chứng từ (XML, PDF, Excel, ZIP...) vào đây
+              </div>
+              <div style="font-size:12px;color:#64748b;margin-bottom:10px;">
+                Tự động tạo cây thư mục <code>MST / {{ uploadCategory }}</code> trên Google Drive
+              </div>
+              <label class="dp-btn" style="display:inline-block;">
+                Tải chứng từ lên (tối đa 25 MB)
+                <input type="file" style="margin-left:6px;max-width:210px;font-size:12px;" [disabled]="busy()" (change)="upload($any($event.target))" />
+              </label>
+            </div>
+          } @else {
+            <div class="dp-meta-box" style="color:#64748b;">
+              Tài khoản của bạn đang có quyền <strong>Chỉ xem / tải xuống</strong> trên MST {{ mst() }} (chưa bật quyền <code>DRIVE:WRITE</code>).
+            </div>
+          }
+
+          <p role="status" class="dp-status-msg" [class.err]="isError()">
+            {{ busy() ? 'Đang xử lý kết nối Google Drive…' : message() }}
+          </p>
+        </section>
+      </div>
+
+      <!-- Card 3: Document Explorer -->
+      <section class="dp-card">
+        <div class="dp-card-head">
+          <div>
+            <h3>3. Kho chứng từ đã lưu của MST {{ mst() }}</h3>
+            <small style="color:#64748b;font-size:12px;">Phân loại theo 4 thư mục chuẩn lưu trữ kế toán THL</small>
+          </div>
+          <div class="dp-row" style="margin:0;">
+            <input type="text" class="dp-input" placeholder="Tìm nhanh tên chứng từ..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" />
+            @if (can('READ')) {
+              <button type="button" class="dp-btn dp-btn-primary" [disabled]="busy()" (click)="load()">Xem chứng từ</button>
+            }
+          </div>
+        </div>
+
+        <div class="dp-folders">
+          @for (f of allFolders; track f.code) {
+            <button type="button"
+                    class="dp-folder-tab"
+                    [class.active]="activeFolder() === f.code"
+                    (click)="activeFolder.set(f.code)">
+              {{ f.short }} ({{ countByFolder(f.code) }})
+            </button>
+          }
+        </div>
+
+        @if (!can('READ')) {
+          <div class="dp-meta-box" style="color:#64748b;">Bạn không có quyền đọc danh sách chứng từ (<code>DRIVE:READ</code>) trên MST này.</div>
+        } @else if (filteredFiles().length === 0) {
+          <div class="dp-meta-box" style="text-align:center;color:#64748b;padding:22px;">
+            @if (!driveStatus()?.isLinked) {
+              Chưa liên kết kho Google Drive cho MST {{ mst() }}.
+            } @else if (files().length === 0) {
+              Kho đã sẵn sàng nhưng chưa có chứng từ nào được tải lên cho MST {{ mst() }}.
+            } @else {
+              Không có chứng từ nào khớp bộ lọc thư mục / từ khóa hiện tại.
+            }
+          </div>
+        } @else {
+          <div class="dp-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tên chứng từ</th>
+                  <th>Thư mục</th>
+                  <th>Dung lượng</th>
+                  <th>Người tải lên</th>
+                  <th>Thời gian</th>
+                  <th style="text-align:right;">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (doc of filteredFiles(); track doc.id) {
+                  <tr>
+                    <td style="font-weight:600;color:#0f172a;overflow-wrap:anywhere;">{{ doc.name }}</td>
+                    <td><span class="dp-cat-tag">{{ folderShortName(doc.category) }}</span></td>
+                    <td style="white-space:nowrap;color:#475569;">{{ formatBytes(doc.bytes) }}</td>
+                    <td style="color:#64748b;">{{ doc.uploadedBy || '—' }}</td>
+                    <td style="white-space:nowrap;color:#64748b;">{{ doc.created ? (doc.created | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
+                    <td style="text-align:right;white-space:nowrap;">
+                      <button type="button" class="dp-btn" [disabled]="busy()" (click)="download(doc)">Tải xuống</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         }
       </section>
     }
   `
 })
-export class DrivePanelComponent {
-  readonly workspace=input.required<Workspace>();
-  readonly codes=computed(()=>Object.keys(this.workspace().companies).filter(k=>this.workspace().companies[k].some(p=>p.startsWith('DRIVE:'))));
-  readonly chosen=signal('');
-  readonly mst=computed(()=>this.chosen()||this.codes()[0]);
-  readonly files=signal<{id:string,name:string,bytes:number}[]>([]);
-  readonly message=signal('');
-  readonly busy=signal(false);
-  readonly http=inject(HttpClient);
-  can(op:string){return this.workspace().companies[this.mst()]?.includes('DRIVE:'+op);}
-  pick(code:string){this.chosen.set(code);this.files.set([]);this.message.set('');}
-  url(){return apiBaseUrl()+'/identity/drive/'+encodeURIComponent(this.mst());}
-  async run(action:()=>Promise<void>){
-    if(this.busy())return;
+export class DrivePanelComponent implements OnInit {
+  readonly workspace = input.required<Workspace>();
+  readonly availableVaults = input<DriveVaultSummaryDto[]>([]);
+  readonly vaultChanged = output<void>();
+
+  readonly allFolders = DRIVE_FOLDERS;
+  readonly uploadFolders = DRIVE_FOLDERS.slice(1);
+
+  readonly codes = computed(() =>
+    Object.keys(this.workspace().companies).filter(k =>
+      this.workspace().companies[k].some(p => p.startsWith('DRIVE:'))
+    )
+  );
+  readonly chosen = signal('');
+  readonly mst = computed(() => (this.codes().includes(this.chosen()) ? this.chosen() : this.codes()[0] || ''));
+  readonly files = signal<StoredDriveDoc[]>([]);
+  readonly driveStatus = signal<CompanyDriveStatusDto | null>(null);
+  readonly activeFolder = signal<string>('ALL');
+  readonly searchQuery = signal<string>('');
+  readonly message = signal('');
+  readonly isError = signal(false);
+  readonly busy = signal(false);
+  readonly isDragging = signal(false);
+
+  uploadCategory = '01_DuLieuRaw';
+  selectedExistingVaultId = '';
+
+  readonly filteredFiles = computed(() => {
+    const folder = this.activeFolder();
+    const q = this.searchQuery().trim().toLowerCase();
+    return this.files().filter(f => {
+      const cat = f.category || '01_DuLieuRaw';
+      if (folder !== 'ALL' && cat !== folder) return false;
+      if (q && !f.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  });
+
+  private readonly http = inject(HttpClient);
+  private readonly iam = inject(IamAdminService);
+
+  ngOnInit(): void {
+    if (this.mst()) {
+      void this.refreshCurrentMst(true);
+    }
+  }
+
+  can(op: string): boolean {
+    return Boolean(this.workspace().companies[this.mst()]?.includes('DRIVE:' + op));
+  }
+
+  pick(code: string): void {
+    this.chosen.set(code);
+    this.files.set([]);
+    this.driveStatus.set(null);
+    this.message.set('');
+    this.isError.set(false);
+    void this.refreshCurrentMst(true);
+  }
+
+  url(): string {
+    return apiBaseUrl() + '/identity/drive/' + encodeURIComponent(this.mst());
+  }
+
+  private async refreshCurrentMst(silent = false): Promise<void> {
+    const code = this.mst();
+    if (!code) return;
+    try {
+      const st = await firstValueFrom(this.http.get<CompanyDriveStatusDto>(this.url() + '/status'));
+      this.driveStatus.set(st);
+      if (st.vaultId) this.selectedExistingVaultId = st.vaultId;
+      if (st.isLinked && this.can('READ')) {
+        const docs = await firstValueFrom(this.http.get<StoredDriveDoc[]>(this.url() + '/files'));
+        this.files.set(docs);
+        if (!silent) {
+          this.isError.set(false);
+          this.message.set(`Đã tải danh sách (${docs.length} chứng từ).`);
+        }
+      } else {
+        this.files.set([]);
+      }
+    } catch {
+      if (!silent) {
+        this.isError.set(true);
+        this.message.set('Không kiểm tra được trạng thái kho Drive của MST này.');
+      }
+    }
+  }
+
+  async run(action: () => Promise<void>): Promise<void> {
+    if (this.busy()) return;
     this.busy.set(true);
-    try {await action();}
-    catch(e:any){
-      this.files.set([]);
-      this.message.set(e?.error?.message || (e.status===404?'Chưa liên kết kho cho MST này.':'Kiểm tra quyền truy cập và kết nối Drive.'));
-    } finally{this.busy.set(false);}
+    this.isError.set(false);
+    try {
+      await action();
+    } catch (e: any) {
+      this.isError.set(true);
+      this.message.set(
+        e?.error?.message ||
+          (e?.status === 404
+            ? 'Chưa liên kết kho Google Drive cho MST này. Hãy liên kết hoặc gán kho trước.'
+            : 'Không thực hiện được thao tác. Vui lòng kiểm tra quyền truy cập và kết nối Google Drive.')
+      );
+    } finally {
+      this.busy.set(false);
+    }
   }
-  link(){return this.run(async()=>{
-    const result=await firstValueFrom(this.http.get<{authorizationUrl:string}>(apiBaseUrl()+'/identity/auth/google/start',{params:{mode:'link_vault',taxCode:this.mst()}}));
-    location.assign(result.authorizationUrl);
-  });}
-  unlink(){
-    if(confirm('Ngừng truy cập từ ứng dụng với MST '+this.mst()+'? Các tệp gốc vẫn nằm trên Drive.'))
-      return this.run(async()=>{await firstValueFrom(this.http.post(this.url()+'/unlink',{}));this.files.set([]);this.message.set('Đã ngắt kho cho MST này.');});
-    return;
-  }
-  load(){return this.run(async()=>{
-    const docs=await firstValueFrom(this.http.get<{id:string,name:string,bytes:number}[]>(this.url()+'/files'));
-    this.files.set(docs);
-    this.message.set(docs.length+' chứng từ');
-  });}
-  upload(input:HTMLInputElement){
-    const file=input.files?.[0]; if(!file)return;
-    input.value='';
-    const form=new FormData();form.append('file',file);
-    return this.run(async()=>{
-      const result=await firstValueFrom(this.http.post<{duplicate:boolean}>(this.url()+'/files',form));
-      this.message.set(result.duplicate?'Tệp này đã có trong kho.':'Đã tải lên. Chọn Xem chứng từ để cập nhật danh sách.');
+
+  link(): Promise<void> {
+    return this.run(async () => {
+      const result = await firstValueFrom(
+        this.http.get<{ authorizationUrl: string }>(apiBaseUrl() + '/identity/auth/google/start', {
+          params: { mode: 'link_vault', taxCode: this.mst(), returnUrl: '/' }
+        })
+      );
+      location.assign(result.authorizationUrl);
     });
   }
-  download(doc:{id:string,name:string}){return this.run(async()=>{
-    const blob=await firstValueFrom(this.http.get(this.url()+'/files/'+doc.id,{responseType:'blob'}));
-    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=doc.name;a.click();
-    setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-  });}
+
+  assignExistingVault(): Promise<void> | undefined {
+    if (!this.selectedExistingVaultId) return;
+    return this.run(async () => {
+      await this.iam.assignCompanyVault(this.workspace().orgId, this.mst(), this.selectedExistingVaultId);
+      this.message.set(`Đã gán kho Google Drive cho MST ${this.mst()}.`);
+      await this.refreshCurrentMst(true);
+      this.vaultChanged.emit();
+    });
+  }
+
+  unlink(): Promise<void> | undefined {
+    if (!confirm('Ngừng kết nối kho Drive của ứng dụng với MST ' + this.mst() + '? Các tệp gốc đã tải lên vẫn được giữ an toàn trên Google Drive.')) {
+      return;
+    }
+    return this.run(async () => {
+      await firstValueFrom(this.http.post(this.url() + '/unlink', {}));
+      this.files.set([]);
+      await this.refreshCurrentMst(true);
+      this.message.set('Đã ngắt kho cho MST này.');
+      this.vaultChanged.emit();
+    });
+  }
+
+  load(): Promise<void> {
+    return this.run(async () => {
+      const docs = await firstValueFrom(this.http.get<StoredDriveDoc[]>(this.url() + '/files'));
+      this.files.set(docs);
+      await this.refreshCurrentMst(true);
+      this.message.set(docs.length + ' chứng từ');
+    });
+  }
+
+  onDragOver(ev: DragEvent): void {
+    ev.preventDefault();
+    if (!this.busy()) this.isDragging.set(true);
+  }
+
+  onDrop(ev: DragEvent): void {
+    ev.preventDefault();
+    this.isDragging.set(false);
+    const file = ev.dataTransfer?.files?.[0];
+    if (file) void this.uploadSingleFile(file);
+  }
+
+  upload(inputEl: HTMLInputElement): Promise<void> | undefined {
+    const file = inputEl.files?.[0];
+    if (!file) return;
+    inputEl.value = '';
+    return this.uploadSingleFile(file);
+  }
+
+  private uploadSingleFile(file: File): Promise<void> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('category', this.uploadCategory);
+    return this.run(async () => {
+      const result = await firstValueFrom(
+        this.http.post<{ duplicate: boolean; category?: string }>(this.url() + '/files', form)
+      );
+      if (result.duplicate) {
+        this.message.set(`Tệp "${file.name}" đã tồn tại trong kho của MST này (trùng mã băm SHA-256).`);
+      } else {
+        this.message.set(`Đã tải lên "${file.name}" vào thư mục ${this.uploadCategory}.`);
+      }
+      if (this.can('READ')) {
+        try {
+          const docs = await firstValueFrom(this.http.get<StoredDriveDoc[]>(this.url() + '/files'));
+          this.files.set(docs);
+          const st = await firstValueFrom(this.http.get<CompanyDriveStatusDto>(this.url() + '/status'));
+          this.driveStatus.set(st);
+        } catch {
+          // Keep upload status message intact even if silent reload is skipped.
+        }
+      }
+    });
+  }
+
+  download(doc: { id: string; name: string }): Promise<void> {
+    return this.run(async () => {
+      const blob = await firstValueFrom(this.http.get(this.url() + '/files/' + doc.id, { responseType: 'blob' }));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = doc.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+  }
+
+  countByFolder(code: string): number {
+    if (code === 'ALL') return this.files().length;
+    return this.files().filter(f => (f.category || '01_DuLieuRaw') === code).length;
+  }
+
+  folderShortName(cat?: string): string {
+    const found = DRIVE_FOLDERS.find(f => f.code === (cat || '01_DuLieuRaw'));
+    return found ? found.short : (cat || '01 · Dữ liệu thô');
+  }
+
+  usagePercent(st: CompanyDriveStatusDto): number {
+    if (!st.limitBytes || st.limitBytes <= 0) return 15;
+    return Math.min(100, Math.max(2, Math.round((st.usageBytes / st.limitBytes) * 100)));
+  }
+
+  formatGb(bytes: number): string {
+    return (bytes / 1073741824).toFixed(2) + ' GB';
+  }
+
+  formatBytes(bytes: number): string {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    if (bytes < 1073741824) return (bytes / 1048576).toFixed(2) + ' MB';
+    return (bytes / 1073741824).toFixed(2) + ' GB';
+  }
 }

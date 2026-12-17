@@ -1,6 +1,7 @@
 using AmisAssistant.Server.Modules.Identity.Application;
 using AmisAssistant.Server.Modules.Identity.Contracts;
 using AmisAssistant.Server.Modules.Identity.Infrastructure;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AmisAssistant.Server.Modules.Identity.Endpoints;
@@ -31,17 +32,96 @@ public sealed class IamController : ControllerBase
         throw new UnauthorizedAccessException();
     }
 
+    [HttpGet("orgs/{orgId:guid}/companies")]
+    public async Task<IActionResult> GetCompaniesCatalog(Guid orgId, CancellationToken ct)
+    {
+        var registered = await _repo.GetOrgCompaniesAsync(orgId, ct);
+        var regSet = registered.Select(c => c.TaxCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var available = new List<AvailableEtaxCompanyDto>();
+        var suite = HttpContext.RequestServices.GetService<AmisAssistant.Server.Modules.FdiEInvoice.FdiSuiteService>();
+        if (suite != null)
+        {
+            try
+            {
+                var etaxList = await suite.CompaniesAsync();
+                foreach (var c in etaxList.OrderBy(x => x.TaxCode))
+                {
+                    if (!string.IsNullOrWhiteSpace(c.TaxCode))
+                    {
+                        available.Add(new AvailableEtaxCompanyDto(
+                            c.TaxCode.Trim(),
+                            string.IsNullOrWhiteSpace(c.CompanyName) ? c.TaxCode.Trim() : c.CompanyName.Trim(),
+                            regSet.Contains(c.TaxCode.Trim())));
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore eTax repository unavailability when listing IAM companies.
+            }
+        }
+        return Ok(new OrgCompaniesCatalogDto(registered, available));
+    }
+
     [HttpPost("orgs/{orgId:guid}/companies/{taxCode}")]
     public async Task<IActionResult> RegisterCompany(Guid orgId, string taxCode,
-        [FromServices] AmisAssistant.Server.Modules.FdiEInvoice.FdiSuiteService suite, CancellationToken ct)
+        [FromQuery] string? companyName = null, CancellationToken ct = default)
     {
         if (((Workspace)HttpContext.Items[typeof(Workspace)]!).Role != "OWNER") return StatusCode(403);
         if (!System.Text.RegularExpressions.Regex.IsMatch(taxCode, @"^[0-9]{10}(-?[0-9]{3})?\z")) return BadRequest();
-        var company = (await suite.CompaniesAsync()).FirstOrDefault(c => c.TaxCode == taxCode);
-        try { await _repo.RegisterCompanyAsync(orgId,taxCode,company?.CompanyName ?? taxCode,ResolveActorSub(),ct); }
+        var suite = HttpContext.RequestServices.GetService<AmisAssistant.Server.Modules.FdiEInvoice.FdiSuiteService>();
+        var company = suite != null ? (await suite.CompaniesAsync()).FirstOrDefault(c => c.TaxCode == taxCode) : null;
+        var resolvedName = !string.IsNullOrWhiteSpace(company?.CompanyName)
+            ? company.CompanyName
+            : !string.IsNullOrWhiteSpace(companyName)
+                ? companyName.Trim()
+                : taxCode;
+        try { await _repo.RegisterCompanyAsync(orgId, taxCode, resolvedName, ResolveActorSub(), ct); }
         catch (InvalidOperationException) { return Conflict(); }
-        if (company == null) await suite.SaveCompanyAsync(taxCode, "MST " + taxCode);
+        if (company == null && suite != null) await suite.SaveCompanyAsync(taxCode, string.IsNullOrWhiteSpace(companyName) ? "MST " + taxCode : companyName.Trim());
         return NoContent();
+    }
+
+    [HttpPost("orgs/{orgId:guid}/companies/{taxCode}/vault")]
+    public async Task<IActionResult> AssignCompanyVault(
+        Guid orgId,
+        string taxCode,
+        [FromBody] AssignCompanyVaultRequest req,
+        [FromServices] IGoogleDriveStorageClient driveStorage,
+        [FromServices] Microsoft.AspNetCore.DataProtection.IDataProtectionProvider dp,
+        CancellationToken ct)
+    {
+        var w = (Workspace)HttpContext.Items[typeof(Workspace)]!;
+        if (w.Role != "OWNER" || !w.Permissions.Contains("DRIVE:MANAGE") ||
+            !w.Companies.TryGetValue(taxCode, out var rights) || !rights.Contains("DRIVE:MANAGE"))
+            return StatusCode(403);
+        try
+        {
+            await _repo.AssignCompanyToVaultAsync(orgId, ResolveActorSub(), taxCode.Trim(), req.VaultId, ct);
+            try
+            {
+                var target = await _repo.ResolveDrive(orgId, taxCode.Trim(), null, ct);
+                if (target != null)
+                {
+                    var refresh = dp.CreateProtector("THL.Drive.v1", orgId.ToString()).Unprotect(target.Value.Key.Cipher);
+                    var token = await driveStorage.RefreshAccessTokenAsync(refresh, ct);
+                    await driveStorage.EnsureAccountingFoldersAsync(token, target.Value.Key.Root, taxCode.Trim(), ct);
+                }
+            }
+            catch
+            {
+                // Vault mapping is committed; folder provisioning will retry on next upload/sync if Google is transiently unreachable.
+            }
+            return Ok(new { success = true });
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 50002)
+        {
+            return NotFound(new { message = "Không tìm thấy kho Drive hoặc doanh nghiệp hợp lệ." });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
     }
 
     [HttpGet("organizations")]
@@ -142,6 +222,26 @@ public sealed class IamController : ControllerBase
         catch (ArgumentException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpGet("orgs/{orgId:guid}/teams/{teamId:guid}")]
+    public async Task<IActionResult> GetTeamDetail(Guid orgId, Guid teamId, CancellationToken ct)
+    {
+        var detail = await _repo.GetTeamDetailAsync(orgId, teamId, ct);
+        return detail == null ? NotFound() : Ok(detail);
+    }
+
+    [HttpPut("orgs/{orgId:guid}/teams/{teamId:guid}")]
+    public async Task<IActionResult> UpdateTeam(Guid orgId, Guid teamId, [FromBody] UpdateTeamMembershipRequest req, CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await _repo.UpdateTeamAsync(orgId, teamId, req, ResolveActorSub(), ct));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
         }
     }
 

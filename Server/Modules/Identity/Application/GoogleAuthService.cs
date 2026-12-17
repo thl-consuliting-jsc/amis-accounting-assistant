@@ -7,6 +7,7 @@ using AmisAssistant.Server.Modules.Identity.Contracts;
 using AmisAssistant.Server.Modules.Identity.Infrastructure;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace AmisAssistant.Server.Modules.Identity.Application;
 
@@ -35,6 +36,7 @@ public sealed class GoogleAuthService
     private readonly IDataProtectionProvider _dp;
     private readonly ITimeLimitedDataProtector _sessionProtector;
     private readonly IGoogleDriveStorageClient? _driveStorage;
+    private readonly ILogger<GoogleAuthService>? _logger;
 
     private readonly ConcurrentDictionary<string, OAuthPendingState> _pendingStates = new();
 
@@ -43,13 +45,17 @@ public sealed class GoogleAuthService
         IHttpClientFactory httpFactory,
         CompanyVaultService vaults,
         IDataProtectionProvider dataProtectionProvider,
-        IGoogleDriveStorageClient? driveStorage = null, SqlIdentityRepository? repo=null, IGoogleDriveQuotaClient? quota=null)
+        IGoogleDriveStorageClient? driveStorage = null,
+        SqlIdentityRepository? repo = null,
+        IGoogleDriveQuotaClient? quota = null,
+        ILogger<GoogleAuthService>? logger = null)
     {
         _config = config;
         _httpFactory = httpFactory;
         _repo=repo; _quota=quota; _dp=dataProtectionProvider;
         _sessionProtector = dataProtectionProvider.CreateProtector("THL.Identity.SessionCookie.v2").ToTimeLimitedDataProtector();
         _driveStorage = driveStorage;
+        _logger = logger;
     }
 
     public GoogleOAuthStartResponse StartGoogleAuth(
@@ -71,7 +77,7 @@ public sealed class GoogleAuthService
         if (normalizedMode == "link_vault")
         {
             if(orgId==null || actor==null) throw new ArgumentException("Thiếu tổ chức.");
-            normalizedTaxCode=FdiSuiteService.TaxCode(taxCode??"");
+            normalizedTaxCode = string.IsNullOrWhiteSpace(taxCode) ? "" : FdiSuiteService.TaxCode(taxCode);
         }
 
         var safeReturnUrl = NormalizeReturnUrl(returnUrl);
@@ -138,6 +144,15 @@ public sealed class GoogleAuthService
         }
 
         var frontendBase = pending.FrontendBaseUrl;
+        var returnPath = !string.IsNullOrWhiteSpace(pending.ReturnUrl) &&
+                         pending.ReturnUrl.StartsWith("/admin/iam", StringComparison.OrdinalIgnoreCase)
+            ? "/admin/iam"
+            : "/";
+        string BuildDriveRedirect(string status, string? detail = null) =>
+            string.IsNullOrEmpty(detail)
+                ? $"{frontendBase}{returnPath}?drive={status}"
+                : $"{frontendBase}{returnPath}?drive_detail={Uri.EscapeDataString(detail)}&drive={status}";
+
         if (string.IsNullOrWhiteSpace(code))
         {
             return new OAuthCallbackOutcome($"{frontendBase}/login?error=missing_code");
@@ -150,26 +165,55 @@ public sealed class GoogleAuthService
 
             if (pending.Mode == "link_vault")
             {
-                var mst=pending.TaxCode!;
+                var mst = pending.TaxCode ?? "";
                 if(current==null || pending.Actor!=current.GoogleSub || pending.OrgId is not Guid org ||
                     _repo==null || _quota==null || _driveStorage==null ||
-                    !(await _repo.AccessAsync(current,false,ct)).Any(w=>w.OrgId==org && (w.Role=="OWNER" || (w.Role=="DRIVE_MANAGER" && user.GoogleSub==current.GoogleSub)) &&
-                      w.Companies.TryGetValue(mst,out var rights) && rights.Contains("DRIVE:MANAGE")))
-                    return new OAuthCallbackOutcome($"{frontendBase}/?drive=denied");
-                if(string.IsNullOrEmpty(refreshToken))return new OAuthCallbackOutcome($"{frontendBase}/?drive=consent");
+                    !(await _repo.AccessAsync(current,false,ct)).Any(w=>w.OrgId==org &&
+                      (w.Role=="OWNER" || (w.Role=="DRIVE_MANAGER" && user.GoogleSub==current.GoogleSub)) &&
+                      (mst.Length > 0
+                        ? (w.Companies.TryGetValue(mst,out var rights) && rights.Contains("DRIVE:MANAGE"))
+                        : w.Permissions.Contains("DRIVE:MANAGE"))))
+                    return new OAuthCallbackOutcome(BuildDriveRedirect("denied"));
+                if(string.IsNullOrEmpty(refreshToken))
+                    return new OAuthCallbackOutcome(BuildDriveRedirect("consent", "no_refresh_token"));
                 var quota=await _quota.EvaluateQuotaAsync(accessToken,null,null,ct);
-                if(!quota.Meets10GbRequirement)return new OAuthCallbackOutcome($"{frontendBase}/?drive=quota");
+                if(!quota.Meets10GbRequirement)
+                {
+                    var quotaDetail = quota.QuotaStatus == QuotaVerificationStatus.SharedOrUnlimitedUnverified
+                        ? "workspace_unverified"
+                        : $"under_10gb:{((quota.FreeBytes ?? 0) / 1073741824d):0.##}";
+                    return new OAuthCallbackOutcome(BuildDriveRedirect("quota", quotaDetail));
+                }
                 var root=await _driveStorage.EnsureRootFolderAsync(accessToken,"THL_"+org.ToString("N"),ct);
-                await _driveStorage.EnsureAccountingFoldersAsync(accessToken, root, mst, ct);
+                if (mst.Length > 0)
+                {
+                    await _driveStorage.EnsureAccountingFoldersAsync(accessToken, root, mst, ct);
+                }
                 var cipher=_dp.CreateProtector("THL.Drive.v1",org.ToString()).Protect(refreshToken);
                 await _repo.LinkDrive(org,current.GoogleSub,mst,user,cipher,root,quota,ct);
-                return new OAuthCallbackOutcome($"{frontendBase}/?drive=linked");
+                return new OAuthCallbackOutcome(BuildDriveRedirect("linked"));
             }
             return new OAuthCallbackOutcome($"{frontendBase}/", ProtectSession(user));
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            return new OAuthCallbackOutcome(pending.Mode=="link_vault" ? $"{frontendBase}/?drive=failed" : $"{frontendBase}/login?error=verification_failed");
+            _logger?.LogError(ex, "Google OAuth callback error (Mode={Mode}, TaxCode={TaxCode})", pending.Mode, pending.TaxCode);
+            if (pending.Mode == "link_vault")
+            {
+                var msg = ex.Message ?? "";
+                var detail = msg.Contains("has not been used in project", StringComparison.OrdinalIgnoreCase) ||
+                             msg.Contains("accessNotConfigured", StringComparison.OrdinalIgnoreCase) ||
+                             msg.Contains("SERVICE_DISABLED", StringComparison.OrdinalIgnoreCase)
+                    ? "drive_api_disabled"
+                    : msg.Contains("insufficientPermissions", StringComparison.OrdinalIgnoreCase) ||
+                      msg.Contains("insufficient authentication scopes", StringComparison.OrdinalIgnoreCase)
+                        ? "missing_drive_scope"
+                        : msg.Contains("HTTP 403", StringComparison.OrdinalIgnoreCase)
+                            ? "google_403"
+                            : "exchange_or_drive_error";
+                return new OAuthCallbackOutcome(BuildDriveRedirect("failed", detail));
+            }
+            return new OAuthCallbackOutcome($"{frontendBase}/login?error=verification_failed");
         }
     }
 

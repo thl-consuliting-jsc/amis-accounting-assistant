@@ -58,6 +58,7 @@ public sealed class WorkspaceGate(RequestDelegate next)
             if(!w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "",out var p)) return false;
             return action.ActionName switch
             {
+                "Status" => p.Contains("DRIVE:READ") || p.Contains("DRIVE:WRITE") || p.Contains("DRIVE:MANAGE"),
                 "Unlink" => w.Role=="OWNER" && p.Contains("DRIVE:MANAGE"),
                 "List" or "Download" => p.Contains("DRIVE:READ"),
                 "Upload" => p.Contains("DRIVE:WRITE"),
@@ -69,6 +70,8 @@ public sealed class WorkspaceGate(RequestDelegate next)
             if (req.RouteValues.TryGetValue("orgId",out var org) && Guid.Parse(org!.ToString()!) != w.OrgId) return false;
             if(action.AttributeRouteInfo?.Template?.EndsWith("/drives")==true)
                 return read && w.Permissions.Contains("DRIVE:MANAGE");
+            if(action.ActionName=="AssignCompanyVault")
+                return w.Role=="OWNER" && w.Permissions.Contains("DRIVE:MANAGE");
             if(action.ActionName=="OffboardMember" && w.Role!="OWNER") return false;
             return w.Permissions.Contains("IAM:MANAGE");
         }
