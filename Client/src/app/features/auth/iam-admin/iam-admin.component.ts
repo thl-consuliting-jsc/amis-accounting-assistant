@@ -68,7 +68,6 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
     .check-item { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; cursor: pointer; font-size: 12.5px; }
     .check-item:hover { border-color: #94a3b8; }
 
-    /* Drawer styles (strictly responsive — zero horizontal overflow at 375px & 1440px) */
     .drawer-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); display: flex; justify-content: flex-end; z-index: 50; }
     .drawer { width: min(660px, 100vw); height: 100dvh; background: #fff; display: flex; flex-direction: column; box-shadow: -8px 0 24px rgba(0,0,0,.14); font-size: 14px; color: #172e46; overflow-x: hidden; }
     .drawer-title, .drawer-actions { padding: 16px 22px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid #dae3ed; }
@@ -185,7 +184,6 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
             </div>
           }
 
-          <!-- TAB 1: DASHBOARD -->
           @if (activeTab() === 'dashboard' && dashboard()) {
             <div class="kpi-grid">
               <div class="card" style="cursor:pointer;" (click)="activeTab.set('members')">
@@ -242,7 +240,6 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
             </div>
           }
 
-          <!-- TAB 2: MEMBERS -->
           @if (activeTab() === 'members') {
             <div class="card">
               <h3 style="margin:0 0 10px;font-size:14.5px;">Mời thành viên mới</h3>
@@ -309,7 +306,6 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
             </div>
           }
 
-          <!-- TAB 3: COMPANIES (MST) -->
           @if (activeTab() === 'companies') {
             @if (access.current()?.role === 'OWNER') {
               <div class="card">
@@ -385,7 +381,6 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
             </div>
           }
 
-          <!-- TAB 4: TEAMS -->
           @if (activeTab() === 'teams') {
             <div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <input type="text" [(ngModel)]="newTeamName" placeholder="Tên nhóm nhân sự (VD: Nhóm kế toán 01)..." style="min-width:260px;" />
@@ -459,7 +454,6 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
             }
           }
 
-          <!-- TAB 5: GOOGLE DRIVE VAULTS -->
           @if (activeTab() === 'drives') {
             <div class="card">
               <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
@@ -489,7 +483,7 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
               @if (drives().length === 0) {
                 <div style="margin-top:14px;padding:18px;border-radius:10px;background:#f8fafc;border:1px dashed #cbd5e1;font-size:13.5px;color:#475569;">
                   @if (access.current()?.role === 'OWNER') {
-                    Chưa có kho Google Drive nào được liên kết. Bấm nút <strong>+ Liên kết Gmail Kho Drive mới</strong> ở góc phải để ủy quyền tài khoản Gmail lưu trữ (yêu cầu còn trống ít nhất 10 GB và đã bật Google Drive API).
+                    Chưa có kho Google Drive nào được liên kết. Bấm nút <strong>+ Liên kết Gmail Kho Drive mới</strong> ở góc phải để ủy quyền tài khoản Gmail lưu trữ (yêu cầu còn trống ít nhất 10 GB).
                   } @else {
                     Bạn chưa được Chủ công ty phân công quản lý kho Google Drive nào, hoặc tổ chức chưa liên kết kho.
                   }
@@ -564,10 +558,9 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
             }
           }
 
-          <!-- TAB 6: PERIOD LOCKS & AUDIT -->
           @if (activeTab() === 'audit') {
             <div class="card">
-              <h3 style="margin:0 0 10px;font-size:14.5px;">Khóa kỳ kế toán (core.CompanyPeriodLocks)</h3>
+              <h3 style="margin:0 0 10px;font-size:14.5px;">Khóa kỳ kế toán</h3>
               <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
                 <input type="text" [(ngModel)]="lockTaxCode" placeholder="Mã số thuế..." />
                 <input type="date" [(ngModel)]="lockDate" />
@@ -587,7 +580,7 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
             </div>
 
             <div class="card">
-              <h3 style="margin:0 0 12px;font-size:14.5px;">Nhật ký phân quyền &amp; Kho Drive (audit.*)</h3>
+              <h3 style="margin:0 0 12px;font-size:14.5px;">Nhật ký phân quyền &amp; Kho Drive</h3>
               <table>
                 <thead><tr><th>Thời gian</th><th>Bảng</th><th>Người thực hiện</th><th>Hành động</th><th>Chi tiết</th></tr></thead>
                 <tbody>
@@ -607,7 +600,6 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
         </main>
       </div>
 
-      <!-- SLIDE-OVER DRAWER: MEMBER PERMISSIONS -->
       @if (editingMember()) {
         <div class="drawer-backdrop" (click)="editingMember.set(null)">
           <div class="drawer" role="dialog" aria-modal="true" aria-label="Phân quyền thành viên" (click)="$event.stopPropagation()" (keydown.escape)="editingMember.set(null)">
@@ -715,7 +707,7 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
                     <div class="perm">
                       <span>{{ actionName(code) }}</span>
                       @if (access.current()?.role !== 'OWNER' && (code.startsWith('IAM:') || code.startsWith('DRIVE:'))) {
-                        <small>Chỉ chủ tổ chức ({{ access.current()?.role }}) không sửa mục này</small>
+                        <small>Chỉ Chủ công ty mới được sửa mục này</small>
                       } @else if (editRole === 'OWNER' && code === 'IAM:MANAGE') {
                         <small>Luôn được quản trị</small>
                       } @else {
@@ -885,7 +877,7 @@ export class IamAdminComponent implements OnInit {
         await this.reloadAll();
       }
     } catch (e: any) {
-      this.error.set(e?.error?.message || e?.message || 'Không kết nối được tới API HUNG_DB3.');
+      this.error.set(e?.error?.message || e?.message || 'Không kết nối được tới máy chủ phân quyền.');
     }
   }
 
@@ -918,7 +910,7 @@ export class IamAdminComponent implements OnInit {
       this.periodLocks.set(locks);
       this.auditLogs.set(logs);
     } catch (e: any) {
-      this.error.set(e?.error?.message || e?.message || 'Lỗi tải dữ liệu phân quyền từ HUNG_DB3.');
+      this.error.set(e?.error?.message || e?.message || 'Không tải được dữ liệu phân quyền.');
     }
   }
 
@@ -950,9 +942,7 @@ export class IamAdminComponent implements OnInit {
       try {
         await this.iam.registerCompany(this.selectedOrgId(), c.taxCode, c.companyName);
         count++;
-      } catch {
-        // Skip companies owned by another tenant.
-      }
+      } catch {}
     }
     this.notice.set(`Đã gắn ${count} doanh nghiệp từ eTax vào tổ chức.`);
     await this.reloadAll();
@@ -973,7 +963,7 @@ export class IamAdminComponent implements OnInit {
       );
       location.assign(res.authorizationUrl);
     } catch (e: any) {
-      this.error.set(e?.error?.message || 'Không khởi tạo được kết nối Google Drive. Chỉ Chủ công ty có quyền DRIVE:MANAGE mới thực hiện được.');
+      this.error.set(e?.error?.message || 'Không khởi tạo được kết nối Google Drive. Chỉ tài khoản có quyền quản lý kho Drive mới thực hiện được.');
     }
   }
 

@@ -19,10 +19,10 @@ export interface StoredDriveDoc {
 
 const DRIVE_FOLDERS = [
   { code: 'ALL', short: 'Tất cả', label: 'Tất cả thư mục' },
-  { code: '01_DuLieuRaw', short: '01 · Dữ liệu thô', label: '01_DuLieuRaw — Chứng từ đầu vào & Sao kê' },
-  { code: '02_ChungTuGoc_ETax', short: '02 · Hóa đơn & Thuế', label: '02_ChungTuGoc_ETax — Hóa đơn XML/PDF & Tờ khai' },
-  { code: '03_FileTongHop', short: '03 · Báo cáo tổng hợp', label: '03_FileTongHop — Sổ sách & Báo cáo Excel' },
-  { code: '04_GoiDongBo_PGlite', short: '04 · Gói đồng bộ', label: '04_GoiDongBo_PGlite — Gói sao lưu dữ liệu' }
+  { code: '01_DuLieuRaw', short: '01 · Dữ liệu thô', label: '01 · Dữ liệu thô — Chứng từ đầu vào & Sao kê' },
+  { code: '02_ChungTuGoc_ETax', short: '02 · Hóa đơn & Thuế', label: '02 · Hóa đơn & Thuế — Hóa đơn XML/PDF & Tờ khai' },
+  { code: '03_FileTongHop', short: '03 · Báo cáo tổng hợp', label: '03 · Báo cáo tổng hợp — Sổ sách & Báo cáo Excel' },
+  { code: '04_GoiDongBo_PGlite', short: '04 · Gói đồng bộ', label: '04 · Gói đồng bộ — Gói sao lưu dữ liệu' }
 ] as const;
 
 @Component({
@@ -86,7 +86,6 @@ const DRIVE_FOLDERS = [
       </div>
     } @else {
       <div class="dp-grid">
-        <!-- Card 1: Company Drive Connection & Quota -->
         <section class="dp-card">
           <div class="dp-card-head">
             <h3>1. Kho Google Drive của Doanh nghiệp</h3>
@@ -163,20 +162,13 @@ const DRIVE_FOLDERS = [
                 </button>
               }
             </div>
-            <div style="font-size:12px;color:#475569;margin-top:6px;line-height:1.45;">
-              @if (workspace().role === 'DRIVE_MANAGER') {
-                <div>• Liên kết bằng chính tài khoản Google quản lý Drive đang đăng nhập.</div>
-              }
-              <div>• Ứng dụng tự tạo thư mục <strong>Bước 1–9</strong> và <strong>Nhóm A</strong> theo MST; bảng kê hóa đơn tự cập nhật theo tháng trong Bước 1.</div>
-            </div>
           }
         </section>
 
-        <!-- Card 2: Upload Documents -->
         <section class="dp-card">
           <div class="dp-card-head">
             <h3>2. Tải chứng từ lên Kho Drive</h3>
-            <span style="font-size:12px;color:#64748b;">Tối đa 25 MB / tệp · Chống trùng SHA-256</span>
+            <span style="font-size:12px;color:#64748b;">Tối đa 25 MB / tệp</span>
           </div>
 
           @if (can('WRITE')) {
@@ -196,11 +188,8 @@ const DRIVE_FOLDERS = [
                  (dragover)="onDragOver($event)"
                  (dragleave)="isDragging.set(false)"
                  (drop)="onDrop($event)">
-              <div style="font-weight:600;font-size:13.5px;color:#0f172a;margin-bottom:4px;">
+              <div style="font-weight:600;font-size:13.5px;color:#0f172a;margin-bottom:10px;">
                 Kéo &amp; thả chứng từ (XML, PDF, Excel, ZIP...) vào đây
-              </div>
-              <div style="font-size:12px;color:#64748b;margin-bottom:10px;">
-                Tự động tạo cây thư mục <code>MST / {{ uploadCategory }}</code> trên Google Drive
               </div>
               <label class="dp-btn" style="display:inline-block;">
                 Tải chứng từ lên (tối đa 25 MB)
@@ -209,7 +198,7 @@ const DRIVE_FOLDERS = [
             </div>
           } @else {
             <div class="dp-meta-box" style="color:#64748b;">
-              Tài khoản của bạn đang có quyền <strong>Chỉ xem / tải xuống</strong> trên MST {{ mst() }} (chưa bật quyền <code>DRIVE:WRITE</code>).
+              Tài khoản của bạn đang có quyền <strong>Chỉ xem / tải xuống</strong> trên MST {{ mst() }}.
             </div>
           }
 
@@ -219,7 +208,6 @@ const DRIVE_FOLDERS = [
         </section>
       </div>
 
-      <!-- Card 3: Document Explorer -->
       <section class="dp-card">
         <div class="dp-card-head">
           <div>
@@ -246,7 +234,7 @@ const DRIVE_FOLDERS = [
         </div>
 
         @if (!can('READ')) {
-          <div class="dp-meta-box" style="color:#64748b;">Bạn không có quyền đọc danh sách chứng từ (<code>DRIVE:READ</code>) trên MST này.</div>
+          <div class="dp-meta-box" style="color:#64748b;">Bạn không có quyền xem danh sách chứng từ trên MST này.</div>
         } @else if (filteredFiles().length === 0) {
           <div class="dp-meta-box" style="text-align:center;color:#64748b;padding:22px;">
             @if (!driveStatus()?.isLinked) {
@@ -470,9 +458,9 @@ export class DrivePanelComponent implements OnInit {
         this.http.post<{ duplicate: boolean; category?: string }>(this.url() + '/files', form)
       );
       if (result.duplicate) {
-        this.message.set(`Tệp "${file.name}" đã tồn tại trong kho của MST này (trùng mã băm SHA-256).`);
+        this.message.set(`Tệp "${file.name}" đã tồn tại trong kho của MST này.`);
       } else {
-        this.message.set(`Đã tải lên "${file.name}" vào thư mục ${this.uploadCategory}.`);
+        this.message.set(`Đã tải lên "${file.name}" vào thư mục ${this.folderShortName(this.uploadCategory)}.`);
       }
       if (this.can('READ')) {
         try {
@@ -480,9 +468,7 @@ export class DrivePanelComponent implements OnInit {
           this.files.set(docs);
           const st = await firstValueFrom(this.http.get<CompanyDriveStatusDto>(this.url() + '/status'));
           this.driveStatus.set(st);
-        } catch {
-          // Keep upload status message intact even if silent reload is skipped.
-        }
+        } catch {}
       }
     });
   }

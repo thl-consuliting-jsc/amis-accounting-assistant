@@ -17,7 +17,7 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
   }
   if (outcome === 'consent' || detail === 'no_refresh_token' || detail === 'missing_drive_scope') {
     return {
-      text: 'Chưa nhận được quyền truy cập Google Drive (drive.file / offline). Khi màn hình Google hiện ra, vui lòng tick chọn đủ ô cấp quyền Google Drive rồi bấm Tiếp tục.',
+      text: 'Chưa nhận được quyền truy cập Google Drive. Khi màn hình Google hiện ra, vui lòng tick chọn đủ ô cấp quyền Google Drive rồi bấm Tiếp tục.',
       isSuccess: false
     };
   }
@@ -49,14 +49,13 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
   }
   if (outcome === 'denied') {
     return {
-      text: 'Chỉ Chủ công ty (OWNER) có quyền DRIVE:MANAGE trên MST này mới được liên kết hoặc đổi Gmail kho.',
+      text: 'Chỉ Chủ công ty có quyền quản lý kho trên MST này mới được liên kết hoặc đổi Gmail kho.',
       isSuccess: false
     };
   }
   return {
-    text: 'Không thể liên kết kho Google Drive. Hãy kiểm tra: (1) Đã bật Google Drive API trên Google Cloud Console, (2) Gmail kho đã nằm trong danh sách Test Users (nếu app ở chế độ Testing), và (3) Đã tick cấp quyền Drive.',
-    isSuccess: false,
-    helpUrl: 'https://console.cloud.google.com/apis/library/drive.googleapis.com'
+    text: 'Không thể liên kết kho Google Drive. Vui lòng kiểm tra tài khoản Gmail kho và xác nhận đã cấp đủ quyền truy cập Google Drive.',
+    isSuccess: false
   };
 }
 
@@ -134,7 +133,7 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
           <div>
             <h2>Kho lưu trữ chứng từ Google Drive</h2>
             <div style="font-size:13px;color:#64748b;margin-top:2px;">
-              Lưu trữ chứng từ gốc theo từng Mã số thuế trên Google Drive công ty (phân quyền qua SQL Server HUNG_DB3)
+              Lưu trữ chứng từ gốc theo từng Mã số thuế trên Google Drive công ty
             </div>
           </div>
           @if (w.permissions.includes('IAM:MANAGE')) {
@@ -270,9 +269,7 @@ export class WorkspaceComponent implements OnInit {
       if (this.access.current()?.orgId === orgId) {
         this.drives.set(rows);
       }
-    } catch {
-      // Keep current list on transient error.
-    }
+    } catch {}
   }
 
   async refreshQuota(vault: string, org: string): Promise<void> {
