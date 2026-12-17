@@ -529,7 +529,11 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         }
         catch (OperationCanceledException) { }
 
-        await workerTask;
+        try
+        {
+            await workerTask;
+        }
+        catch (OperationCanceledException) { }
     }
 
     private async Task CheckAndDispatchDueSchedulesAsync(CancellationToken ct)

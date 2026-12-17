@@ -101,6 +101,7 @@ try {
     try {
         Install-Release $Site "$work\stage" $backup $sha {Probe $sha}
     } catch {
+        $failedPhase=$phase
         Set-Content $Pause $sha
         if($_.Exception.Message -like 'Rolled back.*'){
             Log 'Restored previous files after failed deployment.'
@@ -108,6 +109,7 @@ try {
                 $phase='health of restored release'
                 Probe (Get-Content $marker -Raw).Trim()
                 Log 'Restored version healthy'
+                $phase=$failedPhase
             }
         }
         throw
@@ -115,7 +117,8 @@ try {
     Log "Healthy $sha"
     foreach($old in (Get-History | Select-Object -Skip 5)){Remove-OldFolder $old.FullName $History}
 } catch {
-    Log "ERROR $phase at $($_.InvocationInfo.ScriptLineNumber) [$($_.Exception.GetType().Name)]. Check State\pause and IIS."
+    $innerErr=if($_.Exception.InnerException){$_.Exception.InnerException}else{$_.Exception}
+    Log "ERROR $phase at $($_.InvocationInfo.ScriptLineNumber) [$($innerErr.GetType().Name)]. Check State\pause and IIS."
     exit 1
 } finally {
     $lock.Dispose()

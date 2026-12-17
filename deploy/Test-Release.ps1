@@ -52,4 +52,29 @@ $eventType='push';$conclusion='failure'
 if(Get-ApprovedArtifact $sha){throw 'Failed workflow accepted'}
 $conclusion='success'
 if(!(Get-ApprovedArtifact $sha)){throw 'Valid release not selected'}
-Write-Host 'PASS: syntax, deploy, restore, failure rollback, protected files, workflow gates'
+
+# Transient IIS/Defender file-lock retry proof
+$lockedTarget="$dir\locked-dll.bin"
+$lockedSource="$dir\new-dll.bin"
+Set-Content $lockedTarget 'old-binary'
+Set-Content $lockedSource 'new-binary'
+$rs=[runspacefactory]::CreateRunspace()
+$rs.Open()
+$ps=[powershell]::Create()
+$ps.Runspace=$rs
+$null=$ps.AddScript({
+    param($p)
+    $fs=[IO.File]::Open($p,'Open','ReadWrite','None')
+    try { Start-Sleep -Milliseconds 1200 } finally { $fs.Dispose() }
+}).AddArgument($lockedTarget)
+$handle=$ps.BeginInvoke()
+try {
+    Start-Sleep -Milliseconds 150
+    Copy-ReleaseFile $lockedSource $lockedTarget
+    if((Get-Content $lockedTarget) -ne 'new-binary'){throw 'Transient file-lock retry failed'}
+} finally {
+    $null=$ps.EndInvoke($handle)
+    $ps.Dispose()
+    $rs.Dispose()
+}
+Write-Host 'PASS: syntax, deploy, restore, failure rollback, protected files, workflow gates, transient lock retry'

@@ -27,20 +27,40 @@ function Get-PayloadFiles($Source,$Site) {
         }
     }
 }
+function Remove-ReleaseFile($path){
+    for($attempt=1;$attempt -le 10;$attempt++){
+        if(![IO.File]::Exists($path)){return}
+        try {[IO.File]::Delete($path);return}
+        catch {
+            $inner=if($_.Exception.InnerException){$_.Exception.InnerException}else{$_.Exception}
+            if($attempt -eq 10 -or ($inner -isnot [IO.IOException] -and $inner -isnot [UnauthorizedAccessException])){throw}
+            Start-Sleep -Milliseconds 300
+        }
+    }
+}
 function Copy-ReleaseFile($src,$dst){
     $null=[IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
     $temp=$dst+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
     try {
-        [IO.File]::Copy($src,$temp)
-        if([IO.File]::Exists($dst)){[IO.File]::Replace($temp,$dst,[System.Management.Automation.Language.NullString]::Value)}
-        else{[IO.File]::Move($temp,$dst)}
-    } finally {if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
+        [IO.File]::Copy($src,$temp,$true)
+        for($attempt=1;$attempt -le 24;$attempt++){
+            try {
+                if([IO.File]::Exists($dst)){[IO.File]::Replace($temp,$dst,[System.Management.Automation.Language.NullString]::Value)}
+                else{[IO.File]::Move($temp,$dst)}
+                break
+            } catch {
+                $inner=if($_.Exception.InnerException){$_.Exception.InnerException}else{$_.Exception}
+                if($attempt -eq 24 -or ($inner -isnot [IO.IOException] -and $inner -isnot [UnauthorizedAccessException])){throw}
+                Start-Sleep -Milliseconds 750
+            }
+        }
+    } finally {if([IO.File]::Exists($temp)){Remove-ReleaseFile $temp}}
 }
 function Set-Offline($Site,[bool]$offline){
     foreach($part in 'Server','Client'){
         $path=Join-Path $Site "$part\app_offline.htm"
         if($offline){[IO.File]::WriteAllText($path,'THL release in progress')}
-        elseif([IO.File]::Exists($path)){[IO.File]::Delete($path)}
+        elseif([IO.File]::Exists($path)){Remove-ReleaseFile $path}
     }
     if($offline -and (Test-Path "$Site\Server\web.config")){Start-Sleep -Seconds 6}
 }
@@ -53,7 +73,7 @@ function Restore-Release($Site,$Backup){
             $dst=Join-Path $Site $rel
             $old=Join-Path $Backup $rel
             if([IO.File]::Exists($old)){Copy-ReleaseFile $old $dst}
-            elseif([IO.File]::Exists($dst)){[IO.File]::Delete($dst)}
+            elseif([IO.File]::Exists($dst)){Remove-ReleaseFile $dst}
         }
     } finally {Set-Offline $Site $false}
 }

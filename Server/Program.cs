@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using AmisAssistant.Server.BuildingBlocks.Architecture;
@@ -6,6 +7,7 @@ using AmisAssistant.Server.Modules.FdiEInvoice;
 using AmisAssistant.Server.Modules.Identity;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
@@ -20,6 +22,11 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 // Configure URLs: port 9092 (Client & API) and port 9093 (API) - support both IPv4 and IPv6
 var urls = Environment.GetEnvironmentVariable("ASPNETCORE_URLS") ?? "http://0.0.0.0:9092;http://0.0.0.0:9093;http://[::]:9092;http://[::]:9093";
 builder.WebHost.UseUrls(urls);
+builder.WebHost.UseShutdownTimeout(TimeSpan.FromSeconds(2));
+builder.Services.Configure<HostOptions>(options =>
+{
+    options.ShutdownTimeout = TimeSpan.FromSeconds(2);
+});
 
 // Add services to the container.
 builder.Services.AddControllers();

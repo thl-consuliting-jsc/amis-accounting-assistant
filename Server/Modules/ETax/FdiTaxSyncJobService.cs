@@ -106,6 +106,10 @@ public sealed class FdiTaxSyncJobService : BackgroundService
                     Error = result.ErrorMessage
                 };
             }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "FDI tax sync job {JobId} failed for {TaxCode}", id, taxCode);
