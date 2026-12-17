@@ -54,7 +54,8 @@ import { ETaxWorkspaceComponent } from '../etax/etax-workspace.component';
     @for(code of [mst()];track code){
       <app-etax-workspace [taxCode]="code" [rights]="w.companies[code]" />
     }
-  } @else {<article><h2>{{w.orgName}}</h2><p>Chưa có mã số thuế được cấp quyền xem nghiệp vụ.</p></article>}
+  } @else {<article><h2>{{w.orgName}}</h2><p>Chưa có mã số thuế được cấp quyền xem nghiệp vụ.</p>
+    @if(w.role==='OWNER'){<a routerLink="/admin/iam">Thêm MST khách hàng</a>}</article>}
   `
 })
 export class WorkspaceComponent {

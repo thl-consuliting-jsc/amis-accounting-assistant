@@ -8,6 +8,8 @@ namespace AmisAssistant.Server.Modules.Identity.Infrastructure;
 
 public interface IGoogleDriveStorageClient
 {
+    Task<(string Sold, string Purchase)> EnsureAccountingFoldersAsync(string token, string root, string mst, CancellationToken ct);
+    Task PutWorkbookAsync(string token, string folder, string key, string name, Stream data, CancellationToken ct);
     Task<string> RefreshAccessTokenAsync(string refreshToken, CancellationToken ct = default);
     Task<string> EnsureRootFolderAsync(string accessToken, string folderName = "TroLyKeToan_THL", CancellationToken ct = default);
     Task<string> EnsureCategoryFolderAsync(string accessToken, string driveRootFolderId, string taxCode, string category, CancellationToken ct = default);
@@ -16,7 +18,7 @@ public interface IGoogleDriveStorageClient
     Task<(Stream Content, string FileName, string ContentType)> DownloadFileAsync(string accessToken, string fileId, CancellationToken ct = default);
 }
 
-public sealed class GoogleDriveStorageClient : IGoogleDriveStorageClient
+public sealed partial class GoogleDriveStorageClient : IGoogleDriveStorageClient
 {
     private readonly IHttpClientFactory _httpFactory;
     private readonly IConfiguration _config;

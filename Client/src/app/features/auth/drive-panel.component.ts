@@ -21,10 +21,13 @@ import {Workspace} from '../../core/auth/workspace';
             @for(code of codes();track code){<option [value]="code">{{code}}</option>}
           </select>
         </label>
-        @if(workspace().role==='OWNER' && can('MANAGE')){
+        @if(['OWNER','DRIVE_MANAGER'].includes(workspace().role) && can('MANAGE')){
           <p>Chọn Gmail lưu trữ của công ty. Kho cần còn trống ít nhất 10 GB. Khi đổi kho, tệp mới sẽ vào kho mới.</p>
           <button [disabled]="busy()" (click)="link()">Liên kết hoặc đổi Gmail kho</button>
-          <button [disabled]="busy()" (click)="unlink()">Ngắt kho cho MST này</button>
+          @if(workspace().role==='OWNER'){
+            <button [disabled]="busy()" (click)="unlink()">Ngắt kho cho MST này</button>
+          } @else {<p>Liên kết bằng chính tài khoản Google quản lý Drive đang đăng nhập.</p>}
+          <p>Ứng dụng tạo Bước 1–9 và Nhóm A theo MST. Bảng kê và chi tiết sản phẩm được cập nhật theo tháng trong Bước 1.</p>
         }
         @if(can('READ')){<button [disabled]="busy()" (click)="load()">Xem chứng từ</button>}
         @if(can('WRITE')){

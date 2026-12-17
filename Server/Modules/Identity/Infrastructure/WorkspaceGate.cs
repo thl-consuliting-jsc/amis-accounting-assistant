@@ -75,7 +75,10 @@ public sealed class WorkspaceGate(RequestDelegate next)
         if (action.ControllerName is not ("FdiEInvoice" or "FdiTax")) return false;
         var route = action.AttributeRouteInfo?.Template ?? "";
         if (action.ActionName == "Companies") return read && w.Companies.Values.Any(p=>p.Any(c=>c.EndsWith(":VIEW")));
-        if (route.EndsWith("/credentials") || route.Contains("/lookup/") || action.ActionName == "SaveCompany") return false;
+        if (route.EndsWith("/credentials") || action.ActionName == "SaveCompany")
+            return w.Role=="OWNER" && w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "",out var companyRights) &&
+                companyRights.Contains("SECRET:MANAGE");
+        if(route.Contains("/lookup/")) return false;
         bool tax = action.ControllerName == "FdiTax";
         if (!req.RouteValues.TryGetValue("taxCode",out var mst))
             return (route.Contains("/captcha") || route.EndsWith("/login")) &&

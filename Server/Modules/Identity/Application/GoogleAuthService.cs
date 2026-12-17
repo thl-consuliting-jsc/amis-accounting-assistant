@@ -153,13 +153,14 @@ public sealed class GoogleAuthService
                 var mst=pending.TaxCode!;
                 if(current==null || pending.Actor!=current.GoogleSub || pending.OrgId is not Guid org ||
                     _repo==null || _quota==null || _driveStorage==null ||
-                    !(await _repo.AccessAsync(current,false,ct)).Any(w=>w.OrgId==org && w.Role=="OWNER" &&
+                    !(await _repo.AccessAsync(current,false,ct)).Any(w=>w.OrgId==org && (w.Role=="OWNER" || (w.Role=="DRIVE_MANAGER" && user.GoogleSub==current.GoogleSub)) &&
                       w.Companies.TryGetValue(mst,out var rights) && rights.Contains("DRIVE:MANAGE")))
                     return new OAuthCallbackOutcome($"{frontendBase}/?drive=denied");
                 if(string.IsNullOrEmpty(refreshToken))return new OAuthCallbackOutcome($"{frontendBase}/?drive=consent");
                 var quota=await _quota.EvaluateQuotaAsync(accessToken,null,null,ct);
                 if(!quota.Meets10GbRequirement)return new OAuthCallbackOutcome($"{frontendBase}/?drive=quota");
                 var root=await _driveStorage.EnsureRootFolderAsync(accessToken,"THL_"+org.ToString("N"),ct);
+                await _driveStorage.EnsureAccountingFoldersAsync(accessToken, root, mst, ct);
                 var cipher=_dp.CreateProtector("THL.Drive.v1",org.ToString()).Protect(refreshToken);
                 await _repo.LinkDrive(org,current.GoogleSub,mst,user,cipher,root,quota,ct);
                 return new OAuthCallbackOutcome($"{frontendBase}/?drive=linked");

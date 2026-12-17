@@ -44,6 +44,7 @@ public static class FdiEInvoiceModule
         services.AddSingleton<ThueDienTuPortalClient>();
         services.AddSingleton<FdiSyncSchedulerService>();
         services.AddSingleton<IFdiAuthResumeNotifier>(sp => sp.GetRequiredService<FdiSyncSchedulerService>());
+        services.AddScoped<MonthlyInvoiceDrive>();
         services.AddScoped<FdiSuiteService>();
         services.AddScoped<FdiTaxSuiteService>();
         services.AddSingleton<FdiSyncJobService>();

@@ -168,7 +168,7 @@ public sealed partial class SqlIdentityRepository
         var members = new List<OrgMemberDto>();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = @"
-            SELECT MemberId, OrgId, GoogleSub, Email, DisplayName, PrimaryRoleCode, Status,
+            SELECT MemberId, OrgId, GoogleSub, Email, DisplayName, CASE WHEN IsSuperAdmin=1 THEN 'SUPER_ADMIN' ELSE PrimaryRoleCode END, Status,
                    PermissionVersion, ExpiresAtUtc, ApprovedBySub, RequestedAtUtc, ReviewedAtUtc
             FROM core.OrganizationMembers
             WHERE OrgId = @orgId
@@ -333,12 +333,13 @@ public sealed partial class SqlIdentityRepository
             await using (var getCmd = conn.CreateCommand())
             {
                 getCmd.Transaction = tx;
-                getCmd.CommandText = "SELECT PrimaryRoleCode, Status, Email, PermissionVersion,GoogleSub,                     CASE WHEN EXISTS(SELECT 1 FROM core.OrganizationMembers WHERE OrgId=@orgId AND GoogleSub=@actor AND Status='ACTIVE' AND PrimaryRoleCode='OWNER') THEN 1 ELSE 0 END, CASE WHEN ExpiresAtUtc<=SYSUTCDATETIME() THEN 1 ELSE 0 END FROM core.OrganizationMembers WITH(UPDLOCK,HOLDLOCK) WHERE OrgId = @orgId AND MemberId = @memberId;";
+                getCmd.CommandText = "SELECT PrimaryRoleCode, Status, Email, PermissionVersion,GoogleSub, CASE WHEN EXISTS(SELECT 1 FROM core.OrganizationMembers WHERE OrgId=@orgId AND GoogleSub=@actor AND Status='ACTIVE' AND PrimaryRoleCode='OWNER') THEN 1 ELSE 0 END, CASE WHEN ExpiresAtUtc<=SYSUTCDATETIME() THEN 1 ELSE 0 END,IsSuperAdmin FROM core.OrganizationMembers WITH(UPDLOCK,HOLDLOCK) WHERE OrgId = @orgId AND MemberId = @memberId;";
                 getCmd.Parameters.AddWithValue("@orgId", orgId);
                 getCmd.Parameters.AddWithValue("@memberId", memberId);
                 getCmd.Parameters.AddWithValue("@actor",actorSub);
                 await using var rd = await getCmd.ExecuteReaderAsync(ct);
                 if (!await rd.ReadAsync(ct)) throw new KeyNotFoundException("Không tìm thấy thành viên.");
+                if (rd.GetBoolean(7)) throw new InvalidOperationException("Không thể thay đổi Super Admin qua giao diện phân quyền.");
                 currentRole = rd.GetString(0);
                 currentStatus = rd.GetString(1);
                 targetEmail = rd.GetString(2);

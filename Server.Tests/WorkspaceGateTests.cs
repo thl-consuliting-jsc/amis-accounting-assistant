@@ -24,6 +24,26 @@ public class WorkspaceGateTests
         });
     }
 
+    [Fact]
+    public void SavingCredentialsRequiresOwnerAndCompanyPermission()
+    {
+        var req = new DefaultHttpContext().Request;
+        req.Method = "PUT";
+        req.RouteValues["taxCode"] = "1234567890";
+        var action = new ControllerActionDescriptor
+        {
+            ControllerName = "FdiEInvoice", ActionName = "SaveCompanyCredentials",
+            AttributeRouteInfo = new AttributeRouteInfo { Template = "companies/{taxCode}/credentials" }
+        };
+        var owner = access with { Role = "OWNER" };
+        Assert.False(WorkspaceGate.Allows(owner,req,action));
+        owner.Companies["1234567890"].Add("SECRET:MANAGE");
+        Assert.True(WorkspaceGate.Allows(owner,req,action));
+        Assert.False(WorkspaceGate.Allows(owner with { Role = "DRIVE_MANAGER" },req,action));
+        req.RouteValues["taxCode"] = "9876543210";
+        Assert.False(WorkspaceGate.Allows(owner,req,action));
+    }
+
     [Theory]
     [InlineData("FdiEInvoice","GET","/invoices",true)]
     [InlineData("FdiEInvoice","GET","/export",false)]

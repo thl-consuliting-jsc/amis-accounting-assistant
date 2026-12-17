@@ -50,6 +50,7 @@ public sealed record CompanyMonthlyOverviewDto(
 
 public sealed class FdiSuiteService
 {
+    private readonly MonthlyInvoiceDrive? _monthlyDrive;
     private readonly IEInvoiceRepository _repo;
     private readonly IHttpClientFactory _http;
     private readonly IConfiguration _configuration;
@@ -63,8 +64,9 @@ public sealed class FdiSuiteService
         IConfiguration configuration,
         IFdiAuthResumeNotifier? authNotifier = null,
         GdtCaptchaOcrService? captchaOcr = null,
-        ITaxDocumentRepository? taxRepo = null)
+        ITaxDocumentRepository? taxRepo = null, MonthlyInvoiceDrive? monthlyDrive = null)
     {
+        _monthlyDrive = monthlyDrive;
         _repo = repo;
         _http = http;
         _configuration = configuration;
@@ -321,6 +323,13 @@ public sealed class FdiSuiteService
         }
 
         bool hasError = detailed.Warnings.Any(x => !x.StartsWith("OK ", StringComparison.OrdinalIgnoreCase));
+        if (_monthlyDrive != null && detailed.StreamOutcomes.Any(o => o.Succeeded || o.FetchedCount > 0))
+        {
+            var warning = await _monthlyDrive.PublishAsync(taxCode, request.From, request.To,
+                filter => ReadAllAsync(filter, true), CancellationToken.None);
+            if (warning != null) detailed.Warnings.Add(warning);
+        }
+
         string streamDesc = string.Join(", ", selection.EnabledStreams().Select(FdiSyncStreamConstants.DisplayName));
         string summary = detailed.Warnings.Count > 0
             ? $"[{streamDesc}] {string.Join(" | ", detailed.Warnings)}"

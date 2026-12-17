@@ -1,0 +1,100 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using AmisAssistant.Server.Modules.FdiEInvoice;
+using AmisAssistant.Server.Modules.Identity.Infrastructure;
+using ClosedXML.Excel;
+using FdiEInvoice.Core.Models;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+
+namespace Server.Tests;
+
+public class MonthlyInvoiceDriveTests
+{
+    [Fact]
+    public async Task PartialMonthRebuildsBothPairsIncludingEmptyDirection()
+    {
+        const string mst = "0000000001";
+        var files = new Dictionary<string, byte[]>();
+        var date = new DateTime(2026, 1, 31);
+        var add = false;
+        Task Run(DateTime to) => MonthlyInvoiceDrive.WriteMonthsAsync(mst, date, to, filter =>
+        {
+            Assert.Equal(mst, filter.CompanyTaxCode);
+            Assert.Equal(1, filter.DateFrom!.Value.Day);
+            Assert.Equal(filter.DateFrom.Value.AddMonths(1).AddDays(-1), filter.DateTo);
+            var rows = new List<FdiInvoiceEntity>();
+            if (filter.InvoiceType == "SOLD" && filter.DateFrom == date.AddDays(-30))
+            {
+                rows.Add(new(){ CompanyTaxCode=mst, Nbmst=mst, Shdon=1, Tdlap=date.AddDays(-20), Nbten="Earlier" });
+                if (add) rows.Add(new(){ CompanyTaxCode=mst, Nbmst=mst, Shdon=2, Tdlap=date, Nbten="Later" });
+            }
+            return Task.FromResult(rows);
+        }, async (direction,key,name,stream) =>
+        {
+            Assert.Contains(direction, key);
+            Assert.StartsWith(key.Contains("202601") ? "01_" : "02_", name);
+            using var copy = new MemoryStream();
+            await stream.CopyToAsync(copy);
+            files[key] = copy.ToArray();
+        });
+        await Run(date.AddDays(1));
+        Assert.Equal(8, files.Count);
+        add = true;
+        await Run(date);
+        Assert.Equal(8, files.Count);
+        using var book = new XLWorkbook(new MemoryStream(files[mst+"-202601-SOLD-summary"]));
+        var text = book.Worksheet(1).CellsUsed().Select(c=>c.GetString()).ToArray();
+        Assert.Contains("Earlier",text);
+        Assert.Contains("Later",text);
+    }
+
+    [Fact]
+    public async Task RepeatedDriveWriteUsesPatchAndKeepsFolders()
+    {
+        var fake = new DriveFake();
+        var client = new GoogleDriveStorageClient(fake, new ConfigurationBuilder().Build());
+        for (int pass=0; pass<2; pass++)
+        {
+            var folders = await client.EnsureAccountingFoldersAsync("test","root","0000000001",default);
+            Assert.NotEqual(folders.Sold,folders.Purchase);
+            await client.PutWorkbookAsync("test",folders.Sold,"monthly","01_test.xlsx",new MemoryStream([1]),default);
+        }
+        Assert.Equal(13,fake.Folders.Count);
+        Assert.Contains("1. Hóa đơn đầu ra",fake.Folders);
+        Assert.Contains("2. Hóa đơn đầu vào",fake.Folders);
+        Assert.Equal(1,fake.Created);
+        Assert.Equal(1,fake.Updated);
+    }
+
+    private sealed class DriveFake : HttpMessageHandler, IHttpClientFactory
+    {
+        public List<string> Folders = [];
+        public int Created, Updated;
+        public HttpClient CreateClient(string name) => new(this,false);
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
+        {
+            var uri = req.RequestUri!;
+            var query = Uri.UnescapeDataString(uri.Query);
+            string json = "{}";
+            if (req.Method==HttpMethod.Get)
+            {
+                var id = query.Contains("thlMonthly") ? Created : Folders.FindIndex(n=>query.Contains($"name = '{n}'"))+1;
+                json = id==0 ? "{\"files\":[]}" : JsonSerializer.Serialize(new {files=new[]{new{id=id.ToString()}}});
+            }
+            else if(uri.AbsolutePath.StartsWith("/upload"))
+            {
+                if(req.Method==HttpMethod.Patch){Assert.EndsWith("/1",uri.AbsolutePath); Updated++;}
+                else Created++;
+            }
+            else
+            {
+                using var body = JsonDocument.Parse(await req.Content!.ReadAsStringAsync(ct));
+                Folders.Add(body.RootElement.GetProperty("name").GetString()!);
+                json = JsonSerializer.Serialize(new{id=Folders.Count.ToString()});
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(json,Encoding.UTF8,"application/json")};
+        }
+    }
+}

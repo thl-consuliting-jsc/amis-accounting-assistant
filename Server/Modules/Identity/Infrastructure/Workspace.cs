@@ -16,11 +16,18 @@ public sealed partial class SqlIdentityRepository
             INSERT INTO core.Companies(OrgId,TaxCode,CompanyName)
             SELECT OrgId,@mst,@name FROM core.Organizations WHERE OrgId=@org AND OrgCode='THL'
             AND NOT EXISTS(SELECT 1 FROM core.Companies WITH(UPDLOCK,HOLDLOCK) WHERE TaxCode=@mst);
+            IF @@ROWCOUNT<>1 THROW 51000, 'MST unavailable', 1;
+            INSERT iam.MemberCompanies(MemberId,CompanyTaxCode)
+            SELECT MemberId,@mst FROM core.OrganizationMembers m WHERE OrgId=@org AND Status='ACTIVE'
+              AND PrimaryRoleCode='DRIVE_MANAGER' AND AllClientCompanies=1
+              AND NOT EXISTS (SELECT 1 FROM iam.MemberCompanies a WHERE a.MemberId=m.MemberId AND a.CompanyTaxCode=@mst);
             """;
         cmd.Parameters.AddWithValue("@org",orgId);
         cmd.Parameters.AddWithValue("@mst",taxCode);
         cmd.Parameters.AddWithValue("@name",name);
-        if (await cmd.ExecuteNonQueryAsync(ct)!=1) throw new InvalidOperationException("Không thể gán MST này.");
+        try { await cmd.ExecuteNonQueryAsync(ct); }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 51000)
+        { throw new InvalidOperationException("Không thể gán MST này.", ex); }
         await InsertPermissionLogAsync(conn,orgId,taxCode,actor,"REGISTER_COMPANY",taxCode,name,ct,tx);
         await tx.CommitAsync(ct);
     }

@@ -170,6 +170,10 @@ public sealed class FdiEInvoiceController : ControllerBase
     [HttpPost("gdt/login")]
     public Task<IActionResult> Login([FromBody] FdiLoginRequest request) => Run(async () =>
     {
+        var workspace = (AmisAssistant.Server.Modules.Identity.Infrastructure.Workspace)HttpContext.Items[typeof(AmisAssistant.Server.Modules.Identity.Infrastructure.Workspace)]!;
+        var mst = string.IsNullOrWhiteSpace(request.TaxCode) ? request.Username.Trim() : request.TaxCode.Trim();
+        if (!workspace.Companies.TryGetValue(mst, out var rights) || !rights.Contains("EINVOICE:SYNC"))
+            return StatusCode(403);
         var (success, token, message) = await _suite.LoginAsync(request);
         return Ok(new { success, token, message });
     });

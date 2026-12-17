@@ -35,7 +35,7 @@ public sealed class AuthController : ControllerBase
                 if(current==null)return Unauthorized();
                 if(!Guid.TryParse(Request.Headers["X-Organization-Id"],out var id) ||
                    !(await repo.AccessAsync(current,false,HttpContext.RequestAborted)).Any(w=>w.OrgId==id &&
-                     w.Role=="OWNER" && w.Companies.TryGetValue(taxCode??"",out var p) && p.Contains("DRIVE:MANAGE")))
+                     (w.Role is "OWNER" or "DRIVE_MANAGER") && w.Companies.TryGetValue(taxCode??"",out var p) && p.Contains("DRIVE:MANAGE")))
                     return StatusCode(403);
                 actor=current.GoogleSub;
                 org=id;

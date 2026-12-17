@@ -44,6 +44,11 @@ public sealed partial class SqlIdentityRepository
               INSERT storage.DriveVaults(VaultId,OrgId,DriveAccountId,VaultName,DriveRootFolderId)
                 VALUES(@vault,@org,@account,@email,@root);
             END;
+            INSERT storage.VaultManagers(VaultId,MemberId,AssignedBySub)
+            SELECT @vault,m.MemberId,@actor FROM core.OrganizationMembers m
+            WHERE m.OrgId=@org AND m.GoogleSub=@sub AND m.PrimaryRoleCode='DRIVE_MANAGER'
+              AND m.Status='ACTIVE' AND NOT EXISTS(SELECT 1 FROM storage.VaultManagers
+                 WHERE VaultId=@vault AND MemberId=m.MemberId);
             UPDATE storage.CompanyVaults SET VaultId=@vault,DriveRootFolderId=@root,Status='ACTIVE',
               UpdatedAtUtc=SYSUTCDATETIME() WHERE OrgId=@org AND CompanyTaxCode=@mst;
             IF @@ROWCOUNT=0 INSERT storage.CompanyVaults(OrgId,CompanyTaxCode,VaultId,DriveRootFolderId)

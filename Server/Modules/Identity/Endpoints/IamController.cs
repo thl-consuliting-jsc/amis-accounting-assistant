@@ -36,10 +36,11 @@ public sealed class IamController : ControllerBase
         [FromServices] AmisAssistant.Server.Modules.FdiEInvoice.FdiSuiteService suite, CancellationToken ct)
     {
         if (((Workspace)HttpContext.Items[typeof(Workspace)]!).Role != "OWNER") return StatusCode(403);
+        if (!System.Text.RegularExpressions.Regex.IsMatch(taxCode, @"^[0-9]{10}(-?[0-9]{3})?\z")) return BadRequest();
         var company = (await suite.CompaniesAsync()).FirstOrDefault(c => c.TaxCode == taxCode);
-        if (company == null) return NotFound();
-        try { await _repo.RegisterCompanyAsync(orgId,taxCode,company.CompanyName ?? taxCode,ResolveActorSub(),ct); }
+        try { await _repo.RegisterCompanyAsync(orgId,taxCode,company?.CompanyName ?? taxCode,ResolveActorSub(),ct); }
         catch (InvalidOperationException) { return Conflict(); }
+        if (company == null) await suite.SaveCompanyAsync(taxCode, "MST " + taxCode);
         return NoContent();
     }
 

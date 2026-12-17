@@ -439,3 +439,9 @@ BEGIN
     VALUES (N'THL', N'THL Consulting', N'ACCOUNTING_FIRM', 100);
 END;
 GO
+
+IF COL_LENGTH('core.OrganizationMembers','IsSuperAdmin') IS NULL
+    ALTER TABLE core.OrganizationMembers ADD IsSuperAdmin bit NOT NULL DEFAULT 0;
+IF COL_LENGTH('core.OrganizationMembers','AllClientCompanies') IS NULL
+    ALTER TABLE core.OrganizationMembers ADD AllClientCompanies bit NOT NULL DEFAULT 0;
+GO

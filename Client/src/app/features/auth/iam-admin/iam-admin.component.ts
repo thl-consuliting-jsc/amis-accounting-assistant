@@ -108,7 +108,7 @@ const MATRIX_ACTIONS = ['VIEW', 'CREATE', 'EDIT', 'DELETE', 'EXPORT', 'SYNC'];
   template: `
     <div class="iam-shell">
       <header class="iam-header">
-        @if(access.current()?.role === "OWNER"){<div class="register"><input type="text" #mst placeholder="MST đã có trong eTax" /><button class="btn btn-primary" (click)="register(mst.value)">Gắn MST vào THL</button></div>}
+        @if(access.current()?.role === "OWNER"){<div class="register"><input type="text" #mst placeholder="MST khách hàng" /><button class="btn btn-primary" (click)="register(mst.value)">Gắn MST vào THL</button></div>}
         <div>
           <div style="font-weight:700;font-size:15px;">Quản trị tài khoản</div>
           <div style="font-size:12px;color:#64748b;">Thành viên, quyền truy cập và kho Google Drive</div>
@@ -210,7 +210,7 @@ const MATRIX_ACTIONS = ['VIEW', 'CREATE', 'EDIT', 'DELETE', 'EXPORT', 'SYNC'];
                           {{ statuses[m.status] || m.status }}
                         </span>
                       </td>
-                      <td><button class="btn" (click)="openDrawer(m)">Phân quyền ›</button></td>
+                      <td>@if(m.primaryRoleCode!=='SUPER_ADMIN'){<button class="btn" (click)="openDrawer(m)">Phân quyền ›</button>}</td>
                     </tr>
                   }
                 </tbody>
@@ -444,12 +444,12 @@ export class IamAdminComponent implements OnInit {
       await firstValueFrom(this.workspaceHttp.post(apiBaseUrl()+'/identity/iam/orgs/'+this.selectedOrgId()+'/companies/'+encodeURIComponent(mst),{}));
       this.notice.set('Đã gắn MST '+mst+'. Bạn có thể phân quyền cho thành viên.');
       await this.reloadAll();
-    } catch { this.error.set('Chỉ chủ THL có thể gắn MST đã có trong eTax và chưa thuộc tổ chức khác.'); }
+    } catch { this.error.set('Kiểm tra định dạng MST và đảm bảo MST chưa được gắn với tổ chức nào.'); }
   }
   managed:Record<string,boolean> = {};
   editCodes = '';
   choices:Record<string,'ALLOW'|'DENY'|''> = {};
-  readonly roles:Record<string,string> = {OWNER:'Chủ công ty',CHIEF_ACCOUNTANT:'Kế toán trưởng',ACCOUNTANT:'Kế toán viên',DRIVE_MANAGER:'Quản lý Drive',VIEWER:'Người xem',CLIENT_GUEST:'Khách hàng'};
+  readonly roles:Record<string,string> = {SUPER_ADMIN:'Super Admin',OWNER:'Chủ công ty',CHIEF_ACCOUNTANT:'Kế toán trưởng',ACCOUNTANT:'Kế toán viên',DRIVE_MANAGER:'Quản lý Drive',VIEWER:'Người xem',CLIENT_GUEST:'Khách hàng'};
   readonly statuses:Record<string,string> = {ACTIVE:'Hoạt động',PENDING:'Chờ duyệt',REVOKED:'Đã thu hồi'};
   readonly options = [{value:'',label:'Theo vai trò'},{value:'ALLOW',label:'Cho phép'},{value:'DENY',label:'Chặn'}] as const;
   readonly permissionGroups = [
