@@ -352,8 +352,10 @@ public sealed class FdiTaxSuiteService
             user, request.DataType, request.From, request.To, request.DeleteFiles);
         if (_clientSync != null)
         {
-            if (delTk > 0) await _clientSync.PublishDeclarationsSnapshotAsync(taxCode);
-            if (delGnt > 0) await _clientSync.PublishPaymentVouchersSnapshotAsync(taxCode);
+            if (delTk > 0 || !string.Equals(request.DataType, "giayNopTien", StringComparison.OrdinalIgnoreCase))
+                await _clientSync.PublishDeclarationsSnapshotAsync(taxCode);
+            if (delGnt > 0 || !string.Equals(request.DataType, "tokhai", StringComparison.OrdinalIgnoreCase))
+                await _clientSync.PublishPaymentVouchersSnapshotAsync(taxCode);
         }
         return (delTk, delGnt);
     }
@@ -365,15 +367,8 @@ public sealed class FdiTaxSuiteService
         if (request.From.Date > request.To.Date) throw new ArgumentException("Khoảng ngày không hợp lệ.");
         await EnsurePrimarySchemaAsync();
         string user = await ResolveTaxUserAsync(taxCode);
-        string source = ToKhaiSourceConstants.Normalize(request.Source);
-
-        var declarations = await _taxRepo.QueryToKhaiAsync(new ToKhaiFilter
-        {
-            UserName = user,
-            Source = source,
-            NgayNopFrom = request.From,
-            NgayNopTo = request.To
-        });
+        string rawSource = (request.Source ?? string.Empty).Trim();
+        bool exportAll = string.IsNullOrWhiteSpace(rawSource) || rawSource.Equals("ALL", StringComparison.OrdinalIgnoreCase);
 
         var vouchers = await _taxRepo.QueryGiayNopTienAsync(new GiayNopTienFilter
         {
@@ -382,30 +377,85 @@ public sealed class FdiTaxSuiteService
             NgayLapGNTTo = request.To
         });
 
-        if (declarations.Count == 0 && vouchers.Count == 0)
-            throw new InvalidOperationException("Không có tờ khai hoặc giấy nộp tiền trong khoảng ngày đã chọn.");
-
         string temp = Path.Combine(Path.GetTempPath(), "fdi-tax-export-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         try
         {
             string output = Path.Combine(temp, "files");
-            var exportResult = new FdiTaxExportService().ExportPackage(
-                user, source, request.From, request.To, declarations, vouchers, output);
+            var exportService = new FdiTaxExportService();
+            FdiTaxExportResult exportResult;
 
-            await File.WriteAllTextAsync(Path.Combine(exportResult.CompanyDir, "ket-qua.json"),
-                JsonSerializer.Serialize(new
+            if (exportAll)
+            {
+                var dvcDeclarations = await _taxRepo.QueryToKhaiAsync(new ToKhaiFilter
                 {
-                    ExcelFile = Path.GetFileName(exportResult.ExcelFile),
-                    exportResult.CopiedToKhaiFiles,
-                    exportResult.CopiedGntFiles,
-                    exportResult.ToKhaiCount,
-                    exportResult.GiayNopTienCount,
-                    exportResult.Warnings
-                }), ct);
+                    UserName = user,
+                    Source = ToKhaiSourceConstants.DichVuCong,
+                    NgayNopFrom = request.From,
+                    NgayNopTo = request.To
+                });
+                var tdtDeclarations = await _taxRepo.QueryToKhaiAsync(new ToKhaiFilter
+                {
+                    UserName = user,
+                    Source = ToKhaiSourceConstants.ThueDienTu,
+                    NgayNopFrom = request.From,
+                    NgayNopTo = request.To
+                });
 
-            string zipPath = Path.Combine(temp, $"FDI_TDT_{user}_{source}_{request.From:yyyyMMdd}_{request.To:yyyyMMdd}.zip");
-            ZipFile.CreateFromDirectory(exportResult.CompanyDir, zipPath, CompressionLevel.Fastest, false);
+                if (dvcDeclarations.Count == 0 && tdtDeclarations.Count == 0 && vouchers.Count == 0)
+                    throw new InvalidOperationException("Không có tờ khai hoặc giấy nộp tiền trong khoảng ngày đã chọn.");
+
+                exportResult = new FdiTaxExportResult
+                {
+                    CompanyDir = Path.Combine(output, taxCode)
+                };
+
+                var sourcesToExport = new List<(string Source, List<ToKhaiMainEntity> Declarations)>();
+                if (dvcDeclarations.Count > 0 || vouchers.Count > 0)
+                    sourcesToExport.Add((ToKhaiSourceConstants.DichVuCong, dvcDeclarations));
+                if (tdtDeclarations.Count > 0 || vouchers.Count > 0)
+                    sourcesToExport.Add((ToKhaiSourceConstants.ThueDienTu, tdtDeclarations));
+
+                foreach (var (src, decls) in sourcesToExport)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var part = exportService.ExportPackage(taxCode, src, request.From, request.To, decls, vouchers, output);
+                    exportResult.CompanyDir = part.CompanyDir;
+                    exportResult.ExcelFile = part.ExcelFile;
+                    exportResult.ToKhaiCount += part.ToKhaiCount;
+                    exportResult.CopiedToKhaiFiles += part.CopiedToKhaiFiles;
+                    exportResult.GiayNopTienCount = Math.Max(exportResult.GiayNopTienCount, part.GiayNopTienCount);
+                    exportResult.CopiedGntFiles = Math.Max(exportResult.CopiedGntFiles, part.CopiedGntFiles);
+                    foreach (var w in part.Warnings)
+                    {
+                        if (!exportResult.Warnings.Contains(w, StringComparer.Ordinal))
+                            exportResult.Warnings.Add(w);
+                    }
+                }
+            }
+            else
+            {
+                string source = ToKhaiSourceConstants.Normalize(rawSource);
+                var declarations = await _taxRepo.QueryToKhaiAsync(new ToKhaiFilter
+                {
+                    UserName = user,
+                    Source = source,
+                    NgayNopFrom = request.From,
+                    NgayNopTo = request.To
+                });
+
+                if (declarations.Count == 0 && vouchers.Count == 0)
+                    throw new InvalidOperationException("Không có tờ khai hoặc giấy nộp tiền trong khoảng ngày đã chọn.");
+
+                exportResult = exportService.ExportPackage(
+                    taxCode, source, request.From, request.To, declarations, vouchers, output);
+            }
+
+            string zipName = exportAll
+                ? $"{taxCode}_ThongKe_ThueDienTu_{request.From:ddMMyyyy}_{request.To:ddMMyyyy}.zip"
+                : $"FDI_TDT_{taxCode}_{ToKhaiSourceConstants.Normalize(rawSource)}_{request.From:yyyyMMdd}_{request.To:yyyyMMdd}.zip";
+            string zipPath = Path.Combine(temp, zipName);
+            ZipFile.CreateFromDirectory(output, zipPath, CompressionLevel.Fastest, false);
             return (temp, zipPath, exportResult);
         }
         catch

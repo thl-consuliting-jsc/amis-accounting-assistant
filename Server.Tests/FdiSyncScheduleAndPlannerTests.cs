@@ -178,7 +178,7 @@ public sealed class FdiSyncScheduleAndPlannerTests
                 SoldSco = false
             });
 
-            Assert.Equal(FdiInvoicePresetConstants.StandardB2B, view.InvoicePreset);
+            Assert.Equal(FdiInvoicePresetConstants.Custom, view.InvoicePreset);
             Assert.True(view.PurchaseRegular);
             Assert.True(view.PurchaseSco);
             Assert.True(view.SoldRegular);
@@ -191,6 +191,71 @@ public sealed class FdiSyncScheduleAndPlannerTests
 
             Assert.True(FdiSyncPlanner.IsTaxPeakSeason(new DateTime(2026, 12, 18))); // Cao điểm hạn 20 hàng tháng
             Assert.False(FdiSyncPlanner.IsTaxPeakSeason(new DateTime(2026, 12, 8))); // Ngày thường đầu tháng
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task CompanySyncGate_AllowsDifferentCompaniesInParallel_AndSerializesSameCompany()
+    {
+        var gate = new FdiCompanySyncGate();
+        using var leaseA1 = await gate.AcquireAsync("0111154196", "MANUAL_W1");
+        Assert.True(gate.IsBusy("0111154196"));
+        Assert.False(gate.IsBusy("0110030367"));
+
+        // Công ty khác MST chạy song song ngay lập tức, không phải chờ nhau
+        using var leaseB = gate.TryAcquireImmediate("0110030367", "SCHEDULER_W2");
+        Assert.NotNull(leaseB);
+
+        // Cùng MST 0111154196 thì luồng thứ 2 không được chạy đè lên luồng thứ 1
+        Assert.Null(gate.TryAcquireImmediate("0111154196", "SCHEDULER_W1"));
+
+        leaseA1.Dispose();
+        Assert.False(gate.IsBusy("0111154196"));
+
+        using var leaseA2 = gate.TryAcquireImmediate("0111154196", "SCHEDULER_W1");
+        Assert.NotNull(leaseA2);
+    }
+
+    [Fact]
+    public async Task MultiWorkerScheduler_ProcessesMultipleQueuedCompaniesConcurrently_AndSupportsStopAll()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"fdi-multiworker-{Guid.NewGuid():N}.json");
+        try
+        {
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["FdiEInvoice:LocalJsonPath"] = path,
+                ["FdiEInvoice:MaxParallelScheduleWorkers"] = "4"
+            }).Build();
+
+            var services = new ServiceCollection();
+            services.AddSingleton<IConfiguration>(config);
+            services.AddLogging();
+            services.AddHttpClient();
+            services.AddFdiEInvoiceModule(config);
+
+            using var provider = services.BuildServiceProvider();
+            var scheduler = provider.GetRequiredService<FdiSyncSchedulerService>();
+
+            var summary = scheduler.GetQueueSummary();
+            Assert.Equal(4, summary.WorkerCount);
+
+            var s1 = await scheduler.UpsertScheduleAsync("0101234567", new FdiScheduleUpsertRequest { ScheduleName = "Cty 1", Enabled = true });
+            var s2 = await scheduler.UpsertScheduleAsync("0108606533", new FdiScheduleUpsertRequest { ScheduleName = "Cty 2", Enabled = true });
+            var s3 = await scheduler.UpsertScheduleAsync("0111192804", new FdiScheduleUpsertRequest { ScheduleName = "Cty 3", Enabled = true });
+
+            var runs = await scheduler.BatchRunSchedulesNowAsync(new[] { s1.Id, s2.Id, s3.Id });
+            Assert.Equal(3, runs.Count);
+            Assert.Equal(3, scheduler.GetQueueSummary().QueuedCount);
+
+            int stopped = await scheduler.StopAllRunsAsync();
+            Assert.Equal(3, stopped);
+            Assert.Equal(0, scheduler.GetQueueSummary().QueuedCount);
+            Assert.Equal("CANCELLED", scheduler.GetLatestRun("0101234567")?.Status);
         }
         finally
         {

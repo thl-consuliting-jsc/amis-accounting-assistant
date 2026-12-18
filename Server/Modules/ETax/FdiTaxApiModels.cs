@@ -58,7 +58,7 @@ public sealed class FdiTaxDeleteRequest
 
 public sealed class FdiTaxExportRequest
 {
-    public string Source { get; set; } = "DICH_VU_CONG"; // DICH_VU_CONG | THUE_DIEN_TU
+    public string Source { get; set; } = "ALL"; // ALL | DICH_VU_CONG | THUE_DIEN_TU
     public DateTime From { get; set; }
     public DateTime To { get; set; }
 }

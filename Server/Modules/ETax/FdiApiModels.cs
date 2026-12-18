@@ -17,6 +17,8 @@ public sealed class FdiQueryRequest
     public bool? OnlyAuthorized { get; set; }
     public int Limit { get; set; } = 100;
     public int Offset { get; set; }
+    public string? SortBy { get; set; }
+    public string? SortDir { get; set; }
 }
 
 public sealed class FdiSyncRequest
@@ -78,6 +80,7 @@ public sealed class FdiLoginRequest
     public string CaptchaKey { get; set; } = "";
     public string CaptchaValue { get; set; } = "";
     public string? TaxCode { get; set; }
+    public bool SuppressAutoResume { get; set; }
 }
 
 public sealed class FdiExportRequest
@@ -105,11 +108,11 @@ public sealed class FdiScheduleUpsertRequest
     public int OverlapDays { get; set; } = 15;
     public int ChunkDays { get; set; } = 7;
 
-    public string InvoicePreset { get; set; } = FdiInvoicePresetConstants.StandardB2B;
+    public string InvoicePreset { get; set; } = FdiInvoicePresetConstants.FullAll;
     public bool PurchaseRegular { get; set; } = true;
     public bool PurchaseSco { get; set; } = true;
     public bool SoldRegular { get; set; } = true;
-    public bool SoldSco { get; set; } = false;
+    public bool SoldSco { get; set; } = true;
     public string SyncDepth { get; set; } = FdiSyncDepthConstants.Full;
     public bool AutoVerifySuppliers { get; set; } = true;
 
@@ -126,7 +129,7 @@ public sealed class FdiOnboardingSyncRequest
     public string? Token { get; set; }
     public string Scope { get; set; } = "CURRENT_YEAR"; // CURRENT_QUARTER | CURRENT_YEAR | TWO_YEARS | CUSTOM
     public DateTime? CustomFrom { get; set; }
-    public string InvoicePreset { get; set; } = FdiInvoicePresetConstants.StandardB2B;
+    public string InvoicePreset { get; set; } = FdiInvoicePresetConstants.FullAll;
     public bool? PurchaseRegular { get; set; }
     public bool? PurchaseSco { get; set; }
     public bool? SoldRegular { get; set; }

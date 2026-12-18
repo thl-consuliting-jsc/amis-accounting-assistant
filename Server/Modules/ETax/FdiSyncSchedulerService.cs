@@ -9,7 +9,7 @@ public sealed record FdiScheduleRunStatus(
     Guid RunId,
     string CompanyTaxCode,
     string Mode, // SCHEDULED | MANUAL_NOW | ONBOARDING | AUTH_RESUME
-    string Status, // PENDING | RUNNING | COMPLETED | PARTIAL | FAILED | NEED_REAUTH
+    string Status, // PENDING | RUNNING | COMPLETED | PARTIAL | FAILED | NEED_REAUTH | SKIPPED | CANCELLED
     string Phase, // FAST_READY | BACKFILL | INCREMENTAL | FINALIZING | DONE
     int TotalChunks,
     int CompletedChunks,
@@ -20,6 +20,14 @@ public sealed record FdiScheduleRunStatus(
     DateTime StartedAtUtc,
     DateTime? FinishedAtUtc = null,
     string? Error = null);
+
+public sealed record FdiSchedulerQueueSummary(
+    int WorkerCount,
+    int RunningCount,
+    int QueuedCount,
+    List<string> RunningCompanies,
+    List<string> QueuedCompanies,
+    List<FdiScheduleRunStatus> ActiveRuns);
 
 public sealed class FdiScheduleViewDto
 {
@@ -70,6 +78,8 @@ public sealed class FdiScheduleViewDto
 
 public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeNotifier
 {
+    private const int DefaultMaxParallelCompanyWorkers = 4;
+
     private sealed record SchedulerWorkItem(
         Guid RunId,
         string CompanyTaxCode,
@@ -82,28 +92,183 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
     private readonly Channel<SchedulerWorkItem> _workChannel = Channel.CreateUnbounded<SchedulerWorkItem>();
     private readonly ConcurrentDictionary<string, FdiScheduleRunStatus> _latestRuns = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _runningCompanies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, int> _queuedCompanies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _activeRunCts = new(StringComparer.OrdinalIgnoreCase);
     private readonly ISyncScheduleRepository _scheduleRepo;
     private readonly IEInvoiceRepository _einvoiceRepo;
     private readonly TaxPortalSessionStore _taxSessions;
+    private readonly FdiCompanySyncGate _companyGate;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<FdiSyncSchedulerService> _logger;
+    private readonly int _workerCount;
+    private int _pendingQueueCount;
+    private long _stopEpoch = 1;
 
     public FdiSyncSchedulerService(
         ISyncScheduleRepository scheduleRepo,
         IEInvoiceRepository einvoiceRepo,
         TaxPortalSessionStore taxSessions,
         IServiceScopeFactory scopeFactory,
-        ILogger<FdiSyncSchedulerService> logger)
+        ILogger<FdiSyncSchedulerService> logger,
+        FdiCompanySyncGate? companyGate = null,
+        IConfiguration? configuration = null)
     {
         _scheduleRepo = scheduleRepo;
         _einvoiceRepo = einvoiceRepo;
         _taxSessions = taxSessions;
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _companyGate = companyGate ?? new FdiCompanySyncGate();
+        int configured = int.TryParse(configuration?["FdiEInvoice:MaxParallelScheduleWorkers"], out var parsed)
+            ? parsed : DefaultMaxParallelCompanyWorkers;
+        _workerCount = Math.Clamp(configured, 2, 8);
     }
 
     public FdiScheduleRunStatus? GetLatestRun(string taxCode) =>
         _latestRuns.TryGetValue(FdiSuiteService.TaxCode(taxCode), out var run) ? run : null;
+
+    public FdiSchedulerQueueSummary GetQueueSummary()
+    {
+        var running = _runningCompanies.Keys.OrderBy(x => x).ToList();
+        var queued = _queuedCompanies.Where(kv => kv.Value > 0).Select(kv => kv.Key).OrderBy(x => x).ToList();
+        var activeRuns = _latestRuns.Values
+            .Where(r => r.Status is "RUNNING" or "PENDING")
+            .OrderByDescending(r => r.Status == "RUNNING")
+            .ThenBy(r => r.StartedAtUtc)
+            .ToList();
+        return new FdiSchedulerQueueSummary(
+            WorkerCount: _workerCount,
+            RunningCount: running.Count,
+            QueuedCount: Math.Max(0, Volatile.Read(ref _pendingQueueCount)),
+            RunningCompanies: running,
+            QueuedCompanies: queued,
+            ActiveRuns: activeRuns);
+    }
+
+    public async Task<bool> CancelCompanyRunAsync(string taxCode)
+    {
+        taxCode = FdiSuiteService.TaxCode(taxCode);
+        bool cancelled = false;
+
+        if (_activeRunCts.TryRemove(taxCode, out var cts))
+        {
+            cancelled = true;
+            try { cts.Cancel(); } catch { }
+        }
+
+        // Xóa khỏi hàng đợi nếu đang chờ
+        if (IsCompanyQueued(taxCode))
+        {
+            var kept = new List<SchedulerWorkItem>();
+            while (_workChannel.Reader.TryRead(out var pendingItem))
+            {
+                Interlocked.Exchange(ref _pendingQueueCount, Math.Max(0, _pendingQueueCount - 1));
+                DecrementQueued(pendingItem.CompanyTaxCode);
+                if (pendingItem.CompanyTaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    cancelled = true;
+                }
+                else
+                {
+                    kept.Add(pendingItem);
+                }
+            }
+            foreach (var item in kept)
+            {
+                Interlocked.Increment(ref _pendingQueueCount);
+                _queuedCompanies.AddOrUpdate(item.CompanyTaxCode, 1, (_, cur) => cur + 1);
+                _workChannel.Writer.TryWrite(item);
+            }
+        }
+
+        if (_latestRuns.TryGetValue(taxCode, out var cur) && cur.Status is "PENDING" or "RUNNING")
+        {
+            cancelled = true;
+            _latestRuns[taxCode] = cur with
+            {
+                Status = "CANCELLED",
+                Phase = "DONE",
+                FinishedAtUtc = DateTime.UtcNow,
+                Error = "Đã dừng đồng bộ theo yêu cầu người dùng.",
+                ProgressMessage = $"[{taxCode}] Đã dừng đồng bộ theo yêu cầu."
+            };
+        }
+
+        if (cancelled)
+            await HealInterruptedScheduleAsync(taxCode, null, "PARTIAL", "Đã dừng đồng bộ theo yêu cầu người dùng.");
+
+        return cancelled;
+    }
+
+    public async Task<int> StopAllRunsAsync()
+    {
+        Interlocked.Increment(ref _stopEpoch);
+        var affected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        while (_workChannel.Reader.TryRead(out var dropped))
+        {
+            Interlocked.Exchange(ref _pendingQueueCount, Math.Max(0, _pendingQueueCount - 1));
+            DecrementQueued(dropped.CompanyTaxCode);
+            affected.Add(dropped.CompanyTaxCode);
+        }
+        Interlocked.Exchange(ref _pendingQueueCount, 0);
+        _queuedCompanies.Clear();
+
+        foreach (var kv in _activeRunCts.ToArray())
+        {
+            affected.Add(kv.Key);
+            try { kv.Value.Cancel(); } catch { }
+        }
+
+        DateTime nowUtc = DateTime.UtcNow;
+        foreach (var kv in _latestRuns.ToArray())
+        {
+            if (kv.Value.Status is "PENDING" or "RUNNING")
+            {
+                affected.Add(kv.Key);
+                _latestRuns[kv.Key] = kv.Value with
+                {
+                    Status = "CANCELLED",
+                    Phase = "DONE",
+                    FinishedAtUtc = nowUtc,
+                    Error = "Đã dừng toàn bộ hàng đợi đồng bộ.",
+                    ProgressMessage = $"[{kv.Key}] Đã dừng đồng bộ."
+                };
+            }
+        }
+
+        await AdvanceAllDueSchedulesAfterManualStopAsync();
+        return affected.Count;
+    }
+
+    private async Task AdvanceAllDueSchedulesAfterManualStopAsync()
+    {
+        try
+        {
+            DateTime nowUtc = DateTime.UtcNow;
+            var allSchedules = await _scheduleRepo.GetSchedulesAsync();
+            foreach (var s in allSchedules)
+            {
+                bool wasRunning = string.Equals(s.LastRunStatus, "RUNNING", StringComparison.OrdinalIgnoreCase);
+                bool wasDue = FdiSyncPlanner.IsScheduleDueOrMissedOnStartup(s, nowUtc);
+                if (!wasRunning && !wasDue) continue;
+
+                if (wasRunning)
+                {
+                    s.LastRunStatus = "PARTIAL";
+                    s.LastError = "Đã dừng đồng bộ theo yêu cầu người dùng.";
+                }
+                s.RetryCount = 0;
+                s.NextRetryAt = null;
+                s.NextScheduledAt = FdiSyncPlanner.ComputeNextScheduledAtUtc(s, nowUtc);
+                await _scheduleRepo.UpsertScheduleAsync(s);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not advance schedules after manual stop");
+        }
+    }
 
     public async Task<List<FdiScheduleViewDto>> GetScheduleViewsAsync(string? companyTaxCode = null)
     {
@@ -285,7 +450,7 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         {
             var perCompanyReq = new FdiScheduleUpsertRequest
             {
-                Id = null, // Luôn khớp theo (CompanyTaxCode, TargetGroup) từng công ty
+                Id = null,
                 ScheduleName = distinctTaxCodes.Count == 1 ? req.Config.ScheduleName : null,
                 TargetGroup = req.Config.TargetGroup,
                 Enabled = req.Config.Enabled,
@@ -334,12 +499,32 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         if (distinctIds.Count == 0)
             throw new ArgumentException("Vui lòng chọn ít nhất một lịch công ty để chạy đồng bộ.");
 
-        var queued = new List<FdiScheduleRunStatus>(distinctIds.Count);
+        var companies = (await _einvoiceRepo.GetCompaniesAsync())
+            .ToDictionary(c => c.TaxCode, c => c, StringComparer.OrdinalIgnoreCase);
+
+        // Ưu tiên xếp các công ty đã có sẵn Token hoặc mật khẩu lên đầu hàng đợi đa luồng để chạy ra dữ liệu ngay
+        var schedules = new List<SyncScheduleEntity>(distinctIds.Count);
         foreach (var id in distinctIds)
         {
             var schedule = await _scheduleRepo.GetScheduleByIdAsync(id);
-            if (schedule == null) continue;
-            if (_runningCompanies.ContainsKey(schedule.CompanyTaxCode))
+            if (schedule != null) schedules.Add(schedule);
+        }
+
+        var orderedSchedules = schedules
+            .OrderByDescending(s =>
+            {
+                companies.TryGetValue(s.CompanyTaxCode, out var c);
+                if (!string.IsNullOrWhiteSpace(c?.SavedToken)) return 2;
+                if (!string.IsNullOrWhiteSpace(c?.GdtPassword) || !string.IsNullOrWhiteSpace(c?.TdtPassword)) return 1;
+                return 0;
+            })
+            .ThenBy(s => s.CompanyTaxCode)
+            .ToList();
+
+        var queued = new List<FdiScheduleRunStatus>(orderedSchedules.Count);
+        foreach (var schedule in orderedSchedules)
+        {
+            if (_runningCompanies.ContainsKey(schedule.CompanyTaxCode) || IsCompanyQueued(schedule.CompanyTaxCode))
             {
                 if (_latestRuns.TryGetValue(schedule.CompanyTaxCode, out var active))
                     queued.Add(active);
@@ -426,6 +611,11 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         {
             try
             {
+                // Tránh kích hoạt chạy đè AUTH_RESUME nếu MST này đang chuẩn bị/đang chạy đồng bộ thủ công
+                await Task.Delay(1200);
+                if (_companyGate.IsBusy(taxCode) || _runningCompanies.ContainsKey(taxCode) || IsCompanyQueued(taxCode))
+                    return;
+
                 var schedules = await _scheduleRepo.GetSchedulesAsync(taxCode);
                 foreach (var s in schedules.Where(x => x.Enabled))
                 {
@@ -437,8 +627,11 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
 
                     if (s.AutoResumeOnLogin && (wasNeedReauth || !s.InitialSyncCompleted))
                     {
-                        TryEnqueueSilent(new SchedulerWorkItem(
-                            Guid.NewGuid(), taxCode, "AUTH_RESUME", ScheduleId: s.Id, ExplicitToken: token));
+                        if (!_companyGate.IsBusy(taxCode))
+                        {
+                            TryEnqueueSilent(new SchedulerWorkItem(
+                                Guid.NewGuid(), taxCode, "AUTH_RESUME", ScheduleId: s.Id, ExplicitToken: token));
+                        }
                     }
                 }
             }
@@ -455,6 +648,10 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         {
             try
             {
+                await Task.Delay(800);
+                if (_companyGate.IsBusy(taxCode) || _runningCompanies.ContainsKey(taxCode) || IsCompanyQueued(taxCode))
+                    return;
+
                 var schedules = await _scheduleRepo.GetSchedulesAsync(taxCode);
                 foreach (var s in schedules.Where(x => x.Enabled && x.GetEnabledTaxStreams().Count > 0))
                 {
@@ -477,10 +674,36 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         });
     }
 
+    private bool IsCompanyQueued(string taxCode) =>
+        _queuedCompanies.TryGetValue(taxCode, out int cnt) && cnt > 0;
+
+    private void DecrementQueued(string taxCode)
+    {
+        while (true)
+        {
+            if (!_queuedCompanies.TryGetValue(taxCode, out int cur) || cur <= 0) return;
+            if (cur == 1)
+            {
+                if (_queuedCompanies.TryRemove(new KeyValuePair<string, int>(taxCode, 1))) return;
+            }
+            else if (_queuedCompanies.TryUpdate(taxCode, cur - 1, cur))
+            {
+                return;
+            }
+        }
+    }
+
     private FdiScheduleRunStatus EnqueueWork(SchedulerWorkItem item)
     {
-        if (_runningCompanies.ContainsKey(item.CompanyTaxCode))
+        if (_runningCompanies.ContainsKey(item.CompanyTaxCode) || IsCompanyQueued(item.CompanyTaxCode))
+        {
+            if (_latestRuns.TryGetValue(item.CompanyTaxCode, out var existing) && existing.Status is "RUNNING" or "PENDING")
+                return existing;
             throw new InvalidOperationException($"Công ty {item.CompanyTaxCode} đang có tác vụ đồng bộ đang chạy.");
+        }
+
+        int pos = Interlocked.Increment(ref _pendingQueueCount);
+        _queuedCompanies.AddOrUpdate(item.CompanyTaxCode, 1, (_, cur) => cur + 1);
 
         var status = new FdiScheduleRunStatus(
             RunId: item.RunId,
@@ -493,33 +716,50 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
             SkippedChunks: 0,
             TotalFetched: 0,
             FastReadyCompleted: false,
-            ProgressMessage: "Đã đưa vào hàng đợi đồng bộ...",
+            ProgressMessage: $"Đã xếp vào luồng đồng bộ song song ({_workerCount} luồng · vị trí chờ #{pos})...",
             StartedAtUtc: DateTime.UtcNow);
 
         _latestRuns[item.CompanyTaxCode] = status;
-        _workChannel.Writer.TryWrite(item);
+        if (!_workChannel.Writer.TryWrite(item))
+        {
+            Interlocked.Decrement(ref _pendingQueueCount);
+            DecrementQueued(item.CompanyTaxCode);
+            throw new InvalidOperationException("Không đưa được vào hàng đợi lịch đồng bộ.");
+        }
         return status;
     }
 
     private void TryEnqueueSilent(SchedulerWorkItem item)
     {
-        if (_runningCompanies.ContainsKey(item.CompanyTaxCode)) return;
+        if (_runningCompanies.ContainsKey(item.CompanyTaxCode) || IsCompanyQueued(item.CompanyTaxCode) || _companyGate.IsBusy(item.CompanyTaxCode))
+            return;
+
+        int pos = Interlocked.Increment(ref _pendingQueueCount);
+        _queuedCompanies.AddOrUpdate(item.CompanyTaxCode, 1, (_, cur) => cur + 1);
+
         var status = new FdiScheduleRunStatus(
             item.RunId, item.CompanyTaxCode, item.Mode, "PENDING", "INCREMENTAL",
-            0, 0, 0, 0, false, "Tự động kích hoạt đồng bộ bù...", DateTime.UtcNow);
+            0, 0, 0, 0, false, $"Đang chờ luồng xử lý song song (#{pos} / {_workerCount} worker)...", DateTime.UtcNow);
         _latestRuns[item.CompanyTaxCode] = status;
-        _workChannel.Writer.TryWrite(item);
+        if (!_workChannel.Writer.TryWrite(item))
+        {
+            Interlocked.Decrement(ref _pendingQueueCount);
+            DecrementQueued(item.CompanyTaxCode);
+        }
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var ticker = new PeriodicTimer(TimeSpan.FromSeconds(30));
-        var workerTask = ProcessQueueAsync(stoppingToken);
+        await CleanupStaleRunningSchedulesAsync();
 
+        var workerTasks = Enumerable.Range(0, _workerCount)
+            .Select(workerIdx => Task.Run(() => WorkerLoopAsync(workerIdx + 1, stoppingToken), stoppingToken))
+            .ToArray();
+
+        using var ticker = new PeriodicTimer(TimeSpan.FromSeconds(30));
         try
         {
-            // Kiểm tra chạy bù lỡ lịch ngay sau khi khởi động 8 giây (Run-on-Startup Catch-up)
-            await Task.Delay(TimeSpan.FromSeconds(8), stoppingToken);
+            await Task.Delay(TimeSpan.FromSeconds(6), stoppingToken);
             await CheckAndDispatchDueSchedulesAsync(stoppingToken);
 
             while (await ticker.WaitForNextTickAsync(stoppingToken))
@@ -531,9 +771,49 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
 
         try
         {
-            await workerTask;
+            await Task.WhenAll(workerTasks);
         }
         catch (OperationCanceledException) { }
+    }
+
+    private async Task CleanupStaleRunningSchedulesAsync()
+    {
+        try
+        {
+            var schedules = await _scheduleRepo.GetSchedulesAsync();
+            foreach (var s in schedules.Where(x => string.Equals(x.LastRunStatus, "RUNNING", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (_runningCompanies.ContainsKey(s.CompanyTaxCode)) continue;
+                s.LastRunStatus = s.InitialSyncCompleted ? "COMPLETED" : "PARTIAL";
+                await _scheduleRepo.UpsertScheduleAsync(s);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not clean up stale RUNNING schedules on startup");
+        }
+    }
+
+    private async Task HealInterruptedScheduleAsync(string taxCode, string? scheduleId, string fallbackStatus, string? errorNote)
+    {
+        try
+        {
+            var target = scheduleId != null
+                ? await _scheduleRepo.GetScheduleByIdAsync(scheduleId)
+                : (await _scheduleRepo.GetSchedulesAsync(taxCode)).FirstOrDefault();
+            if (target == null) return;
+
+            DateTime nowUtc = DateTime.UtcNow;
+            if (string.Equals(target.LastRunStatus, "RUNNING", StringComparison.OrdinalIgnoreCase))
+                target.LastRunStatus = fallbackStatus;
+            if (!string.IsNullOrWhiteSpace(errorNote))
+                target.LastError = errorNote;
+            target.RetryCount = 0;
+            target.NextRetryAt = null;
+            target.NextScheduledAt = FdiSyncPlanner.ComputeNextScheduledAtUtc(target, nowUtc);
+            await _scheduleRepo.UpsertScheduleAsync(target);
+        }
+        catch { }
     }
 
     private async Task CheckAndDispatchDueSchedulesAsync(CancellationToken ct)
@@ -542,11 +822,25 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         {
             DateTime nowUtc = DateTime.UtcNow;
             var schedules = await _scheduleRepo.GetSchedulesAsync();
+            var companies = (await _einvoiceRepo.GetCompaniesAsync())
+                .ToDictionary(c => c.TaxCode, StringComparer.OrdinalIgnoreCase);
+
             foreach (var s in schedules)
             {
                 if (ct.IsCancellationRequested) break;
-                if (!FdiSyncPlanner.IsScheduleDueOrMissedOnStartup(s, nowUtc)) continue;
-                if (_runningCompanies.ContainsKey(s.CompanyTaxCode)) continue;
+                if (!s.Enabled) continue;
+                if (_runningCompanies.ContainsKey(s.CompanyTaxCode) || IsCompanyQueued(s.CompanyTaxCode) || _companyGate.IsBusy(s.CompanyTaxCode))
+                    continue;
+
+                companies.TryGetValue(s.CompanyTaxCode, out var comp);
+                bool needsReauth = s.ConnectionState.Equals("NEED_REAUTH", StringComparison.OrdinalIgnoreCase);
+                bool canAutoLogin = needsReauth && s.GetEnabledInvoiceStreams().Count > 0 &&
+                                    !string.IsNullOrWhiteSpace(comp?.GdtPassword);
+
+                if (canAutoLogin) s.ConnectionState = "READY";
+                bool isDue = FdiSyncPlanner.IsScheduleDueOrMissedOnStartup(s, nowUtc);
+                if (canAutoLogin) s.ConnectionState = "NEED_REAUTH";
+                if (!isDue) continue;
 
                 TryEnqueueSilent(new SchedulerWorkItem(
                     Guid.NewGuid(), s.CompanyTaxCode, "SCHEDULED", ScheduleId: s.Id));
@@ -558,50 +852,88 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         }
     }
 
-    private async Task ProcessQueueAsync(CancellationToken ct)
+    private async Task WorkerLoopAsync(int workerIndex, CancellationToken stoppingToken)
     {
-        await foreach (var item in _workChannel.Reader.ReadAllAsync(ct))
+        await foreach (var item in _workChannel.Reader.ReadAllAsync(stoppingToken))
         {
+            Interlocked.Exchange(ref _pendingQueueCount, Math.Max(0, _pendingQueueCount - 1));
+            DecrementQueued(item.CompanyTaxCode);
+
             if (!_runningCompanies.TryAdd(item.CompanyTaxCode, 1))
                 continue;
 
+            long myEpoch = Volatile.Read(ref _stopEpoch);
+            using var runCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            _activeRunCts[item.CompanyTaxCode] = runCts;
+
             try
             {
-                if (item.Mode == "ONBOARDING" && item.OnboardingRequest != null)
-                    await ExecuteOnboardingAsync(item, ct);
-                else
-                    await ExecuteScheduledOrManualAsync(item, ct);
+                if (myEpoch < Volatile.Read(ref _stopEpoch))
+                    runCts.Cancel();
 
-                // Giãn cách nhẹ giữa các công ty liên tiếp trong hàng đợi (Staggering chống 429)
-                await Task.Delay(TimeSpan.FromSeconds(2), ct);
+                runCts.Token.ThrowIfCancellationRequested();
+
+                if (_companyGate.IsBusy(item.CompanyTaxCode))
+                {
+                    UpdateRun(item.CompanyTaxCode, r => r with
+                    {
+                        Status = "RUNNING",
+                        ProgressMessage = $"[Luồng #{workerIndex}] Đang chờ tác vụ GDT thủ công của MST {item.CompanyTaxCode} hoàn tất để tránh trùng HTTP 429..."
+                    });
+                }
+
+                using var companyLease = await _companyGate.AcquireAsync(item.CompanyTaxCode, $"SCHEDULER_W{workerIndex}", runCts.Token);
+
+                if (item.Mode == "ONBOARDING" && item.OnboardingRequest != null)
+                    await ExecuteOnboardingAsync(item, workerIndex, runCts.Token);
+                else
+                    await ExecuteScheduledOrManualAsync(item, workerIndex, runCts.Token);
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
             {
+                await HealInterruptedScheduleAsync(item.CompanyTaxCode, item.ScheduleId, "PARTIAL", "Đã dừng đồng bộ theo yêu cầu người dùng.");
+                UpdateRun(item.CompanyTaxCode, r => r with
+                {
+                    Status = "CANCELLED",
+                    Phase = "DONE",
+                    FinishedAtUtc = DateTime.UtcNow,
+                    Error = "Đã dừng đồng bộ theo yêu cầu người dùng.",
+                    ProgressMessage = $"[{item.CompanyTaxCode}] Đã dừng đồng bộ theo yêu cầu."
+                });
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                await HealInterruptedScheduleAsync(item.CompanyTaxCode, item.ScheduleId, "PARTIAL", null);
                 break;
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Scheduler work failed for {TaxCode}", item.CompanyTaxCode);
-                if (_latestRuns.TryGetValue(item.CompanyTaxCode, out var cur))
+                _logger.LogError(ex, "Scheduler worker #{Worker} failed for {TaxCode}", workerIndex, item.CompanyTaxCode);
+                await HealInterruptedScheduleAsync(item.CompanyTaxCode, item.ScheduleId, "FAILED", ex.Message);
+                UpdateRun(item.CompanyTaxCode, r => r with
                 {
-                    _latestRuns[item.CompanyTaxCode] = cur with
-                    {
-                        Status = "FAILED",
-                        Phase = "DONE",
-                        FinishedAtUtc = DateTime.UtcNow,
-                        Error = ex.Message,
-                        ProgressMessage = $"Lỗi: {ex.Message}"
-                    };
-                }
+                    Status = "FAILED",
+                    Phase = "DONE",
+                    FinishedAtUtc = DateTime.UtcNow,
+                    Error = ex.Message,
+                    ProgressMessage = $"Lỗi: {ex.Message}"
+                });
             }
             finally
             {
+                _activeRunCts.TryRemove(item.CompanyTaxCode, out _);
                 _runningCompanies.TryRemove(item.CompanyTaxCode, out _);
+            }
+
+            if (Volatile.Read(ref _pendingQueueCount) > 0 && !stoppingToken.IsCancellationRequested)
+            {
+                try { await Task.Delay(350, stoppingToken); }
+                catch (OperationCanceledException) { break; }
             }
         }
     }
 
-    private async Task ExecuteOnboardingAsync(SchedulerWorkItem item, CancellationToken ct)
+    private async Task ExecuteOnboardingAsync(SchedulerWorkItem item, int workerIndex, CancellationToken ct)
     {
         string taxCode = item.CompanyTaxCode;
         var req = item.OnboardingRequest!;
@@ -641,32 +973,46 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
             TotalChunks = plan.Count,
             CompletedChunks = 0,
             SkippedChunks = skipped,
-            ProgressMessage = $"Khởi tạo lần đầu ({fromDate:dd/MM/yyyy} → {todayLocal:dd/MM/yyyy}): ưu tiên lấy tháng hiện tại trước..."
+            ProgressMessage = $"[Luồng #{workerIndex}] Khởi tạo lần đầu ({fromDate:dd/MM/yyyy} → {todayLocal:dd/MM/yyyy}): ưu tiên kỳ hiện tại trước..."
         });
 
-        string? token = item.ExplicitToken ?? (await _einvoiceRepo.GetCompaniesAsync())
-            .FirstOrDefault(c => c.TaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase))?.SavedToken;
+        using var scope = _scopeFactory.CreateScope();
+        var invoiceSuite = scope.ServiceProvider.GetRequiredService<FdiSuiteService>();
+
+        var comp = (await _einvoiceRepo.GetCompaniesAsync())
+            .FirstOrDefault(c => c.TaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase));
+        string? token = !string.IsNullOrWhiteSpace(item.ExplicitToken) ? item.ExplicitToken : comp?.SavedToken;
+
+        if (string.IsNullOrWhiteSpace(token) && pending.Count > 0 && !string.IsNullOrWhiteSpace(comp?.GdtPassword))
+        {
+            var (freshToken, loginErr) = await invoiceSuite.TryAutoAcquireGdtTokenAsync(
+                taxCode, comp,
+                msg => UpdateRun(taxCode, r => r with { ProgressMessage = $"[Luồng #{workerIndex}] {msg}" }),
+                ct);
+            if (!string.IsNullOrWhiteSpace(freshToken))
+                token = freshToken;
+            else if (!string.IsNullOrWhiteSpace(loginErr))
+                throw new InvalidOperationException(loginErr);
+        }
 
         if (string.IsNullOrWhiteSpace(token) && pending.Count > 0)
-            throw new InvalidOperationException("Chưa có Token GDT cho công ty mới. Vui lòng đăng nhập cổng Hóa đơn điện tử trước.");
+            throw new InvalidOperationException("Chưa có Token hoặc mật khẩu GDT cho công ty mới. Vui lòng đăng nhập cổng Hóa đơn điện tử trước.");
 
         int completed = 0;
         int totalFetched = 0;
         bool anyError = false;
         bool anyAuthError = false;
         string? lastErr = null;
+        bool retriedFreshLogin = false;
 
-        // Gom các chunk cùng khoảng ngày (DateFrom, DateTo, SyncDepth) để 1 lượt gọi GDT lấy chung các luồng đang thiếu của lát 7 ngày đó
         var groupedSlices = pending
             .GroupBy(c => (c.DateFrom, c.DateTo, c.SyncDepth, c.Reason))
             .ToList();
 
-        using var scope = _scopeFactory.CreateScope();
-        var invoiceSuite = scope.ServiceProvider.GetRequiredService<FdiSuiteService>();
-
-        foreach (var slice in groupedSlices)
+        for (int idx = 0; idx < groupedSlices.Count; idx++)
         {
             ct.ThrowIfCancellationRequested();
+            var slice = groupedSlices[idx];
             bool isFast = slice.Key.Reason == "ONBOARDING_FAST";
 
             var sliceSelection = new GdtStreamSelection
@@ -678,14 +1024,17 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
                 SyncDepth = slice.Key.SyncDepth
             };
 
+            string phaseTag = isFast ? "Pha 1 - Mở nhanh kỳ hiện tại" : "Pha 2 - Tải lùi lịch sử";
+            string baseHeader = $"[Luồng #{workerIndex} · {phaseTag}] ({idx + 1}/{groupedSlices.Count}) {slice.Key.DateFrom:dd/MM} → {slice.Key.DateTo:dd/MM/yyyy}";
             UpdateRun(taxCode, r => r with
             {
                 Phase = isFast ? "FAST_READY" : "BACKFILL",
                 FastReadyCompleted = !isFast || r.FastReadyCompleted,
-                ProgressMessage = isFast
-                    ? $"[Pha 1 - Mở nhanh kỳ hiện tại] Đang lấy {slice.Key.DateFrom:dd/MM} → {slice.Key.DateTo:dd/MM/yyyy}..."
-                    : $"[Pha 2 - Tải lùi lịch sử] Đang lấy {slice.Key.DateFrom:dd/MM/yyyy} → {slice.Key.DateTo:dd/MM/yyyy}..."
+                ProgressMessage = $"{baseHeader}..."
             });
+
+            var sliceProgress = new Progress<string>(detail =>
+                UpdateRun(taxCode, r => r with { ProgressMessage = $"{baseHeader}: {detail}" }));
 
             var (_, _, _, warnings, fetchResult) = await invoiceSuite.SyncDetailedAsync(taxCode, new FdiSyncRequest
             {
@@ -699,7 +1048,23 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
                 SyncDepth = sliceSelection.SyncDepth,
                 IncludeLines = sliceSelection.SyncDepth == FdiSyncDepthConstants.Full,
                 DownloadXml = sliceSelection.SyncDepth == FdiSyncDepthConstants.Full
-            });
+            }, sliceProgress, ct);
+
+            // Nếu Token cũ hết hạn giữa chừng (401) và công ty đã lưu mật khẩu -> tự động đăng nhập lại 1 lần rồi chạy lại lát hiện tại!
+            if (fetchResult.AnyAuthFailure && !retriedFreshLogin && !string.IsNullOrWhiteSpace(comp?.GdtPassword))
+            {
+                retriedFreshLogin = true;
+                var (freshToken, _) = await invoiceSuite.TryAutoAcquireGdtTokenAsync(
+                    taxCode, comp,
+                    msg => UpdateRun(taxCode, r => r with { ProgressMessage = $"[Luồng #{workerIndex}] Token cũ hết hạn — {msg}" }),
+                    ct);
+                if (!string.IsNullOrWhiteSpace(freshToken))
+                {
+                    token = freshToken;
+                    idx--; // Chạy lại lát vừa bị 401
+                    continue;
+                }
+            }
 
             totalFetched += fetchResult.Invoices.Count;
             int succeededStreamsInSlice = fetchResult.StreamOutcomes.Count(x => x.Succeeded);
@@ -726,23 +1091,21 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
                 lastErr = string.Join(" | ", errWarn.Take(2));
             }
 
-            // Sau khi xong các lát tháng hiện tại -> bật cờ FastReadyCompleted = true ngay!
             if (isFast)
             {
                 UpdateRun(taxCode, r => r with { FastReadyCompleted = true });
             }
             else
             {
-                await Task.Delay(500, ct); // Điều tiết tốc độ khi tải lùi lịch sử để tránh 429
+                await Task.Delay(250, ct);
             }
         }
 
-        // Hậu xử lý đồng nhất sau lần đầu (Trích xuất Nhà cung cấp + Bật lịch tự động hàng ngày)
         UpdateRun(taxCode, r => r with
         {
             Phase = "FINALIZING",
             FastReadyCompleted = true,
-            ProgressMessage = "Đang trích xuất danh mục nhà cung cấp và chốt mốc đồng bộ..."
+            ProgressMessage = $"[Luồng #{workerIndex}] Đang trích xuất danh mục nhà cung cấp và chốt mốc đồng bộ..."
         });
 
         await invoiceSuite.ExtractSuppliersAsync(taxCode);
@@ -788,7 +1151,7 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         });
     }
 
-    private async Task ExecuteScheduledOrManualAsync(SchedulerWorkItem item, CancellationToken ct)
+    private async Task ExecuteScheduledOrManualAsync(SchedulerWorkItem item, int workerIndex, CancellationToken ct)
     {
         string taxCode = item.CompanyTaxCode;
         SyncScheduleEntity? schedule = item.ScheduleId != null
@@ -816,7 +1179,7 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
             Phase = "INCREMENTAL",
             TotalChunks = totalSlices,
             CompletedChunks = 0,
-            ProgressMessage = $"Đang đồng bộ {totalSlices} lát dữ liệu (từ mốc thiếu + gối đầu {schedule.OverlapDays} ngày)..."
+            ProgressMessage = $"[Luồng #{workerIndex}] Đang đồng bộ {totalSlices} lát dữ liệu của MST {taxCode} (gối đầu {schedule.OverlapDays} ngày)..."
         });
 
         schedule.LastRunStatus = "RUNNING";
@@ -836,15 +1199,13 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
             .FirstOrDefault(c => c.TaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase));
         string? token = !string.IsNullOrWhiteSpace(item.ExplicitToken) ? item.ExplicitToken : comp?.SavedToken;
         bool hasInvAccount = !string.IsNullOrWhiteSpace(token) ||
-                             !string.IsNullOrWhiteSpace(comp?.GdtPassword) ||
-                             !string.IsNullOrWhiteSpace(comp?.GdtUsername);
+                             !string.IsNullOrWhiteSpace(comp?.GdtPassword);
         bool hasTaxAccount = !string.IsNullOrWhiteSpace(item.ExplicitTaxSessionId) ||
                              !string.IsNullOrWhiteSpace(comp?.TdtPassword) ||
                              !string.IsNullOrWhiteSpace(comp?.TdtUsername) ||
                              _taxSessions.FindLatestAuthenticated(taxCode, TaxPortalKindConstants.DichVuCong) != null ||
                              _taxSessions.FindLatestAuthenticated(taxCode, TaxPortalKindConstants.ThueDienTu) != null;
 
-        // Nếu công ty hoàn toàn chưa khai báo tài khoản cho bất kỳ luồng nào -> bỏ qua và chỉ ghi log
         if ((invStreams.Count == 0 || !hasInvAccount) && (taxStreams.Count == 0 || !hasTaxAccount))
         {
             DateTime skipUtc = DateTime.UtcNow;
@@ -858,13 +1219,13 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
                 TotalDocument = 0,
                 SyncedDocument = 0,
                 Status = "SKIPPED",
-                Description = $"[Lịch tự động] Bỏ qua MST {taxCode}: Chưa khai báo tài khoản đồng bộ."
+                Description = $"[Lịch tự động] Bỏ qua MST {taxCode}: Chưa lưu Token hoặc mật khẩu đồng bộ."
             });
 
             schedule.ConnectionState = "SKIPPED_NO_ACCOUNT";
             schedule.LastRunStatus = "SKIPPED";
             schedule.LastRunAt = skipUtc;
-            schedule.LastError = "Bỏ qua: Công ty chưa khai báo tài khoản đồng bộ.";
+            schedule.LastError = "Bỏ qua: Công ty chưa lưu mật khẩu hoặc phiên đồng bộ.";
             schedule.RetryCount = 0;
             schedule.NextRetryAt = null;
             schedule.NextScheduledAt = FdiSyncPlanner.ComputeNextScheduledAtUtc(schedule, skipUtc);
@@ -875,40 +1236,67 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
                 Status = "SKIPPED",
                 Phase = "DONE",
                 FinishedAtUtc = skipUtc,
-                ProgressMessage = $"[{taxCode}] Bỏ qua lịch tự động do công ty chưa khai báo tài khoản (đã ghi log)."
+                ProgressMessage = $"[{taxCode}] Bỏ qua lịch tự động do công ty chưa lưu mật khẩu đồng bộ."
             });
             return;
         }
 
-        // 1. Chạy các lát Hóa đơn điện tử (gom chung các luồng có cùng DateFrom, DateTo, SyncDepth)
+        // 1. Chạy các lát Hóa đơn điện tử (Tự động lấy Token GDT bằng mật khẩu đã lưu + RapidOCR nếu chưa có hoặc Token cũ bị 401)
         if (invChunks.Count > 0)
         {
+            if (string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(comp?.GdtPassword))
+            {
+                var (freshToken, loginErr) = await invoiceSuite.TryAutoAcquireGdtTokenAsync(
+                    taxCode, comp,
+                    msg => UpdateRun(taxCode, r => r with { ProgressMessage = $"[Luồng #{workerIndex} · {taxCode}] {msg}" }),
+                    ct);
+                if (!string.IsNullOrWhiteSpace(freshToken))
+                {
+                    token = freshToken;
+                }
+                else
+                {
+                    errors.Add(loginErr);
+                    anyAuthError = true;
+                }
+            }
+
             if (string.IsNullOrWhiteSpace(token))
             {
-                skipNotes.Add("Bỏ qua HĐĐT (chưa có Token/TK GDT)");
-                await _einvoiceRepo.AddSyncHistoryAsync(new SyncHistoryEntity
+                if (!anyAuthError)
                 {
-                    CompanyTaxCode = taxCode,
-                    Type = "HDDT",
-                    DocumentTye = "AUTO_SCHEDULE",
-                    DateFrom = anchor,
-                    DateTo = todayLocal,
-                    TotalDocument = 0,
-                    SyncedDocument = 0,
-                    Status = "SKIPPED",
-                    Description = "[Lịch tự động] Bỏ qua Hóa đơn điện tử: Chưa có phiên Token / tài khoản GDT."
-                });
+                    skipNotes.Add("Bỏ qua HĐĐT (chưa có Token/mật khẩu GDT)");
+                    await _einvoiceRepo.AddSyncHistoryAsync(new SyncHistoryEntity
+                    {
+                        CompanyTaxCode = taxCode,
+                        Type = "HDDT",
+                        DocumentTye = "AUTO_SCHEDULE",
+                        DateFrom = anchor,
+                        DateTo = todayLocal,
+                        TotalDocument = 0,
+                        SyncedDocument = 0,
+                        Status = "SKIPPED",
+                        Description = "[Lịch tự động] Bỏ qua Hóa đơn điện tử: Chưa có phiên Token hoặc mật khẩu GDT."
+                    });
+                }
             }
             else
             {
                 var grouped = invChunks.GroupBy(c => (c.DateFrom, c.DateTo, c.SyncDepth)).ToList();
-                foreach (var g in grouped)
+                bool retriedFreshLogin = false;
+
+                for (int idx = 0; idx < grouped.Count; idx++)
                 {
                     ct.ThrowIfCancellationRequested();
+                    var g = grouped[idx];
+                    string sliceHeader = $"[Luồng #{workerIndex}] Hóa đơn ({idx + 1}/{grouped.Count}) {g.Key.DateFrom:dd/MM} → {g.Key.DateTo:dd/MM/yyyy}";
                     UpdateRun(taxCode, r => r with
                     {
-                        ProgressMessage = $"Đang lấy Hóa đơn {g.Key.DateFrom:dd/MM} → {g.Key.DateTo:dd/MM/yyyy} ({g.Key.SyncDepth})..."
+                        ProgressMessage = $"{sliceHeader} ({g.Key.SyncDepth})..."
                     });
+
+                    var sliceProgress = new Progress<string>(detail =>
+                        UpdateRun(taxCode, r => r with { ProgressMessage = $"{sliceHeader}: {detail}" }));
 
                     try
                     {
@@ -925,7 +1313,24 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
                             IncludeLines = g.Key.SyncDepth == FdiSyncDepthConstants.Full,
                             DownloadXml = g.Key.SyncDepth == FdiSyncDepthConstants.Full,
                             AutoVerifySuppliers = schedule.AutoVerifySuppliers
-                        });
+                        }, sliceProgress, ct);
+
+                        if (fetchResult.AnyAuthFailure && !retriedFreshLogin && !string.IsNullOrWhiteSpace(comp?.GdtPassword))
+                        {
+                            retriedFreshLogin = true;
+                            var (freshToken, loginErr) = await invoiceSuite.TryAutoAcquireGdtTokenAsync(
+                                taxCode, comp,
+                                msg => UpdateRun(taxCode, r => r with { ProgressMessage = $"[Luồng #{workerIndex}] Token cũ hết hạn — {msg}" }),
+                                ct);
+                            if (!string.IsNullOrWhiteSpace(freshToken))
+                            {
+                                token = freshToken;
+                                idx--;
+                                continue;
+                            }
+                            if (!string.IsNullOrWhiteSpace(loginErr))
+                                errors.Add(loginErr);
+                        }
 
                         totalFetched += fetchResult.Invoices.Count;
                         completedSlices += fetchResult.StreamOutcomes.Count(o => o.Succeeded);
@@ -941,6 +1346,10 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
                         foreach (var w in warnings.Where(w => !w.StartsWith("OK ", StringComparison.OrdinalIgnoreCase)))
                             errors.Add(w);
                     }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
                     catch (Exception ex)
                     {
                         errors.Add(ex.Message);
@@ -954,7 +1363,7 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
             }
         }
 
-        // 2. Chạy các lát Tờ khai & Giấy nộp tiền (bỏ qua và ghi log nếu chưa có tài khoản / chưa mở phiên)
+        // 2. Chạy các lát Tờ khai & Giấy nộp tiền (song song DVC và TĐT nếu đã có phiên xác thực)
         if (taxChunks.Count > 0 && !hasTaxAccount)
         {
             skipNotes.Add("Bỏ qua Tờ khai/GNT (chưa có TK Thuế điện tử)");
@@ -1009,7 +1418,7 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
 
                 UpdateRun(taxCode, r => r with
                 {
-                    ProgressMessage = $"Đang lấy {FdiSyncStreamConstants.DisplayName(tc.Stream)} ({tc.DateFrom:dd/MM} → {tc.DateTo:dd/MM/yyyy})..."
+                    ProgressMessage = $"[Luồng #{workerIndex}] Đang lấy {FdiSyncStreamConstants.DisplayName(tc.Stream)} ({tc.DateFrom:dd/MM} → {tc.DateTo:dd/MM/yyyy})..."
                 });
 
                 try
@@ -1020,7 +1429,10 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
                         DocumentType = tc.Stream,
                         From = tc.DateFrom,
                         To = tc.DateTo
-                    }, null, ct);
+                    }, info => UpdateRun(taxCode, r => r with
+                    {
+                        ProgressMessage = $"[Luồng #{workerIndex}] {FdiSyncStreamConstants.DisplayName(tc.Stream)}: {info.Message}"
+                    }), ct);
 
                     totalFetched += taxRes.Fetched;
                     if (taxRes.Success && taxRes.Warnings.Count == 0)
@@ -1029,6 +1441,10 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
                         errors.Add(taxRes.ErrorMessage);
 
                     UpdateRun(taxCode, r => r with { CompletedChunks = completedSlices, TotalFetched = totalFetched });
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch (UnauthorizedAccessException ex)
                 {

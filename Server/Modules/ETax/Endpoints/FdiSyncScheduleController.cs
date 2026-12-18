@@ -72,6 +72,18 @@ public sealed class FdiSyncScheduleController : ControllerBase
     public Task<IActionResult> LatestScheduleRun(string taxCode) =>
         Run(() => Task.FromResult<IActionResult>(Ok(_scheduler.GetLatestRun(taxCode))));
 
+    [HttpGet("schedules/queue-summary")]
+    public Task<IActionResult> QueueSummary() =>
+        Run(() => Task.FromResult<IActionResult>(Ok(_scheduler.GetQueueSummary())));
+
+    [HttpPost("companies/{taxCode}/schedule-runs/cancel")]
+    public Task<IActionResult> CancelCompanyScheduleRun(string taxCode) =>
+        Run(async () => Ok(new { cancelled = await _scheduler.CancelCompanyRunAsync(taxCode) }));
+
+    [HttpPost("schedules/stop-all")]
+    public Task<IActionResult> StopAllScheduleRuns() =>
+        Run(async () => Ok(new { stoppedCount = await _scheduler.StopAllRunsAsync() }));
+
     private async Task<IActionResult> Run(Func<Task<IActionResult>> action)
     {
         try { return await action(); }

@@ -128,14 +128,27 @@ public sealed class GdtCaptchaOcrService
     {
         string? configured = Environment.GetEnvironmentVariable("FDI_CAPTCHA_PYTHON");
         if (!string.IsNullOrWhiteSpace(configured)) return configured;
-        string[] bundled =
-        [
-            Path.Combine(AppContext.BaseDirectory, "CaptchaAi", "Python", "python.exe"),
-            Path.Combine(Directory.GetCurrentDirectory(), "FdiEInvoiceSuite", "FdiEInvoice.Wpf",
+        string baseDir = AppContext.BaseDirectory;
+        string currentDir = Directory.GetCurrentDirectory();
+        var candidates = new List<string>
+        {
+            Path.Combine(baseDir, "CaptchaAi", "Python", "python.exe"),
+            Path.Combine(currentDir, "FdiEInvoiceSuite", "FdiEInvoice.Wpf",
                 "bin", "Debug", "net10.0-windows", "CaptchaAi", "Python", "python.exe"),
-            Path.Combine(Directory.GetCurrentDirectory(), "..", "FdiEInvoiceSuite", "FdiEInvoice.Wpf",
+            Path.Combine(currentDir, "..", "FdiEInvoiceSuite", "FdiEInvoice.Wpf",
                 "bin", "Debug", "net10.0-windows", "CaptchaAi", "Python", "python.exe")
-        ];
-        return bundled.FirstOrDefault(File.Exists) ?? "python";
+        };
+
+        string? probe = baseDir;
+        for (int depth = 0; depth < 6 && !string.IsNullOrWhiteSpace(probe); depth++)
+        {
+            candidates.Add(Path.Combine(probe, "FdiEInvoiceSuite", "FdiEInvoice.Wpf",
+                "bin", "Debug", "net10.0-windows", "CaptchaAi", "Python", "python.exe"));
+            candidates.Add(Path.Combine(probe, "FdiEInvoiceSuite", "FdiEInvoice.Wpf",
+                "bin", "Release", "net10.0-windows", "CaptchaAi", "Python", "python.exe"));
+            probe = Directory.GetParent(probe.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))?.FullName;
+        }
+
+        return candidates.FirstOrDefault(File.Exists) ?? "python";
     }
 }

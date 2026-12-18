@@ -51,43 +51,23 @@ namespace FdiEInvoice.Core.Services
             soldInvoices = wantSold
                 ? FdiExportPreparation.Prepare(soldInvoices, cleanMst, "SOLD", dateFrom, dateTo)
                 : new List<FdiInvoiceDto>();
-            relatedPurchaseInvoices = wantPurchase
-                ? FdiExportPreparation.Prepare(relatedPurchaseInvoices ?? new(), cleanMst,
-                    "PURCHASE", dateFrom, dateTo, relatedOutsidePeriod: true)
-                : new List<FdiInvoiceDto>();
-            relatedSoldInvoices = wantSold
-                ? FdiExportPreparation.Prepare(relatedSoldInvoices ?? new(), cleanMst,
-                    "SOLD", dateFrom, dateTo, relatedOutsidePeriod: true)
-                : new List<FdiInvoiceDto>();
             int excludedCount = queriedCount - purchaseInvoices.Count - soldInvoices.Count;
             if (excludedCount > 0)
                 result.Warnings.Add($"Bỏ qua {excludedCount} hóa đơn không thuộc MST {cleanMst} hoặc khoảng {dateFrom:dd/MM/yyyy}–{dateTo:dd/MM/yyyy}.");
 
-            // ── PHA 1: Xuất 4 file Excel (HDCTMuaVao, HDCTBanRa, Chi_tiet_HD_mua_vao, Chi_tiet_HD_ban_ra) ──
+            // ── PHA 1: Xuất chuẩn 4 file Excel FDI (HDCTMuaVao, HDCTBanRa, Chi_tiet_HD_mua_vao, Chi_tiet_HD_ban_ra) ──
             progress?.Report(("Đang trích xuất dữ liệu & tạo file Excel tổng hợp / chi tiết...", 15));
 
             if (wantPurchase)
             {
                 var (files, _) = _excelService.ExportInvoiceType(purchaseInvoices, cleanMst, "PURCHASE", dateFrom, dateTo, companyDir);
                 result.ExcelFiles.AddRange(files);
-                if (relatedPurchaseInvoices.Count > 0)
-                {
-                    var (relatedFiles, _) = _excelService.ExportRelatedInvoiceType(
-                        relatedPurchaseInvoices, cleanMst, "PURCHASE", dateFrom, dateTo, companyDir);
-                    result.ExcelFiles.AddRange(relatedFiles);
-                }
             }
 
             if (wantSold)
             {
                 var (files, _) = _excelService.ExportInvoiceType(soldInvoices, cleanMst, "SOLD", dateFrom, dateTo, companyDir);
                 result.ExcelFiles.AddRange(files);
-                if (relatedSoldInvoices.Count > 0)
-                {
-                    var (relatedFiles, _) = _excelService.ExportRelatedInvoiceType(
-                        relatedSoldInvoices, cleanMst, "SOLD", dateFrom, dateTo, companyDir);
-                    result.ExcelFiles.AddRange(relatedFiles);
-                }
             }
 
             progress?.Report(($"Đã xuất {result.ExcelFiles.Count} file Excel chuẩn FDI.", 35));

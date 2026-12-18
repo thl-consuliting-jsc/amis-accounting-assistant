@@ -185,7 +185,7 @@ public sealed class FdiTaxSuiteServiceTests
 
             var (dir, zipPath, expResult) = await taxSuite.ExportPackageZipAsync("0101234567", new FdiTaxExportRequest
             {
-                Source = ToKhaiSourceConstants.DichVuCong,
+                Source = "ALL",
                 From = new DateTime(2025, 4, 1),
                 To = new DateTime(2025, 4, 30)
             }, CancellationToken.None);
@@ -194,10 +194,11 @@ public sealed class FdiTaxSuiteServiceTests
             Assert.True(File.Exists(zipPath));
             using (var archive = ZipFile.OpenRead(zipPath))
             {
-                Assert.Contains(archive.Entries, x => x.FullName.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase));
-                Assert.Contains(archive.Entries, x => x.FullName.StartsWith("To_Khai_xml/", StringComparison.OrdinalIgnoreCase));
-                Assert.Contains(archive.Entries, x => x.FullName.StartsWith("Giay_Nop_Tien_xml/", StringComparison.OrdinalIgnoreCase));
-                Assert.Contains(archive.Entries, x => x.FullName.Equals("ket-qua.json", StringComparison.OrdinalIgnoreCase));
+                Assert.Contains(archive.Entries, x => x.FullName.StartsWith("0101234567/", StringComparison.OrdinalIgnoreCase) && x.FullName.EndsWith("_DICH_VU_CONG.xlsx", StringComparison.OrdinalIgnoreCase));
+                Assert.Contains(archive.Entries, x => x.FullName.StartsWith("0101234567/", StringComparison.OrdinalIgnoreCase) && x.FullName.EndsWith("_THUE_DIEN_TU.xlsx", StringComparison.OrdinalIgnoreCase));
+                Assert.Contains(archive.Entries, x => x.FullName.StartsWith("0101234567/To_Khai_xml/", StringComparison.OrdinalIgnoreCase));
+                Assert.Contains(archive.Entries, x => x.FullName.StartsWith("0101234567/Giay_Nop_Tien_xml/", StringComparison.OrdinalIgnoreCase));
+                Assert.DoesNotContain(archive.Entries, x => x.FullName.EndsWith("ket-qua.json", StringComparison.OrdinalIgnoreCase));
             }
 
             var histories = await taxSuite.HistoryAsync("0101234567");
@@ -219,6 +220,11 @@ public sealed class FdiTaxSuiteServiceTests
                 new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<FdiTaxSyncJobService>.Instance),
                 new GdtCaptchaOcrService());
+
+            Assert.IsType<BadRequestObjectResult>(await controller.RecognizeCaptcha(
+                new FdiTaxCaptchaOcrRequest { Portal = "UNKNOWN", ImageBase64 = "AAAA" }, CancellationToken.None));
+            Assert.IsType<BadRequestObjectResult>(await controller.RecognizeCaptcha(
+                new FdiTaxCaptchaOcrRequest { Portal = "DICH_VU_CONG", ImageBase64 = "AAAA" }, CancellationToken.None));
 
             var declRes = Assert.IsType<OkObjectResult>(await controller.Declarations("0101234567", new FdiTaxQueryRequest()));
             Assert.Empty(Assert.IsAssignableFrom<List<ToKhaiMainEntity>>(declRes.Value));

@@ -59,7 +59,7 @@ namespace FdiEInvoice.Core.Services
             HttpClient client, CancellationToken cancellationToken)
         {
             using var res = await client.GetAsync($"{GdtBaseUrl}/captcha", cancellationToken);
-            string body = await res.Content.ReadAsStringAsync();
+            string body = await res.Content.ReadAsStringAsync(cancellationToken);
             if (!res.IsSuccessStatusCode)
                 return (false, "", "", $"HTTP {(int)res.StatusCode}: {body}");
 
@@ -67,7 +67,8 @@ namespace FdiEInvoice.Core.Services
             return (true, GetStr(doc.RootElement, "key"), GetStr(doc.RootElement, "content"), "");
         }
 
-        public async Task<(bool Success, string Token, string Message)> AuthenticateAsync(string username, string password, string ckey, string cvalue)
+        public async Task<(bool Success, string Token, string Message)> AuthenticateAsync(
+            string username, string password, string ckey, string cvalue, CancellationToken cancellationToken = default)
         {
             var payload = JsonSerializer.Serialize(new
             {
@@ -78,8 +79,8 @@ namespace FdiEInvoice.Core.Services
             });
 
             using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-            var res = await _http.PostAsync($"{GdtBaseUrl}/security-taxpayer/authenticate", content);
-            string body = await res.Content.ReadAsStringAsync();
+            var res = await _http.PostAsync($"{GdtBaseUrl}/security-taxpayer/authenticate", content, cancellationToken);
+            string body = await res.Content.ReadAsStringAsync(cancellationToken);
 
             if (!res.IsSuccessStatusCode)
                 return (false, "", $"HTTP {(int)res.StatusCode}: {body}");
@@ -100,12 +101,13 @@ namespace FdiEInvoice.Core.Services
             bool includeLineDetails,
             bool downloadXml,
             string? storageDir,
-            IProgress<string>? progress = null)
+            IProgress<string>? progress = null,
+            CancellationToken cancellationToken = default)
         {
             var selection = GdtStreamSelection.FromLegacyType(invoiceType, FdiSyncDepthConstants.Full);
             var detailed = await FetchInvoicesByStreamsAsync(
                 token, companyTaxCode, dateFrom, dateTo, selection,
-                includeLineDetails, downloadXml, storageDir, null, progress);
+                includeLineDetails, downloadXml, storageDir, null, progress, cancellationToken);
             return (detailed.Invoices, detailed.Warnings);
         }
 
@@ -119,8 +121,10 @@ namespace FdiEInvoice.Core.Services
             bool downloadXml,
             string? storageDir,
             ISet<string>? alreadyCompleteInvoiceKeys = null,
-            IProgress<string>? progress = null)
+            IProgress<string>? progress = null,
+            CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
 
             var queries = new List<(string Stream, string ListEp, string DetailEp, string XmlEp, string LocalType)>();
@@ -161,22 +165,25 @@ namespace FdiEInvoice.Core.Services
             }
 
             int finishedQueries = 0;
+            int runningFetchedCount = 0;
             progress?.Report($"Đang tải danh sách: 0/{work.Count} lượt...");
-            // Keep one regular request and one SCO request active at a time to avoid
-            // overlapping SCO captcha challenges while preserving the two streams.
-            using var regularGate = new SemaphoreSlim(1);
-            using var scoGate = new SemaphoreSlim(1);
+            // Keep up to 2 regular requests active in parallel and 1 SCO request active at a time
+            // to speed up multi-month queries while avoiding overlapping SCO captcha challenges.
+            using var regularGate = new SemaphoreSlim(2, 2);
+            using var scoGate = new SemaphoreSlim(1, 1);
             var tasks = work.Select(async q =>
             {
                 var gate = q.ListEp.StartsWith("sco-query/", StringComparison.Ordinal)
                     ? scoGate : regularGate;
-                await gate.WaitAsync();
+                await gate.WaitAsync(cancellationToken);
                 try
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var result = await FetchQueryAsync(q.ListEp, q.LocalType,
-                        q.FromStr, q.ToStr, q.SearchParam, companyTaxCode);
+                        q.FromStr, q.ToStr, q.SearchParam, companyTaxCode, cancellationToken);
                     int finished = Interlocked.Increment(ref finishedQueries);
-                    progress?.Report($"Đã xử lý {finished}/{work.Count} lượt; lượt này {result.Invoices.Count} HĐ.");
+                    int totalSoFar = Interlocked.Add(ref runningFetchedCount, result.Invoices.Count);
+                    progress?.Report($"Đã quét {finished}/{work.Count} lượt ({q.FromStr}→{q.ToStr}) · Tạm tính {totalSoFar} HĐ.");
                     return result;
                 }
                 finally { gate.Release(); }
@@ -190,7 +197,7 @@ namespace FdiEInvoice.Core.Services
 
             var related = normDepth == FdiSyncDepthConstants.HeaderOnly
                 ? (Invoices: new List<(FdiInvoiceEntity Invoice, string DetailEp, string XmlEp)>(), Warnings: new List<string>())
-                : await FetchRelatedInvoicesAsync(results, legacyWork, companyTaxCode);
+                : await FetchRelatedInvoicesAsync(results, legacyWork, companyTaxCode, cancellationToken);
 
             int xmlFailures = 0;
             int detailFailures = 0;
@@ -213,21 +220,21 @@ namespace FdiEInvoice.Core.Services
                 int enriched = 0;
                 progress?.Report($"Đang tải XML/chi tiết: 0/{unique.Length} HĐ mới...");
                 await Parallel.ForEachAsync(unique,
-                    new ParallelOptions { MaxDegreeOfParallelism = 2 },
-                    async (item, _) =>
+                    new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+                    async (item, ct) =>
                     {
                         if (downloadXml && !string.IsNullOrWhiteSpace(storageDir))
                         {
-                            if (!await TryDownloadXmlAsync(item.XmlEp, item.Invoice, storageDir))
+                            if (!await TryDownloadXmlAsync(item.XmlEp, item.Invoice, storageDir, ct))
                                 Interlocked.Increment(ref xmlFailures);
                         }
                         if (includeLineDetails && item.Invoice.Lines.Count == 0)
                         {
-                            if (!await TryFetchLineDetailsAsync(item.DetailEp, item.Invoice))
+                            if (!await TryFetchLineDetailsAsync(item.DetailEp, item.Invoice, ct))
                                 Interlocked.Increment(ref detailFailures);
                         }
                         int done = Interlocked.Increment(ref enriched);
-                        if (done == unique.Length || done % 10 == 0)
+                        if (done == unique.Length || done % 5 == 0)
                             progress?.Report($"Đang tải XML/chi tiết: {done}/{unique.Length} HĐ mới...");
                     });
                 foreach (var group in duplicateGroups)
@@ -288,7 +295,8 @@ namespace FdiEInvoice.Core.Services
             (List<FdiInvoiceEntity> Invoices, List<string> Warnings)[] results,
             List<(string ListEp, string DetailEp, string XmlEp, string LocalType,
                 string FromStr, string ToStr, string SearchParam)> work,
-            string companyTaxCode)
+            string companyTaxCode,
+            CancellationToken cancellationToken = default)
         {
             var discovered = new List<(FdiInvoiceEntity Invoice, string DetailEp, string XmlEp)>();
             var warnings = new List<string>();
@@ -301,6 +309,7 @@ namespace FdiEInvoice.Core.Services
             {
                 foreach (var invoice in results[i].Invoices.Where(x => x.Tthai is 2 or 3 or 4 or 5))
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     string key = InvoiceKey(invoice);
                     if (!checkedKeys.Add(key)) continue;
                     string mode = work[i].ListEp.StartsWith("sco-query/", StringComparison.Ordinal)
@@ -310,14 +319,14 @@ namespace FdiEInvoice.Core.Services
                         $"&shdon={invoice.Shdon}&khmshdon={invoice.Khmshdon}";
                     try
                     {
-                        using var response = await GetWithRateLimitAsync($"{GdtBaseUrl}/{mode}/invoices/relative?{qs}");
+                        using var response = await GetWithRateLimitAsync($"{GdtBaseUrl}/{mode}/invoices/relative?{qs}", cancellationToken);
                         if (!response.IsSuccessStatusCode)
                         {
                             warnings.Add($"Không tra cứu được hóa đơn liên quan {invoice.Khhdon}/{invoice.Shdon}: HTTP {(int)response.StatusCode}.");
                             continue;
                         }
 
-                        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
                         var rows = doc.RootElement.ValueKind == JsonValueKind.Array
                             ? doc.RootElement
                             : doc.RootElement.TryGetProperty("datas", out var data) ? data : default;
@@ -363,6 +372,10 @@ namespace FdiEInvoice.Core.Services
                                 }).ToList();
                         }
                     }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
                     catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
                     {
                         warnings.Add($"Không tra cứu được hóa đơn liên quan {invoice.Khhdon}/{invoice.Shdon}: {ex.GetType().Name}.");
@@ -377,7 +390,7 @@ namespace FdiEInvoice.Core.Services
 
         private async Task<(List<FdiInvoiceEntity> Invoices, List<string> Warnings)> FetchQueryAsync(
             string listEp, string localType, string fromStr, string toStr,
-            string searchParam, string companyTaxCode)
+            string searchParam, string companyTaxCode, CancellationToken cancellationToken = default)
         {
             var list = new List<FdiInvoiceEntity>();
             var warnings = new List<string>();
@@ -385,20 +398,21 @@ namespace FdiEInvoice.Core.Services
             int endpointCount = 0;
             do
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 string url = $"{GdtBaseUrl}/{listEp}?sort=tdlap:desc&size=50&search={searchParam}";
                 if (!string.IsNullOrEmpty(stateToken))
                     url += $"&state={Uri.EscapeDataString(stateToken)}";
 
                 var (response, requestError) = listEp.StartsWith("sco-query/", StringComparison.Ordinal)
-                    ? await GetScoInvoiceListResponseAsync(url)
-                    : await GetInvoiceListResponseAsync(url);
+                    ? await GetScoInvoiceListResponseAsync(url, cancellationToken)
+                    : await GetInvoiceListResponseAsync(url, maxAttempts: 2, cancellationToken: cancellationToken);
                 if (response == null)
                 {
                     warnings.Add($"{listEp} ({fromStr}-{toStr}): {requestError}");
                     break;
                 }
                 using var res = response;
-                string body = await res.Content.ReadAsStringAsync();
+                string body = await res.Content.ReadAsStringAsync(cancellationToken);
                 if (!res.IsSuccessStatusCode)
                 {
                     if (res.StatusCode == HttpStatusCode.Unauthorized)
@@ -448,18 +462,21 @@ namespace FdiEInvoice.Core.Services
             return (list, warnings);
         }
 
-        private async Task<(HttpResponseMessage? Response, string Error)> GetScoInvoiceListResponseAsync(string url)
+        private async Task<(HttpResponseMessage? Response, string Error)> GetScoInvoiceListResponseAsync(
+            string url, CancellationToken cancellationToken = default)
         {
             if (_scoCaptchaSolver == null)
                 return (null, "Chưa cấu hình nhận diện captcha cho nhánh SCO; chưa thể xác nhận đủ hóa đơn.");
 
             string lastError = "Không nhận diện được captcha SCO.";
             int transportFailures = 0;
-            for (int attempt = 1; attempt <= 5; attempt++)
+            for (int attempt = 1; attempt <= 3; attempt++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    using var captchaTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    using var captchaTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    captchaTimeout.CancelAfter(TimeSpan.FromSeconds(5));
                     var (success, key, svg, message) = await GetCaptchaAsync(_scoCaptchaHttp, captchaTimeout.Token);
                     if (!success || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(svg))
                     {
@@ -468,6 +485,7 @@ namespace FdiEInvoice.Core.Services
                     }
 
                     string answer = (await _scoCaptchaSolver(svg)).Trim();
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (string.IsNullOrWhiteSpace(answer))
                     {
                         lastError = "Không nhận diện được captcha SCO.";
@@ -477,24 +495,29 @@ namespace FdiEInvoice.Core.Services
                     string requestUrl = $"{url}&ckey={Uri.EscapeDataString(key)}&cvalue={Uri.EscapeDataString(answer)}";
                     // A timed-out request may have consumed its captcha. Fetch a new
                     // challenge for the retry instead of sending the same key twice.
-                    var (response, requestError) = await GetInvoiceListResponseAsync(requestUrl, maxAttempts: 1);
+                    var (response, requestError) = await GetInvoiceListResponseAsync(
+                        requestUrl, maxAttempts: 1, cancellationToken: cancellationToken);
                     if (response == null)
                     {
                         lastError = requestError;
                         if (++transportFailures >= 2)
                             return (null, $"Nhánh SCO: {lastError} Đã thử lại với captcha mới.");
-                        await Task.Delay(1000);
+                        await Task.Delay(800, cancellationToken);
                         continue;
                     }
                     if (response.IsSuccessStatusCode)
                         return (response, "");
 
-                    string body = await response.Content.ReadAsStringAsync();
+                    string body = await response.Content.ReadAsStringAsync(cancellationToken);
                     if (!body.Contains("captcha", StringComparison.OrdinalIgnoreCase))
                         return (response, "");
 
                     response.Dispose();
                     lastError = "Cổng TCT từ chối captcha SCO.";
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or
                     InvalidOperationException or FormatException or ArgumentException or IOException)
@@ -502,25 +525,30 @@ namespace FdiEInvoice.Core.Services
                     lastError = $"Không lấy/nhận diện được captcha SCO ({ex.GetType().Name}).";
                 }
             }
-            return (null, $"{lastError} Đã thử 5 lần; chưa thể xác nhận đủ hóa đơn.");
+            return (null, $"{lastError} Đã thử 3 lần; chưa thể xác nhận đủ hóa đơn.");
         }
 
         private async Task<(HttpResponseMessage? Response, string Error)> GetInvoiceListResponseAsync(
-            string url, int maxAttempts = 2)
+            string url, int maxAttempts = 2, CancellationToken cancellationToken = default)
         {
             for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    return (await GetWithRateLimitAsync(url), "");
+                    return (await GetWithRateLimitAsync(url, cancellationToken), "");
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch (TaskCanceledException) when (attempt < maxAttempts)
                 {
-                    await Task.Delay(500);
+                    await Task.Delay(500, cancellationToken);
                 }
                 catch (HttpRequestException) when (attempt < maxAttempts)
                 {
-                    await Task.Delay(500);
+                    await Task.Delay(500, cancellationToken);
                 }
                 catch (TaskCanceledException)
                 {
@@ -534,14 +562,15 @@ namespace FdiEInvoice.Core.Services
             return (null, "Không nhận được phản hồi từ Cổng TCT.");
         }
 
-        private async Task<HttpResponseMessage> GetWithRateLimitAsync(string url)
+        private async Task<HttpResponseMessage> GetWithRateLimitAsync(string url, CancellationToken cancellationToken = default)
         {
             for (int attempt = 0; ; attempt++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 long waitTicks = Interlocked.Read(ref _retryAfterUtcTicks) - DateTime.UtcNow.Ticks;
-                if (waitTicks > 0) await Task.Delay(TimeSpan.FromTicks(waitTicks));
+                if (waitTicks > 0) await Task.Delay(TimeSpan.FromTicks(waitTicks), cancellationToken);
 
-                var response = await _http.GetAsync(url);
+                var response = await _http.GetAsync(url, cancellationToken);
                 if (response.StatusCode != HttpStatusCode.TooManyRequests || attempt >= 4)
                     return response;
 
@@ -637,22 +666,22 @@ namespace FdiEInvoice.Core.Services
             };
         }
 
-        private async Task<bool> TryFetchLineDetailsAsync(string detailEp, FdiInvoiceEntity inv)
+        private async Task<bool> TryFetchLineDetailsAsync(string detailEp, FdiInvoiceEntity inv, CancellationToken cancellationToken = default)
         {
             try
             {
                 string sellerMst = inv.Nbmst ?? inv.CompanyTaxCode;
                 string qs = $"nbmst={Uri.EscapeDataString(sellerMst)}&khhdon={Uri.EscapeDataString(inv.Khhdon)}&shdon={inv.Shdon}&khmshdon={inv.Khmshdon}";
-                var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{detailEp}?{qs}");
+                var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{detailEp}?{qs}", cancellationToken);
                 if (!res.IsSuccessStatusCode && detailEp.StartsWith("sco-query"))
                 {
                     res.Dispose();
-                    res = await GetWithRateLimitAsync($"{GdtBaseUrl}/query/invoices/detail?{qs}");
+                    res = await GetWithRateLimitAsync($"{GdtBaseUrl}/query/invoices/detail?{qs}", cancellationToken);
                 }
                 using var response = res;
                 if (!res.IsSuccessStatusCode) return false;
 
-                string body = await res.Content.ReadAsStringAsync();
+                string body = await res.Content.ReadAsStringAsync(cancellationToken);
                 using var doc = JsonDocument.Parse(body);
                 if (!doc.RootElement.TryGetProperty("hdhhdvu", out var lines) || lines.ValueKind != JsonValueKind.Array)
                     return false;
@@ -691,10 +720,80 @@ namespace FdiEInvoice.Core.Services
                 }
                 return true;
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch { return false; }
         }
 
-        public async Task<bool> DownloadOriginalXmlAsync(string token, FdiInvoiceDto invoice, string storageDir)
+        public async Task<(int EnrichedCount, bool SawUnauthorized)> EnrichMissingXmlAndLinesAsync(
+            string token,
+            IReadOnlyList<FdiInvoiceEntity> invoices,
+            string storageDir,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(token) || invoices.Count == 0)
+                return (0, false);
+
+            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
+            int enrichedCount = 0;
+            int unauthorized = 0;
+
+            await Parallel.ForEachAsync(
+                invoices,
+                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+                async (inv, ct) =>
+                {
+                    if (Volatile.Read(ref unauthorized) != 0) return;
+
+                    bool hasXmlOnDisk = !string.IsNullOrWhiteSpace(inv.FolderUrl) &&
+                                        !string.IsNullOrWhiteSpace(inv.FileName) &&
+                                        File.Exists(Path.Combine(inv.FolderUrl, inv.FileName));
+                    bool changed = false;
+
+                    if (!hasXmlOnDisk)
+                    {
+                        var (xmlOk, xml401) = await TryDownloadXmlWithAuthCheckAsync(
+                            inv.Ttxly == 8 ? "sco-query/invoices/export-xml" : "query/invoices/export-xml",
+                            inv, storageDir, ct);
+                        if (xml401)
+                        {
+                            Interlocked.Exchange(ref unauthorized, 1);
+                            return;
+                        }
+                        if (!xmlOk && inv.Ttxly != 8)
+                        {
+                            var (scoOk, sco401) = await TryDownloadXmlWithAuthCheckAsync(
+                                "sco-query/invoices/export-xml", inv, storageDir, ct);
+                            if (sco401)
+                            {
+                                Interlocked.Exchange(ref unauthorized, 1);
+                                return;
+                            }
+                            xmlOk = scoOk;
+                        }
+                        if (xmlOk) changed = true;
+                    }
+
+                    if (inv.Lines.Count == 0)
+                    {
+                        var (detailOk, detail401) = await TryFetchLineDetailsWithAuthCheckAsync(
+                            inv.Ttxly == 8 ? "sco-query/invoices/detail" : "query/invoices/detail",
+                            inv, ct);
+                        if (detail401)
+                        {
+                            Interlocked.Exchange(ref unauthorized, 1);
+                            return;
+                        }
+                        if (detailOk) changed = true;
+                    }
+
+                    if (changed)
+                        Interlocked.Increment(ref enrichedCount);
+                });
+
+            return (enrichedCount, unauthorized != 0);
+        }
+
+        public async Task<bool> DownloadOriginalXmlAsync(string token, FdiInvoiceDto invoice, string storageDir, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(token)) return false;
             _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
@@ -706,33 +805,161 @@ namespace FdiEInvoice.Core.Services
                 Khhdon = invoice.Khhdon,
                 Shdon = invoice.Shdon,
                 Nbmst = invoice.Nbmst,
-                Tdlap = invoice.Tdlap
+                Tdlap = invoice.Tdlap,
+                Dvtte = invoice.Dvtte,
+                Tgia = invoice.Tgia,
+                Ttxly = invoice.Ttxly
             };
-            if (!await TryDownloadXmlAsync("query/invoices/export-xml", source, storageDir) &&
-                !await TryDownloadXmlAsync("sco-query/invoices/export-xml", source, storageDir))
-                return false;
-            invoice.FolderUrl = source.FolderUrl;
-            invoice.FileName = source.FileName;
-            invoice.SourceXmlPath = Path.Combine(source.FolderUrl!, source.FileName!);
-            return true;
+            bool xmlOk = await TryDownloadXmlAsync("query/invoices/export-xml", source, storageDir, cancellationToken) ||
+                         await TryDownloadXmlAsync("sco-query/invoices/export-xml", source, storageDir, cancellationToken);
+            if (xmlOk)
+            {
+                invoice.FolderUrl = source.FolderUrl;
+                invoice.FileName = source.FileName;
+                invoice.SourceXmlPath = Path.Combine(source.FolderUrl!, source.FileName!);
+                if (string.IsNullOrWhiteSpace(invoice.Thtttoan)) invoice.Thtttoan = source.Thttoan;
+                if (string.IsNullOrWhiteSpace(invoice.TraCuuUrl)) invoice.TraCuuUrl = source.TraCuuUrl;
+                if (string.IsNullOrWhiteSpace(invoice.TraCuuKey)) invoice.TraCuuKey = source.TraCuuKey;
+                if (string.IsNullOrWhiteSpace(invoice.Ngcnhat)) invoice.Ngcnhat = source.Ngcnhat;
+                if (string.IsNullOrWhiteSpace(invoice.Cqtcks)) invoice.Cqtcks = source.Cqtcks;
+                if (string.IsNullOrWhiteSpace(invoice.Nky)) invoice.Nky = source.Nky;
+                if (invoice.Hdhhdvu.Count == 0 && source.Lines.Count > 0)
+                    invoice.Hdhhdvu = source.ToDto().Hdhhdvu;
+                return true;
+            }
+            return false;
         }
 
-        private async Task<bool> TryDownloadXmlAsync(string xmlEp, FdiInvoiceEntity inv, string storageDir)
+        private async Task<(bool Success, bool IsUnauthorized)> TryDownloadXmlWithAuthCheckAsync(
+            string xmlEp, FdiInvoiceEntity inv, string storageDir, CancellationToken cancellationToken = default)
         {
             try
             {
                 string sellerMst = inv.Nbmst ?? inv.CompanyTaxCode;
                 string qs = $"nbmst={Uri.EscapeDataString(sellerMst)}&khhdon={Uri.EscapeDataString(inv.Khhdon)}&shdon={inv.Shdon}&khmshdon={inv.Khmshdon}";
-                var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{xmlEp}?{qs}");
+                var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{xmlEp}?{qs}", cancellationToken);
+                if (res.StatusCode == HttpStatusCode.Unauthorized)
+                {
+                    res.Dispose();
+                    return (false, true);
+                }
                 if (!res.IsSuccessStatusCode && xmlEp.StartsWith("sco-query"))
                 {
                     res.Dispose();
-                    res = await GetWithRateLimitAsync($"{GdtBaseUrl}/query/invoices/export-xml?{qs}");
+                    res = await GetWithRateLimitAsync($"{GdtBaseUrl}/query/invoices/export-xml?{qs}", cancellationToken);
+                }
+                using var response = res;
+                if (res.StatusCode == HttpStatusCode.Unauthorized) return (false, true);
+                if (!res.IsSuccessStatusCode) return (false, false);
+
+                byte[] zipBytes = await res.Content.ReadAsByteArrayAsync(cancellationToken);
+                if (zipBytes.Length == 0) return (false, false);
+
+                using var ms = new MemoryStream(zipBytes);
+                var parsed = _xmlParser.ParseFromStream(ms, $"{inv.Khmshdon}_{inv.Khhdon}_{inv.Shdon}.zip", inv.CompanyTaxCode, storageDir, inv.InvoiceType);
+                if (parsed.Count > 0 && parsed[0].Khmshdon == inv.Khmshdon &&
+                    parsed[0].Khhdon == inv.Khhdon && parsed[0].Shdon == inv.Shdon &&
+                    string.Equals(parsed[0].Nbmst, inv.Nbmst, StringComparison.OrdinalIgnoreCase))
+                {
+                    inv.FileName = parsed[0].FileName;
+                    inv.FolderUrl = parsed[0].FolderUrl;
+                    if (string.IsNullOrWhiteSpace(inv.Thttoan)) inv.Thttoan = parsed[0].Thttoan;
+                    if (string.IsNullOrWhiteSpace(inv.TraCuuUrl)) inv.TraCuuUrl = parsed[0].TraCuuUrl;
+                    if (string.IsNullOrWhiteSpace(inv.TraCuuKey)) inv.TraCuuKey = parsed[0].TraCuuKey;
+                    if (string.IsNullOrWhiteSpace(inv.Ngcnhat)) inv.Ngcnhat = parsed[0].Ngcnhat;
+                    if (string.IsNullOrWhiteSpace(inv.Cqtcks)) inv.Cqtcks = parsed[0].Cqtcks;
+                    if (string.IsNullOrWhiteSpace(inv.Nky)) inv.Nky = parsed[0].Nky;
+                    if (inv.Lines.Count == 0 && parsed[0].Lines.Count > 0)
+                        inv.Lines = parsed[0].Lines;
+                    return (true, false);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch { }
+            return (false, false);
+        }
+
+        private async Task<(bool Success, bool IsUnauthorized)> TryFetchLineDetailsWithAuthCheckAsync(
+            string detailEp, FdiInvoiceEntity inv, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                string sellerMst = inv.Nbmst ?? inv.CompanyTaxCode;
+                string qs = $"nbmst={Uri.EscapeDataString(sellerMst)}&khhdon={Uri.EscapeDataString(inv.Khhdon)}&shdon={inv.Shdon}&khmshdon={inv.Khmshdon}";
+                var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{detailEp}?{qs}", cancellationToken);
+                if (res.StatusCode == HttpStatusCode.Unauthorized)
+                {
+                    res.Dispose();
+                    return (false, true);
+                }
+                if (!res.IsSuccessStatusCode && detailEp.StartsWith("sco-query"))
+                {
+                    res.Dispose();
+                    res = await GetWithRateLimitAsync($"{GdtBaseUrl}/query/invoices/detail?{qs}", cancellationToken);
+                }
+                using var response = res;
+                if (res.StatusCode == HttpStatusCode.Unauthorized) return (false, true);
+                if (!res.IsSuccessStatusCode) return (false, false);
+
+                string body = await res.Content.ReadAsStringAsync(cancellationToken);
+                using var doc = JsonDocument.Parse(body);
+                if (!doc.RootElement.TryGetProperty("hdhhdvu", out var lines) || lines.ValueKind != JsonValueKind.Array)
+                    return (false, false);
+
+                int idx = 1;
+                foreach (var l in lines.EnumerateArray())
+                {
+                    int stt = GetInt(l, "stt", idx);
+                    int tchat = GetInt(l, "tchat", 1);
+                    var (label, rate) = XmlInvoiceParser.NormalizeTaxRate(GetStr(l, "ltsuat"));
+                    double thtien = GetDouble(l, "thtien");
+                    double tthue = GetDouble(l, "tthue");
+                    if (tthue == 0 && rate > 0 && tchat != 4)
+                        tthue = (double)Math.Round((decimal)thtien * (decimal)rate / 100m, 0, MidpointRounding.AwayFromZero);
+
+                    inv.Lines.Add(new HdHhdVuEntity
+                    {
+                        Stt = stt,
+                        Tchat = tchat,
+                        Mhhdvu = GetStr(l, "mhhdvu"),
+                        Ten = GetStr(l, "ten"),
+                        Dvtinh = GetStr(l, "dvtinh"),
+                        Sluong = GetDouble(l, "sluong"),
+                        Dgia = GetDouble(l, "dgia"),
+                        Tlckhau = GetDouble(l, "tlckhau"),
+                        Stckhau = GetDouble(l, "stckhau"),
+                        Ltsuat = label,
+                        Tsuat = rate,
+                        Thtien = thtien,
+                        Tthue = tthue,
+                        Dvtte = inv.Dvtte,
+                        Tgia = inv.Tgia,
+                        Sxep = idx
+                    });
+                    idx++;
+                }
+                return (inv.Lines.Count > 0, false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch { return (false, false); }
+        }
+
+        private async Task<bool> TryDownloadXmlAsync(string xmlEp, FdiInvoiceEntity inv, string storageDir, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                string sellerMst = inv.Nbmst ?? inv.CompanyTaxCode;
+                string qs = $"nbmst={Uri.EscapeDataString(sellerMst)}&khhdon={Uri.EscapeDataString(inv.Khhdon)}&shdon={inv.Shdon}&khmshdon={inv.Khmshdon}";
+                var res = await GetWithRateLimitAsync($"{GdtBaseUrl}/{xmlEp}?{qs}", cancellationToken);
+                if (!res.IsSuccessStatusCode && xmlEp.StartsWith("sco-query"))
+                {
+                    res.Dispose();
+                    res = await GetWithRateLimitAsync($"{GdtBaseUrl}/query/invoices/export-xml?{qs}", cancellationToken);
                 }
                 using var response = res;
                 if (!res.IsSuccessStatusCode) return false;
 
-                byte[] zipBytes = await res.Content.ReadAsByteArrayAsync();
+                byte[] zipBytes = await res.Content.ReadAsByteArrayAsync(cancellationToken);
                 if (zipBytes.Length == 0) return false;
 
                 using var ms = new MemoryStream(zipBytes);
@@ -754,6 +981,7 @@ namespace FdiEInvoice.Core.Services
                     return true;
                 }
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch { }
             return false;
         }

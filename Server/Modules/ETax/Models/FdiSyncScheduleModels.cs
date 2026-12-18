@@ -89,13 +89,12 @@ namespace FdiEInvoice.Core.Models
                 },
                 _ => new GdtStreamSelection
                 {
-                    PurchaseRegular = true, PurchaseSco = true, SoldRegular = true, SoldSco = false
+                    PurchaseRegular = true, PurchaseSco = true, SoldRegular = true, SoldSco = true
                 }
             };
 
         public static string DetectPreset(bool purchaseRegular, bool purchaseSco, bool soldRegular, bool soldSco)
         {
-            if (purchaseRegular && purchaseSco && soldRegular && !soldSco) return StandardB2B;
             if (purchaseRegular && purchaseSco && soldRegular && soldSco) return FullAll;
             if (purchaseRegular && purchaseSco && !soldRegular && !soldSco) return PurchaseOnly;
             if (!purchaseRegular && !purchaseSco && soldRegular && !soldSco) return SoldOnly;
@@ -209,11 +208,11 @@ namespace FdiEInvoice.Core.Models
         public int ChunkDays { get; set; } = 7;
 
         // Kiểu chọn đồng bộ Hóa đơn (4 luồng độc lập + Preset + Độ sâu)
-        public string InvoicePreset { get; set; } = FdiInvoicePresetConstants.StandardB2B;
+        public string InvoicePreset { get; set; } = FdiInvoicePresetConstants.FullAll;
         public bool PurchaseRegular { get; set; } = true;
         public bool PurchaseSco { get; set; } = true;
         public bool SoldRegular { get; set; } = true;
-        public bool SoldSco { get; set; } = false;
+        public bool SoldSco { get; set; } = true;
         public string SyncDepth { get; set; } = FdiSyncDepthConstants.Full;
         public bool AutoVerifySuppliers { get; set; } = true;
 

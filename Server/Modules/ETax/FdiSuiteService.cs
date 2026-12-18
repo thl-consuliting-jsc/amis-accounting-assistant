@@ -1,6 +1,10 @@
 using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using AmisAssistant.Server.Modules.FdiEInvoice.Contracts;
+using AmisAssistant.Server.Modules.Identity.Application;
+using AmisAssistant.Server.Modules.Identity.Contracts;
 using FdiEInvoice.Core.Models;
 using FdiEInvoice.Core.Services;
 
@@ -51,15 +55,16 @@ public sealed record CompanyMonthlyOverviewDto(
 
 public sealed class FdiSuiteService
 {
-    private readonly MonthlyInvoiceDrive? _monthlyDrive;
-    private readonly IETaxClientSyncRelay? _syncRelay;
-    private readonly ETaxClientSyncService? _clientSync;
     private readonly IEInvoiceRepository _repo;
     private readonly IHttpClientFactory _http;
     private readonly IConfiguration _configuration;
     private readonly IFdiAuthResumeNotifier? _authNotifier;
     private readonly GdtCaptchaOcrService? _captchaOcr;
     private readonly ITaxDocumentRepository? _taxRepo;
+    private readonly IETaxClientSyncRelay? _syncRelay;
+    private readonly CompanyVaultService? _companyVaults;
+    private readonly ETaxClientSyncService? _clientSync;
+    private readonly MonthlyInvoiceDrive? _monthlyDrive;
 
     public FdiSuiteService(
         IEInvoiceRepository repo,
@@ -68,19 +73,21 @@ public sealed class FdiSuiteService
         IFdiAuthResumeNotifier? authNotifier = null,
         GdtCaptchaOcrService? captchaOcr = null,
         ITaxDocumentRepository? taxRepo = null,
-        MonthlyInvoiceDrive? monthlyDrive = null,
         IETaxClientSyncRelay? syncRelay = null,
-        ETaxClientSyncService? clientSync = null)
+        CompanyVaultService? companyVaults = null,
+        ETaxClientSyncService? clientSync = null,
+        MonthlyInvoiceDrive? monthlyDrive = null)
     {
-        _monthlyDrive = monthlyDrive;
-        _syncRelay = syncRelay;
-        _clientSync = clientSync;
         _repo = repo;
         _http = http;
         _configuration = configuration;
         _authNotifier = authNotifier;
         _captchaOcr = captchaOcr;
         _taxRepo = taxRepo;
+        _syncRelay = syncRelay;
+        _companyVaults = companyVaults;
+        _clientSync = clientSync;
+        _monthlyDrive = monthlyDrive;
     }
 
     public static string TaxCode(string value)
@@ -104,14 +111,40 @@ public sealed class FdiSuiteService
 
     public Task<List<CompanyAccountEntity>> CompaniesAsync() => _repo.GetCompaniesAsync();
 
-    public async Task<CompanyAccountEntity> SaveCompanyAsync(string taxCode, string companyName)
+    public async Task<NhaCungCapEntity> LookupCompanyByTaxCodeAsync(string taxCode)
+    {
+        taxCode = TaxCode(taxCode);
+        return await new SupplierRiskService(_http.CreateClient()).LookupTaxpayerAsync(taxCode);
+    }
+
+    public async Task<CompanyAccountEntity> SaveCompanyAsync(
+        string taxCode,
+        string companyName,
+        string? companyType = null,
+        string? gdtUsername = null,
+        string? gdtPassword = null,
+        string? tdtUsername = null,
+        string? tdtPassword = null)
     {
         taxCode = TaxCode(taxCode);
         if (string.IsNullOrWhiteSpace(companyName)) throw new ArgumentException("Thiếu tên công ty.");
+        bool hasExtra = !string.IsNullOrWhiteSpace(companyType)
+            || !string.IsNullOrWhiteSpace(gdtUsername)
+            || !string.IsNullOrEmpty(gdtPassword)
+            || !string.IsNullOrWhiteSpace(tdtUsername)
+            || !string.IsNullOrEmpty(tdtPassword);
+
+        if (hasExtra)
+        {
+            return await SaveCompanyCredentialsAsync(
+                taxCode, companyName, companyType, gdtUsername, gdtPassword, tdtUsername, tdtPassword);
+        }
+
         return await _repo.UpsertCompanyAsync(new CompanyAccountEntity
         {
             TaxCode = taxCode,
-            CompanyName = companyName.Trim()
+            CompanyName = companyName.Trim(),
+            GdtUsername = taxCode
         });
     }
 
@@ -125,14 +158,34 @@ public sealed class FdiSuiteService
         string? tdtPassword)
     {
         taxCode = TaxCode(taxCode);
+        var existing = (await _repo.GetCompaniesAsync())
+            .FirstOrDefault(c => c.TaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase));
+
+        string normType = string.IsNullOrWhiteSpace(companyType)
+            ? (string.IsNullOrWhiteSpace(existing?.CompanyType) ? "DN" : existing.CompanyType.Trim().ToUpperInvariant())
+            : companyType.Trim().ToUpperInvariant();
+        if (normType != "CN" && normType != "DN") normType = "DN";
+
+        string resolvedName = !string.IsNullOrWhiteSpace(companyName)
+            ? companyName.Trim()
+            : (!string.IsNullOrWhiteSpace(existing?.CompanyName) ? existing.CompanyName : $"MST {taxCode}");
+
+        string? resolvedTdtUser = !string.IsNullOrWhiteSpace(tdtUsername)
+            ? tdtUsername.Trim()
+            : (!string.IsNullOrEmpty(tdtPassword) && string.IsNullOrWhiteSpace(existing?.TdtUsername)
+                ? (normType == "CN" ? taxCode : $"{taxCode}-ql")
+                : null);
+
         return await _repo.UpsertCompanyAsync(new CompanyAccountEntity
         {
             TaxCode = taxCode,
-            CompanyName = companyName?.Trim() ?? "",
-            CompanyType = string.IsNullOrWhiteSpace(companyType) ? "DN" : companyType.Trim().ToUpperInvariant(),
-            GdtUsername = string.IsNullOrWhiteSpace(gdtUsername) ? taxCode : gdtUsername.Trim(),
+            CompanyName = resolvedName,
+            CompanyType = normType,
+            GdtUsername = string.IsNullOrWhiteSpace(gdtUsername)
+                ? (string.IsNullOrWhiteSpace(existing?.GdtUsername) ? taxCode : existing.GdtUsername)
+                : gdtUsername.Trim(),
             GdtPassword = string.IsNullOrEmpty(gdtPassword) ? null : gdtPassword,
-            TdtUsername = string.IsNullOrWhiteSpace(tdtUsername) ? null : tdtUsername.Trim(),
+            TdtUsername = resolvedTdtUser,
             TdtPassword = string.IsNullOrEmpty(tdtPassword) ? null : tdtPassword
         });
     }
@@ -159,11 +212,54 @@ public sealed class FdiSuiteService
                 .ThenByDescending(x => x.Shdon).ThenBy(x => x.Id).ToList();
         }
 
+        all = ApplyInvoiceSort(all, request.SortBy, request.SortDir);
+
         double totalPreTax = all.Sum(x => x.Tgtcthue ?? 0);
         double totalTax = all.Sum(x => x.Tgtthue ?? 0);
         double totalAmount = all.Sum(x => x.Tgtttbso ?? 0);
         var page = all.Skip(offset).Take(limit).ToList();
         return (page, all.Count, totalPreTax, totalTax, totalAmount);
+    }
+
+    private static List<FdiInvoiceEntity> ApplyInvoiceSort(
+        List<FdiInvoiceEntity> items,
+        string? sortBy,
+        string? sortDir)
+    {
+        if (string.IsNullOrWhiteSpace(sortBy))
+            return items;
+
+        bool desc = string.Equals(sortDir, "desc", StringComparison.OrdinalIgnoreCase);
+        IEnumerable<FdiInvoiceEntity> ordered = sortBy.Trim().ToLowerInvariant() switch
+        {
+            "shdon" => desc
+                ? items.OrderByDescending(x => x.Shdon).ThenBy(x => x.Id)
+                : items.OrderBy(x => x.Shdon).ThenBy(x => x.Id),
+            "khhdon" => desc
+                ? items.OrderByDescending(x => x.Khhdon ?? "", StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id)
+                : items.OrderBy(x => x.Khhdon ?? "", StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id),
+            "tdlap" => desc
+                ? items.OrderByDescending(x => x.Tdlap).ThenByDescending(x => x.Shdon).ThenBy(x => x.Id)
+                : items.OrderBy(x => x.Tdlap).ThenBy(x => x.Shdon).ThenBy(x => x.Id),
+            "partnertaxcode" => desc
+                ? items.OrderByDescending(x => (x.InvoiceType == "PURCHASE" ? x.Nbmst : x.Nmmst) ?? "", StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id)
+                : items.OrderBy(x => (x.InvoiceType == "PURCHASE" ? x.Nbmst : x.Nmmst) ?? "", StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Id),
+            "tgtcthue" => desc
+                ? items.OrderByDescending(x => x.Tgtcthue ?? 0).ThenBy(x => x.Id)
+                : items.OrderBy(x => x.Tgtcthue ?? 0).ThenBy(x => x.Id),
+            "tgtthue" => desc
+                ? items.OrderByDescending(x => x.Tgtthue ?? 0).ThenBy(x => x.Id)
+                : items.OrderBy(x => x.Tgtthue ?? 0).ThenBy(x => x.Id),
+            "tgtttbso" => desc
+                ? items.OrderByDescending(x => x.Tgtttbso ?? 0).ThenBy(x => x.Id)
+                : items.OrderBy(x => x.Tgtttbso ?? 0).ThenBy(x => x.Id),
+            "tthai" => desc
+                ? items.OrderByDescending(x => x.Tthai).ThenBy(x => x.Id)
+                : items.OrderBy(x => x.Tthai).ThenBy(x => x.Id),
+            _ => items
+        };
+
+        return ordered is List<FdiInvoiceEntity> list ? list : ordered.ToList();
     }
 
     public async Task<(List<FdiInvoiceEntity> Items, int Total)> InvoicesAsync(string taxCode, FdiQueryRequest request)
@@ -207,16 +303,12 @@ public sealed class FdiSuiteService
     {
         taxCode = TaxCode(taxCode);
         if (await InvoiceAsync(taxCode, id) == null) return false;
-        var updated = await _repo.UpdateInvoiceFlagsAsync(id, rejected, nonDeductible, notForDeclaration);
-        if (updated && _clientSync != null)
+        var ok = await _repo.UpdateInvoiceFlagsAsync(id, rejected, nonDeductible, notForDeclaration);
+        if (ok && _clientSync != null && await InvoiceAsync(taxCode, id) is { } updatedInv)
         {
-            var fresh = await _repo.GetInvoiceByIdAsync(id);
-            if (fresh != null)
-            {
-                await _clientSync.PublishInvoicesDeltaAsync(taxCode, [fresh]);
-            }
+            await _clientSync.PublishInvoicesDeltaAsync(taxCode, [updatedInv]);
         }
-        return updated;
+        return ok;
     }
 
     public async Task<(int Inserted, int Updated, int Parsed)> ImportAsync(
@@ -233,6 +325,10 @@ public sealed class FdiSuiteService
             invoices.AddRange(parser.ParseFromStream(content, Path.GetFileName(name), taxCode, storage));
         }
         var (inserted, updated) = await _repo.UpsertInvoicesAsync(taxCode, invoices);
+        if (invoices.Count > 0 && _clientSync != null)
+        {
+            await _clientSync.PublishInvoicesDeltaAsync(taxCode, invoices);
+        }
         await _repo.AddSyncHistoryAsync(new SyncHistoryEntity
         {
             CompanyTaxCode = taxCode, Type = "HDDT", DocumentTye = "IMPORT_XML",
@@ -240,9 +336,8 @@ public sealed class FdiSuiteService
             TotalDocument = invoices.Count, SyncedDocument = inserted + updated,
             Description = $"Nhập XML/ZIP: {inserted} mới, {updated} cập nhật."
         });
-        if (_clientSync != null && invoices.Count > 0)
+        if (invoices.Count > 0 && _clientSync != null)
         {
-            await _clientSync.PublishInvoicesDeltaAsync(taxCode, invoices);
             await _clientSync.PublishSyncHistoriesSnapshotAsync(taxCode);
         }
         return (inserted, updated, invoices.Count);
@@ -251,10 +346,10 @@ public sealed class FdiSuiteService
     public Task<(bool Success, string Key, string Svg, string Message)> CaptchaAsync() =>
         Gdt().GetCaptchaAsync();
 
-    public async Task<(bool Success, string Token, string Message)> LoginAsync(FdiLoginRequest request)
+    public async Task<(bool Success, string Token, string Message)> LoginAsync(FdiLoginRequest request, CancellationToken ct = default)
     {
         var (success, token, message) = await Gdt().AuthenticateAsync(
-            request.Username, request.Password, request.CaptchaKey, request.CaptchaValue);
+            request.Username, request.Password, request.CaptchaKey, request.CaptchaValue, ct);
 
         if (success && !string.IsNullOrWhiteSpace(token))
         {
@@ -266,26 +361,104 @@ public sealed class FdiSuiteService
                     TaxCode = candidateMst,
                     CompanyName = $"MST {candidateMst}",
                     GdtUsername = request.Username.Trim(),
+                    GdtPassword = string.IsNullOrEmpty(request.Password) ? null : request.Password,
                     SavedToken = token.Trim(),
                     TokenUpdatedAt = DateTime.UtcNow
                 });
                 await _repo.SaveCompanyTokenAsync(candidateMst, token.Trim());
-                _authNotifier?.NotifyGdtTokenReady(candidateMst, token.Trim());
+                if (!request.SuppressAutoResume)
+                    _authNotifier?.NotifyGdtTokenReady(candidateMst, token.Trim());
             }
         }
 
         return (success, token, message);
     }
 
-    public async Task<(int Fetched, int Inserted, int Updated, List<string> Warnings)> SyncAsync(
-        string taxCode, FdiSyncRequest request)
+    public async Task<(string? Token, string Error)> TryAutoAcquireGdtTokenAsync(
+        string taxCode,
+        CompanyAccountEntity? company = null,
+        Action<string>? progress = null,
+        CancellationToken ct = default)
     {
-        var detailed = await SyncDetailedAsync(taxCode, request);
+        taxCode = TaxCode(taxCode);
+        company ??= (await _repo.GetCompaniesAsync())
+            .FirstOrDefault(c => c.TaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase));
+
+        string password = company?.GdtPassword ?? "";
+        if (string.IsNullOrWhiteSpace(password))
+            return (null, "Chưa lưu mật khẩu GDT cho công ty; vui lòng vào Cài đặt tài khoản hoặc đăng nhập GDT một lần.");
+
+        if (_captchaOcr == null)
+            return (null, "Chưa cấu hình dịch vụ nhận diện CAPTCHA trên Server.");
+
+        string username = string.IsNullOrWhiteSpace(company?.GdtUsername)
+            ? taxCode : company!.GdtUsername!.Trim();
+        var gdt = Gdt();
+        const int maxCaptchaAttempts = 3;
+
+        for (int attempt = 1; attempt <= maxCaptchaAttempts; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            progress?.Invoke($"Đang lấy CAPTCHA và tự đăng nhập GDT ({attempt}/{maxCaptchaAttempts})...");
+            try
+            {
+                var (ok, key, svg, msg) = await gdt.GetCaptchaAsync(ct);
+                if (!ok || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(svg))
+                    continue;
+
+                string answer = (await _captchaOcr.RecognizeSvgAsync(svg, ct)).Trim();
+                ct.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(answer))
+                    continue;
+
+                var (success, freshToken, authMsg) = await gdt.AuthenticateAsync(username, password, key, answer, ct);
+                ct.ThrowIfCancellationRequested();
+                if (success && !string.IsNullOrWhiteSpace(freshToken))
+                {
+                    string clean = freshToken.Trim();
+                    await _repo.SaveCompanyTokenAsync(taxCode, clean);
+                    if (company != null)
+                    {
+                        company.SavedToken = clean;
+                        company.TokenUpdatedAt = DateTime.UtcNow;
+                    }
+                    progress?.Invoke("Đã tự động đăng nhập GDT thành công; bắt đầu tải hóa đơn...");
+                    return (clean, "");
+                }
+
+                bool wrongCaptcha = authMsg.Contains("captcha", StringComparison.OrdinalIgnoreCase) ||
+                                    authMsg.Contains("mã xác thực", StringComparison.OrdinalIgnoreCase);
+                if (!wrongCaptcha)
+                    return (null, $"Cổng GDT từ chối đăng nhập ({authMsg}); vui lòng kiểm tra lại mật khẩu GDT đã lưu.");
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                return (null, $"Không tự đăng nhập được GDT: {ex.Message}");
+            }
+        }
+
+        return (null, "Không giải/xác thực được CAPTCHA GDT tự động sau 3 lần thử.");
+    }
+
+    public async Task<(int Fetched, int Inserted, int Updated, List<string> Warnings)> SyncAsync(
+        string taxCode,
+        FdiSyncRequest request,
+        IProgress<string>? progress = null,
+        CancellationToken ct = default)
+    {
+        var detailed = await SyncDetailedAsync(taxCode, request, progress, ct);
         return (detailed.Invoices.Count, detailed.Inserted, detailed.Updated, detailed.Warnings);
     }
 
     public async Task<(List<FdiInvoiceEntity> Invoices, int Inserted, int Updated, List<string> Warnings, GdtDetailedFetchResult FetchResult)> SyncDetailedAsync(
-        string taxCode, FdiSyncRequest request)
+        string taxCode,
+        FdiSyncRequest request,
+        IProgress<string>? progress = null,
+        CancellationToken ct = default)
     {
         taxCode = TaxCode(taxCode);
         var selection = request.ResolveSelection();
@@ -310,9 +483,14 @@ public sealed class FdiSuiteService
 
         var detailed = await Gdt().FetchInvoicesByStreamsAsync(
             request.Token, taxCode, request.From, request.To, selection,
-            wantLines, wantXml, storage, alreadyComplete);
+            wantLines, wantXml, storage, alreadyComplete, progress, ct);
 
+        ct.ThrowIfCancellationRequested();
         var (inserted, updated) = await _repo.UpsertInvoicesAsync(taxCode, detailed.Invoices);
+        if (detailed.Invoices.Count > 0)
+        {
+            await PublishAndArchiveSyncedInvoicesAsync(taxCode, detailed.Invoices, detailed.Warnings, ct);
+        }
         await _repo.SaveCompanyTokenAsync(taxCode, request.Token.Trim());
 
         if (_repo is ISyncScheduleRepository scheduleRepo && detailed.StreamOutcomes.Count > 0)
@@ -343,6 +521,10 @@ public sealed class FdiSuiteService
         if (request.AutoVerifySuppliers && (selection.PurchaseRegular || selection.PurchaseSco) && detailed.Invoices.Count > 0)
         {
             await _repo.ExtractSuppliersFromInvoicesAsync(taxCode, request.From.Date, request.To.Date);
+            if (_clientSync != null)
+            {
+                await _clientSync.PublishSuppliersSnapshotAsync(taxCode, ct);
+            }
         }
 
         bool hasError = detailed.Warnings.Any(x => !x.StartsWith("OK ", StringComparison.OrdinalIgnoreCase));
@@ -352,7 +534,6 @@ public sealed class FdiSuiteService
                 filter => ReadAllAsync(filter, true), CancellationToken.None);
             if (warning != null) detailed.Warnings.Add(warning);
         }
-
         string streamDesc = string.Join(", ", selection.EnabledStreams().Select(FdiSyncStreamConstants.DisplayName));
         string summary = detailed.Warnings.Count > 0
             ? $"[{streamDesc}] {string.Join(" | ", detailed.Warnings)}"
@@ -368,17 +549,88 @@ public sealed class FdiSuiteService
         });
         if (_clientSync != null)
         {
-            if (detailed.Invoices.Count > 0)
-            {
-                await _clientSync.PublishInvoicesDeltaAsync(taxCode, detailed.Invoices);
-            }
-            if (request.AutoVerifySuppliers && (selection.PurchaseRegular || selection.PurchaseSco) && detailed.Invoices.Count > 0)
-            {
-                await _clientSync.PublishSuppliersSnapshotAsync(taxCode);
-            }
-            await _clientSync.PublishSyncHistoriesSnapshotAsync(taxCode);
+            await _clientSync.PublishSyncHistoriesSnapshotAsync(taxCode, ct);
         }
         return (detailed.Invoices, inserted, updated, detailed.Warnings, detailed);
+    }
+
+    private async Task PublishAndArchiveSyncedInvoicesAsync(
+        string taxCode,
+        List<FdiInvoiceEntity> invoices,
+        List<string> warnings,
+        CancellationToken ct)
+    {
+        byte[] gzBytes;
+        if (_clientSync is not null)
+        {
+            var published = await _clientSync.PublishInvoicesDeltaAsync(taxCode, invoices, ct);
+            gzBytes = published.CompressedBytes;
+        }
+        else
+        {
+            var payloadObj = new
+            {
+                envelopeVersion = 2,
+                minSchemaVersion = ETaxClientSyncService.CurrentSchemaVersion,
+                moduleId = "etax",
+                companyTaxCode = taxCode,
+                streamKey = ETaxClientStreamKeys.Invoices,
+                operation = ETaxSyncOperations.Upsert,
+                createdAtUtc = DateTime.UtcNow,
+                rowCount = invoices.Count,
+                rows = invoices.Select(ETaxClientSyncService.MapInvoiceToClientRow).ToList()
+            };
+
+            var jsonBytes = JsonSerializer.SerializeToUtf8Bytes(payloadObj);
+            using (var ms = new MemoryStream())
+            {
+                using (var gz = new GZipStream(ms, CompressionLevel.Optimal, leaveOpen: true))
+                {
+                    gz.Write(jsonBytes, 0, jsonBytes.Length);
+                }
+                gzBytes = ms.ToArray();
+            }
+
+            var sha256 = Convert.ToHexString(SHA256.HashData(gzBytes)).ToLowerInvariant();
+            if (_syncRelay is not null)
+            {
+                var envelope = new ETaxSyncEnvelope(
+                    EnvelopeVersion: 2,
+                    MinSchemaVersion: ETaxClientSyncService.CurrentSchemaVersion,
+                    ModuleId: "etax",
+                    CompanyTaxCode: taxCode,
+                    StreamKey: ETaxClientStreamKeys.Invoices,
+                    SequenceNumber: 0,
+                    CreatedAtUtc: DateTime.UtcNow,
+                    PayloadSha256: sha256,
+                    RowCount: invoices.Count,
+                    CompressedPayloadBase64: Convert.ToBase64String(gzBytes),
+                    Operation: ETaxSyncOperations.Upsert);
+                await _syncRelay.PublishPackageAsync(envelope, ct);
+            }
+        }
+
+        if (_companyVaults?.GetVaultStatus(taxCode) is { IsConnected: true })
+        {
+            try
+            {
+                var fileName = $"ETax_Sync_{taxCode}_{DateTime.UtcNow:yyyyMMdd_HHmmss}.json.gz";
+                await using var stream = new MemoryStream(gzBytes, writable: false);
+                await _companyVaults.UploadDriveFileAsync(
+                    taxCode,
+                    DriveVaultCategories.PgliteSnapshots,
+                    fileName,
+                    "application/gzip",
+                    stream,
+                    "etax-sync",
+                    null,
+                    ct);
+            }
+            catch (Exception ex)
+            {
+                warnings.Add($"Đã đẩy vào PGlite nhưng chưa sao lưu được lên Google Drive: {ex.Message}");
+            }
+        }
     }
 
     private async Task<HashSet<string>> BuildAlreadyCompleteInvoiceKeysAsync(
@@ -432,30 +684,36 @@ public sealed class FdiSuiteService
 
     public async Task<int> ExtractSuppliersAsync(string taxCode)
     {
-        var norm = TaxCode(taxCode);
-        int count = await _repo.ExtractSuppliersFromInvoicesAsync(norm);
-        if (_clientSync != null && count > 0)
-            await _clientSync.PublishSuppliersSnapshotAsync(norm);
+        taxCode = TaxCode(taxCode);
+        int count = await _repo.ExtractSuppliersFromInvoicesAsync(taxCode);
+        if (_clientSync != null)
+        {
+            await _clientSync.PublishSuppliersSnapshotAsync(taxCode);
+        }
         return count;
     }
 
     public async Task<(int Checked, int Risky)> VerifySuppliersAsync(string taxCode, bool onlyMissing = false)
     {
         taxCode = TaxCode(taxCode);
-        (int Checked, int Risky) res;
+        (int Checked, int Risky) result;
         if (!onlyMissing)
         {
-            res = await new SupplierRiskService(_http.CreateClient()).BatchVerifyAsync(_repo, taxCode);
+            result = await new SupplierRiskService(_http.CreateClient()).BatchVerifyAsync(_repo, taxCode);
         }
         else
         {
             var all = await _repo.GetSuppliersAsync(taxCode);
             var missing = all.Where(x => string.IsNullOrWhiteSpace(x.Status)).ToList();
-            res = missing.Count == 0 ? (0, 0) : await new SupplierRiskService(_http.CreateClient()).BatchVerifyAsync(_repo, taxCode);
+            if (missing.Count == 0) return (0, 0);
+            result = await new SupplierRiskService(_http.CreateClient()).BatchVerifyAsync(_repo, taxCode);
         }
-        if (_clientSync != null && res.Checked > 0)
+
+        if (_clientSync != null)
+        {
             await _clientSync.PublishSuppliersSnapshotAsync(taxCode);
-        return res;
+        }
+        return result;
     }
 
     public async Task<(int Extracted, int Checked, int Risky)> SyncSuppliersByDateAsync(
@@ -465,6 +723,10 @@ public sealed class FdiSuiteService
         if (from.Date > to.Date) throw new ArgumentException("Khoảng ngày không hợp lệ.");
         int extracted = await _repo.ExtractSuppliersFromInvoicesAsync(taxCode, from.Date, to.Date);
         var (checkedCount, riskyCount) = await VerifySuppliersAsync(taxCode, onlyMissing);
+        if (checkedCount == 0 && extracted > 0 && _clientSync != null)
+        {
+            await _clientSync.PublishSuppliersSnapshotAsync(taxCode);
+        }
         return (extracted, checkedCount, riskyCount);
     }
 
@@ -490,26 +752,14 @@ public sealed class FdiSuiteService
             ? await _repo.QueryRelatedInvoicesAsync(taxCode, "SOLD", sold.Select(x => x.Id).ToArray()) : [];
         var relatedPurchase = purchase.Count > 0
             ? await _repo.QueryRelatedInvoicesAsync(taxCode, "PURCHASE", purchase.Select(x => x.Id).ToArray()) : [];
+
+        // Kết xuất trực tiếp từ dữ liệu đã đồng bộ sẵn trong CSDL & kho XML cục bộ (tức thì, không gọi lại API cổng Thuế khi tải file).
         var soldDtos = sold.Select(x => x.ToDto()).ToList();
         var purchaseDtos = purchase.Select(x => x.ToDto()).ToList();
         var relatedSoldDtos = relatedSold.Select(x => x.ToDto()).ToList();
         var relatedPurchaseDtos = relatedPurchase.Select(x => x.ToDto()).ToList();
         AttachRelatedRefs(soldDtos, relatedSoldDtos);
         AttachRelatedRefs(purchaseDtos, relatedPurchaseDtos);
-        if (request.IncludeHtml || request.IncludeXml || request.IncludePdf)
-        {
-            var savedToken = (await _repo.GetCompaniesAsync())
-                .FirstOrDefault(x => x.TaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase))?.SavedToken;
-            if (!string.IsNullOrWhiteSpace(savedToken))
-            {
-                var storage = Path.Combine(AppContext.BaseDirectory, "FdiEInvoiceData", "XmlStorage", taxCode);
-                var gdt = Gdt();
-                foreach (var invoice in soldDtos.Concat(purchaseDtos).Where(x =>
-                    string.IsNullOrWhiteSpace(x.FolderUrl) || string.IsNullOrWhiteSpace(x.FileName) ||
-                    !File.Exists(Path.Combine(x.FolderUrl!, x.FileName!))))
-                    await gdt.DownloadOriginalXmlAsync(savedToken, invoice, storage);
-            }
-        }
         await EnrichOriginalRefsAsync(taxCode, soldDtos.Concat(purchaseDtos));
 
         var temp = Path.Combine(Path.GetTempPath(), "fdi-web-export-" + Guid.NewGuid().ToString("N"));
@@ -520,16 +770,7 @@ public sealed class FdiSuiteService
             var result = await new FdiExportPipelineService().ExecuteFullExportAsync(
                 taxCode, type, request.From, request.To, output,
                 request.IncludeHtml, request.IncludeXml, request.IncludePdf,
-                purchaseDtos, soldDtos, ct: ct,
-                relatedPurchaseInvoices: relatedPurchaseDtos, relatedSoldInvoices: relatedSoldDtos);
-            await File.WriteAllTextAsync(Path.Combine(result.CompanyDir, "ket-qua.json"),
-                JsonSerializer.Serialize(new
-                {
-                    ExcelFiles = result.ExcelFiles.Select(Path.GetFileName),
-                    result.CopiedAssetCount, result.PdfCount,
-                    MergedPdfs = result.MergedPdfs.Select(Path.GetFileName),
-                    result.Warnings
-                }), ct);
+                purchaseDtos, soldDtos, ct: ct);
             var zip = Path.Combine(temp, $"FDI_{taxCode}_{request.From:yyyyMMdd}_{request.To:yyyyMMdd}.zip");
             ZipFile.CreateFromDirectory(result.CompanyDir, zip, CompressionLevel.Fastest, false);
             return (temp, zip, result);

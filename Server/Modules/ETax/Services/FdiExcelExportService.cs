@@ -153,7 +153,7 @@ namespace FdiEInvoice.Core.Services
                     {
                         i + 1, inv.Khmshdon, inv.Khhdon, inv.Shdon, FdiInvoiceAuditEngine.SafeDate(inv.Tdlap),
                         inv.Nbmst, inv.Nbten, inv.Nbdchi, inv.Nmmst, nmTen,
-                        tgtcthue, inv.Tgtthue ?? 0, inv.Ttcktmai, NonZero(inv.Tgtphi), inv.Tgtttbso,
+                        tgtcthue, inv.Tgtthue ?? 0, NonZero(inv.Ttcktmai), NonZero(inv.Tgtphi), inv.Tgtttbso,
                         dvtt, tgia, FdiInvoiceAuditEngine.GetInvoiceStatusText(inv.Tthai),
                         inv.TraCuuUrl, inv.TraCuuKey,
                         FdiInvoiceAuditEngine.GetInvoiceProcessingStatusText(inv.Ttxly), inv.FileName ?? ""
@@ -162,7 +162,7 @@ namespace FdiEInvoice.Core.Services
                     {
                         i + 1, inv.Khmshdon, inv.Khhdon, inv.Shdon, FdiInvoiceAuditEngine.SafeDate(inv.Tdlap),
                         inv.Nbmst, inv.Nbten, inv.Nmmst, nmTen, inv.Nmdchi,
-                        tgtcthue, inv.Tgtthue ?? 0, inv.Ttcktmai, NonZero(inv.Tgtphi), inv.Tgtttbso,
+                        tgtcthue, inv.Tgtthue ?? 0, NonZero(inv.Ttcktmai), NonZero(inv.Tgtphi), inv.Tgtttbso,
                         dvtt, tgia, FdiInvoiceAuditEngine.GetInvoiceStatusText(inv.Tthai),
                         inv.TraCuuUrl, inv.TraCuuKey,
                         FdiInvoiceAuditEngine.GetInvoiceProcessingStatusText(inv.Ttxly), inv.FileName ?? ""
@@ -242,7 +242,7 @@ namespace FdiEInvoice.Core.Services
                     0, d.TenHangHoa, d.Dvtinh, d.Sluong, d.Dgia, d.Tlckhau, d.Tsuat,
                     d.ThanhTien, d.TienThue, d.ThanhTien + d.TienThue,
                     d.ThanhTienVND, d.TienThueVND, d.TienThueVND + d.ThanhTienVND,
-                    NonZero(d.Stckhau), d.Ttcktmai, NonZeroObject(d.TongTienPhi),
+                    NonZero(d.Stckhau), NonZeroObject(d.Ttcktmai), NonZeroObject(d.TongTienPhi),
                     d.Tgtttbso, d.Tgtttbso, d.ExportXmlStatus,
                     finalGhiChu, ghiChu3, d.Gchu, d.Thtttoan, d.TchatText,
                     d.TthaiText, d.TtxlyText, d.BienSoXe, d.Nbwebsite,

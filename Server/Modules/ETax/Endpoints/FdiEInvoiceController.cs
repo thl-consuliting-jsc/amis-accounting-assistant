@@ -34,12 +34,44 @@ public sealed class FdiEInvoiceController : ControllerBase
             x.TokenUpdatedAt
         })));
 
+    [HttpGet("companies/lookup/{taxCode}")]
+    public Task<IActionResult> LookupCompany(string taxCode) =>
+        Run(async () =>
+        {
+            var info = await _suite.LookupCompanyByTaxCodeAsync(taxCode);
+            return Ok(new
+            {
+                taxCode = info.Mst,
+                companyName = info.Name ?? "",
+                address = info.Address ?? "",
+                status = info.Status ?? ""
+            });
+        });
+
     [HttpPost("companies/{taxCode}")]
     public Task<IActionResult> SaveCompany(string taxCode, [FromBody] FdiCompanyRequest request) =>
         Run(async () =>
         {
-            var company = await _suite.SaveCompanyAsync(taxCode, request.CompanyName);
-            return Ok(new { company.TaxCode, company.CompanyName });
+            var company = await _suite.SaveCompanyAsync(
+                taxCode,
+                request.CompanyName,
+                request.CompanyType,
+                request.GdtUsername,
+                request.GdtPassword,
+                request.TdtUsername,
+                request.TdtPassword);
+            return Ok(new
+            {
+                company.TaxCode,
+                company.CompanyName,
+                company.CompanyType,
+                company.GdtUsername,
+                company.GdtPassword,
+                company.TdtUsername,
+                company.TdtPassword,
+                HasToken = !string.IsNullOrWhiteSpace(company.SavedToken),
+                company.TokenUpdatedAt
+            });
         });
 
     [HttpPut("companies/{taxCode}/credentials")]
@@ -320,7 +352,15 @@ public sealed class FdiEInvoiceController : ControllerBase
     }
 }
 
-public sealed class FdiCompanyRequest { public string CompanyName { get; set; } = ""; }
+public sealed class FdiCompanyRequest
+{
+    public string CompanyName { get; set; } = "";
+    public string? CompanyType { get; set; }
+    public string? GdtUsername { get; set; }
+    public string? GdtPassword { get; set; }
+    public string? TdtUsername { get; set; }
+    public string? TdtPassword { get; set; }
+}
 public sealed class GdtCaptchaOcrRequest { public string ImageBase64 { get; set; } = ""; }
 public sealed class FdiCompanyCredentialsRequest
 {
