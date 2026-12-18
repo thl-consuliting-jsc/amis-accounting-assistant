@@ -135,7 +135,6 @@ namespace FdiEInvoice.Core.Services
                 };
                 psi.ArgumentList.Add("--headless=new");
                 psi.ArgumentList.Add("--disable-gpu");
-                psi.ArgumentList.Add("--no-sandbox");
                 psi.ArgumentList.Add("--disable-extensions");
                 psi.ArgumentList.Add("--no-first-run");
                 psi.ArgumentList.Add("--no-default-browser-check");
@@ -161,7 +160,12 @@ namespace FdiEInvoice.Core.Services
                     throw;
                 }
 
-                return proc.ExitCode == 0 && File.Exists(pdfPath) && new FileInfo(pdfPath).Length > 0;
+                if (proc.ExitCode != 0) return false;
+                // Edge's launcher can exit before its print worker opens the output.
+                // Keep the profile and source HTML alive through the last PDF write.
+                while (!IsPdfComplete(pdfPath))
+                    await Task.Delay(100, timeoutCts.Token);
+                return true;
             }
             catch when (!ct.IsCancellationRequested)
             {
@@ -171,6 +175,20 @@ namespace FdiEInvoice.Core.Services
             {
                 try { Directory.Delete(userDataDir, recursive: true); } catch { }
             }
+        }
+
+        private static bool IsPdfComplete(string path)
+        {
+            try
+            {
+                using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (stream.Length < 10) return false;
+                Span<byte> tail = stackalloc byte[(int)Math.Min(64, stream.Length)];
+                stream.Seek(-tail.Length, SeekOrigin.End);
+                stream.ReadExactly(tail);
+                return tail.IndexOf("%%EOF"u8) >= 0;
+            }
+            catch (IOException) { return false; } // Not created yet, or the writer still holds it.
         }
 
         /// <summary>
