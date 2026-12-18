@@ -1,4 +1,10 @@
 <section class="suite">
+  @if (pgliteVault.isOffline(currentTaxCode())) {
+    <div class="alert alert-warning" role="status">
+      Mất kết nối với máy chủ. Đang xem dữ liệu đã lưu của MST {{ currentTaxCode() }}.
+      Hãy tải lại khi có mạng để cập nhật số liệu.
+    </div>
+  }
 
 
   <nav class="suite-tabs" aria-label="Phân hệ eTax">
@@ -11,6 +17,14 @@
       @if (can('ETAX:VIEW') || can('GNT:VIEW')) {
       <button type="button" [class.active]="section() === 'TAX'" (click)="utilitiesMenuOpen.set(false); show('TAX')">
         <i class="fa-regular fa-file-lines" aria-hidden="true"></i> Tờ khai, giấy nộp tiền
+      </button>
+      }
+      @if (canViewCombined()) {
+      <button type="button" [class.active]="section() === 'SCHEDULES' || section() === 'HISTORY'" (click)="openSyncDiagnosticsTab()">
+        <i class="fa-regular fa-calendar" aria-hidden="true"></i> Lịch đồng bộ
+      </button>
+      <button type="button" [class.active]="section() === 'OVERVIEW'" (click)="show('OVERVIEW')">
+        <i class="fa-solid fa-chart-column" aria-hidden="true"></i> Tổng quan
       </button>
       }
     </div>
@@ -46,7 +60,9 @@
       </div>
       <div class="subtab-right">
         <button type="button" (click)="loadSchedules(); loadCoverage()"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới</button>
-        <button type="button" class="btn-green" (click)="openScheduleModal(null)"><i class="fa-solid fa-gear" aria-hidden="true"></i> Cài đặt lịch</button>
+        @if (canManageSchedule()) {
+          <button type="button" class="btn-green" (click)="openScheduleModal(null)"><i class="fa-solid fa-gear" aria-hidden="true"></i> Cài đặt lịch</button>
+        }
       </div>
     </div>
   }
@@ -246,6 +262,7 @@
 
   @if (section() === 'SCHEDULES') {
     <div class="schedule-section">
+      @if (scheduleError()) { <p class="notice" role="alert">{{scheduleError()}}</p> }
       @if (queueSummary(); as qsum) {
         @if (qsum.runningCount > 0 || qsum.queuedCount > 0) {
           <div class="sched-diagnostics-card running">
@@ -257,7 +274,9 @@
               </div>
             </div>
             <div class="suite-actions">
-              <button type="button" class="danger-btn" (click)="stopAllBackgroundSchedules()">Dừng toàn bộ hàng đợi</button>
+              @if (scheduleCompanies().length) {
+                <button type="button" class="danger-btn" (click)="stopAllBackgroundSchedules()">Dừng các MST được quyền đồng bộ</button>
+              }
             </div>
           </div>
         }
@@ -302,7 +321,9 @@
               </div>
             </div>
             <div class="suite-actions">
-              <button type="button" class="active" (click)="runScheduleNow(curSched)" [disabled]="busy()">Chạy bù ngay</button>
+              @if (canManageSchedule()) {
+                <button type="button" class="active" (click)="runScheduleNow(curSched)" [disabled]="busy()">Chạy bù ngay</button>
+              }
             </div>
           </div>
         }
@@ -396,7 +417,9 @@
               </div>
             } @else {
               <p style="font-size:12.5px;color:#64748b;margin:4px 0;">Công ty chưa có lịch đồng bộ tự động.</p>
-              <button type="button" class="btn-green" (click)="openScheduleModal(null)">Cài đặt lịch ngay</button>
+              @if (canManageSchedule()) {
+                <button type="button" class="btn-green" (click)="openScheduleModal(null)">Cài đặt lịch ngay</button>
+              }
             }
           </div>
         </div>
@@ -424,7 +447,7 @@
           <thead>
             <tr>
               <th style="width:36px;text-align:center">
-                <input type="checkbox" [checked]="allSchedulesSelected()" (change)="toggleAllScheduleRows($any($event.target).checked)" title="Chọn tất cả công ty">
+                <input type="checkbox" [disabled]="!editableSchedules().length" [checked]="allSchedulesSelected()" (change)="toggleAllScheduleRows($any($event.target).checked)" title="Chọn các MST được quyền đồng bộ">
               </th>
               <th>Công ty</th>
               <th>Luồng hóa đơn</th>
@@ -439,7 +462,7 @@
             @for (item of allSchedules(); track item.id) {
               <tr [class.selected-row]="isScheduleRowSelected(item.id)">
                 <td style="text-align:center">
-                  <input type="checkbox" [checked]="isScheduleRowSelected(item.id)" (change)="toggleScheduleRow(item.id)">
+                  <input type="checkbox" [disabled]="!canManageSchedule(item.companyTaxCode)" [checked]="isScheduleRowSelected(item.id)" (change)="toggleScheduleRow(item.id)">
                 </td>
                 <td>
                   <strong class="code-link">{{item.scheduleName}}</strong>
@@ -492,6 +515,7 @@
                   </span>
                 </td>
                 <td class="row-btns">
+                  @if (canManageSchedule(item.companyTaxCode)) {
                   <button type="button" class="btn-soft-blue" (click)="runScheduleNow(item)" [disabled]="busy()"><i class="fa-solid fa-play" style="font-size:10px;" aria-hidden="true"></i> Chạy ngay</button>
                   <button type="button" (click)="openScheduleModal(item)"><i class="fa-solid fa-pen" style="font-size:10px;" aria-hidden="true"></i> Sửa</button>
                   <button type="button" class="icon-action-btn" (click)="toggleScheduleActive(item)" [title]="item.enabled ? 'Tạm dừng' : 'Bật'">
@@ -500,12 +524,13 @@
                   <button type="button" class="icon-action-btn danger-btn" (click)="removeSchedule(item)" title="Xóa lịch">
                     <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
                   </button>
+                  } @else { <small>Chỉ xem</small> }
                 </td>
               </tr>
             }
-            @if (allSchedules().length === 0) {
+            @if (allSchedules().length === 0 && !scheduleError()) {
               <tr>
-                <td colspan="8" class="empty-cell">Chưa có lịch tự động nào. Bấm <strong>“Cài đặt lịch”</strong> để thiết lập.</td>
+                <td colspan="8" class="empty-cell">Chưa có lịch tự động nào. @if (canManageSchedule()) { Bấm <strong>“Cài đặt lịch”</strong> để thiết lập. }</td>
               </tr>
             }
           </tbody>
@@ -801,12 +826,14 @@
       <div class="suite-actions" style="justify-content: space-between; margin-bottom: 12px;">
         <div class="suite-actions">
           <button type="button" [class.active]="overviewSubTab() === 'ALL_COMPANIES'" (click)="overviewSubTab.set('ALL_COMPANIES')">Toàn bộ công ty</button>
-          <button type="button" [class.active]="overviewSubTab() === 'MONTHLY_12'" (click)="overviewSubTab.set('MONTHLY_12')">Chi tiết 12 tháng ({{currentTaxCode() || 'Chọn Cty'}})</button>
+          <button type="button" [class.active]="overviewSubTab() === 'MONTHLY_12'" (click)="overviewSubTab.set('MONTHLY_12')">Chi tiết 12 tháng ({{overviewTaxCode() || currentTaxCode()}})</button>
           <label class="inline-field"><span>Năm:</span><input type="number" [(ngModel)]="overviewYear" (ngModelChange)="loadOverview()" style="width:90px"></label>
         </div>
         <div class="suite-actions">
           <button type="button" (click)="loadOverview()" [disabled]="loading()">Làm mới số liệu</button>
-          <button type="button" class="btn-green" (click)="openBatchSyncMissingCompanies()">Đồng bộ bù các Cty thiếu</button>
+          @if (invoiceSyncCompanies().length) {
+            <button type="button" class="btn-green" (click)="openBatchSyncMissingCompanies()">Đồng bộ bù hóa đơn</button>
+          }
         </div>
       </div>
 
@@ -857,8 +884,10 @@
                     @if (row.hasGdtAccount && row.missingXmlCount === 0 && row.coveredMonths === 12) { <span style="color:#15803d">Đầy đủ</span> }
                   </td>
                   <td class="suite-actions">
-                    <button type="button" (click)="selectCompany(row.taxCode); overviewSubTab.set('MONTHLY_12'); loadOverview()">Chi tiết 12T</button>
-                    <button type="button" class="active" (click)="selectCompany(row.taxCode); openSync('RANGE')">Đồng bộ</button>
+                    <button type="button" (click)="overviewTaxCode.set(row.taxCode); overviewSubTab.set('MONTHLY_12'); loadOverview()">Chi tiết 12T</button>
+                    @if (can('EINVOICE:SYNC', row.taxCode)) {
+                      <button type="button" class="active" (click)="openBatchSync([row.taxCode])">Đồng bộ</button>
+                    }
                   </td>
                 </tr>
               } @empty { <tr><td colspan="10" class="empty">Chưa có dữ liệu tổng quan.</td></tr> }
@@ -876,7 +905,9 @@
               </span>
               <small style="color:#64748b;">Năm {{overviewYear}} - Độ phủ {{co.coveredMonths}}/12 tháng</small>
             </div>
-            <button type="button" class="active" (click)="openSync('RANGE')">Đồng bộ HĐ công ty này</button>
+            @if (can('EINVOICE:SYNC', co.taxCode)) {
+              <button type="button" class="active" (click)="openBatchSync([co.taxCode])">Đồng bộ HĐ công ty này</button>
+            }
           </div>
 
           <div class="kpi-strip" style="padding:0;grid-template-columns:repeat(5,minmax(130px,1fr));margin-bottom:14px;">
@@ -918,14 +949,18 @@
                 <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px;display:grid;gap:6px;">
                   <small style="color:#92400e;font-weight:800;">THIẾU HỒ SƠ GỐC</small>
                   <strong>Có {{co.missingXmlCount}} hóa đơn thiếu tệp XML gốc</strong>
-                  <button type="button" class="active" (click)="openSync('RANGE')">Tải bù XML &amp; Chi tiết</button>
+                  @if (can('EINVOICE:SYNC', co.taxCode)) {
+                    <button type="button" class="active" (click)="openBatchSync([co.taxCode])">Tải bù XML &amp; Chi tiết</button>
+                  }
                 </div>
               }
               @if (co.supplierCount > co.verifiedSupplierCount) {
                 <div style="background:#fff;border:1px solid #dbe7ee;border-radius:8px;padding:10px;display:grid;gap:6px;">
                   <small style="color:#0369a1;font-weight:800;">TRA CỨU NCC</small>
                   <strong>Còn {{co.supplierCount - co.verifiedSupplierCount}}/{{co.supplierCount}} NCC chưa kiểm tra trạng thái MST</strong>
-                  <button type="button" (click)="setInvoiceSubTab('SUPPLIERS')">Mở Kiểm tra NCC</button>
+                  @if (co.taxCode === currentTaxCode()) {
+                    <button type="button" (click)="setInvoiceSubTab('SUPPLIERS')">Mở Kiểm tra NCC</button>
+                  }
                 </div>
               }
               @if (co.missingXmlCount === 0 && co.supplierCount <= co.verifiedSupplierCount) {
@@ -1277,7 +1312,7 @@
               Công ty đang chọn ({{currentTaxCode() || 'Chưa chọn'}})
             </button>
             <button type="button" class="chip-btn" [class.active]="scheduleTargetMode === 'MULTI'" (click)="scheduleTargetMode = 'MULTI'; selectedBatchTaxCodes().length === 0 && selectAllBatchCompanies()">
-              Nhiều công ty ({{selectedBatchTaxCodes().length}}/{{companies().length}})
+              Nhiều công ty ({{selectedBatchTaxCodes().length}}/{{scheduleCompanies().length}})
             </button>
           </div>
 
@@ -1463,9 +1498,11 @@
           <button type="button" class="chip-btn" [class.active]="manualMode === 'RANGE'" (click)="manualMode = 'RANGE'">
             <i class="fa-regular fa-calendar" aria-hidden="true"></i> Đồng bộ theo khoảng ngày
           </button>
+          @if (canManageSchedule()) {
           <button type="button" class="chip-btn" [class.active]="manualMode === 'ONBOARDING'" (click)="manualMode = 'ONBOARDING'">
             <i class="fa-solid fa-rocket" aria-hidden="true"></i> Lần đầu đồng bộ Công ty mới (Tải kỳ hiện tại trước → Lùi lịch sử)
           </button>
+          }
         </div>
 
         <!-- Đăng nhập GDT / Token -->
@@ -1505,10 +1542,11 @@
             <small class="captcha-ocr-status" role="status">{{captchaOcrStatus()}}</small>
             <button type="button" (click)="login()" [disabled]="busy()">Đăng nhập lấy Token</button>
           </div>
+          @if (canStoreCredentials()) {
           <div class="two-col-checks" style="margin-top:8px; align-items:center">
             <label class="check">
               <input type="checkbox" [(ngModel)]="rememberGdtPassword" (ngModelChange)="onRememberGdtPasswordChange($event)">
-              Nhớ mật khẩu cho công ty này (tự điền lần sau)
+              Lưu mật khẩu cho đồng bộ tự động
             </label>
             @if (gdtPasswordSavedHint()) {
               <small class="captcha-ocr-status" style="color: #0f766e">
@@ -1516,6 +1554,7 @@
               </small>
             }
           </div>
+          }
           <label style="margin-top:8px">Hoặc dán trực tiếp Bearer Token GDT<input type="password" [(ngModel)]="token" placeholder="Token phiên đăng nhập GDT"></label>
         </div>
 
@@ -1764,6 +1803,29 @@
           <button type="button" (click)="closeTaxSync()">Đóng</button>
           <button type="button" class="active" (click)="runTaxSync()" [disabled]="busy() || (needsDvcPortal() && !dvcCaptchaValue.trim()) || (needsTdtPortal() && !tdtCaptchaValue.trim())">Đồng bộ thuế điện tử</button>
         </div>
+      </footer>
+    </section>
+  </div>
+}
+
+@if (pendingInvoiceExport(); as pending) {
+  <div class="modal-shade">
+    <section class="modal" role="alertdialog" aria-modal="true" aria-label="Cảnh báo xuất hóa đơn">
+      <header><h3>Cần kiểm tra gói hóa đơn của MST {{pending.taxCode}}</h3></header>
+      <div class="modal-body">
+        @for (asset of pending.report.assets; track asset.format) {
+          <div>{{asset.format}} · Có {{asset.included}}/{{asset.expected}} tệp
+            @if (asset.missing > 0) { <strong>· Thiếu {{asset.missing}} tệp</strong> }
+          </div>
+        }
+        <ul style="max-height:35vh;overflow:auto;overflow-wrap:anywhere">
+          @for (warning of pending.report.warnings; track $index) { <li>{{warning}}</li> }
+        </ul>
+        <p>Bạn có thể hủy để kiểm tra dữ liệu hoặc lưu các tệp hiện có.</p>
+      </div>
+      <footer class="modal-foot">
+        <button type="button" (click)="pendingInvoiceExport.set(null)">Hủy</button>
+        <button type="button" class="active" (click)="saveIncompleteInvoiceExport()">Lưu các tệp hiện có</button>
       </footer>
     </section>
   </div>
@@ -2130,7 +2192,7 @@
           <table style="min-width:100%;">
             <thead><tr><th class="chk-col">Chọn</th><th>MST</th><th>Doanh nghiệp</th><th>Token GDT</th></tr></thead>
             <tbody>
-              @for (c of companies(); track c.taxCode) {
+              @for (c of invoiceSyncCompanies(); track c.taxCode) {
                 <tr>
                   <td class="chk-col"><input type="checkbox" [checked]="batchSyncSelected.has(c.taxCode)" (change)="toggleBatchSyncCompany(c.taxCode)"></td>
                   <td>{{c.taxCode}}</td>
@@ -2287,7 +2349,7 @@
       <i class="fa-solid" [class.fa-circle-check]="!done.hasWarnings" [class.fa-circle-info]="done.hasWarnings" aria-hidden="true"></i>
       <span class="mini-toast-text">{{done.text}}</span>
       @if (done.hasWarnings) {
-        <button type="button" class="mini-toast-link" (click)="openSyncDiagnosticsTab()">Xem tab Đồng bộ</button>
+        @if (canViewCombined()) { <button type="button" class="mini-toast-link" (click)="openSyncDiagnosticsTab()">Xem tab Đồng bộ</button> }
       }
       <button type="button" class="mini-toast-close" (click)="syncDoneToast.set(null)" title="Đóng">×</button>
     </div>
@@ -2336,7 +2398,7 @@
             <span class="spt-sub" [title]="fp.subtitle">{{fp.subtitle}}</span>
           </div>
           <div class="spt-actions">
-            <button type="button" class="spt-link-btn" (click)="openSyncDiagnosticsTab()" title="Mở tab Lịch đồng bộ">Chi tiết</button>
+            @if (canViewCombined()) { <button type="button" class="spt-link-btn" (click)="openSyncDiagnosticsTab()" title="Mở tab Lịch đồng bộ">Chi tiết</button> }
             <button type="button" class="spt-stop-btn" (click)="stopFloatingSync()">Dừng</button>
           </div>
         </div>

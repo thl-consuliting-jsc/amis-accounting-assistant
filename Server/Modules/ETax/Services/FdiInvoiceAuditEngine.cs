@@ -212,7 +212,7 @@ namespace FdiEInvoice.Core.Services
                 {
                     if (inv.Tthai is 2 or 3)
                     {
-                        var originalInvoice = inv.RelativeInvoices.FirstOrDefault(x => x.Shdgoc == null);
+                        var originalInvoice = OriginalRef(inv);
                         if (originalInvoice != null)
                         {
                             if (originalInvoice.Tdlap.HasValue && ToVnDate(originalInvoice.Tdlap.Value) < vnStartOfDay)
@@ -221,7 +221,7 @@ namespace FdiEInvoice.Core.Services
                             }
                             else if (normType == "PURCHASE")
                             {
-                                var origDetail = listInvoiceDetail.FirstOrDefault(x => x.Shdon == originalInvoice.Shdon);
+                                var origDetail = listInvoiceDetail.FirstOrDefault(x => x.Id == originalInvoice.Id);
                                 if (origDetail != null && TryParseDate(origDetail.Nky, out var origNky) && ToVnDate(origNky) > vnEndOfDay)
                                 {
                                     isAddToSumary = false;
@@ -497,11 +497,15 @@ namespace FdiEInvoice.Core.Services
             return allRows;
         }
 
+        private static FdiRelativeInvoiceRefDto? OriginalRef(FdiInvoiceDto inv) => inv.Shdgoc.HasValue
+            ? inv.RelativeInvoices.FirstOrDefault(x => x.Shdon == inv.Shdgoc.Value)
+            : inv.RelativeInvoices.FirstOrDefault(x => x.Shdgoc == null);
+
         private static string BuildRelativeRemark(FdiInvoiceDto inv, List<FdiInvoiceDto> all, ref bool isErrorInvoice)
         {
             if (inv.RelativeInvoices.Count > 0)
             {
-                var orig = inv.RelativeInvoices.FirstOrDefault(x => x.Shdgoc == null);
+                var orig = OriginalRef(inv);
                 switch (inv.Tthai)
                 {
                     case 2:
@@ -522,7 +526,7 @@ namespace FdiEInvoice.Core.Services
             }
             else if (inv.Shdgoc.HasValue)
             {
-                var orig = all.FirstOrDefault(x => x.Shdon == inv.Shdgoc.Value);
+                var orig = all.FirstOrDefault(x => x != inv && FdiExportPreparation.RefersTo(inv, x));
                 if (orig != null)
                 {
                     if (inv.Tthai == 2) return $"Thay thế cho hóa đơn {orig.Shdon} ngày {SafeDate(orig.Tdlap).Replace("/", "-")}";

@@ -682,68 +682,30 @@ public sealed class ETaxClientSyncService
         return ShortSha256(items.Count, sb.ToString());
     }
 
-    private static string ComputeDeclarationsRevision(IReadOnlyCollection<ToKhaiMainEntity> items)
-    {
-        if (items.Count == 0) return "s3-empty-0";
-        var sb = new StringBuilder(items.Count * 56);
-        foreach (var x in items.OrderBy(i => i.Id, StringComparer.Ordinal))
-        {
-            sb.Append(x.Id).Append('|')
-              .Append(x.Source).Append('|')
-              .Append(x.MaGiaoDich).Append('|')
-              .Append(x.TrangThai).Append('|')
-              .Append(x.LanNop).Append('|')
-              .Append(x.LanBoSung).Append('|')
-              .Append(x.ThongBao?.Count ?? 0).Append('|')
-              .Append(x.ToKhaiAttachments?.Count ?? 0).Append('\n');
-        }
-        return ShortSha256(items.Count, sb.ToString());
-    }
 
-    private static string ComputePaymentVouchersRevision(IReadOnlyCollection<GiayNopTienEntity> items)
-    {
-        if (items.Count == 0) return "s3-empty-0";
-        var sb = new StringBuilder(items.Count * 48);
-        foreach (var x in items.OrderBy(i => i.Id, StringComparer.Ordinal))
-        {
-            sb.Append(x.Id).Append('|')
-              .Append(x.MaGiaoDich).Append('|')
-              .Append(x.SoGnt).Append('|')
-              .Append(x.SoTien).Append('|')
-              .Append(x.TaiKhoanNganHang).Append('|')
-              .Append(x.TrangThai).Append('\n');
-        }
-        return ShortSha256(items.Count, sb.ToString());
-    }
+    private static string ComputeDeclarationsRevision(IReadOnlyCollection<ToKhaiMainEntity> items) =>
+        ContentRevision(items.OrderBy(x => x.Id, StringComparer.Ordinal).Select(MapDeclarationToClientRow));
 
-    private static string ComputeSuppliersRevision(IReadOnlyCollection<NhaCungCapEntity> items)
-    {
-        if (items.Count == 0) return "s3-empty-0";
-        var sb = new StringBuilder(items.Count * 48);
-        foreach (var x in items.OrderBy(i => i.Mst, StringComparer.OrdinalIgnoreCase))
-        {
-            sb.Append(x.Mst).Append('|')
-              .Append(x.Status).Append('|')
-              .Append(x.StatusChecked ? '1' : '0').Append('|')
-              .Append(x.InvoiceCount).Append('|')
-              .Append(x.TotalAmount).Append('|')
-              .Append(x.UpdatedAt.Ticks).Append('\n');
-        }
-        return ShortSha256(items.Count, sb.ToString());
-    }
+    private static string ComputePaymentVouchersRevision(IReadOnlyCollection<GiayNopTienEntity> items) =>
+        ContentRevision(items.OrderBy(x => x.Id, StringComparer.Ordinal).Select(MapPaymentVoucherToClientRow));
 
-    private static string ComputeSyncHistoriesRevision(IReadOnlyCollection<SyncHistoryEntity> items)
+    private static string ComputeSuppliersRevision(IReadOnlyCollection<NhaCungCapEntity> items) =>
+        ContentRevision(items.OrderBy(x => x.Mst, StringComparer.OrdinalIgnoreCase).Select(MapSupplierToClientRow));
+
+    private static string ComputeSyncHistoriesRevision(IReadOnlyCollection<SyncHistoryEntity> items) =>
+        ContentRevision(items.OrderBy(x => x.Id, StringComparer.Ordinal).Select(MapSyncHistoryToClientRow));
+
+    // Use the wire representation, including child documents, without holding a second copy of the full dataset.
+    private static string ContentRevision(IEnumerable<object> rows)
     {
-        if (items.Count == 0) return "s3-empty-0";
-        var sb = new StringBuilder(items.Count * 40);
-        foreach (var x in items.OrderBy(i => i.Id, StringComparer.Ordinal))
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        int count = 0;
+        foreach (var row in rows)
         {
-            sb.Append(x.Id).Append('|')
-              .Append(x.Status).Append('|')
-              .Append(x.SyncedDocument).Append('|')
-              .Append(x.TotalDocument).Append('\n');
+            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(row));
+            count++;
         }
-        return ShortSha256(items.Count, sb.ToString());
+        return $"s4-{count}-{Convert.ToHexString(hash.GetHashAndReset().AsSpan(0, 16)).ToLowerInvariant()}";
     }
 
     private static string ShortSha256(int count, string raw)

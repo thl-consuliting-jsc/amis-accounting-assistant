@@ -183,6 +183,11 @@ namespace FdiEInvoice.Core.Models
         public bool IsAutoFixVat { get; set; }
     }
 
+    public sealed record InvoiceAssetSummary(string Format, int Expected, int Included)
+    {
+        public int Missing => Math.Max(0, Expected - Included);
+    }
+
     public class ExportPipelineResult
     {
         public string CompanyDir { get; set; } = "";
@@ -190,6 +195,7 @@ namespace FdiEInvoice.Core.Models
         public int CopiedAssetCount { get; set; }
         public int PdfCount { get; set; }
         public List<string> MergedPdfs { get; set; } = new();
+        public List<InvoiceAssetSummary> Assets { get; } = new();
         public List<string> Warnings { get; set; } = new();
     }
 

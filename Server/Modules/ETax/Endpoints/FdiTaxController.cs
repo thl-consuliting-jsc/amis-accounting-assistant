@@ -1,4 +1,5 @@
 using AmisAssistant.Server.Modules.FdiEInvoice;
+using AmisAssistant.Server.Modules.Identity.Infrastructure;
 using FdiEInvoice.Core.Models;
 using Microsoft.AspNetCore.Mvc;
 
@@ -61,7 +62,22 @@ public sealed class FdiTaxController : ControllerBase
 
     [HttpPost("tax/portal/login")]
     public Task<IActionResult> Login([FromBody] FdiTaxPortalLoginRequest request, CancellationToken ct = default) =>
-        Run(async () => Ok(await _taxSuite.LoginPortalAsync(request, ct)));
+        Run(async () =>
+        {
+            var workspace = (Workspace)HttpContext.Items[typeof(Workspace)]!;
+            var code = request.TaxCode?.Trim();
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                var username = request.Username.Trim();
+                int suffix = username.IndexOf("-QL", StringComparison.OrdinalIgnoreCase);
+                code = suffix > 0 ? username[..suffix] : username;
+            }
+            if (!workspace.Companies.TryGetValue(code, out var rights) ||
+                !rights.Contains("ETAX:VIEW") || !rights.Contains("ETAX:SYNC") ||
+                !rights.Contains("GNT:VIEW") || !rights.Contains("GNT:SYNC"))
+                return StatusCode(StatusCodes.Status403Forbidden);
+            return Ok(await _taxSuite.LoginPortalAsync(request, ct));
+        });
 
     [HttpGet("companies/{taxCode}/tax/declarations")]
     public Task<IActionResult> Declarations(string taxCode, [FromQuery] FdiTaxQueryRequest query) =>

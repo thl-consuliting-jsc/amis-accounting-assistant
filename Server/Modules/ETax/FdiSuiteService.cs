@@ -356,15 +356,14 @@ public sealed class FdiSuiteService
             string? candidateMst = !string.IsNullOrWhiteSpace(request.TaxCode) ? request.TaxCode.Trim() : request.Username.Trim();
             if (System.Text.RegularExpressions.Regex.IsMatch(candidateMst, @"^\d{10}(-?\d{3})?$"))
             {
-                await _repo.UpsertCompanyAsync(new CompanyAccountEntity
-                {
-                    TaxCode = candidateMst,
-                    CompanyName = $"MST {candidateMst}",
-                    GdtUsername = request.Username.Trim(),
-                    GdtPassword = string.IsNullOrEmpty(request.Password) ? null : request.Password,
-                    SavedToken = token.Trim(),
-                    TokenUpdatedAt = DateTime.UtcNow
-                });
+                // Only the owner-only credentials endpoint persists passwords. Login must preserve existing metadata.
+                if (!(await _repo.GetCompaniesAsync()).Any(c => c.TaxCode == candidateMst))
+                    await _repo.UpsertCompanyAsync(new CompanyAccountEntity
+                    {
+                        TaxCode = candidateMst,
+                        CompanyName = $"MST {candidateMst}",
+                        GdtUsername = request.Username.Trim()
+                    });
                 await _repo.SaveCompanyTokenAsync(candidateMst, token.Trim());
                 if (!request.SuppressAutoResume)
                     _authNotifier?.NotifyGdtTokenReady(candidateMst, token.Trim());
@@ -527,13 +526,15 @@ public sealed class FdiSuiteService
             }
         }
 
-        bool hasError = detailed.Warnings.Any(x => !x.StartsWith("OK ", StringComparison.OrdinalIgnoreCase));
         if (_monthlyDrive != null && detailed.StreamOutcomes.Any(o => o.Succeeded || o.FetchedCount > 0))
         {
-            var warning = await _monthlyDrive.PublishAsync(taxCode, request.From, request.To,
-                filter => ReadAllAsync(filter, true), CancellationToken.None);
-            if (warning != null) detailed.Warnings.Add(warning);
+            var driveWarning = await _monthlyDrive.PublishAsync(taxCode, request.From, request.To,
+                filter => ReadAllAsync(filter, true), CancellationToken.None,
+                (direction, rows) => PrepareExportRowsAsync(taxCode, direction, rows));
+            detailed.Warnings.Insert(0, driveWarning ?? $"OK Drive đã cập nhật bảng kê tháng {request.From:MM/yyyy}–{request.To:MM/yyyy}.");
         }
+        // The job supports PARTIAL, but PostgreSQL SyncHistoryStatus only supports ERROR for failures.
+        bool hasError = detailed.Warnings.Any(x => !x.StartsWith("OK ", StringComparison.OrdinalIgnoreCase));
         string streamDesc = string.Join(", ", selection.EnabledStreams().Select(FdiSyncStreamConstants.DisplayName));
         string summary = detailed.Warnings.Count > 0
             ? $"[{streamDesc}] {string.Join(" | ", detailed.Warnings)}"
@@ -748,19 +749,9 @@ public sealed class FdiSuiteService
         if (sold.Count + purchase.Count == 0)
             throw new InvalidOperationException("Không có hóa đơn trong khoảng ngày đã chọn.");
 
-        var relatedSold = sold.Count > 0
-            ? await _repo.QueryRelatedInvoicesAsync(taxCode, "SOLD", sold.Select(x => x.Id).ToArray()) : [];
-        var relatedPurchase = purchase.Count > 0
-            ? await _repo.QueryRelatedInvoicesAsync(taxCode, "PURCHASE", purchase.Select(x => x.Id).ToArray()) : [];
-
         // Kết xuất trực tiếp từ dữ liệu đã đồng bộ sẵn trong CSDL & kho XML cục bộ (tức thì, không gọi lại API cổng Thuế khi tải file).
-        var soldDtos = sold.Select(x => x.ToDto()).ToList();
-        var purchaseDtos = purchase.Select(x => x.ToDto()).ToList();
-        var relatedSoldDtos = relatedSold.Select(x => x.ToDto()).ToList();
-        var relatedPurchaseDtos = relatedPurchase.Select(x => x.ToDto()).ToList();
-        AttachRelatedRefs(soldDtos, relatedSoldDtos);
-        AttachRelatedRefs(purchaseDtos, relatedPurchaseDtos);
-        await EnrichOriginalRefsAsync(taxCode, soldDtos.Concat(purchaseDtos));
+        var soldDtos = await PrepareExportRowsAsync(taxCode, "SOLD", sold);
+        var purchaseDtos = await PrepareExportRowsAsync(taxCode, "PURCHASE", purchase);
 
         var temp = Path.Combine(Path.GetTempPath(), "fdi-web-export-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
@@ -830,18 +821,16 @@ public sealed class FdiSuiteService
         }
     }
 
-    private static void AttachRelatedRefs(List<FdiInvoiceDto> period, List<FdiInvoiceDto> related)
+    private async Task<List<FdiInvoiceDto>> PrepareExportRowsAsync(string taxCode, string direction, List<FdiInvoiceEntity> rows)
     {
-        var all = period.Concat(related).GroupBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
-            .Select(x => x.First()).ToList();
-        foreach (var invoice in all.Where(x => !string.IsNullOrWhiteSpace(x.RelativeInvoiceGroupId)))
-            invoice.RelativeInvoices = all.Where(x => x.Id != invoice.Id &&
-                x.RelativeInvoiceGroupId == invoice.RelativeInvoiceGroupId)
-                .Select(x => new FdiRelativeInvoiceRefDto
-                { Id = x.Id, Shdon = x.Shdon, Shdgoc = x.Shdgoc, Tdlap = x.Tdlap, Tthai = x.Tthai }).ToList();
+        var period = rows.Select(row => row.ToDto()).ToList();
+        if (period.Count == 0) return period;
+        var related = await _repo.QueryRelatedInvoicesAsync(taxCode, direction, rows.Select(x => x.Id).ToArray());
+        FdiExportPreparation.AttachRelatedRefs(period, related.Select(x => x.ToDto()));
+        return period;
     }
 
-    public async Task<List<CompanyOverviewRowDto>> GetOverviewRowsAsync(int year)
+    public async Task<List<CompanyOverviewRowDto>> GetOverviewRowsAsync(int year, IReadOnlySet<string> allowedCompanies)
     {
         var companies = await _repo.GetCompaniesAsync();
         var from = new DateTime(year, 1, 1);
@@ -850,6 +839,7 @@ public sealed class FdiSuiteService
 
         foreach (var company in companies)
         {
+            if (!allowedCompanies.Contains(company.TaxCode)) continue;
             var sold = await ReadAllAsync(new InvoiceFilter
             {
                 CompanyTaxCode = company.TaxCode, InvoiceType = "SOLD",
@@ -947,21 +937,4 @@ public sealed class FdiSuiteService
         return rows;
     }
 
-    private async Task EnrichOriginalRefsAsync(string taxCode, IEnumerable<FdiInvoiceDto> invoices)
-    {
-        foreach (var invoice in invoices.Where(x => x.Tthai is 2 or 3 &&
-            x.Shdgoc.HasValue && x.RelativeInvoices.Count == 0))
-        {
-            var (candidates, _) = await _repo.QueryInvoicesAsync(new InvoiceFilter
-            {
-                CompanyTaxCode = taxCode, InvoiceType = invoice.InvoiceType,
-                Shdon = invoice.Shdgoc, Khhdon = invoice.Khhdgoc, Limit = 1000
-            });
-            var original = candidates.FirstOrDefault(x =>
-                string.Equals(x.Nbmst, invoice.Nbmst, StringComparison.OrdinalIgnoreCase));
-            if (original != null)
-                invoice.RelativeInvoices.Add(new FdiRelativeInvoiceRefDto
-                { Id = original.Id, Shdon = original.Shdon, Tdlap = original.Tdlap, Tthai = original.Tthai });
-        }
-    }
 }

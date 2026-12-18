@@ -90,21 +90,37 @@ namespace FdiEInvoice.Core.Services
         {
             if (!string.IsNullOrWhiteSpace(inv.SourceXmlPath) && File.Exists(inv.SourceXmlPath))
                 return inv.SourceXmlPath;
+            // A fallback filename alone cannot identify a supplier or a company.
+            bool Matches(string path)
+            {
+                if (!File.Exists(path)) return false;
+                try
+                {
+                    using var stream = File.OpenRead(path);
+                    var source = new XmlInvoiceParser().ParseSingleXml(stream, inv.CompanyTaxCode, inv.InvoiceType);
+                    return source != null && FdiExportPreparation.MatchesOriginal(inv, source);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or FormatException)
+                {
+                    return false;
+                }
+            }
+
             if (!string.IsNullOrWhiteSpace(inv.FolderUrl) && !string.IsNullOrWhiteSpace(inv.FileName))
             {
                 string p = Path.Combine(inv.FolderUrl, inv.FileName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ? inv.FileName : inv.FileName + ".xml");
-                if (File.Exists(p)) return p;
+                if (Matches(p)) return p;
             }
 
             foreach (var folder in folders)
             {
                 if (!Directory.Exists(folder)) continue;
                 string direct = Path.Combine(folder, fileKey + ".xml");
-                if (File.Exists(direct)) return direct;
+                if (Matches(direct)) return direct;
 
                 // Alternate formats: 1_C26TAA_61.xml
                 string alt = Path.Combine(folder, $"{inv.Khmshdon}_{inv.Khhdon}_{inv.Shdon}.xml");
-                if (File.Exists(alt)) return alt;
+                if (Matches(alt)) return alt;
             }
             return null;
         }

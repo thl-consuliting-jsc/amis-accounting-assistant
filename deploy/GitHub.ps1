@@ -3,7 +3,13 @@ Add-Type -AssemblyName System.Security
 [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
 $Api='https://api.github.com/repos/thl-consuliting-jsc/amis-accounting-assistant'
 function Get-RepoJson($Path){
-    Invoke-RestMethod -Method Get -Uri "$Api/$Path" -Headers $Headers -TimeoutSec 25 -MaximumRedirection 0
+    for($try=1;$try -le 3;$try++){
+        try {return Invoke-RestMethod -Method Get -Uri "$Api/$Path" -Headers $Headers -TimeoutSec 25 -MaximumRedirection 0}
+        catch {
+            if($try -eq 3 -or [int]$_.Exception.Response.StatusCode -in 401,403,404){throw}
+            Start-Sleep -Seconds (2*$try)
+        }
+    }
 }
 function Get-MainSha {
     $sha=(Get-RepoJson 'commits/main').sha
@@ -23,6 +29,18 @@ function Get-ApprovedArtifact($sha){
     $artifact
 }
 function Save-Artifact($Artifact,$Destination){
+    $ProgressPreference='SilentlyContinue'
+    for($try=1;$try -le 2;$try++){
+        try {Save-ArtifactOnce $Artifact $Destination;return}
+        catch {
+            $err=$_.Exception.GetBaseException()
+            if($try -eq 2 -or ($err -isnot [Net.WebException] -and $err -isnot [Net.Http.HttpRequestException] -and
+                $err -isnot [OperationCanceledException] -and $err -isnot [IO.IOException] -and $err -isnot [Net.Sockets.SocketException])){throw}
+            Start-Sleep -Seconds 3
+        }
+    }
+}
+function Save-ArtifactOnce($Artifact,$Destination){
     # Never forward the repo credential to object storage.
     $handler=New-Object Net.Http.HttpClientHandler
     $handler.AllowAutoRedirect=$false
@@ -33,11 +51,11 @@ function Save-Artifact($Artifact,$Destination){
         $url=$response.Headers.Location
         if([int]$response.StatusCode -ne 302 -or $url.Scheme -ne 'https'){throw 'Invalid redirect'}
         Invoke-WebRequest -Uri $url -OutFile $Destination -UseBasicParsing -TimeoutSec 300
-    } finally {$http.Dispose()}
+    } finally {if($response){$response.Dispose()};$http.Dispose()}
     if("sha256:$((Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash)" -ne $Artifact.digest){throw 'Digest mismatch'}
 }
 function New-Headers($Token){
-    @{Authorization="Bearer $Token"; Accept='application/vnd.github+json'; 'User-Agent'='THL-Release'; 'X-GitHub-Api-Version'='2026-03-10'}
+    @{Authorization="Bearer $Token"; Accept='application/vnd.github+json'; 'User-Agent'='THL-Release'; 'X-GitHub-Api-Version'='2026-03-10'; 'Cache-Control'='no-cache'}
 }
 function Assert-DeployToken([string]$Value){
     if($Value -cmatch '^[0-9a-fA-F]{64}$'){throw 'This looks like a Webhook Secret. Enter a NEW GitHub PAT starting with github_pat_ here. Secret comes next.'}

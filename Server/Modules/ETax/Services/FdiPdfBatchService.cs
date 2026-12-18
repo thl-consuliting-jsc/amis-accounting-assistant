@@ -7,9 +7,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FdiEInvoice.Core.Models;
-using PdfSharpCore.Drawing;
-using PdfSharpCore.Pdf;
-using PdfSharpCore.Pdf.IO;
+using PdfSharp.Pdf;
+using PdfSharp.Pdf.IO;
 
 namespace FdiEInvoice.Core.Services
 {
@@ -51,7 +50,7 @@ namespace FdiEInvoice.Core.Services
             Directory.CreateDirectory(tempHtmlDir);
 
             var warnings = new List<string>();
-            int renderedCount = 0;
+            var verified = new List<string>();
             var renderedPaths = new ConcurrentBag<string>();
 
             try
@@ -81,7 +80,7 @@ namespace FdiEInvoice.Core.Services
                         await File.WriteAllTextAsync(srcHtml, FdiInvoiceHtmlRenderer.RenderInvoiceHtml(inv), System.Text.Encoding.UTF8, ct);
                     }
 
-                    string dstPdf = Path.Combine(pdfOutDir, fileKey + ".pdf");
+                    string dstPdf = Path.Combine(tempHtmlDir, Path.GetFileName(fileKey) + ".pdf");
                     jobs.Add((srcHtml, dstPdf));
                 }
 
@@ -94,7 +93,6 @@ namespace FdiEInvoice.Core.Services
                         bool ok = await PrintHtmlToPdfAsync(browserExe, job.HtmlPath, job.PdfPath, ct);
                         if (ok)
                         {
-                            Interlocked.Increment(ref renderedCount);
                             renderedPaths.Add(job.PdfPath);
                         }
                         else
@@ -109,8 +107,11 @@ namespace FdiEInvoice.Core.Services
 
                 await Task.WhenAll(tasks);
 
-                string? mergedPath = MergeFolderPdfs(pdfOutDir, "0.Tat_ca_hoa_don.pdf", renderedPaths);
-                return (renderedCount, mergedPath, warnings);
+                ct.ThrowIfCancellationRequested();
+                string? mergedPath = MergeFolderPdfs(pdfOutDir, "0.Tat_ca_hoa_don.pdf", renderedPaths, warnings, verified);
+                foreach (var path in verified)
+                    File.Copy(path, Path.Combine(pdfOutDir, Path.GetFileName(path)), overwrite: true);
+                return (verified.Count, mergedPath, warnings);
             }
             finally
             {
@@ -148,11 +149,21 @@ namespace FdiEInvoice.Core.Services
 
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
-                await proc.WaitForExitAsync(timeoutCts.Token);
+                var stdout = proc.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+                var stderr = proc.StandardError.BaseStream.CopyToAsync(Stream.Null);
+                try
+                {
+                    await Task.WhenAll(proc.WaitForExitAsync(timeoutCts.Token), stdout, stderr).WaitAsync(timeoutCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    if (!proc.HasExited) proc.Kill(entireProcessTree: true);
+                    throw;
+                }
 
-                return File.Exists(pdfPath) && new FileInfo(pdfPath).Length > 0;
+                return proc.ExitCode == 0 && File.Exists(pdfPath) && new FileInfo(pdfPath).Length > 0;
             }
-            catch
+            catch when (!ct.IsCancellationRequested)
             {
                 return false;
             }
@@ -166,11 +177,12 @@ namespace FdiEInvoice.Core.Services
         /// Tái tạo chuẩn hàm xve() của FDI: Ghép tất cả PDF đơn lẻ thành 0.Tat_ca_hoa_don.pdf,
         /// tự động chèn trang trắng sau hóa đơn có số trang lẻ để phục vụ in 2 mặt (duplex).
         /// </summary>
-        public static string? MergeFolderPdfs(string pdfFolder, string mergedFileName, IEnumerable<string>? currentPdfFiles = null)
+        public static string? MergeFolderPdfs(string pdfFolder, string mergedFileName, IEnumerable<string>? currentPdfFiles = null,
+            List<string>? warnings = null, List<string>? verified = null)
         {
             string outPath = Path.Combine(pdfFolder, mergedFileName);
             var pdfFiles = (currentPdfFiles ?? Directory.GetFiles(pdfFolder, "*.pdf"))
-                .Where(File.Exists)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Where(f => !Path.GetFileName(f).Equals(mergedFileName, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -180,13 +192,12 @@ namespace FdiEInvoice.Core.Services
             using var outputDoc = new PdfDocument();
             foreach (var file in pdfFiles)
             {
+                int before = outputDoc.PageCount;
                 try
                 {
                     using var inputDoc = PdfReader.Open(file, PdfDocumentOpenMode.Import);
                     int count = inputDoc.PageCount;
-                    if (count == 0) continue;
-
-                    XSize firstSize = new(inputDoc.Pages[0].Width, inputDoc.Pages[0].Height);
+                    if (count == 0) throw new InvalidDataException("PDF không có trang.");
                     for (int i = 0; i < count; i++)
                     {
                         outputDoc.AddPage(inputDoc.Pages[i]);
@@ -194,13 +205,15 @@ namespace FdiEInvoice.Core.Services
                     if (count % 2 != 0)
                     {
                         var blank = outputDoc.AddPage();
-                        blank.Width = firstSize.Width;
-                        blank.Height = firstSize.Height;
+                        blank.Width = inputDoc.Pages[0].Width;
+                        blank.Height = inputDoc.Pages[0].Height;
                     }
+                    verified?.Add(file);
                 }
-                catch
+                catch (Exception ex) when (ex is not OutOfMemoryException && warnings != null)
                 {
-                    // Skip unreadable pdf
+                    while (outputDoc.PageCount > before) outputDoc.Pages.RemoveAt(outputDoc.PageCount - 1);
+                    warnings.Add($"Không ghép được PDF: {Path.GetFileName(file)}");
                 }
             }
 

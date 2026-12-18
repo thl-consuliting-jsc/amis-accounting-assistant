@@ -29,6 +29,12 @@ jobs:
       - name: Exercise deployment and rollback with temporary data
         shell: powershell
         run: ./deploy/Test-Release.ps1
+      - name: Verify the signed webhook and IIS rewrite ordering
+        shell: pwsh
+        run: |
+          dotnet publish deploy/Hook/ThlHook.csproj -c Release --no-self-contained -o deploy/Hook/bin/package
+          if ($LASTEXITCODE) { throw 'Hook publish failed' }
+          ./deploy/Test-Hook.ps1
       - name: Install locked client dependencies
         working-directory: Client
         run: pnpm install --frozen-lockfile

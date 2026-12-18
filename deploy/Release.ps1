@@ -38,6 +38,15 @@ function Remove-ReleaseFile($path){
         }
     }
 }
+function Test-SameFile($src,$dst){
+    if(![IO.File]::Exists($dst)){return $false}
+    try {
+        if((Get-Item -LiteralPath $src -Force).Length -ne (Get-Item -LiteralPath $dst -Force).Length){return $false}
+        $a=Get-FileHash -LiteralPath $src -Algorithm SHA256 -ErrorAction Stop
+        $b=Get-FileHash -LiteralPath $dst -Algorithm SHA256 -ErrorAction Stop
+        return ($a.Hash -and $a.Hash -eq $b.Hash)
+    } catch {return $false}
+}
 function Copy-ReleaseFile($src,$dst){
     $null=[IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
     $temp=$dst+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
@@ -50,7 +59,10 @@ function Copy-ReleaseFile($src,$dst){
                 break
             } catch {
                 $inner=if($_.Exception.InnerException){$_.Exception.InnerException}else{$_.Exception}
-                if($attempt -eq 24 -or ($inner -isnot [IO.IOException] -and $inner -isnot [UnauthorizedAccessException])){throw}
+                if($attempt -eq 24 -or ($inner -isnot [IO.IOException] -and $inner -isnot [UnauthorizedAccessException])){
+                    $_.Exception.Data['Target']=[IO.Path]::GetFileName($dst)
+                    throw
+                }
                 Start-Sleep -Milliseconds 750
             }
         }
@@ -66,13 +78,15 @@ function Set-Offline($Site,[bool]$offline){
 }
 function Restore-Release($Site,$Backup){
     $record=Get-Content "$Backup\restore.json" -Raw | ConvertFrom-Json
-    Set-Offline $Site $true
     try {
+        Set-Offline $Site $true
         foreach($rel in $record.files){
             if($rel -notmatch '^(Server|Client)\\' -or $rel -match '(\.\.|:|/)' ){throw 'Invalid restore list'}
             $dst=Join-Path $Site $rel
             $old=Join-Path $Backup $rel
-            if([IO.File]::Exists($old)){Copy-ReleaseFile $old $dst}
+            if([IO.File]::Exists($old)){
+                if(!(Test-SameFile $old $dst)){Copy-ReleaseFile $old $dst}
+            }
             elseif([IO.File]::Exists($dst)){Remove-ReleaseFile $dst}
         }
     } finally {Set-Offline $Site $false}
@@ -85,7 +99,9 @@ function Install-Release($Site,$Source,$Backup,$Revision,[scriptblock]$Check){
     foreach($rel in 'Server\AmisAssistant.Server.dll','Client\index.html'){
         if(!(Test-Path "$Source\$rel" -PathType Leaf)){throw "Incomplete package $rel"}
     }
-    $files=@(Get-PayloadFiles $Source $Site)
+    $files=@(Get-PayloadFiles $Source $Site | Where-Object {
+        !(Test-SameFile (Join-Path $Source $_) (Join-Path $Site $_))
+    })
     $null=New-Item -ItemType Directory -Path $Backup
     foreach($rel in $files){
         $dst=Join-Path $Site $rel
@@ -104,9 +120,11 @@ function Install-Release($Site,$Source,$Backup,$Revision,[scriptblock]$Check){
         New-Item -ItemType File -Path "$Backup\ok" | Out-Null
         Remove-Item -LiteralPath $pending
     } catch {
-        $why=$_.Exception.Message
+        $why=$_.Exception
         Restore-Release $Site $Backup
         Remove-Item -LiteralPath $pending
-        throw "Rolled back. $why"
+        $failure=[Exception]::new("Rolled back. $($why.Message)",$why)
+        $failure.Data['Target']=$why.Data['Target']
+        throw $failure
     }
 }

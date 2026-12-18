@@ -14,6 +14,13 @@ internal static class DeploymentHealth
         var keyPath = Path.Combine(AppContext.BaseDirectory, "thl-probe.key");
         if (!File.Exists(version) || !File.Exists(keyPath)) return;
         var revision = File.ReadAllText(version).Trim();
+        if (revision.Length != 40 || !revision.All(char.IsAsciiHexDigit)) return;
+        // Captured once at startup so a stale process cannot report newly copied files.
+        app.MapGet("/api/deployment/version", (HttpContext ctx) =>
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            return Results.Text(revision);
+        });
         var secret = Encoding.UTF8.GetBytes(File.ReadAllText(keyPath).Trim());
         app.MapGet("/api/deployment/ready", async (HttpContext ctx) =>
         {

@@ -14,6 +14,42 @@ namespace Server.Tests;
 
 public sealed class ETaxClientSyncServiceTests
 {
+    [Theory]
+    [InlineData("file")]
+    [InlineData("notice")]
+    [InlineData("attachment")]
+    public async Task DeclarationEditsInvalidateTheClientEvenWhenCountsAreUnchanged(string field)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"thl-declarations-{Guid.NewGuid():N}.json");
+        try
+        {
+            var repo = new LocalJsonFdiRepository(path);
+            var service = new ETaxClientSyncService(repo, repo, new ZeroRetentionETaxSyncRelay());
+            const string mst = "0111192875";
+            const string stream = ETaxClientStreamKeys.Declarations;
+            var doc = new ToKhaiMainEntity
+            {
+                Id = "test", MaGiaoDich = "tx", FileUrl = "old.pdf",
+                ThongBao = [new() { Id = "notice", TieuDe = "Original" }],
+                ToKhaiAttachments = [new() { Id = "att", TenTep = "first.xml" }]
+            };
+            async Task<ETaxStreamRevisionDto> State() =>
+                (await service.GetSyncStateAsync(mst, new HashSet<string> { stream })).Streams[stream];
+            await repo.UpsertToKhaiAsync(mst, [doc]);
+            var before = await State();
+            Assert.Equal(1, before.RowCount);
+            Assert.Equal(before.Revision, (await State()).Revision);
+            if (field == "file") doc.FileUrl = "new.pdf";
+            if (field == "notice") doc.ThongBao[0].TieuDe = "Updated";
+            if (field == "attachment") doc.ToKhaiAttachments[0].TenTep = "new.xml";
+            await repo.UpsertToKhaiAsync(mst, [doc]);
+            var after = await State();
+            Assert.Equal(before.RowCount, after.RowCount);
+            Assert.NotEqual(before.Revision, after.Revision);
+        }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public async Task SyncStateAndBootstrapScopeStreamsByPermissionsAndPreserveFullEntityColumns()
     {
@@ -355,23 +391,32 @@ public sealed class ETaxClientSyncServiceTests
         }
     }
 
-    [Fact]
+    private sealed class LocalDbFactAttribute : FactAttribute
+    {
+        public LocalDbFactAttribute()
+        {
+            if (!OperatingSystem.IsWindows() ||
+                !((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+                    .Any(p => File.Exists(Path.Combine(p, "SqlLocalDB.exe")))))
+                Skip = "SQL Server LocalDB is unavailable on this host.";
+        }
+    }
+
+    private sealed class LiveMasterFactAttribute : FactAttribute
+    {
+        public LiveMasterFactAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("PROVISION_HUNG_DB4") != "1")
+                Skip = "Live database provisioning requires explicit opt-in.";
+        }
+    }
+
+    [LocalDbFact]
     public async Task SqlServerMasterSchemaRepositoryAutoCreatesDatabaseAndGeneratesPostgresDiffWhenMasterAltered()
     {
         string testDbName = "HUNG_DB4_TEST_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         string localMasterCs = $"Server=(localdb)\\MSSQLLocalDB;Initial Catalog=master;Trusted_Connection=True;TrustServerCertificate=True;Connect Timeout=5;";
         string testDbCs = $"Server=(localdb)\\MSSQLLocalDB;Initial Catalog={testDbName};Trusted_Connection=True;TrustServerCertificate=True;Connect Timeout=5;";
-
-        try
-        {
-            await using var probe = new Microsoft.Data.SqlClient.SqlConnection(localMasterCs);
-            await probe.OpenAsync();
-        }
-        catch
-        {
-            // Máy chạy CI không cài LocalDB thì bỏ qua an toàn; các test InMemory vẫn luôn chạy.
-            return;
-        }
 
         try
         {
@@ -466,11 +511,11 @@ public sealed class ETaxClientSyncServiceTests
         }
     }
 
-    [Fact]
+    [LiveMasterFact]
     public async Task LiveMasterDatabaseProvisioningSeedsHungDb4WhenEnabled()
     {
         if (Environment.GetEnvironmentVariable("PROVISION_HUNG_DB4") != "1")
-            return;
+            throw new InvalidOperationException("Provisioning was not enabled.");
 
         string appSettingsPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Server", "appsettings.json"));
         Assert.True(File.Exists(appSettingsPath));

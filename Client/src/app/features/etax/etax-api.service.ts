@@ -1,6 +1,12 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl, isDesktopApp } from '../../core/api-base-url';
+
+export interface FdiInvoiceExportReport {
+  assets: { format: string; expected: number; included: number; missing: number }[];
+  warnings: string[];
+}
 
 export interface FdiSuiteInvoice {
   id: string;
@@ -541,11 +547,20 @@ export class ETaxApiService {
   parity(taxCode: string) {
     return this.http.get<FdiParityReport>(`${this.company(taxCode)}/parity`);
   }
-  export(taxCode: string, request: {
+  async export(taxCode: string, request: {
     type: string; from: string; to: string; includeHtml: boolean; includeXml: boolean; includePdf: boolean
   }) {
-    return this.http.get(`${this.company(taxCode)}/export`,
-      { params: request, responseType: 'blob' });
+    const response = await firstValueFrom(this.http.get(`${this.company(taxCode)}/export`, {
+      params: { ...request, includeReport: true }, responseType: 'blob', observe: 'response'
+    }));
+    const contentType = response.headers.get('Content-Type') ?? '';
+    const parts = await new Response(response.body, { headers: { 'Content-Type': contentType } }).formData();
+    const blob = parts.get('archive');
+    const summary = parts.get('report');
+    if (!(blob instanceof Blob) || !blob.size || typeof summary !== 'string')
+      throw new Error('Không nhận đủ gói hóa đơn và kết quả kiểm tra.');
+    const report: FdiInvoiceExportReport = JSON.parse(summary);
+    return { blob, report };
   }
 
   // ==================== LỊCH ĐỒNG BỘ & ĐỘ PHỦ 7 LUỒNG ====================

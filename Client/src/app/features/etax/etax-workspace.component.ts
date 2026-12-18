@@ -8,10 +8,11 @@ import { DocumentsFolderService } from '../../core/storage/documents-folder.serv
 import { PgliteVaultService } from '../../core/storage/pglite-vault.service';
 import { CompanyVaultService, DriveVaultCategory, DriveVaultFile } from '../../core/auth/company-vault.service';
 import { AuthService } from '../../core/auth/auth.service';
+import { Access } from '../../core/auth/workspace';
 import {
   FdiInvoicePreset, FdiParityReport, FdiSchedulerQueueSummary, FdiScheduleRunStatus, FdiScheduleUpsertPayload, FdiScheduleView,
   FdiStreamCoverageSummary, ETaxApiService, FdiSuiteCompany, FdiSuiteFilter, FdiSuiteHistory,
-  FdiSuiteInvoice, FdiSuiteSupplier, FdiSuiteSyncJob, FdiSyncDepth
+  FdiSuiteInvoice, FdiSuiteSupplier, FdiSuiteSyncJob, FdiSyncDepth, FdiInvoiceExportReport
 } from './etax-api.service';
 import { extractZipBlobToDirectory, pickExportDirectory, supportsDirectoryExport } from './zip-folder-export';
 
@@ -25,7 +26,26 @@ import { extractZipBlobToDirectory, pickExportDirectory, supportsDirectoryExport
 export class ETaxWorkspaceComponent implements OnDestroy {
   readonly taxCode = input.required<string>();
   readonly rights = input<string[]>([]);
-  can(permission:string) { return this.rights().includes(permission); }
+  private readonly access = inject(Access);
+  can(permission: string, code = this.currentTaxCode()) {
+    const assigned = this.access.current()?.companies[code] ?? (code === this.taxCode() ? this.rights() : []);
+    return assigned.includes(permission);
+  }
+  canViewCombined(code = this.currentTaxCode()) {
+    return this.can('EINVOICE:VIEW', code) && this.can('ETAX:VIEW', code) && this.can('GNT:VIEW', code);
+  }
+  canManageSchedule(code = this.currentTaxCode()) {
+    return this.canViewCombined(code) && this.can('EINVOICE:SYNC', code) && this.can('ETAX:SYNC', code) && this.can('GNT:SYNC', code);
+  }
+  canStoreCredentials(code = this.currentTaxCode()) {
+    return this.access.current()?.role === 'OWNER' && this.can('SECRET:MANAGE', code);
+  }
+  readonly invoiceSyncCompanies = computed(() => this.companies().filter(c =>
+    this.can('EINVOICE:VIEW', c.taxCode) && this.can('EINVOICE:SYNC', c.taxCode)));
+  readonly scheduleCompanies = computed(() => this.companies().filter(c => this.canManageSchedule(c.taxCode)));
+  readonly editableSchedules = computed(() => this.allSchedules().filter(s => this.canManageSchedule(s.companyTaxCode)));
+  readonly scheduleError = signal('');
+  private scheduleTargetCode = '';
   readonly companyName = input<string>('');
   readonly api = inject(ETaxApiService);
   readonly documentsFolder = inject(DocumentsFolderService);
@@ -235,9 +255,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   }
 
   openBatchSync(preselectTaxCodes?: string[]) {
-    this.batchSyncSelected = new Set(preselectTaxCodes && preselectTaxCodes.length
-      ? preselectTaxCodes
-      : this.companies().filter(c => c.hasToken).map(c => c.taxCode));
+    this.batchSyncSelected = new Set(this.invoiceSyncCompanies()
+      .filter(c => preselectTaxCodes ? preselectTaxCodes.includes(c.taxCode) : c.hasToken)
+      .map(c => c.taxCode));
     this.batchSyncJob.set(null);
     this.batchSyncModalOpen.set(true);
   }
@@ -246,7 +266,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     const missing = this.companyOverviewRows()
       .filter(r => r.missingXmlCount > 0 || r.coveredMonths < 12)
       .map(r => r.taxCode);
-    this.openBatchSync(missing.length ? missing : this.companies().map(c => c.taxCode));
+    this.openBatchSync(missing);
   }
 
   toggleBatchSyncCompany(taxCode: string) {
@@ -255,7 +275,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   }
 
   selectCompaniesWithToken() {
-    this.batchSyncSelected = new Set(this.companies().filter(c => c.hasToken).map(c => c.taxCode));
+    this.batchSyncSelected = new Set(this.invoiceSyncCompanies().filter(c => c.hasToken).map(c => c.taxCode));
   }
 
   startBatchSyncRun() {
@@ -266,7 +286,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       taxCodes,
       parallelism: this.batchSyncParallelism,
       template: {
-        token: this.token || '',
+        token: taxCodes.length === 1 && taxCodes[0] === this.currentTaxCode() ? this.token || '' : '',
         type: 'ALL',
         from: this.batchSyncForm.from,
         to: this.batchSyncForm.to,
@@ -424,6 +444,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   }
 
   readonly overviewSubTab = signal<'ALL_COMPANIES' | 'MONTHLY_12'>('ALL_COMPANIES');
+  readonly overviewTaxCode = signal('');
   overviewYear = new Date().getFullYear();
   readonly companyOverviewRows = signal<Array<{
     taxCode: string; companyName: string; hasGdtAccount: boolean; hasTdtAccount: boolean;
@@ -439,7 +460,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     toKhaiCount: number; gntCount: number;
   }>>([]);
   readonly selectedOverviewCompany = computed(() =>
-    this.companyOverviewRows().find(r => r.taxCode === this.currentTaxCode()) || null
+    this.companyOverviewRows().find(r => r.taxCode === (this.overviewTaxCode() || this.currentTaxCode())) || null
   );
   readonly taxMenuOpen = signal(false);
   readonly activeQuickPeriod = signal<'THIS_MONTH' | 'THIS_QUARTER' | 'THIS_YEAR' | 'LAST_YEAR' | 'FROM_2022' | ''>('THIS_MONTH');
@@ -843,6 +864,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
 
   readonly taxSubTab = signal<'DVC' | 'TDT' | 'GNT'>('DVC');
   readonly exportModalOpen = signal(false);
+  readonly pendingInvoiceExport = signal<{
+    taxCode: string; report: FdiInvoiceExportReport; save: () => Promise<string | null>
+  } | null>(null);
   readonly accountsModalOpen = signal(false);
   readonly showAccountPasswords = signal(false);
   editingAccount: {
@@ -1151,7 +1175,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
 
   readonly filteredBatchCompanies = computed(() => {
     const q = this.batchCompanyFilter().trim().toLowerCase();
-    const list = this.companies();
+    const list = this.scheduleCompanies();
     if (!q) return list;
     return list.filter(c =>
       c.taxCode.toLowerCase().includes(q) ||
@@ -1159,7 +1183,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   });
 
   readonly allSchedulesSelected = computed(() => {
-    const list = this.allSchedules();
+    const list = this.editableSchedules();
     return list.length > 0 && list.every(s => this.selectedScheduleIds().includes(s.id));
   });
 
@@ -1279,14 +1303,25 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   }
 
   loadSchedules() {
+    if (!this.canViewCombined()) return;
     this.api.schedules().subscribe({
-      next: list => this.allSchedules.set(list),
-      error: () => {}
+      next: list => {
+        this.scheduleError.set('');
+        this.allSchedules.set(list);
+        const editable = new Set(this.editableSchedules().map(s => s.id));
+        this.selectedScheduleIds.update(ids => ids.filter(id => editable.has(id)));
+      },
+      error: error => {
+        this.allSchedules.set([]);
+        this.selectedScheduleIds.set([]);
+        this.scheduleError.set(error.status === 403 ? 'Bạn không còn quyền xem lịch đồng bộ.' : 'Không tải được lịch đồng bộ. Vui lòng thử lại.');
+      }
     });
     this.loadQueueSummary();
   }
 
   loadQueueSummary() {
+    if (!this.canViewCombined()) return;
     this.api.scheduleQueueSummary().subscribe({
       next: summary => {
         this.queueSummary.set(summary);
@@ -1294,12 +1329,12 @@ export class ETaxWorkspaceComponent implements OnDestroy {
           this.beginSchedulePolling(this.currentTaxCode() || summary.runningCompanies[0] || summary.queuedCompanies[0] || '');
         }
       },
-      error: () => {}
+      error: () => this.queueSummary.set(null)
     });
   }
 
   loadCoverage(taxCode = this.currentTaxCode()) {
-    if (!taxCode) return;
+    if (!taxCode || !this.canViewCombined(taxCode)) return;
     this.api.coverage(taxCode).subscribe({
       next: list => this.coverageList.set(list),
       error: () => this.coverageList.set([])
@@ -1355,6 +1390,10 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   }
 
   show(section: 'INVOICES' | 'TAX' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT') {
+    if (section === 'SCHEDULES' || section === 'HISTORY' || section === 'OVERVIEW') {
+      if (!this.canViewCombined()) return;
+      this.loadCompanies();
+    }
     this.section.set(section);
     this.load();
   }
@@ -1946,8 +1985,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     this.scheduleTargetMode = 'SINGLE';
     this.batchCompanyFilter.set('');
     const target = existing ?? this.currentCompanySchedule();
+    this.scheduleTargetCode = target?.companyTaxCode || this.currentTaxCode();
+    if (!this.canManageSchedule(this.scheduleTargetCode)) return;
     if (target) {
-      this.selectedTaxCode.set(target.companyTaxCode);
       this.selectedBatchTaxCodes.set([target.companyTaxCode]);
       this.scheduleForm = {
         id: target.id,
@@ -2070,15 +2110,15 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       return;
     }
 
-    const taxCode = this.currentTaxCode();
-    if (!taxCode) { this.notice('Vui lòng chọn hoặc nhập MST công ty trước.', true); return; }
+    const taxCode = this.scheduleTargetCode;
+    if (!taxCode || !this.canManageSchedule(taxCode)) return;
     this.busy.set(true);
     this.api.saveSchedule(taxCode, this.scheduleForm).subscribe({
       next: saved => {
         this.busy.set(false);
         this.scheduleModalOpen.set(false);
         this.loadSchedules();
-        this.loadCoverage(taxCode);
+        this.loadCoverage();
         if (andRunNow) {
           this.runScheduleNow(saved);
         } else {
@@ -2103,7 +2143,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   }
 
   toggleAllScheduleRows(checked: boolean) {
-    this.selectedScheduleIds.set(checked ? this.allSchedules().map(s => s.id) : []);
+    this.selectedScheduleIds.set(checked ? this.editableSchedules().map(s => s.id) : []);
   }
 
   batchRunSelectedSchedules() {
@@ -2195,13 +2235,13 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   }
 
   runScheduleNow(item: FdiScheduleView) {
+    if (!this.canManageSchedule(item.companyTaxCode)) return;
     this.busy.set(true);
-    const cleanToken = this.token.trim().replace(/^Bearer\s+/i, '');
+    const cleanToken = item.companyTaxCode === this.currentTaxCode() ? this.token.trim().replace(/^Bearer\s+/i, '') : '';
     this.api.runScheduleNow(item.id, cleanToken ? { token: cleanToken } : {}).subscribe({
       next: run => {
         this.busy.set(false);
-        this.selectedTaxCode.set(item.companyTaxCode);
-        this.activeScheduleRun.set(run);
+        if (item.companyTaxCode === this.currentTaxCode()) this.activeScheduleRun.set(run);
         this.notice(`Đã kích hoạt chạy đồng bộ ngay cho ${item.companyName}.`);
         this.beginSchedulePolling(item.companyTaxCode);
       },
@@ -2241,7 +2281,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   }
 
   private persistGdtCredentialsIfNeeded(taxCode: string) {
-    if (!this.rememberGdtPassword || !taxCode || !this.password) return;
+    if (!this.canStoreCredentials(taxCode) || !this.rememberGdtPassword || !taxCode || !this.password) return;
     const gdtUsername = this.username.trim() || taxCode;
     const gdtPassword = this.password;
     const comp = this.companies().find(c => c.taxCode.toLowerCase() === taxCode.toLowerCase());
@@ -2265,7 +2305,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         });
         this.gdtPasswordSavedHint.set(true);
       },
-      error: () => {}
+      error: () => this.notice('Không lưu được mật khẩu GDT. Vui lòng kiểm tra quyền lưu tài khoản.', true)
     });
   }
 
@@ -2770,9 +2810,17 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     }
   }
   async exportPackage() {
-    if (this.filter.from > this.filter.to) { this.notice('Khoảng ngày không hợp lệ.', true); return; }
+    if (!this.filter.from || !this.filter.to || this.filter.from > this.filter.to) {
+      this.notice('Khoảng ngày không hợp lệ.', true);
+      return;
+    }
     const taxCode = this.currentTaxCode();
-    if (!taxCode) return;
+    if (!taxCode || this.busy() || this.pendingInvoiceExport()) return;
+    const request = {
+      type: this.exportType, from: this.filter.from, to: this.filter.to,
+      includeHtml: this.includeHtml, includeXml: this.includeXml, includePdf: this.includePdf
+    };
+    let save: (blob: Blob) => Promise<string | null>;
 
     if (this.directoryExportSupported) {
       let dirHandle;
@@ -2784,43 +2832,53 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         return;
       }
 
-      this.exportModalOpen.set(false);
-      this.busy.set(true);
-      try {
-        const blob = await firstValueFrom(this.api.export(taxCode, {
-          type: this.exportType, from: this.filter.from, to: this.filter.to,
-          includeHtml: this.includeHtml, includeXml: this.includeXml, includePdf: this.includePdf
-        }));
+      save = async blob => {
         const pickedSameMst = dirHandle.name.toLowerCase() === taxCode.toLowerCase();
         const mstDir = pickedSameMst
           ? dirHandle
           : await dirHandle.getDirectoryHandle(taxCode, { create: true });
         const { fileCount } = await extractZipBlobToDirectory(blob, mstDir);
-        this.busy.set(false);
         const targetName = pickedSameMst ? dirHandle.name : `${dirHandle.name}/${taxCode}`;
-        this.notice(`Đã xuất ${fileCount} tệp Hóa đơn điện tử vào thư mục "${targetName}".`);
-      } catch (value) {
-        this.failed(value, 'Không xuất được thư mục hồ sơ Hóa đơn điện tử.');
-      }
-      return;
+        return `Đã xuất ${fileCount} tệp hóa đơn điện tử vào thư mục "${targetName}".`;
+      };
+    } else {
+      const fileName = `ETax_${taxCode}_${request.from}_${request.to}.zip`;
+      const handle = await this.api.pickSaveFile(fileName);
+      if (handle === 'cancelled') return;
+      save = async blob => await this.api.saveBlob(blob, fileName, handle)
+        ? 'Đã xuất gói hóa đơn điện tử.' : null;
     }
-
-    const fileName = `ETax_${taxCode}_${this.filter.from}_${this.filter.to}.zip`;
-    const handle = await this.api.pickSaveFile(fileName);
-    if (handle === 'cancelled') return;
 
     this.exportModalOpen.set(false);
     this.busy.set(true);
     try {
-      const blob = await firstValueFrom(this.api.export(taxCode, {
-        type: this.exportType, from: this.filter.from, to: this.filter.to,
-        includeHtml: this.includeHtml, includeXml: this.includeXml, includePdf: this.includePdf
-      }));
-      this.busy.set(false);
-      await this.api.saveBlob(blob, fileName, handle);
-      this.notice('Đã xuất gói hóa đơn điện tử chuẩn FDI.');
+      const { blob, report } = await this.api.export(taxCode, request);
+      if (taxCode !== this.currentTaxCode()) return;
+      if (report.warnings.length || report.assets.some(asset => asset.missing > 0)) {
+        this.pendingInvoiceExport.set({ taxCode, report, save: () => save(blob) });
+        return;
+      }
+      const message = await save(blob);
+      if (message) this.notice(message);
     } catch (value) {
       this.failed(value, 'Không xuất được gói hồ sơ eTax.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async saveIncompleteInvoiceExport() {
+    const pending = this.pendingInvoiceExport();
+    this.pendingInvoiceExport.set(null);
+    if (!pending || pending.taxCode !== this.currentTaxCode()) return;
+    this.busy.set(true);
+    try {
+      const message = await pending.save();
+      if (message) this.notice(`${message} Gói có cảnh báo, cần kiểm tra lại trước khi sử dụng.`, true);
+    } catch (value) {
+      this.failed(value, 'Không lưu được các tệp hóa đơn.');
+    } finally {
+      this.busy.set(false);
     }
   }
   compare() {
@@ -3174,11 +3232,16 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         const dvcSid = needDvc ? results[idx++].sessionId : '';
         const tdtSid = needTdt ? results[idx++].sessionId : '';
 
-        this.api.saveCompanyCredentials(taxCode, {
-          companyType: this.taxAccountType,
-          tdtUsername: this.taxUsername.trim(),
-          tdtPassword: this.taxPassword
-        }).subscribe({ next: () => this.loadCompanies(), error: () => {} });
+        if (this.canStoreCredentials(taxCode)) {
+          this.api.saveCompanyCredentials(taxCode, {
+            companyType: this.taxAccountType,
+            tdtUsername: this.taxUsername.trim(),
+            tdtPassword: this.taxPassword
+          }).subscribe({
+            next: () => this.loadCompanies(),
+            error: () => this.notice('Không lưu được mật khẩu eTax. Vui lòng kiểm tra quyền lưu tài khoản.', true)
+          });
+        }
 
         const jobs: Array<ReturnType<ETaxApiService['startTaxSyncJob']>> = [];
         if (this.taxDocType === 'ALL' || this.taxDocType === 'TO_KHAI_DICH_VU_CONG') {
@@ -3351,21 +3414,29 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   }
 
   loadOverview() {
+    if (!this.canViewCombined()) return;
     this.loading.set(true);
+    this.monthlyOverviewRows.set([]);
     this.api.overview(this.overviewYear).subscribe({
       next: rows => {
         this.companyOverviewRows.set(rows);
-        const taxCode = this.currentTaxCode();
-        if (taxCode) {
+        const taxCode = this.overviewTaxCode() || this.currentTaxCode();
+        if (taxCode && rows.some(row => row.taxCode === taxCode)) {
           this.api.companyMonthlyOverview(taxCode, this.overviewYear).subscribe({
-            next: m => { this.monthlyOverviewRows.set(m); this.loading.set(false); },
-            error: () => this.loading.set(false)
+            next: m => {
+              if (taxCode === (this.overviewTaxCode() || this.currentTaxCode())) this.monthlyOverviewRows.set(m);
+              this.loading.set(false);
+            },
+            error: err => this.failed(err, 'Không tải được chi tiết 12 tháng.')
           });
         } else {
           this.loading.set(false);
         }
       },
-      error: err => this.failed(err, 'Không tải được tổng quan dữ liệu.')
+      error: err => {
+        this.companyOverviewRows.set([]);
+        this.failed(err, 'Không tải được tổng quan dữ liệu.');
+      }
     });
   }
 

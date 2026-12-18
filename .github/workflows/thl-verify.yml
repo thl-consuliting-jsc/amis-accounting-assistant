@@ -1,0 +1,57 @@
+name: THL verify production
+on:
+  workflow_run:
+    workflows: ["THL build and release"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - name: Confirm running API, release marker and login page
+        env:
+          EXPECTED: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $expected=$env:EXPECTED
+          if($expected -cnotmatch '^[a-f0-9]{40}$'){throw 'Invalid commit'}
+          $site='https://app.thlconsulting.vn'
+          $api="https://api.github.com/repos/$env:GITHUB_REPOSITORY/commits/main"
+          $headers=@{'Cache-Control'='no-cache'}
+          $repoHeaders=@{Authorization="Bearer $env:GH_TOKEN";'Cache-Control'='no-cache'}
+          $until=[datetime]::UtcNow.AddMinutes(7)
+          $matchesInRow=0
+          do {
+            try {
+              $main=(Invoke-RestMethod $api -Headers $repoHeaders -MaximumRedirection 0 -TimeoutSec 10).sha
+              if($main -cne $expected){
+                if($main -cnotmatch '^[a-f0-9]{40}$'){throw 'Unknown main'}
+                "Superseded by $main" >> $env:GITHUB_STEP_SUMMARY
+                exit 0
+              }
+              $q="?verify=$([guid]::NewGuid())"
+              $marker=(Invoke-WebRequest "$site/thl-release.txt$q" -Headers $headers -TimeoutSec 10).Content.Trim()
+              $html=(Invoke-WebRequest "$site/login$q" -Headers $headers -TimeoutSec 10).Content
+              $apiSha=(Invoke-WebRequest "$site/api/deployment/version$q" -Headers $headers -TimeoutSec 10).Content.Trim()
+              if($marker -cne $expected -or $apiSha -cne $expected -or !$html.Contains('data-revision="'+$expected+'"')){
+                throw 'Version mismatch'
+              }
+              $matchesInRow++
+              if($matchesInRow -ge 2){
+                "Production API and client confirmed twice at $expected" >> $env:GITHUB_STEP_SUMMARY
+                exit 0
+              }
+            } catch {
+              $matchesInRow=0
+              Write-Host "Waiting for production $expected"
+            }
+            Start-Sleep -Seconds 15
+          } while([datetime]::UtcNow -lt $until)
+          $failure="Production did not confirm $expected. Inspect THL-Main-Deploy, State/pause and Logs/deploy.log on the VPS."
+          $failure >> $env:GITHUB_STEP_SUMMARY
+          throw $failure

@@ -1,4 +1,5 @@
 using AmisAssistant.Server.Modules.FdiEInvoice;
+using AmisAssistant.Server.Modules.Identity.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AmisAssistant.Server.Controllers.Invoicing;
@@ -9,6 +10,8 @@ namespace AmisAssistant.Server.Controllers.Invoicing;
 public sealed class FdiSyncScheduleController : ControllerBase
 {
     private readonly FdiSyncSchedulerService _scheduler;
+    private HashSet<string> Permitted(bool sync) =>
+        WorkspaceGate.CombinedCompanies((Workspace)HttpContext.Items[typeof(Workspace)]!, sync);
 
     public FdiSyncScheduleController(FdiSyncSchedulerService scheduler)
     {
@@ -17,7 +20,7 @@ public sealed class FdiSyncScheduleController : ControllerBase
 
     [HttpGet("schedules")]
     public Task<IActionResult> AllSchedules() =>
-        Run(async () => Ok(await _scheduler.GetScheduleViewsAsync()));
+        Run(async () => Ok(await _scheduler.GetScheduleViewsAsync(allowedCompanies: Permitted(sync: false))));
 
     [HttpGet("companies/{taxCode}/schedules")]
     public Task<IActionResult> CompanySchedules(string taxCode) =>
@@ -29,36 +32,44 @@ public sealed class FdiSyncScheduleController : ControllerBase
 
     [HttpPost("schedules/{id}/toggle")]
     public Task<IActionResult> ToggleSchedule(string id, [FromBody] FdiScheduleToggleRequest request) =>
-        Run(async () => await _scheduler.ToggleScheduleAsync(id, request.Enabled) is { } updated
+        RunForSchedules(new[] { id }, async () => await _scheduler.ToggleScheduleAsync(id.Trim(), request.Enabled) is { } updated
             ? Ok(updated)
             : NotFound(new { message = "Không tìm thấy lịch đồng bộ." }));
 
     [HttpDelete("schedules/{id}")]
     public Task<IActionResult> DeleteSchedule(string id) =>
-        Run(async () => await _scheduler.DeleteScheduleAsync(id)
+        RunForSchedules(new[] { id }, async () => await _scheduler.DeleteScheduleAsync(id.Trim())
             ? Ok(new { success = true })
             : NotFound(new { message = "Không tìm thấy lịch đồng bộ." }));
 
     [HttpPost("schedules/{id}/run-now")]
     public Task<IActionResult> RunNow(string id, [FromBody] FdiRunScheduleNowRequest? request) =>
-        Run(async () => Accepted(await _scheduler.TriggerScheduleNowAsync(
-            id, request?.Token, request?.TaxSessionId)));
+        RunForSchedules(new[] { id }, async () => Accepted(await _scheduler.TriggerScheduleNowAsync(
+            id.Trim(), request?.Token, request?.TaxSessionId)));
 
     [HttpPost("schedules/batch-upsert")]
     public Task<IActionResult> BatchUpsert([FromBody] FdiBatchScheduleUpsertRequest request) =>
-        Run(async () => Ok(await _scheduler.BatchUpsertSchedulesAsync(request)));
+        Run(async () =>
+        {
+            if (request.TaxCodes is not { Count: > 0 } || request.Config == null)
+                return BadRequest(new { message = "Thiếu danh sách MST hoặc cấu hình lịch." });
+            var permitted = Permitted(sync: true);
+            if (!request.TaxCodes.All(code => !string.IsNullOrWhiteSpace(code) && permitted.Contains(code.Trim())))
+                return StatusCode(StatusCodes.Status403Forbidden);
+            return Ok(await _scheduler.BatchUpsertSchedulesAsync(request));
+        });
 
     [HttpPost("schedules/batch-run")]
     public Task<IActionResult> BatchRun([FromBody] FdiBatchScheduleIdsRequest request) =>
-        Run(async () => Accepted(await _scheduler.BatchRunSchedulesNowAsync(request.ScheduleIds)));
+        RunForSchedules(request.ScheduleIds, async () => Accepted(await _scheduler.BatchRunSchedulesNowAsync(request.ScheduleIds)));
 
     [HttpPost("schedules/batch-toggle")]
     public Task<IActionResult> BatchToggle([FromBody] FdiBatchScheduleIdsRequest request) =>
-        Run(async () => Ok(new { updatedCount = await _scheduler.BatchToggleSchedulesAsync(request.ScheduleIds, request.Enabled ?? true) }));
+        RunForSchedules(request.ScheduleIds, async () => Ok(new { updatedCount = await _scheduler.BatchToggleSchedulesAsync(request.ScheduleIds, request.Enabled ?? true) }));
 
     [HttpPost("schedules/batch-delete")]
     public Task<IActionResult> BatchDelete([FromBody] FdiBatchScheduleIdsRequest request) =>
-        Run(async () => Ok(new { deletedCount = await _scheduler.BatchDeleteSchedulesAsync(request.ScheduleIds) }));
+        RunForSchedules(request.ScheduleIds, async () => Ok(new { deletedCount = await _scheduler.BatchDeleteSchedulesAsync(request.ScheduleIds) }));
 
     [HttpGet("companies/{taxCode}/coverage")]
     public Task<IActionResult> Coverage(string taxCode) =>
@@ -74,7 +85,7 @@ public sealed class FdiSyncScheduleController : ControllerBase
 
     [HttpGet("schedules/queue-summary")]
     public Task<IActionResult> QueueSummary() =>
-        Run(() => Task.FromResult<IActionResult>(Ok(_scheduler.GetQueueSummary())));
+        Run(() => Task.FromResult<IActionResult>(Ok(_scheduler.GetQueueSummary(Permitted(sync: false)))));
 
     [HttpPost("companies/{taxCode}/schedule-runs/cancel")]
     public Task<IActionResult> CancelCompanyScheduleRun(string taxCode) =>
@@ -82,7 +93,15 @@ public sealed class FdiSyncScheduleController : ControllerBase
 
     [HttpPost("schedules/stop-all")]
     public Task<IActionResult> StopAllScheduleRuns() =>
-        Run(async () => Ok(new { stoppedCount = await _scheduler.StopAllRunsAsync() }));
+        Run(async () => Ok(new { stoppedCount = await _scheduler.StopCompanyRunsAsync(Permitted(sync: true)) }));
+
+    private Task<IActionResult> RunForSchedules(IReadOnlyCollection<string>? ids, Func<Task<IActionResult>> action) =>
+        Run(async () =>
+        {
+            if (ids is not { Count: > 0 }) return BadRequest(new { message = "Vui lòng chọn lịch đồng bộ." });
+            if (!await _scheduler.CanManageSchedulesAsync(ids, Permitted(sync: true))) return NotFound();
+            return await action();
+        });
 
     private async Task<IActionResult> Run(Func<Task<IActionResult>> action)
     {

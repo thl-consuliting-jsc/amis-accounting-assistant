@@ -127,11 +127,13 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
     public FdiScheduleRunStatus? GetLatestRun(string taxCode) =>
         _latestRuns.TryGetValue(FdiSuiteService.TaxCode(taxCode), out var run) ? run : null;
 
-    public FdiSchedulerQueueSummary GetQueueSummary()
+    public FdiSchedulerQueueSummary GetQueueSummary(IReadOnlySet<string>? allowedCompanies = null)
     {
-        var running = _runningCompanies.Keys.OrderBy(x => x).ToList();
-        var queued = _queuedCompanies.Where(kv => kv.Value > 0).Select(kv => kv.Key).OrderBy(x => x).ToList();
+        bool Allowed(string code) => allowedCompanies == null || allowedCompanies.Contains(code);
+        var running = _runningCompanies.Keys.Where(Allowed).OrderBy(x => x).ToList();
+        var queued = _queuedCompanies.Where(kv => kv.Value > 0 && Allowed(kv.Key)).ToList();
         var activeRuns = _latestRuns.Values
+            .Where(r => Allowed(r.CompanyTaxCode))
             .Where(r => r.Status is "RUNNING" or "PENDING")
             .OrderByDescending(r => r.Status == "RUNNING")
             .ThenBy(r => r.StartedAtUtc)
@@ -139,9 +141,9 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         return new FdiSchedulerQueueSummary(
             WorkerCount: _workerCount,
             RunningCount: running.Count,
-            QueuedCount: Math.Max(0, Volatile.Read(ref _pendingQueueCount)),
+            QueuedCount: queued.Sum(kv => kv.Value),
             RunningCompanies: running,
-            QueuedCompanies: queued,
+            QueuedCompanies: queued.Select(kv => kv.Key).OrderBy(x => x).ToList(),
             ActiveRuns: activeRuns);
     }
 
@@ -200,6 +202,19 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         return cancelled;
     }
 
+    public async Task<int> StopCompanyRunsAsync(IReadOnlySet<string> allowedCompanies)
+    {
+        // A workspace request must never reset the global worker epoch or clear other companies' jobs.
+        var active = _activeRunCts.Keys.Concat(_queuedCompanies.Keys)
+            .Concat(_latestRuns.Values.Where(r => r.Status is "PENDING" or "RUNNING").Select(r => r.CompanyTaxCode))
+            .Where(allowedCompanies.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        int stopped = 0;
+        foreach (var code in active)
+            if (await CancelCompanyRunAsync(code)) stopped++;
+        await AdvanceAllDueSchedulesAfterManualStopAsync(allowedCompanies);
+        return stopped;
+    }
+
     public async Task<int> StopAllRunsAsync()
     {
         Interlocked.Increment(ref _stopEpoch);
@@ -241,7 +256,7 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         return affected.Count;
     }
 
-    private async Task AdvanceAllDueSchedulesAfterManualStopAsync()
+    private async Task AdvanceAllDueSchedulesAfterManualStopAsync(IReadOnlySet<string>? allowedCompanies = null)
     {
         try
         {
@@ -249,6 +264,7 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
             var allSchedules = await _scheduleRepo.GetSchedulesAsync();
             foreach (var s in allSchedules)
             {
+                if (allowedCompanies != null && !allowedCompanies.Contains(s.CompanyTaxCode)) continue;
                 bool wasRunning = string.Equals(s.LastRunStatus, "RUNNING", StringComparison.OrdinalIgnoreCase);
                 bool wasDue = FdiSyncPlanner.IsScheduleDueOrMissedOnStartup(s, nowUtc);
                 if (!wasRunning && !wasDue) continue;
@@ -270,7 +286,19 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         }
     }
 
-    public async Task<List<FdiScheduleViewDto>> GetScheduleViewsAsync(string? companyTaxCode = null)
+    public async Task<bool> CanManageSchedulesAsync(IEnumerable<string> ids, IReadOnlySet<string> allowedCompanies)
+    {
+        foreach (var id in ids.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(id)) return false;
+            var schedule = await _scheduleRepo.GetScheduleByIdAsync(id.Trim());
+            if (schedule == null || !allowedCompanies.Contains(schedule.CompanyTaxCode)) return false;
+        }
+        return true;
+    }
+
+    public async Task<List<FdiScheduleViewDto>> GetScheduleViewsAsync(string? companyTaxCode = null,
+        IReadOnlySet<string>? allowedCompanies = null)
     {
         string? normTax = string.IsNullOrWhiteSpace(companyTaxCode) ? null : FdiSuiteService.TaxCode(companyTaxCode);
         var companies = (await _einvoiceRepo.GetCompaniesAsync())
@@ -283,6 +311,7 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
 
         foreach (var s in schedules)
         {
+            if (allowedCompanies != null && !allowedCompanies.Contains(s.CompanyTaxCode)) continue;
             var coverage = await _scheduleRepo.GetCoverageAsync(s.CompanyTaxCode);
             DateTime anchor = (s.AnchorFromDate ?? new DateTime(todayLocal.Year, todayLocal.Month, 1)).Date;
             var summaries = BuildStreamSummaries(s, anchor, todayLocal, coverage);
@@ -358,6 +387,18 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
     public async Task<FdiScheduleViewDto> UpsertScheduleAsync(string taxCode, FdiScheduleUpsertRequest req)
     {
         taxCode = FdiSuiteService.TaxCode(taxCode);
+        SyncScheduleEntity? existing;
+        if (!string.IsNullOrWhiteSpace(req.Id))
+        {
+            existing = await _scheduleRepo.GetScheduleByIdAsync(req.Id.Trim());
+            if (existing == null || !existing.CompanyTaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Không tìm thấy lịch đồng bộ của MST này.");
+        }
+        else
+        {
+            existing = (await _scheduleRepo.GetSchedulesAsync(taxCode)).FirstOrDefault(x =>
+                x.TargetGroup.Equals(req.TargetGroup, StringComparison.OrdinalIgnoreCase));
+        }
         var companies = await _einvoiceRepo.GetCompaniesAsync();
         var company = companies.FirstOrDefault(c => c.TaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase));
         if (company == null)
@@ -368,11 +409,6 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
                 CompanyName = string.IsNullOrWhiteSpace(req.ScheduleName) ? $"MST {taxCode}" : req.ScheduleName.Trim()
             });
         }
-
-        SyncScheduleEntity? existing = !string.IsNullOrWhiteSpace(req.Id)
-            ? await _scheduleRepo.GetScheduleByIdAsync(req.Id)
-            : (await _scheduleRepo.GetSchedulesAsync(taxCode)).FirstOrDefault(x =>
-                x.TargetGroup.Equals(req.TargetGroup, StringComparison.OrdinalIgnoreCase));
 
         var entity = existing ?? new SyncScheduleEntity { CompanyTaxCode = taxCode };
         entity.CompanyTaxCode = taxCode;

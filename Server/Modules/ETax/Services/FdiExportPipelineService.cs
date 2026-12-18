@@ -44,6 +44,10 @@ namespace FdiEInvoice.Core.Services
 
             bool wantPurchase = invoiceType is "ALL" or "PURCHASE";
             bool wantSold = invoiceType is "ALL" or "SOLD";
+            if (wantPurchase && relatedPurchaseInvoices is { Count: > 0 })
+                FdiExportPreparation.AttachRelatedRefs(purchaseInvoices, relatedPurchaseInvoices);
+            if (wantSold && relatedSoldInvoices is { Count: > 0 })
+                FdiExportPreparation.AttachRelatedRefs(soldInvoices, relatedSoldInvoices);
             int queriedCount = (wantPurchase ? purchaseInvoices.Count : 0) + (wantSold ? soldInvoices.Count : 0);
             purchaseInvoices = wantPurchase
                 ? FdiExportPreparation.Prepare(purchaseInvoices, cleanMst, "PURCHASE", dateFrom, dateTo)
@@ -54,6 +58,8 @@ namespace FdiEInvoice.Core.Services
             int excludedCount = queriedCount - purchaseInvoices.Count - soldInvoices.Count;
             if (excludedCount > 0)
                 result.Warnings.Add($"Bỏ qua {excludedCount} hóa đơn không thuộc MST {cleanMst} hoặc khoảng {dateFrom:dd/MM/yyyy}–{dateTo:dd/MM/yyyy}.");
+            foreach (var invoice in purchaseInvoices.Concat(soldInvoices).Where(x => x.Hdhhdvu.Count == 0))
+                result.Warnings.Add($"Hóa đơn {invoice.Khhdon} số {invoice.Shdon} chưa có dòng hàng trong bảng chi tiết.");
 
             // ── PHA 1: Xuất chuẩn 4 file Excel FDI (HDCTMuaVao, HDCTBanRa, Chi_tiet_HD_mua_vao, Chi_tiet_HD_ban_ra) ──
             progress?.Report(("Đang trích xuất dữ liệu & tạo file Excel tổng hợp / chi tiết...", 15));
@@ -73,6 +79,7 @@ namespace FdiEInvoice.Core.Services
             progress?.Report(($"Đã xuất {result.ExcelFiles.Count} file Excel chuẩn FDI.", 35));
 
             // ── PHA 2: Sao chép tệp hóa đơn gốc (XML / HTML) ──
+            int copiedXml = 0;
             if (includeXml || includeHtml)
             {
                 progress?.Report(("Đang sao chép hóa đơn gốc (XML / HTML)...", 45));
@@ -80,8 +87,9 @@ namespace FdiEInvoice.Core.Services
                 if (wantPurchase && purchaseInvoices.Count > 0)
                 {
                     string targetPurchaseDir = Path.Combine(companyDir, "purchase");
-                    var (copied, _, warns) = _assetService.CopyOriginalAssets(
+                    var (copied, paths, warns) = _assetService.CopyOriginalAssets(
                         purchaseInvoices, cleanMst, "PURCHASE", targetPurchaseDir, includeXml, includeHtml, true);
+                    copiedXml += paths.Count(path => path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
                     result.CopiedAssetCount += copied;
                     result.Warnings.AddRange(warns);
                 }
@@ -89,8 +97,9 @@ namespace FdiEInvoice.Core.Services
                 if (wantSold && soldInvoices.Count > 0)
                 {
                     string targetSoldDir = Path.Combine(companyDir, "sold");
-                    var (copied, _, warns) = _assetService.CopyOriginalAssets(
+                    var (copied, paths, warns) = _assetService.CopyOriginalAssets(
                         soldInvoices, cleanMst, "SOLD", targetSoldDir, includeXml, includeHtml, true);
+                    copiedXml += paths.Count(path => path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
                     result.CopiedAssetCount += copied;
                     result.Warnings.AddRange(warns);
                 }
@@ -139,7 +148,14 @@ namespace FdiEInvoice.Core.Services
                 }
             }
 
-            progress?.Report(("Xuất file hoàn tất!", 100));
+            // Count individual invoices only. A merged PDF cannot compensate for a missing invoice.
+            int expected = purchaseInvoices.Count + soldInvoices.Count;
+            if (includeXml) result.Assets.Add(new("XML", expected, copiedXml));
+            if (includeHtml) result.Assets.Add(new("HTML", expected, result.CopiedAssetCount - copiedXml));
+            if (includePdf) result.Assets.Add(new("PDF", expected, result.PdfCount));
+            // Totals are shown from Assets. Keep Warnings for individual issues so they aren't counted twice.
+            bool partial = result.Warnings.Count > 0 || result.Assets.Any(x => x.Missing > 0);
+            progress?.Report((partial ? "Đã xuất kèm cảnh báo. Hãy kiểm tra tệp thiếu." : "Xuất file hoàn tất!", 100));
             return result;
         }
     }

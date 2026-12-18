@@ -20,6 +20,7 @@ foreach($base in $site,$stage){
 $null=[IO.Directory]::CreateDirectory("$dir\history")
 foreach($part in 'Server','Client'){Set-Content "$stage\$part\thl-release.txt" $sha}
 Set-Content "$stage\Client\new.js" 'new'
+foreach($base in $site,$stage){Set-Content "$base\Server\shared.dll" 'same'}
 foreach($file in 'appsettings.json','appsettings.Production.json','web.config','thl-probe.key'){
     Set-Content "$site\Server\$file" 'original-config'
 }
@@ -33,6 +34,7 @@ function Assert-Old{
 Install-Release $site "$stage\." "$dir\history\first" $sha {
     if((Get-Content "$site\Client\index.html") -ne $stage){throw 'Bad install'}
 }
+if(Test-Path "$dir\history\first\Server\shared.dll"){throw 'Backed up unchanged DLL'}
 Restore-Release $site "$dir\history\first"
 Assert-Old
 try{Install-Release $site $stage "$dir\history\second" $sha {throw 'Probe failure'};throw 'Did not roll back'}
@@ -77,4 +79,23 @@ try {
     $ps.Dispose()
     $rs.Dispose()
 }
-Write-Host 'PASS: syntax, deploy, restore, failure rollback, protected files, workflow gates, transient lock retry'
+. "$PSScriptRoot\Update-Runner.ps1"
+$runner="$dir\runner"
+foreach($folder in 'State','Deployment','Releases'){[void][IO.Directory]::CreateDirectory("$runner\$folder")}
+foreach($f in 'GitHub.ps1','Release.ps1','Poll.ps1'){Set-Content "$runner\Deployment\$f" 'old'}
+Set-Content "$runner\State\github.bin" 'unchanged'
+Set-Content "$runner\State\pause" 'Manual rollback'
+try{Update-DeploymentFiles $runner;throw 'Overrode manual pause'}
+catch{if($_.Exception.Message -notlike 'Manual pause*'){throw}}
+Set-Content "$runner\State\pause" 'Interrupted deployment'
+Set-Content "$runner\Releases\pending.txt" 'pending'
+try{Update-DeploymentFiles $runner;throw 'Overrode pending recovery'}
+catch{if($_.Exception.Message -notlike 'Pending recovery*'){throw}}
+Remove-Item -LiteralPath "$runner\Releases\pending.txt"
+Update-DeploymentFiles $runner
+$backup=Get-ChildItem "$runner\State" -Directory -Filter 'previous-runner-*'
+if((Get-Content "$($backup.FullName)\Poll.ps1") -ne 'old' -or (Test-Path "$runner\State\pause") -or
+    (Get-Content "$runner\State\github.bin") -ne 'unchanged' -or !(Test-SameFile "$runner\Deployment\Poll.ps1" "$PSScriptRoot\Poll.ps1")){
+    throw 'Bad runner upgrade'
+}
+Write-Host 'PASS: syntax, deploy, restore, rollback, protected files, workflow gates, lock retry, runner upgrade'

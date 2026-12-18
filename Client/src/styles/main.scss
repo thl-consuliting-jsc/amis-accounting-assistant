@@ -1,3 +1,5 @@
+@use 'themes/index';
+
 // Abstracts
 // @import 'abstracts/variables';
 // @import 'abstracts/mixins';
@@ -41,7 +43,6 @@
   font-weight: 700;
   src: url('/assets/fonts/quicksand-v37-latin_vietnamese-700.woff2') format('woff2'); /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
 }
-@import 'themes/index';
 
 // Base
 // @import 'base/reset';

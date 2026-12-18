@@ -8,6 +8,38 @@ namespace FdiEInvoice.Core.Services
 {
     public static class FdiExportPreparation
     {
+        // Related invoices may be outside the selected period. Keep their identities as
+        // references only, never as additional rows in the workbooks or attachment folders.
+        public static void AttachRelatedRefs(List<FdiInvoiceDto> period, IEnumerable<FdiInvoiceDto> related)
+        {
+            var all = period.Concat(related).DistinctBy(x => x.Id, StringComparer.OrdinalIgnoreCase).ToList();
+            var groups = all.Where(x => !string.IsNullOrWhiteSpace(x.RelativeInvoiceGroupId))
+                .ToLookup(x => x.RelativeInvoiceGroupId);
+            var numbers = all.ToLookup(x => x.Shdon);
+            var originals = all.Where(x => x.Shdgoc.HasValue).ToLookup(x => x.Shdgoc!.Value);
+
+            foreach (var invoice in period)
+            {
+                var candidates = groups[invoice.RelativeInvoiceGroupId]
+                    .Concat(originals[invoice.Shdon].Where(x => RefersTo(x, invoice)));
+                if (invoice.Shdgoc.HasValue)
+                    candidates = candidates.Concat(numbers[invoice.Shdgoc.Value].Where(x => RefersTo(invoice, x)));
+                var references = candidates.Where(x => x.Id != invoice.Id &&
+                        x.CompanyTaxCode == invoice.CompanyTaxCode && x.InvoiceType == invoice.InvoiceType &&
+                        string.Equals(x.Nbmst, invoice.Nbmst, StringComparison.OrdinalIgnoreCase))
+                    .DistinctBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
+                    .Select(x => new FdiRelativeInvoiceRefDto
+                    { Id = x.Id, Shdon = x.Shdon, Shdgoc = x.Shdgoc, Tdlap = x.Tdlap, Tthai = x.Tthai }).ToList();
+                if (references.Count > 0) invoice.RelativeInvoices = references;
+            }
+        }
+
+        public static bool RefersTo(FdiInvoiceDto change, FdiInvoiceDto original) =>
+            change.Shdgoc == original.Shdon &&
+            string.Equals(change.Nbmst, original.Nbmst, StringComparison.OrdinalIgnoreCase) &&
+            (string.IsNullOrWhiteSpace(change.Khmshdgoc) || change.Khmshdgoc == original.Khmshdon.ToString()) &&
+            (string.IsNullOrWhiteSpace(change.Khhdgoc) || change.Khhdgoc == original.Khhdon);
+
         public static List<FdiInvoiceDto> Prepare(
             IEnumerable<FdiInvoiceDto> invoices, string companyTaxCode, string invoiceType,
             DateTime dateFrom, DateTime dateTo, bool relatedOutsidePeriod = false)
@@ -53,9 +85,7 @@ namespace FdiEInvoice.Core.Services
                     {
                         using var input = File.OpenRead(original);
                         var source = parser.ParseSingleXml(input, companyTaxCode, invoiceType);
-                        if (source != null && source.Khmshdon == invoice.Khmshdon &&
-                            source.Khhdon == invoice.Khhdon && source.Shdon == invoice.Shdon &&
-                            string.Equals(source.Nbmst, invoice.Nbmst, StringComparison.OrdinalIgnoreCase))
+                        if (source != null && MatchesOriginal(invoice, source))
                         {
                             invoice.SourceXmlPath = original;
                             invoice.Thtttoan = Prefer(invoice.Thtttoan, source.Thttoan);
@@ -90,8 +120,25 @@ namespace FdiEInvoice.Core.Services
                 invoice.FileName = FdiInvoiceHtmlRenderer.BuildCanonicalFileName(invoice);
                 result.Add(invoice);
             }
+            // Same date, template and number can occur under two different symbols.
+            // Preserve the normal name when unique, and avoid overwriting either attachment.
+            foreach (var duplicate in result.GroupBy(x => x.FileName, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            {
+                int suffix = 0;
+                foreach (var invoice in duplicate.OrderBy(x => x.Khhdon).ThenBy(x => x.Id))
+                    invoice.FileName = $"{duplicate.Key}_{++suffix}";
+            }
             return result.OrderBy(x => x.Tdlap).ThenBy(x => x.CreatedAt ?? DateTime.MaxValue).ToList();
         }
+
+        internal static bool MatchesOriginal(FdiInvoiceDto invoice, FdiInvoiceEntity source) =>
+            source.Khmshdon == invoice.Khmshdon && source.Khhdon == invoice.Khhdon &&
+            source.Shdon == invoice.Shdon &&
+            string.Equals(source.Nbmst, invoice.Nbmst, StringComparison.OrdinalIgnoreCase) &&
+            (string.IsNullOrWhiteSpace(source.Nmmst) ||
+             string.Equals(source.Nmmst, invoice.InvoiceType == "PURCHASE" ? invoice.CompanyTaxCode : invoice.Nmmst,
+                 StringComparison.OrdinalIgnoreCase)) &&
+            FdiInvoiceAuditEngine.SafeDate(source.Tdlap) == FdiInvoiceAuditEngine.SafeDate(invoice.Tdlap);
 
         private static string? Prefer(string? current, string? source) =>
             string.IsNullOrWhiteSpace(current) ? source : current;

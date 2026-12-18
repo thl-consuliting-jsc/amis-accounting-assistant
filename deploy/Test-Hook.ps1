@@ -14,7 +14,8 @@ Copy-Item "$bin\ThlHook.*" $dir
 $key=[guid]::NewGuid().ToString('N')
 Set-Content "$dir\hook.key" $key -Encoding ascii
 . "$PSScriptRoot\Route.ps1"
-Copy-Item "$PSScriptRoot\..\Client\web.config" "$dir\client.config"
+# The IIS configuration is maintained on the VPS and excluded from web builds.
+Set-Content -LiteralPath "$dir\client.config" -Encoding utf8 -Value '<configuration><system.webServer><rewrite><rules><rule name="SPA"><match url=".*"/><action type="Rewrite" url="/index.html"/></rule></rules></rewrite></system.webServer></configuration>'
 1..2 | ForEach-Object { Add-HookRoute "$dir\client.config" "$dir\backup$_.config" }
 [xml]$result=Get-Content "$dir\client.config" -Raw
 if($result.SelectNodes('//rule[@name="THL GitHub webhook"]').Count -ne 1 -or $result.SelectSingleNode('//rules/rule[1]/action').url -ne 'http://127.0.0.1:19095/github' -or !(Test-Path "$dir\backup1.config")){throw 'IIS route'}

@@ -197,7 +197,9 @@ public sealed class FdiSyncJobService : BackgroundService
                 var suite = scope.ServiceProvider.GetRequiredService<FdiSuiteService>();
                 var companies = await suite.CompaniesAsync();
                 var comp = companies.FirstOrDefault(x => x.TaxCode.Equals(mst, StringComparison.OrdinalIgnoreCase));
-                string? token = !string.IsNullOrWhiteSpace(comp?.SavedToken) ? comp!.SavedToken : template.Token;
+                // A token supplied for the selected company cannot be reused across a multi-MST batch.
+                string? token = !string.IsNullOrWhiteSpace(comp?.SavedToken) ? comp!.SavedToken
+                    : taxCodes.Count == 1 ? template.Token : null;
 
                 if (string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(comp?.GdtPassword))
                 {

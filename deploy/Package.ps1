@@ -9,7 +9,7 @@ try{
     foreach($f in 'ThlHook.dll','ThlHook.deps.json','ThlHook.runtimeconfig.json'){
         Copy-Item "Hook\bin\package\$f" "$folder\Payload"
     }
-    foreach($f in 'CAI_DAT_VPS.bat','CHECK.bat','RESUME.bat','ROLLBACK.bat','GitHub.ps1','Install.ps1','Poll.ps1','Release.ps1','Route.ps1','README.md','web.config'){
+    foreach($f in 'CAI_DAT_VPS.bat','CHECK.bat','RESUME.bat','ROLLBACK.bat','UPGRADE.bat','Update-Runner.ps1','GitHub.ps1','Install.ps1','Poll.ps1','Release.ps1','Route.ps1','web.config'){
         Copy-Item $f $folder
     }
     Copy-Item SUA_IIS_500.bat $folder

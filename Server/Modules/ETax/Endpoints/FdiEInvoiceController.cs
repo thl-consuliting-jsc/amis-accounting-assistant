@@ -1,4 +1,5 @@
 using AmisAssistant.Server.Modules.FdiEInvoice;
+using AmisAssistant.Server.Modules.Identity.Infrastructure;
 using FdiEInvoice.Core.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -12,6 +13,7 @@ public sealed class FdiEInvoiceController : ControllerBase
     private readonly FdiSuiteService _suite;
     private readonly FdiSyncJobService _jobs;
     private readonly GdtCaptchaOcrService _captchaOcr;
+    private Workspace Scope => (Workspace)HttpContext.Items[typeof(Workspace)]!;
 
     public FdiEInvoiceController(FdiSuiteService suite, FdiSyncJobService jobs, GdtCaptchaOcrService captchaOcr)
     {
@@ -22,7 +24,7 @@ public sealed class FdiEInvoiceController : ControllerBase
 
     [HttpGet("companies")]
     public Task<IActionResult> Companies() => Run(async () => Ok((await _suite.CompaniesAsync())
-        .Where(x => ((AmisAssistant.Server.Modules.Identity.Infrastructure.Workspace)HttpContext.Items[typeof(AmisAssistant.Server.Modules.Identity.Infrastructure.Workspace)]!).Companies.ContainsKey(x.TaxCode))
+        .Where(x => Scope.Companies.TryGetValue(x.TaxCode, out var rights) && WorkspaceGate.HasBusinessView(rights))
         .Select(x => new
         {
             x.TaxCode,
@@ -66,9 +68,7 @@ public sealed class FdiEInvoiceController : ControllerBase
                 company.CompanyName,
                 company.CompanyType,
                 company.GdtUsername,
-                company.GdtPassword,
                 company.TdtUsername,
-                company.TdtPassword,
                 HasToken = !string.IsNullOrWhiteSpace(company.SavedToken),
                 company.TokenUpdatedAt
             });
@@ -92,9 +92,7 @@ public sealed class FdiEInvoiceController : ControllerBase
                 company.CompanyName,
                 company.CompanyType,
                 company.GdtUsername,
-                company.GdtPassword,
                 company.TdtUsername,
-                company.TdtPassword,
                 HasToken = !string.IsNullOrWhiteSpace(company.SavedToken),
                 company.TokenUpdatedAt
             });
@@ -202,9 +200,8 @@ public sealed class FdiEInvoiceController : ControllerBase
     [HttpPost("gdt/login")]
     public Task<IActionResult> Login([FromBody] FdiLoginRequest request) => Run(async () =>
     {
-        var workspace = (AmisAssistant.Server.Modules.Identity.Infrastructure.Workspace)HttpContext.Items[typeof(AmisAssistant.Server.Modules.Identity.Infrastructure.Workspace)]!;
         var mst = string.IsNullOrWhiteSpace(request.TaxCode) ? request.Username.Trim() : request.TaxCode.Trim();
-        if (!workspace.Companies.TryGetValue(mst, out var rights) || !rights.Contains("EINVOICE:SYNC"))
+        if (!WorkspaceGate.InvoiceAccess(Scope, mst, sync: true))
             return StatusCode(403);
         var (success, token, message) = await _suite.LoginAsync(request);
         return Ok(new { success, token, message });
@@ -231,19 +228,35 @@ public sealed class FdiEInvoiceController : ControllerBase
 
     [HttpPost("companies/{taxCode}/gdt/jobs/{id:guid}/cancel")]
     public Task<IActionResult> CancelSyncJob(string taxCode, Guid id) =>
-        Run(() => Task.FromResult<IActionResult>(_jobs.Cancel(id) ? Ok(new { cancelled = true }) : NotFound()));
+        Run(() => Task.FromResult<IActionResult>(_jobs.Get(taxCode, id) != null && _jobs.Cancel(id)
+            ? Ok(new { cancelled = true }) : NotFound()));
 
     [HttpPost("gdt/batch-jobs")]
     public Task<IActionResult> StartBatchSyncJob([FromBody] FdiBatchSyncRequest request) =>
-        Run(async () => Accepted(await _jobs.EnqueueBatchAsync(request)));
+        Run(async () =>
+        {
+            if (request.TaxCodes is not { Count: > 0 } || request.Template == null)
+                return BadRequest(new { message = "Thiếu danh sách MST hoặc cấu hình đồng bộ." });
+            if (!request.TaxCodes.All(code => WorkspaceGate.InvoiceAccess(Scope, code, sync: true)))
+                return StatusCode(StatusCodes.Status403Forbidden);
+            return Accepted(await _jobs.EnqueueBatchAsync(request));
+        });
+
+    private FdiBatchSyncStatus? AuthorizedBatch(Guid id, bool sync)
+    {
+        var batch = _jobs.GetBatch(id);
+        return batch?.Items is { Count: > 0 } &&
+               batch.Items.All(item => WorkspaceGate.InvoiceAccess(Scope, item.TaxCode, sync)) ? batch : null;
+    }
 
     [HttpGet("gdt/batch-jobs/{id:guid}")]
     public Task<IActionResult> BatchSyncJob(Guid id) =>
-        Run(() => Task.FromResult<IActionResult>(_jobs.GetBatch(id) is { } batch ? Ok(batch) : NotFound()));
+        Run(() => Task.FromResult<IActionResult>(AuthorizedBatch(id, sync: false) is { } batch ? Ok(batch) : NotFound()));
 
     [HttpPost("gdt/batch-jobs/{id:guid}/cancel")]
     public Task<IActionResult> CancelBatchSyncJob(Guid id) =>
-        Run(() => Task.FromResult<IActionResult>(_jobs.CancelBatch(id) ? Ok(new { cancelled = true }) : NotFound()));
+        Run(() => Task.FromResult<IActionResult>(AuthorizedBatch(id, sync: true) != null && _jobs.CancelBatch(id)
+            ? Ok(new { cancelled = true }) : NotFound()));
 
     [HttpGet("companies/{taxCode}/suppliers")]
     public Task<IActionResult> Suppliers(string taxCode, [FromQuery] string? search) =>
@@ -325,7 +338,8 @@ public sealed class FdiEInvoiceController : ControllerBase
 
     [HttpGet("overview")]
     public Task<IActionResult> Overview([FromQuery] int year = 0) =>
-        Run(async () => Ok(await _suite.GetOverviewRowsAsync(year > 0 ? year : DateTime.Today.Year)));
+        Run(async () => Ok(await _suite.GetOverviewRowsAsync(year > 0 ? year : DateTime.Today.Year,
+            WorkspaceGate.CombinedCompanies(Scope, sync: false))));
 
     [HttpGet("companies/{taxCode}/overview-12m")]
     public Task<IActionResult> CompanyMonthlyOverview(string taxCode, [FromQuery] int year = 0) =>
@@ -333,14 +347,17 @@ public sealed class FdiEInvoiceController : ControllerBase
 
     [HttpGet("companies/{taxCode}/export")]
     public Task<IActionResult> Export(string taxCode, [FromQuery] FdiExportRequest request,
-        CancellationToken cancellationToken) => Run(async () =>
+        CancellationToken cancellationToken, [FromQuery] bool includeReport = false) => Run(async () =>
     {
-        var (directory, zipPath, _) = await _suite.ExportAsync(taxCode, request, cancellationToken);
+        var (directory, zipPath, result) = await _suite.ExportAsync(taxCode, request, cancellationToken);
         Response.OnCompleted(() =>
         {
             if (System.IO.Directory.Exists(directory)) System.IO.Directory.Delete(directory, true);
             return Task.CompletedTask;
         });
+        Response.Headers.CacheControl = "no-store";
+        Response.Headers["X-THL-Export-Warnings"] = result.Warnings.Count.ToString();
+        if (includeReport) return new InvoiceExportReportResult(zipPath, result);
         return PhysicalFile(zipPath, "application/zip", Path.GetFileName(zipPath));
     });
 

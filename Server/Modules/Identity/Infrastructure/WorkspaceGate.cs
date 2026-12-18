@@ -49,6 +49,20 @@ public sealed class WorkspaceGate(RequestDelegate next)
         }
     }
 
+    internal static bool HasBusinessView(HashSet<string> rights) =>
+        rights.Contains("EINVOICE:VIEW") || rights.Contains("ETAX:VIEW") || rights.Contains("GNT:VIEW");
+
+    internal static bool InvoiceAccess(Workspace w, string? taxCode, bool sync) =>
+        !string.IsNullOrWhiteSpace(taxCode) && w.Companies.TryGetValue(taxCode.Trim(), out var rights) &&
+        rights.Contains("EINVOICE:VIEW") && (!sync || rights.Contains("EINVOICE:SYNC"));
+
+    // Both the overview and the scheduler include invoices, declarations and payment vouchers.
+    internal static HashSet<string> CombinedCompanies(Workspace w, bool sync) =>
+        w.Companies.Where(pair =>
+            pair.Value.Contains("EINVOICE:VIEW") && pair.Value.Contains("ETAX:VIEW") && pair.Value.Contains("GNT:VIEW") &&
+            (!sync || (pair.Value.Contains("EINVOICE:SYNC") && pair.Value.Contains("ETAX:SYNC") && pair.Value.Contains("GNT:SYNC"))))
+            .Select(pair => pair.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     public static bool Allows(Workspace w,HttpRequest req,ControllerActionDescriptor action)
     {
         var read = HttpMethods.IsGet(req.Method);
@@ -86,15 +100,39 @@ public sealed class WorkspaceGate(RequestDelegate next)
         {
             if (!w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "", out var syncRights))
                 return false;
-            bool hasAnyView = syncRights.Contains("EINVOICE:VIEW") ||
-                              syncRights.Contains("ETAX:VIEW") ||
-                              syncRights.Contains("GNT:VIEW");
-            if (!hasAnyView) return false;
+            if (!HasBusinessView(syncRights)) return false;
             return read || (HttpMethods.IsPost(req.Method) && action.ActionName == "Acknowledge");
+        }
+        string? taxCode = req.RouteValues["taxCode"]?.ToString();
+        if (action.ControllerName == "FdiSyncSchedule")
+        {
+            var permitted = CombinedCompanies(w, sync: !read);
+            return action.ActionName switch
+            {
+                "CompanySchedules" or "Coverage" or "LatestScheduleRun" =>
+                    read && taxCode != null && permitted.Contains(taxCode),
+                "UpsertSchedule" or "StartOnboardingSync" or "CancelCompanyScheduleRun" =>
+                    !read && taxCode != null && permitted.Contains(taxCode),
+                "AllSchedules" or "QueueSummary" => read && permitted.Count > 0,
+                // The controller checks every schedule ID and body MST before executing a command.
+                "ToggleSchedule" or "DeleteSchedule" or "RunNow" or "BatchUpsert" or "BatchRun" or
+                "BatchToggle" or "BatchDelete" or "StopAllScheduleRuns" => !read && permitted.Count > 0,
+                _ => false
+            };
         }
         if (action.ControllerName is not ("FdiEInvoice" or "FdiTax")) return false;
         var route = action.AttributeRouteInfo?.Template ?? "";
-        if (action.ActionName == "Companies") return read && w.Companies.Values.Any(p=>p.Any(c=>c.EndsWith(":VIEW")));
+        if (action.ActionName == "Companies") return read && w.Companies.Values.Any(HasBusinessView);
+        if (action.ControllerName == "FdiEInvoice")
+        {
+            if (action.ActionName == "LookupCompany") return read && InvoiceAccess(w, taxCode, sync: false);
+            if (action.ActionName == "Overview") return read && CombinedCompanies(w, sync: false).Count > 0;
+            if (action.ActionName == "CompanyMonthlyOverview")
+                return read && taxCode != null && CombinedCompanies(w, sync: false).Contains(taxCode);
+            if (action.ActionName is "StartBatchSyncJob" or "BatchSyncJob" or "CancelBatchSyncJob")
+                return (read ? action.ActionName == "BatchSyncJob" : HttpMethods.IsPost(req.Method) && action.ActionName != "BatchSyncJob")
+                    && w.Companies.Keys.Any(code => InvoiceAccess(w, code, sync: !read));
+        }
         if (route.EndsWith("/credentials") || action.ActionName == "SaveCompany")
             return w.Role=="OWNER" && w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "",out var companyRights) &&
                 companyRights.Contains("SECRET:MANAGE");

@@ -1,5 +1,6 @@
 param([switch]$Rollback,[switch]$Resume,[switch]$CheckOnly)
 $ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
 $Root=Split-Path $PSScriptRoot -Parent
 $Site='C:\inetpub\wwwroot\HUNG_TEST\0.App'
 $History="$Root\Releases"
@@ -46,16 +47,29 @@ function Remove-OldFolder($folder,$parent){
 }
 try {$lock=[IO.File]::Open("$Root\State\lock",'OpenOrCreate','ReadWrite','None')}catch{throw 'Deployment is busy or state is not accessible'}
 $phase='initialization'
+$marker="$Site\Server\thl-release.txt"
+$blocked=$null
 try {
     if(Test-Path $Pending){
+        if($CheckOnly){throw 'Pending recovery. Check the deployment journal.'}
         $id=(Get-Content $Pending -Raw).Trim()
         if($id -notmatch '^\d{17}-[a-f0-9]{12}$'){throw 'Invalid journal'}
-        Set-Content $Pause 'Interrupted deployment'
+        $manual=(Test-Path $Pause) -and (Get-Content $Pause -Raw).Trim() -eq 'Manual rollback'
+        if(!$manual){Set-Content $Pause 'Interrupted deployment'}
+        $phase="restore $id"
+        $failed=(Get-Content "$History\$id\restore.json" -Raw | ConvertFrom-Json).revision
+        if($failed -notmatch '^[a-f0-9]{40}$' -or !$id.EndsWith($failed.Substring(0,12))){throw 'Invalid journal revision'}
         Restore-Release $Site "$History\$id"
-        Remove-Item -LiteralPath $Pending
+        $phase='health after recovery'
+        $hasMarker=Test-Path -LiteralPath $marker -PathType Leaf
+        if($hasMarker){Probe (Get-Content $marker -Raw).Trim()}
         if(Test-Path "$History\$id\ok"){Remove-Item -LiteralPath "$History\$id\ok"}
-        Log "Recovered interrupted release $id. Paused."
-        return
+        Remove-Item -LiteralPath $Pending
+        if($manual){Log 'Recovered manual rollback. Paused.';return}
+        if(!$hasMarker){Log 'No previous release marker. Paused for manual verification.';return}
+        Set-Content $Pause $failed
+        Log "Restored healthy version. Blocked failed revision $failed only."
+        if($Rollback -or $Resume){return}
     }
     if($Rollback){
         $prior=Get-History | Select-Object -First 1
@@ -71,23 +85,28 @@ try {
     if($Resume -and (Test-Path $Pause)){Remove-Item -LiteralPath $Pause}
     if((Test-Path $Pause) -and !$CheckOnly){
         $blocked=(Get-Content $Pause -Raw).Trim()
-        if($blocked -notmatch '^[a-f0-9]{40}$'){return}
+        if($blocked -notmatch '^[a-f0-9]{40}$'){Log 'Paused. Review State\pause before resuming.';return}
     }
     $phase='read GitHub main'
     $bytes=[Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes("$Root\State\github.bin"),$null,'LocalMachine')
     $Headers=New-Headers ([Text.Encoding]::UTF8.GetString($bytes))
     $sha=Get-MainSha
     if($blocked -eq $sha -and !$CheckOnly){return}
-    $marker="$Site\Server\thl-release.txt"
     if(!$CheckOnly -and (Test-Path $marker) -and (Get-Content $marker -Raw).Trim() -eq $sha){return}
     $phase="workflow $sha"
     $artifact=Get-ApprovedArtifact $sha
     if(!$artifact){
-        if($CheckOnly){Log "Waiting for successful main workflow $sha"}
-        return
+        Log "Waiting for successful main workflow $sha"
+        if($CheckOnly){return}
+        for($attempt=1;$attempt -le 3 -and !$artifact;$attempt++){
+            Start-Sleep -Seconds 10
+            $artifact=Get-ApprovedArtifact $sha
+        }
+        if(!$artifact){return}
     }
     if($CheckOnly){Log "Artifact available $sha";return}
     $phase="download $sha"
+    Log "Downloading verified build for $sha"
     $work=Join-Path "$Root\Temp" ([guid]::NewGuid().ToString('N'))
     $null=New-Item -ItemType Directory -Path $work
     Save-Artifact $artifact "$work\release.zip"
@@ -117,8 +136,9 @@ try {
     Log "Healthy $sha"
     foreach($old in (Get-History | Select-Object -Skip 5)){Remove-OldFolder $old.FullName $History}
 } catch {
-    $innerErr=if($_.Exception.InnerException){$_.Exception.InnerException}else{$_.Exception}
-    Log "ERROR $phase at $($_.InvocationInfo.ScriptLineNumber) [$($innerErr.GetType().Name)]. Check State\pause and IIS."
+    $innerErr=$_.Exception.GetBaseException()
+    $target=$_.Exception.Data['Target']
+    Log "ERROR $phase at $($_.InvocationInfo.ScriptLineNumber) [$($innerErr.GetType().Name) $($innerErr.HResult)] file=$target. Check State\pause and IIS."
     exit 1
 } finally {
     $lock.Dispose()

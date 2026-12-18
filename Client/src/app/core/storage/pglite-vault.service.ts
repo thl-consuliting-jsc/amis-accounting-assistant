@@ -1,4 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import type { PGlite } from '@electric-sql/pglite';
 import { firstValueFrom } from 'rxjs';
 import type {
@@ -848,6 +849,20 @@ export class PgliteVaultService {
   private readonly migrationLocks = new Map<string, Promise<number>>();
   private readonly inFlightSyncs = new Map<string, Promise<boolean>>();
   private readonly lastStateCheckAtMs = new Map<string, number>();
+  private readonly observedSequences = new Map<string, number>();
+  private readonly offlineCompanies = signal<ReadonlySet<string>>(new Set());
+
+  isOffline(taxCode: string): boolean {
+    return this.offlineCompanies().has(this.normalizeTaxCode(taxCode));
+  }
+
+  private markOffline(taxCode: string, offline: boolean): void {
+    if (this.offlineCompanies().has(taxCode) === offline) return;
+    const companies = new Set(this.offlineCompanies());
+    if (offline) companies.add(taxCode);
+    else companies.delete(taxCode);
+    this.offlineCompanies.set(companies);
+  }
   private persistenceRequested = false;
 
   readonly stats = signal<PgliteCompanyStats | null>(null);
@@ -1098,6 +1113,7 @@ export class PgliteVaultService {
       return active;
     }
 
+    this.lastStateCheckAtMs.delete(normalized);
     const task = this.executeCompanySync(normalized, api).finally(() => {
       this.inFlightSyncs.delete(normalized);
     });
@@ -1116,9 +1132,16 @@ export class PgliteVaultService {
     >;
     try {
       remoteState = await firstValueFrom(api.clientSyncState(normalized));
-    } catch {
-      return localWatermarks.size > 0;
+    } catch (err) {
+      // A cached database may outlive a login. Only fall back after this session
+      // has checked scope, and never when the server denied access.
+      const disconnected = err instanceof HttpErrorResponse && err.status === 0;
+      const useCache = disconnected && this.observedSequences.has(normalized) && localWatermarks.size > 0;
+      if (!disconnected) this.observedSequences.delete(normalized);
+      this.markOffline(normalized, useCache);
+      return useCache;
     }
+    this.markOffline(normalized, false);
 
     // Nếu Server Master DB (HUNG_DB4) vừa có phiên bản schema mới, kéo DDL và nâng cấp PGlite ngay trước khi nạp dữ liệu!
     if (remoteState.schemaVersion > (this.dbAppliedVersion.get(normalized) ?? 0)) {
@@ -1128,8 +1151,8 @@ export class PgliteVaultService {
 
     const remoteEntries = Object.entries(remoteState.streams || {});
     if (remoteEntries.length === 0) {
-      this.lastStateCheckAtMs.set(normalized, Date.now());
-      return true;
+      this.observedSequences.delete(normalized);
+      return false;
     }
 
     const mismatchedBeforeDelta = remoteEntries.filter(([key, info]) => {
@@ -1137,40 +1160,46 @@ export class PgliteVaultService {
       return !local || local.revision !== info.revision || local.row_count !== info.rowCount;
     });
 
-    if (mismatchedBeforeDelta.length === 0) {
+    const scopedSequences = remoteEntries.map(([key]) => localWatermarks.get(key.toLowerCase())?.last_sequence ?? 0);
+    const lastSequence = this.observedSequences.get(normalized) ?? Math.min(...scopedSequences);
+    const reset = lastSequence > remoteState.latestSequence;
+    if (mismatchedBeforeDelta.length === 0 && remoteState.latestSequence === lastSequence) {
+      this.observedSequences.set(normalized, lastSequence);
       this.lastStateCheckAtMs.set(normalized, Date.now());
       return true;
     }
 
-    const hasAnyBootstrappedStream = localWatermarks.size > 0;
-    const minLocalSequence = hasAnyBootstrappedStream
-      ? Math.min(...Array.from(localWatermarks.values()).map((w) => w.last_sequence))
-      : 0;
-
-    if (hasAnyBootstrappedStream && remoteState.latestSequence > minLocalSequence) {
+    let deltaFailed = reset;
+    if (localWatermarks.size > 0 && remoteState.latestSequence > lastSequence) {
       try {
-        const manifest = await firstValueFrom(api.clientSyncManifest(normalized, minLocalSequence));
-        let maxAppliedSeq = minLocalSequence;
-        for (const item of manifest.items || []) {
+        const manifest = await firstValueFrom(api.clientSyncManifest(normalized, lastSequence));
+        let maxAppliedSeq = lastSequence;
+        for (const item of [...manifest.items].sort((a, b) => a.sequenceNumber - b.sequenceNumber)) {
+          if (item.sequenceNumber > remoteState.latestSequence) continue;
+          const stream = item.streamKey.toLowerCase();
+          if (!remoteEntries.some(([key]) => key.toLowerCase() === stream)) continue;
           const pkg = await firstValueFrom(api.clientSyncPackage(normalized, item.sequenceNumber));
-          if (pkg?.compressedPayloadBase64) {
-            await this.importCompressedBase64(
-              normalized,
-              pkg.compressedPayloadBase64,
-              pkg.payloadSha256 || item.payloadSha256,
-              item.sequenceNumber
-            );
-          }
+          if (!pkg?.compressedPayloadBase64) throw new Error('Thiếu dữ liệu đồng bộ.');
+          await this.importCompressedBase64(
+            normalized,
+            pkg.compressedPayloadBase64,
+            item.payloadSha256 || pkg.payloadSha256,
+            item.sequenceNumber
+          );
           if (item.sequenceNumber > maxAppliedSeq) {
             maxAppliedSeq = item.sequenceNumber;
           }
         }
-        if (maxAppliedSeq > minLocalSequence) {
+        if (maxAppliedSeq > lastSequence) {
           const appliedVer = this.dbAppliedVersion.get(normalized) ?? 4;
           void firstValueFrom(api.clientSyncAck(normalized, maxAppliedSeq, appliedVer)).catch(() => {});
         }
-      } catch {
-        // Nếu gói Delta đã hết hạn trên bộ nhớ tạm, bước kiểm tra đối xứng bên dưới sẽ tự động bù qua Bootstrap.
+      } catch (err) {
+        if (err instanceof HttpErrorResponse && (err.status === 401 || err.status === 403)) {
+          this.observedSequences.delete(normalized);
+          return false;
+        }
+        deltaFailed = true;
       }
     }
 
@@ -1188,7 +1217,7 @@ export class PgliteVaultService {
         continue;
       }
 
-      if (!local || local.revision !== remoteInfo.revision || actualCnt !== remoteInfo.rowCount) {
+      if (deltaFailed || !local || local.revision !== remoteInfo.revision || actualCnt !== remoteInfo.rowCount) {
         streamsNeedingBootstrap.push(key);
       }
     }
@@ -1211,6 +1240,7 @@ export class PgliteVaultService {
     }
 
     await this.refreshStats(normalized);
+    this.observedSequences.set(normalized, remoteState.latestSequence);
     this.lastStateCheckAtMs.set(normalized, Date.now());
     this.lastError.set(null);
     return true;
@@ -2519,6 +2549,9 @@ export class PgliteVaultService {
     parsed: Partial<ETaxSnapshotEnvelope>,
     sequenceNumber: number
   ): Promise<number> {
+    if (parsed.companyTaxCode && this.normalizeTaxCode(parsed.companyTaxCode) !== normalized) {
+      throw new Error('Gói dữ liệu không thuộc mã số thuế đang mở.');
+    }
     const db = await this.ensureCompanyDb(normalized, Number(parsed.minSchemaVersion ?? 0));
     let totalImported = 0;
 
