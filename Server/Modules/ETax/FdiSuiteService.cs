@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text.Json;
+using AmisAssistant.Server.Modules.FdiEInvoice.Contracts;
 using FdiEInvoice.Core.Models;
 using FdiEInvoice.Core.Services;
 
@@ -51,6 +52,8 @@ public sealed record CompanyMonthlyOverviewDto(
 public sealed class FdiSuiteService
 {
     private readonly MonthlyInvoiceDrive? _monthlyDrive;
+    private readonly IETaxClientSyncRelay? _syncRelay;
+    private readonly ETaxClientSyncService? _clientSync;
     private readonly IEInvoiceRepository _repo;
     private readonly IHttpClientFactory _http;
     private readonly IConfiguration _configuration;
@@ -64,9 +67,14 @@ public sealed class FdiSuiteService
         IConfiguration configuration,
         IFdiAuthResumeNotifier? authNotifier = null,
         GdtCaptchaOcrService? captchaOcr = null,
-        ITaxDocumentRepository? taxRepo = null, MonthlyInvoiceDrive? monthlyDrive = null)
+        ITaxDocumentRepository? taxRepo = null,
+        MonthlyInvoiceDrive? monthlyDrive = null,
+        IETaxClientSyncRelay? syncRelay = null,
+        ETaxClientSyncService? clientSync = null)
     {
         _monthlyDrive = monthlyDrive;
+        _syncRelay = syncRelay;
+        _clientSync = clientSync;
         _repo = repo;
         _http = http;
         _configuration = configuration;
@@ -197,8 +205,18 @@ public sealed class FdiSuiteService
 
     public async Task<bool> UpdateFlagsAsync(string taxCode, string id, bool? rejected, bool? nonDeductible, bool? notForDeclaration)
     {
+        taxCode = TaxCode(taxCode);
         if (await InvoiceAsync(taxCode, id) == null) return false;
-        return await _repo.UpdateInvoiceFlagsAsync(id, rejected, nonDeductible, notForDeclaration);
+        var updated = await _repo.UpdateInvoiceFlagsAsync(id, rejected, nonDeductible, notForDeclaration);
+        if (updated && _clientSync != null)
+        {
+            var fresh = await _repo.GetInvoiceByIdAsync(id);
+            if (fresh != null)
+            {
+                await _clientSync.PublishInvoicesDeltaAsync(taxCode, [fresh]);
+            }
+        }
+        return updated;
     }
 
     public async Task<(int Inserted, int Updated, int Parsed)> ImportAsync(
@@ -222,6 +240,11 @@ public sealed class FdiSuiteService
             TotalDocument = invoices.Count, SyncedDocument = inserted + updated,
             Description = $"Nhập XML/ZIP: {inserted} mới, {updated} cập nhật."
         });
+        if (_clientSync != null && invoices.Count > 0)
+        {
+            await _clientSync.PublishInvoicesDeltaAsync(taxCode, invoices);
+            await _clientSync.PublishSyncHistoriesSnapshotAsync(taxCode);
+        }
         return (inserted, updated, invoices.Count);
     }
 
@@ -343,6 +366,18 @@ public sealed class FdiSuiteService
             Status = hasError ? "ERROR" : "COMPLETED",
             Description = summary
         });
+        if (_clientSync != null)
+        {
+            if (detailed.Invoices.Count > 0)
+            {
+                await _clientSync.PublishInvoicesDeltaAsync(taxCode, detailed.Invoices);
+            }
+            if (request.AutoVerifySuppliers && (selection.PurchaseRegular || selection.PurchaseSco) && detailed.Invoices.Count > 0)
+            {
+                await _clientSync.PublishSuppliersSnapshotAsync(taxCode);
+            }
+            await _clientSync.PublishSyncHistoriesSnapshotAsync(taxCode);
+        }
         return (detailed.Invoices, inserted, updated, detailed.Warnings, detailed);
     }
 
@@ -395,19 +430,32 @@ public sealed class FdiSuiteService
     public Task<List<NhaCungCapEntity>> SuppliersAsync(string taxCode, string? search = null) =>
         _repo.GetSuppliersAsync(TaxCode(taxCode), search);
 
-    public Task<int> ExtractSuppliersAsync(string taxCode) =>
-        _repo.ExtractSuppliersFromInvoicesAsync(TaxCode(taxCode));
+    public async Task<int> ExtractSuppliersAsync(string taxCode)
+    {
+        var norm = TaxCode(taxCode);
+        int count = await _repo.ExtractSuppliersFromInvoicesAsync(norm);
+        if (_clientSync != null && count > 0)
+            await _clientSync.PublishSuppliersSnapshotAsync(norm);
+        return count;
+    }
 
     public async Task<(int Checked, int Risky)> VerifySuppliersAsync(string taxCode, bool onlyMissing = false)
     {
         taxCode = TaxCode(taxCode);
+        (int Checked, int Risky) res;
         if (!onlyMissing)
-            return await new SupplierRiskService(_http.CreateClient()).BatchVerifyAsync(_repo, taxCode);
-
-        var all = await _repo.GetSuppliersAsync(taxCode);
-        var missing = all.Where(x => string.IsNullOrWhiteSpace(x.Status)).ToList();
-        if (missing.Count == 0) return (0, 0);
-        return await new SupplierRiskService(_http.CreateClient()).BatchVerifyAsync(_repo, taxCode);
+        {
+            res = await new SupplierRiskService(_http.CreateClient()).BatchVerifyAsync(_repo, taxCode);
+        }
+        else
+        {
+            var all = await _repo.GetSuppliersAsync(taxCode);
+            var missing = all.Where(x => string.IsNullOrWhiteSpace(x.Status)).ToList();
+            res = missing.Count == 0 ? (0, 0) : await new SupplierRiskService(_http.CreateClient()).BatchVerifyAsync(_repo, taxCode);
+        }
+        if (_clientSync != null && res.Checked > 0)
+            await _clientSync.PublishSuppliersSnapshotAsync(taxCode);
+        return res;
     }
 
     public async Task<(int Extracted, int Checked, int Risky)> SyncSuppliersByDateAsync(

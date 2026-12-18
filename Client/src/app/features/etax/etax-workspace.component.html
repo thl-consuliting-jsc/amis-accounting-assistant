@@ -979,12 +979,12 @@
             </div>
             @if (pgliteVault.stats(); as pg) {
               <div class="vault-meta-item">
-                <span>Hóa đơn trong PGlite</span>
-                <strong>{{pg.invoiceCount}} HĐ · Schema v{{pg.schemaVersion}}</strong>
+                <span>Dữ liệu trong PGlite (ổ C:)</span>
+                <strong>{{pg.invoiceCount}} HĐ ({{pg.lineCount || 0}} dòng) · {{pg.declarationCount || 0}} tờ khai · {{pg.paymentVoucherCount || 0}} GNT · {{pg.supplierCount || 0}} NCC · {{pg.historyCount || 0}} nhật ký</strong>
               </div>
               <div class="vault-meta-item">
-                <span>Định danh DB</span>
-                <code>{{pg.storageUri}}</code>
+                <span>Cấu trúc DB ({{pg.storageUri}})</span>
+                <strong>{{pg.schemaCount || 7}} phân hệ · {{pg.tableCount || 29}} bảng · Schema v{{pg.schemaVersion}} (đồng bộ Master HUNG_DB4)</strong>
               </div>
             } @else {
               <div class="vault-meta-item">

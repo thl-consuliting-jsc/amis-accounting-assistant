@@ -5,48 +5,98 @@ import { apiBaseUrl, isDesktopApp } from '../../core/api-base-url';
 export interface FdiSuiteInvoice {
   id: string;
   invoiceType: 'SOLD' | 'PURCHASE';
+  companyTaxCode?: string;
+  ghiChu?: string;
   khmshdon: number;
   khhdon: string;
   shdon: number;
   tdlap?: string;
+  nky?: string;
+  mhdon?: string;
+  dvtte?: string;
+  tgia?: number;
   nbmst?: string;
   nbten?: string;
+  nbdchi?: string;
+  nbstkhoan?: string;
+  nbtnhang?: string;
+  nbsdthoai?: string;
+  nbwebsite?: string;
   nmmst?: string;
   nmten?: string;
+  nmtnmua?: string;
+  nmdchi?: string;
+  nmstkhoan?: string;
   nmcmnd?: string;
   tthai: number;
   ttxly: number;
+  tchat?: number;
+  ladhddt?: number;
   tgtcthue?: number;
   tgtthue?: number;
+  ttcktmai?: number;
+  tgtphi?: number;
   tgtttbso?: number;
+  tgtttbchu?: string;
+  thttoan?: string;
+  cqt?: string;
+  khmshdgoc?: string;
+  khhdgoc?: string;
+  shdgoc?: number;
+  relativeInvoiceGroupId?: string;
+  relativeInvoices?: unknown[];
+  traCuuUrl?: string;
+  traCuuKey?: string;
+  ngcnhat?: string;
+  cqtcks?: string;
+  fileName?: string;
+  folderUrl?: string;
   isTuChoiKeKhai: boolean;
   isKhongDuDieuKienKhauTru: boolean;
   isNotForDeclaration: boolean;
+  isErrorInvoice?: boolean;
   trangThaiHoatDongNNT?: string;
+  createdAt?: string;
+  updatedAt?: string;
   lines: FdiSuiteLine[];
 }
 
 export interface FdiSuiteLine {
   id: string;
+  invoiceId?: string;
   stt?: number;
+  tchat?: number;
   mhhdvu?: string;
   ten?: string;
   dvtinh?: string;
   sluong?: number;
   dgia?: number;
+  tlckhau?: number;
+  stckhau?: number;
   thtien?: number;
   ltsuat?: string;
+  tsuat?: number;
   tthue?: number;
+  dvtte?: string;
+  tgia?: number;
+  sxep?: number;
+  ttkhac?: unknown[];
+  tthhdtrung?: unknown[];
 }
 
 export interface FdiSuiteSupplier {
+  id?: string;
   mst: string;
   newMst?: string;
   name?: string;
+  internationalName?: string;
+  shortName?: string;
   address?: string;
   status?: string;
+  statusChecked?: boolean;
   invoiceCount: number;
   totalAmount: number;
+  createdAt?: string;
   updatedAt?: string;
 }
 
@@ -337,13 +387,53 @@ export class ETaxApiService {
     }>(`${this.company(taxCode)}/invoices`, { params });
   }
 
+  clientSyncState(taxCode: string) {
+    return this.http.get<{
+      taxCode: string;
+      schemaVersion: number;
+      latestSequence: number;
+      serverTimeUtc: string;
+      streams: Record<string, {
+        streamKey: string;
+        rowCount: number;
+        revision: string;
+      }>;
+    }>(`${this.company(taxCode)}/client-sync/state`);
+  }
+
+  clientSyncBootstrap(taxCode: string, streams?: string[]) {
+    const params: Record<string, string> = {};
+    if (streams && streams.length > 0) {
+      params['streams'] = streams.join(',');
+    }
+    return this.http.get<{
+      envelopeVersion: number;
+      minSchemaVersion: number;
+      moduleId: string;
+      companyTaxCode: string;
+      latestSequence: number;
+      createdAtUtc: string;
+      payloadSha256: string;
+      compressedPayloadBase64: string;
+      streams: Record<string, {
+        streamKey: string;
+        rowCount: number;
+        revision: string;
+      }>;
+    }>(`${this.company(taxCode)}/client-sync/bootstrap`, { params });
+  }
+
   clientSyncManifest(taxCode: string, afterSequence = 0) {
     return this.http.get<{
       taxCode: string;
+      latestSequence?: number;
       items: Array<{
         sequenceNumber: number;
         companyTaxCode: string;
         streamKey: string;
+        operation?: string;
+        revision?: string;
+        payloadSha256?: string;
         rowCount: number;
         createdAtUtc: string;
       }>;
@@ -356,15 +446,19 @@ export class ETaxApiService {
     return this.http.get<{
       sequenceNumber: number;
       companyTaxCode: string;
+      streamKey?: string;
+      operation?: string;
+      revision?: string;
+      payloadSha256?: string;
       rowCount: number;
       compressedPayloadBase64: string;
     }>(`${this.company(taxCode)}/client-sync/packages/${sequenceNumber}`);
   }
 
-  clientSyncAck(taxCode: string, upToSequenceNumber: number) {
+  clientSyncAck(taxCode: string, upToSequenceNumber: number, clientSchemaVersion = 0) {
     return this.http.post<{ purged: boolean; upToSequenceNumber: number }>(
       `${this.company(taxCode)}/client-sync/ack`,
-      { upToSequenceNumber }
+      { upToSequenceNumber, clientSchemaVersion }
     );
   }
 

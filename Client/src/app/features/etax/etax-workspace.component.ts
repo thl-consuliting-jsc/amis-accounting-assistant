@@ -415,8 +415,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       next: res => {
         this.busy.set(false);
         this.supplierByDateModalOpen.set(false);
+        this.pgliteVault.invalidateSyncCheck(taxCode);
         this.notice(`Đã trích xuất ${res.extracted} NCC, kiểm tra ${res.checkedCount} MST (${res.riskyCount} rủi ro).`);
-        this.load();
+        this.load(true);
       },
       error: e => this.failed(e, 'Không đồng bộ được NCC theo khoảng ngày.')
     });
@@ -1358,7 +1359,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     this.load();
   }
 
-  load() {
+  load(forceServerSync = false) {
     const taxCode = this.currentTaxCode();
     if (this.section() === 'OVERVIEW') {
       this.loadOverview();
@@ -1372,7 +1373,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     }
     if (this.section() === 'VAULT') {
       void this.vault.loadVault(taxCode);
-      void this.pgliteVault.refreshStats(taxCode);
+      void this.pgliteVault.syncCompanyWithServer(taxCode, this.api, forceServerSync).then(() =>
+        this.pgliteVault.refreshStats(taxCode)
+      );
       return;
     }
     if (this.filter.from > this.filter.to) { this.notice('Khoảng ngày không hợp lệ.', true); return; }
@@ -1380,15 +1383,29 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     this.loading.set(true);
     if (this.section() === 'INVOICES') {
       if (this.invoiceViewMode() === 'LINES') {
-        this.api.lines(taxCode, this.filter).subscribe({
-          next: value => { this.flatLines.set(value as any); this.loading.set(false); },
-          error: value => this.failed(value, 'Không tải được chi tiết dòng hàng.')
+        void this.pgliteVault.syncCompanyWithServer(taxCode, this.api, forceServerSync).then(async synced => {
+          if (synced) {
+            const localLines = await this.pgliteVault.queryFlatLines(taxCode, this.filter);
+            if (this.currentTaxCode() !== taxCode) return;
+            this.flatLines.set(localLines as any);
+            this.loading.set(false);
+            return;
+          }
+          this.api.lines(taxCode, this.filter).subscribe({
+            next: value => { this.flatLines.set(value as any); this.loading.set(false); },
+            error: value => this.failed(value, 'Không tải được chi tiết dòng hàng.')
+          });
+        }).catch(() => {
+          this.api.lines(taxCode, this.filter).subscribe({
+            next: value => { this.flatLines.set(value as any); this.loading.set(false); },
+            error: value => this.failed(value, 'Không tải được chi tiết dòng hàng.')
+          });
         });
       } else {
-        void this.pullClientSyncPackages(taxCode).then(() =>
-          this.pgliteVault.queryInvoices(taxCode, this.filter)
-        ).then(local => {
-          if (local.total > 0) {
+        void this.pgliteVault.syncCompanyWithServer(taxCode, this.api, forceServerSync).then(async synced => {
+          if (synced) {
+            const local = await this.pgliteVault.queryInvoices(taxCode, this.filter);
+            if (this.currentTaxCode() !== taxCode) return;
             this.invoices.set(local.items);
             this.total.set(local.total);
             this.invoiceTotals.set({
@@ -1432,32 +1449,109 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         });
       }
     } else if (this.section() === 'TAX') {
-      (this.can("ETAX:VIEW") ? this.api.taxDeclarations(taxCode, { from: this.filter.from, to: this.filter.to, source: this.taxSourceFilter }) : of([])).subscribe({
-        next: value => {
-          this.taxDeclarations.set(value);
-          if (!this.can("GNT:VIEW")) { this.loading.set(false); return; }
-          this.api.taxPaymentVouchers(taxCode, { from: this.filter.from, to: this.filter.to }).subscribe({
-            next: gnt => { this.taxVouchers.set(gnt); this.loading.set(false); },
-            error: value2 => this.failed(value2, 'Không tải được giấy nộp tiền.')
-          });
-        },
-        error: value => this.failed(value, 'Không tải được danh sách tờ khai thuế.')
+      void this.pgliteVault.syncCompanyWithServer(taxCode, this.api, forceServerSync).then(async synced => {
+        if (synced) {
+          const [decls, gnts] = await Promise.all([
+            this.can('ETAX:VIEW')
+              ? this.pgliteVault.queryTaxDeclarations(taxCode, {
+                  from: this.filter.from,
+                  to: this.filter.to,
+                  source: this.taxSourceFilter
+                })
+              : Promise.resolve([]),
+            this.can('GNT:VIEW')
+              ? this.pgliteVault.queryPaymentVouchers(taxCode, {
+                  from: this.filter.from,
+                  to: this.filter.to
+                })
+              : Promise.resolve([])
+          ]);
+          if (this.currentTaxCode() !== taxCode) return;
+          this.taxDeclarations.set(decls);
+          this.taxVouchers.set(gnts);
+          this.loading.set(false);
+          return;
+        }
+
+        (this.can("ETAX:VIEW") ? this.api.taxDeclarations(taxCode, { from: this.filter.from, to: this.filter.to, source: this.taxSourceFilter }) : of([])).subscribe({
+          next: value => {
+            this.taxDeclarations.set(value);
+            if (!this.can("GNT:VIEW")) { this.loading.set(false); return; }
+            this.api.taxPaymentVouchers(taxCode, { from: this.filter.from, to: this.filter.to }).subscribe({
+              next: gnt => { this.taxVouchers.set(gnt); this.loading.set(false); },
+              error: value2 => this.failed(value2, 'Không tải được giấy nộp tiền.')
+            });
+          },
+          error: value => this.failed(value, 'Không tải được danh sách tờ khai thuế.')
+        });
+      }).catch(() => {
+        (this.can("ETAX:VIEW") ? this.api.taxDeclarations(taxCode, { from: this.filter.from, to: this.filter.to, source: this.taxSourceFilter }) : of([])).subscribe({
+          next: value => {
+            this.taxDeclarations.set(value);
+            if (!this.can("GNT:VIEW")) { this.loading.set(false); return; }
+            this.api.taxPaymentVouchers(taxCode, { from: this.filter.from, to: this.filter.to }).subscribe({
+              next: gnt => { this.taxVouchers.set(gnt); this.loading.set(false); },
+              error: value2 => this.failed(value2, 'Không tải được giấy nộp tiền.')
+            });
+          },
+          error: value => this.failed(value, 'Không tải được danh sách tờ khai thuế.')
+        });
       });
     } else if (this.section() === 'SUPPLIERS') {
-      this.api.suppliers(taxCode, this.supplierSearch).subscribe({
-        next: value => { this.suppliers.set(value); this.loading.set(false); },
-        error: value => this.failed(value, 'Không tải được nhà cung cấp.')
+      void this.pgliteVault.syncCompanyWithServer(taxCode, this.api, forceServerSync).then(async synced => {
+        if (synced) {
+          const localSuppliers = await this.pgliteVault.querySuppliers(taxCode, this.supplierSearch);
+          if (this.currentTaxCode() !== taxCode) return;
+          this.suppliers.set(localSuppliers);
+          this.loading.set(false);
+          return;
+        }
+        this.api.suppliers(taxCode, this.supplierSearch).subscribe({
+          next: value => { this.suppliers.set(value); this.loading.set(false); },
+          error: value => this.failed(value, 'Không tải được nhà cung cấp.')
+        });
+      }).catch(() => {
+        this.api.suppliers(taxCode, this.supplierSearch).subscribe({
+          next: value => { this.suppliers.set(value); this.loading.set(false); },
+          error: value => this.failed(value, 'Không tải được nhà cung cấp.')
+        });
       });
     } else {
-      this.api.history(taxCode).subscribe({
-        next: value => {
-          this.history.set(value);
-          this.api.taxHistory(taxCode).subscribe({
-            next: th => { this.taxHistory.set(th); this.loading.set(false); },
-            error: () => this.loading.set(false)
-          });
-        },
-        error: value => this.failed(value, 'Không tải được lịch sử đồng bộ.')
+      void this.pgliteVault.syncCompanyWithServer(taxCode, this.api, forceServerSync).then(async synced => {
+        if (synced) {
+          const [hddtHist, tdtHist] = await Promise.all([
+            this.pgliteVault.querySyncHistories(taxCode, 'HDDT'),
+            this.pgliteVault.querySyncHistories(taxCode, 'TDT')
+          ]);
+          if (this.currentTaxCode() !== taxCode) return;
+          if (hddtHist.length > 0 || tdtHist.length > 0) {
+            this.history.set(hddtHist);
+            this.taxHistory.set(tdtHist);
+            this.loading.set(false);
+            return;
+          }
+        }
+        this.api.history(taxCode).subscribe({
+          next: value => {
+            this.history.set(value);
+            this.api.taxHistory(taxCode).subscribe({
+              next: th => { this.taxHistory.set(th); this.loading.set(false); },
+              error: () => this.loading.set(false)
+            });
+          },
+          error: value => this.failed(value, 'Không tải được lịch sử đồng bộ.')
+        });
+      }).catch(() => {
+        this.api.history(taxCode).subscribe({
+          next: value => {
+            this.history.set(value);
+            this.api.taxHistory(taxCode).subscribe({
+              next: th => { this.taxHistory.set(th); this.loading.set(false); },
+              error: () => this.loading.set(false)
+            });
+          },
+          error: value => this.failed(value, 'Không tải được lịch sử đồng bộ.')
+        });
       });
     }
   }
@@ -1779,13 +1873,15 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     const input = event.target as HTMLInputElement;
     const files = Array.from(input.files || []);
     input.value = '';
-    if (!files.length || !this.currentTaxCode()) return;
+    const taxCode = this.currentTaxCode();
+    if (!files.length || !taxCode) return;
     this.busy.set(true);
-    this.api.import(this.currentTaxCode(), files).subscribe({
+    this.api.import(taxCode, files).subscribe({
       next: result => {
         this.busy.set(false);
+        this.pgliteVault.invalidateSyncCheck(taxCode);
         this.notice(`Đã đọc ${result.parsed} hóa đơn: ${result.inserted} mới, ${result.updated} cập nhật.`);
-        this.load();
+        this.load(true);
       },
       error: value => this.failed(value, 'Không nhập được XML/ZIP.')
     });
@@ -2394,26 +2490,39 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     });
   }
 
-  private async pullClientSyncPackages(taxCode: string): Promise<void> {
-    try {
-      const manifest = await firstValueFrom(this.api.clientSyncManifest(taxCode, 0));
-      if (!manifest?.items?.length) return;
+  private taxPollHandle?: ReturnType<typeof setInterval>;
 
-      let maxSeq = 0;
-      for (const entry of manifest.items) {
-        const pkg = await firstValueFrom(this.api.clientSyncPackage(taxCode, entry.sequenceNumber));
-        if (pkg?.compressedPayloadBase64) {
-          await this.pgliteVault.importCompressedBase64(taxCode, pkg.compressedPayloadBase64);
-        }
-        if (entry.sequenceNumber > maxSeq) maxSeq = entry.sequenceNumber;
-      }
+  private beginTaxJobsPolling(taxCode: string, jobIds: string[]) {
+    if (this.taxPollHandle) clearInterval(this.taxPollHandle);
+    const pending = new Set(jobIds.filter(Boolean));
+    if (pending.size === 0) return;
 
-      if (maxSeq > 0) {
-        await firstValueFrom(this.api.clientSyncAck(taxCode, maxSeq));
+    this.taxPollHandle = setInterval(() => {
+      for (const jid of Array.from(pending)) {
+        this.api.taxJobStatus(taxCode, jid).subscribe({
+          next: st => {
+            if (['COMPLETED', 'FAILED', 'CANCELLED'].includes((st.status || '').toUpperCase())) {
+              pending.delete(jid);
+              this.pgliteVault.invalidateSyncCheck(taxCode);
+              if (this.currentTaxCode() === taxCode) {
+                this.load(true);
+              }
+              if (pending.size === 0 && this.taxPollHandle) {
+                clearInterval(this.taxPollHandle);
+                this.taxPollHandle = undefined;
+              }
+            }
+          },
+          error: () => {
+            pending.delete(jid);
+            if (pending.size === 0 && this.taxPollHandle) {
+              clearInterval(this.taxPollHandle);
+              this.taxPollHandle = undefined;
+            }
+          }
+        });
       }
-    } catch {
-      // Relay might be empty or offline; keep current PGlite data intact.
-    }
+    }, 2000);
   }
 
   private beginPolling(taxCode: string, id: string) {
@@ -2425,8 +2534,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         this.syncJob.set(job);
         if (['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'].includes(job.status)) {
           this.stopPolling();
+          this.pgliteVault.invalidateSyncCheck(taxCode);
           if (this.currentTaxCode() === taxCode) {
-            this.load();
+            this.load(true);
             this.loadCoverage(taxCode);
           }
           this.loadCompanies();
@@ -2465,15 +2575,17 @@ export class ETaxWorkspaceComponent implements OnDestroy {
           const prevFast = this.activeScheduleRun()?.fastReadyCompleted;
           this.activeScheduleRun.set(run);
           if (run && !prevFast && run.fastReadyCompleted && this.currentTaxCode() === targetMst) {
-            this.load();
+            this.pgliteVault.invalidateSyncCheck(targetMst);
+            this.load(true);
             this.loadCoverage(targetMst);
           }
           const summary = this.queueSummary();
           const globalActive = Boolean(summary && (summary.runningCount > 0 || summary.queuedCount > 0));
           const curActive = Boolean(run && ['PENDING', 'RUNNING'].includes(run.status));
           if (!curActive && (prevStatus === 'RUNNING' || prevStatus === 'PENDING') && run) {
+            this.pgliteVault.invalidateSyncCheck(targetMst);
             if (this.currentTaxCode() === targetMst) {
-              this.load();
+              this.load(true);
               this.loadCoverage(targetMst);
             }
             this.loadCompanies();
@@ -2508,6 +2620,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     this.stopTaxCaptchaRetries();
     this.stopPolling();
     this.stopSchedulePolling();
+    if (this.taxPollHandle) clearInterval(this.taxPollHandle);
     if (this.noticeTimer) clearTimeout(this.noticeTimer);
     if (this.doneToastTimer) clearTimeout(this.doneToastTimer);
   }
@@ -2607,25 +2720,39 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     }
   }
   setFlag(invoice: FdiSuiteInvoice, key: string, checked: boolean) {
-    this.api.flags(this.currentTaxCode(), invoice.id, { [key]: checked }).subscribe({
-      next: () => { this.load(); if (this.selected()?.id === invoice.id) this.openInvoice(invoice); },
+    const taxCode = this.currentTaxCode();
+    this.api.flags(taxCode, invoice.id, { [key]: checked }).subscribe({
+      next: () => {
+        void this.pgliteVault.updateLocalInvoiceFlag(taxCode, invoice.id, { [key]: checked }).then(() => {
+          this.load(true);
+        });
+        if (this.selected()?.id === invoice.id) this.openInvoice(invoice);
+      },
       error: value => this.failed(value, 'Không lưu được trạng thái kê khai.')
     });
   }
   extractSuppliers() {
+    const taxCode = this.currentTaxCode();
     this.busy.set(true);
-    this.api.extractSuppliers(this.currentTaxCode()).subscribe({
-      next: value => { this.busy.set(false); this.notice(`Đã trích xuất ${value.count} nhà cung cấp.`); this.load(); },
+    this.api.extractSuppliers(taxCode).subscribe({
+      next: value => {
+        this.busy.set(false);
+        this.pgliteVault.invalidateSyncCheck(taxCode);
+        this.notice(`Đã trích xuất ${value.count} nhà cung cấp.`);
+        this.load(true);
+      },
       error: value => this.failed(value, 'Không trích xuất được nhà cung cấp.')
     });
   }
   verifySuppliers() {
+    const taxCode = this.currentTaxCode();
     this.busy.set(true);
-    this.api.verifySuppliers(this.currentTaxCode()).subscribe({
+    this.api.verifySuppliers(taxCode).subscribe({
       next: value => {
         this.busy.set(false);
+        this.pgliteVault.invalidateSyncCheck(taxCode);
         this.notice(`Đã kiểm tra ${value.checkedCount} nhà cung cấp; ${value.riskyCount} cần rà soát.`);
-        this.load();
+        this.load(true);
       },
       error: value => this.failed(value, 'Không kiểm tra được MST nhà cung cấp.')
     });
@@ -3086,11 +3213,12 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         }
 
         forkJoin(jobs).subscribe({
-          next: () => {
+          next: startedJobs => {
             this.busy.set(false);
             this.closeTaxSync();
             this.notice(`Đã gửi ${jobs.length} luồng đồng bộ Tờ khai & Giấy nộp tiền chạy nền.`);
-            this.load();
+            this.beginTaxJobsPolling(taxCode, startedJobs.map(j => j.id));
+            this.load(true);
           },
           error: err => this.failed(err, 'Không khởi tạo được tác vụ đồng bộ Thuế.')
         });
@@ -3113,8 +3241,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     }).subscribe({
       next: res => {
         this.busy.set(false);
+        this.pgliteVault.invalidateSyncCheck(taxCode);
         this.notice(`Đã xóa ${res.deletedToKhai} tờ khai và ${res.deletedGiayNopTien} giấy nộp tiền.`);
-        this.load();
+        this.load(true);
       },
       error: err => this.failed(err, 'Không xóa được dữ liệu đã đồng bộ.')
     });
@@ -3253,8 +3382,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     }).subscribe({
       next: res => {
         this.busy.set(false);
+        this.pgliteVault.invalidateSyncCheck(taxCode);
         this.notice(`Đã xóa ${res.deletedToKhai} tờ khai và ${res.deletedGiayNopTien} giấy nộp tiền.`);
-        this.load();
+        this.load(true);
       },
       error: err => this.failed(err, 'Không xóa được dữ liệu Thuế.')
     });

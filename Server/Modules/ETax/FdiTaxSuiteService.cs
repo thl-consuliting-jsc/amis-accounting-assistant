@@ -14,6 +14,7 @@ public sealed class FdiTaxSuiteService
     private readonly ThueDienTuPortalClient _tdtClient;
     private readonly IConfiguration _configuration;
     private readonly IFdiAuthResumeNotifier? _authNotifier;
+    private readonly ETaxClientSyncService? _clientSync;
     private readonly SemaphoreSlim _schemaGate = new(1, 1);
     private bool _schemaEnsured;
 
@@ -24,7 +25,8 @@ public sealed class FdiTaxSuiteService
         DichVuCongPortalClient dvcClient,
         ThueDienTuPortalClient tdtClient,
         IConfiguration configuration,
-        IFdiAuthResumeNotifier? authNotifier = null)
+        IFdiAuthResumeNotifier? authNotifier = null,
+        ETaxClientSyncService? clientSync = null)
     {
         _einvoiceRepo = einvoiceRepo;
         _taxRepo = taxRepo;
@@ -33,6 +35,7 @@ public sealed class FdiTaxSuiteService
         _tdtClient = tdtClient;
         _configuration = configuration;
         _authNotifier = authNotifier;
+        _clientSync = clientSync;
     }
 
     public static string NormalizePortal(string? portal) =>
@@ -262,7 +265,11 @@ public sealed class FdiTaxSuiteService
                 hasError = err;
                 fetched = items.Count;
                 if (items.Count > 0)
+                {
                     (inserted, updated) = await _taxRepo.UpsertToKhaiAsync(user, items);
+                    if (_clientSync != null)
+                        await _clientSync.PublishDeclarationsDeltaAsync(taxCode, items, ct);
+                }
             }
             else if (docType == TaxSyncDocumentTypeConstants.ToKhaiThueDienTu)
             {
@@ -275,7 +282,11 @@ public sealed class FdiTaxSuiteService
                 hasError = err;
                 fetched = items.Count;
                 if (items.Count > 0)
+                {
                     (inserted, updated) = await _taxRepo.UpsertToKhaiAsync(user, items);
+                    if (_clientSync != null)
+                        await _clientSync.PublishDeclarationsDeltaAsync(taxCode, items, ct);
+                }
             }
             else
             {
@@ -285,12 +296,18 @@ public sealed class FdiTaxSuiteService
                 hasError = err;
                 fetched = items.Count;
                 if (items.Count > 0)
+                {
                     (inserted, updated) = await _taxRepo.UpsertGiayNopTienAsync(user, items);
+                    if (_clientSync != null)
+                        await _clientSync.PublishPaymentVouchersDeltaAsync(taxCode, items, ct);
+                }
             }
 
             string finalStatus = hasError && (inserted + updated == 0) ? "ERROR" : "COMPLETED";
             string finalDesc = warnings.Count > 0 ? $"{desc} | {string.Join(" | ", warnings.Take(5))}" : desc;
             await _taxRepo.UpdateSyncHistoryAsync(historyId, finalStatus, fetched, inserted + updated, finalDesc);
+            if (_clientSync != null)
+                await _clientSync.PublishSyncHistoriesSnapshotAsync(taxCode, ct);
 
             if (_einvoiceRepo is ISyncScheduleRepository scheduleRepo)
             {
@@ -333,6 +350,11 @@ public sealed class FdiTaxSuiteService
         string user = await ResolveTaxUserAsync(taxCode);
         var (delTk, delGnt, _) = await _taxRepo.DeleteTaxDataAsync(
             user, request.DataType, request.From, request.To, request.DeleteFiles);
+        if (_clientSync != null)
+        {
+            if (delTk > 0) await _clientSync.PublishDeclarationsSnapshotAsync(taxCode);
+            if (delGnt > 0) await _clientSync.PublishPaymentVouchersSnapshotAsync(taxCode);
+        }
         return (delTk, delGnt);
     }
 

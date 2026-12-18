@@ -31,6 +31,7 @@
 
   <ItemGroup>
     <None Update="Modules/Identity/Infrastructure/Sql/*.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="BuildingBlocks/Architecture/Sql/*.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <Content Update="appsettings.Development.json;appsettings.Production.json" CopyToPublishDirectory="Never" />

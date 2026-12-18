@@ -75,6 +75,23 @@ public sealed class WorkspaceGate(RequestDelegate next)
             if(action.ActionName=="OffboardMember" && w.Role!="OWNER") return false;
             return w.Permissions.Contains("IAM:MANAGE");
         }
+        if (action.ControllerName == "SystemArchitecture")
+        {
+            if (read && action.ActionName is "GetManifest" or "GetClientMigrations" or "GetMasterStatus")
+                return true;
+            return HttpMethods.IsPost(req.Method) && w.Role == "OWNER" &&
+                   action.ActionName is "SyncMasterDatabase" or "RegisterMigration" or "NotifyRuleUpdated";
+        }
+        if (action.ControllerName == "ETaxClientSync")
+        {
+            if (!w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "", out var syncRights))
+                return false;
+            bool hasAnyView = syncRights.Contains("EINVOICE:VIEW") ||
+                              syncRights.Contains("ETAX:VIEW") ||
+                              syncRights.Contains("GNT:VIEW");
+            if (!hasAnyView) return false;
+            return read || (HttpMethods.IsPost(req.Method) && action.ActionName == "Acknowledge");
+        }
         if (action.ControllerName is not ("FdiEInvoice" or "FdiTax")) return false;
         var route = action.AttributeRouteInfo?.Template ?? "";
         if (action.ActionName == "Companies") return read && w.Companies.Values.Any(p=>p.Any(c=>c.EndsWith(":VIEW")));

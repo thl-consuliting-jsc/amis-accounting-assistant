@@ -84,4 +84,70 @@ public class WorkspaceGateTests
         access.Companies["1234567890"].Add("DRIVE:READ");
         Assert.True(WorkspaceGate.Allows(access, req, statusAction));
     }
+
+    [Fact]
+    public void AllowsClientSyncOnlyForAssignedCompaniesWithViewRights()
+    {
+        var req = new DefaultHttpContext().Request;
+        req.Method = "GET";
+        req.RouteValues["taxCode"] = "1234567890";
+        var stateAction = new ControllerActionDescriptor
+        {
+            ControllerName = "ETaxClientSync",
+            ActionName = "GetState",
+            AttributeRouteInfo = new AttributeRouteInfo { Template = "api/etax/companies/{taxCode}/client-sync/state" }
+        };
+        Assert.True(WorkspaceGate.Allows(access, req, stateAction));
+
+        req.RouteValues["taxCode"] = "9876543210";
+        Assert.False(WorkspaceGate.Allows(access, req, stateAction));
+
+        var ackReq = new DefaultHttpContext().Request;
+        ackReq.Method = "POST";
+        ackReq.RouteValues["taxCode"] = "1234567890";
+        var ackAction = new ControllerActionDescriptor
+        {
+            ControllerName = "ETaxClientSync",
+            ActionName = "Acknowledge",
+            AttributeRouteInfo = new AttributeRouteInfo { Template = "api/etax/companies/{taxCode}/client-sync/ack" }
+        };
+        Assert.True(WorkspaceGate.Allows(access, ackReq, ackAction));
+
+        var archReq = new DefaultHttpContext().Request;
+        archReq.Method = "GET";
+        var archManifest = new ControllerActionDescriptor
+        {
+            ControllerName = "SystemArchitecture",
+            ActionName = "GetManifest",
+            AttributeRouteInfo = new AttributeRouteInfo { Template = "api/system/architecture/manifest" }
+        };
+        Assert.True(WorkspaceGate.Allows(access, archReq, archManifest));
+
+        archReq.Method = "POST";
+        var archMutate = new ControllerActionDescriptor
+        {
+            ControllerName = "SystemArchitecture",
+            ActionName = "NotifyRuleUpdated",
+            AttributeRouteInfo = new AttributeRouteInfo { Template = "api/system/architecture/notify-rule-updated" }
+        };
+        Assert.False(WorkspaceGate.Allows(access, archReq, archMutate));
+
+        var syncMasterAction = new ControllerActionDescriptor
+        {
+            ControllerName = "SystemArchitecture",
+            ActionName = "SyncMasterDatabase",
+            AttributeRouteInfo = new AttributeRouteInfo { Template = "api/system/architecture/sync-master" }
+        };
+        Assert.False(WorkspaceGate.Allows(access, archReq, syncMasterAction));
+        Assert.True(WorkspaceGate.Allows(access with { Role = "OWNER" }, archReq, syncMasterAction));
+
+        archReq.Method = "GET";
+        var masterStatusAction = new ControllerActionDescriptor
+        {
+            ControllerName = "SystemArchitecture",
+            ActionName = "GetMasterStatus",
+            AttributeRouteInfo = new AttributeRouteInfo { Template = "api/system/architecture/master-status" }
+        };
+        Assert.True(WorkspaceGate.Allows(access, archReq, masterStatusAction));
+    }
 }

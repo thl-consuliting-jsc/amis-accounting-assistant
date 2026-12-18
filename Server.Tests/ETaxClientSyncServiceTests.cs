@@ -1,0 +1,533 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+using AmisAssistant.Server.BuildingBlocks.Architecture;
+using AmisAssistant.Server.Modules.FdiEInvoice;
+using AmisAssistant.Server.Modules.FdiEInvoice.Contracts;
+using AmisAssistant.Server.Modules.FdiEInvoice.Manifest;
+using FdiEInvoice.Core.Models;
+using FdiEInvoice.Core.Services;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+
+namespace Server.Tests;
+
+public sealed class ETaxClientSyncServiceTests
+{
+    [Fact]
+    public async Task SyncStateAndBootstrapScopeStreamsByPermissionsAndPreserveFullEntityColumns()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "etax-client-sync-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var repo = new LocalJsonFdiRepository(path);
+            var relay = new ZeroRetentionETaxSyncRelay();
+            var syncService = new ETaxClientSyncService(repo, repo, relay);
+
+            const string mst = "0111192875";
+            await repo.UpsertCompanyAsync(new CompanyAccountEntity
+            {
+                TaxCode = mst,
+                CompanyName = "Công ty CP Xây dựng TP",
+                TdtUsername = $"{mst}-ql"
+            });
+
+            await repo.UpsertInvoicesAsync(mst, new[]
+            {
+                new FdiInvoiceEntity
+                {
+                    Id = "inv-1",
+                    CompanyTaxCode = mst,
+                    InvoiceType = "PURCHASE",
+                    Khmshdon = 1,
+                    Khhdon = "C26TAA",
+                    Shdon = 101,
+                    Tdlap = new DateTime(2026, 12, 10),
+                    Nky = "2026-12-10T09:15:00Z",
+                    Mhdon = "MHD-001",
+                    Dvtte = "USD",
+                    Tgia = 25450,
+                    Nbmst = "0100233583",
+                    Nbten = "VPBank",
+                    Nbdchi = "89 Láng Hạ, Đống Đa, Hà Nội",
+                    Nbstkhoan = "1903888999",
+                    Nbtnhang = "VPBank Hội Sở",
+                    Nmmst = mst,
+                    Nmten = "Công ty CP Xây dựng TP",
+                    Nmdchi = "Cầu Giấy, Hà Nội",
+                    Nmstkhoan = "0011009999",
+                    Tgtcthue = 1_000_000,
+                    Tgtthue = 100_000,
+                    Ttcktmai = 50_000,
+                    Tgtphi = 10_000,
+                    Tgtttbso = 1_100_000,
+                    Thttoan = "TM/CK",
+                    Cqt = "10105",
+                    Khmshdgoc = "1",
+                    Khhdgoc = "C26T00",
+                    Shdgoc = 88,
+                    RelativeInvoiceGroupId = "grp-88",
+                    TraCuuUrl = "https://hoadondientu.gdt.gov.vn",
+                    TraCuuKey = "KEY-101",
+                    TrangThaiHoatDongNNT = "NNT đang hoạt động",
+                    Lines = new List<HdHhdVuEntity>
+                    {
+                        new()
+                        {
+                            Id = "line-1",
+                            Stt = 1,
+                            Tchat = 1,
+                            Mhhdvu = "DV-NH-01",
+                            Ten = "Dịch vụ ngân hàng",
+                            Dvtinh = "Gói",
+                            Sluong = 1,
+                            Dgia = 1_050_000,
+                            Tlckhau = 4.76,
+                            Stckhau = 50_000,
+                            Thtien = 1_000_000,
+                            Ltsuat = "10%",
+                            Tsuat = 10,
+                            Tthue = 100_000
+                        }
+                    }
+                }
+            });
+            await repo.ExtractSuppliersFromInvoicesAsync(mst);
+            await repo.AddSyncHistoryAsync(new SyncHistoryEntity
+            {
+                Id = "hist-1",
+                CompanyTaxCode = mst,
+                DateFrom = new DateTime(2026, 12, 1),
+                DateTo = new DateTime(2026, 12, 15),
+                Description = "Đồng bộ hóa đơn mua vào T12/2026",
+                TotalDocument = 1,
+                SyncedDocument = 1,
+                Status = "COMPLETED",
+                DocumentTye = "PURCHASE_INVOICE",
+                Type = "HDDT",
+                CreatedAt = DateTime.UtcNow
+            });
+
+            await repo.UpsertToKhaiAsync($"{mst}-ql", new[]
+            {
+                new ToKhaiMainEntity
+                {
+                    Id = "tk-1",
+                    ToKhaiId = "G12-001",
+                    UserName = $"{mst}-ql",
+                    TenTTHC = "Khai thuế GTGT",
+                    MaGiaoDich = "G12-001",
+                    ToKhai = "01/GTGT",
+                    KyTinhThue = "Q4/2025",
+                    LoaiToKhai = "Chính thức",
+                    LanNop = "1",
+                    LanBoSung = "0",
+                    NgayNop = new DateTime(2026, 1, 13),
+                    NoiNop = "Chi cục Thuế Khu vực I",
+                    TrangThai = "Đã chấp nhận",
+                    FileUrl = "vault://tk-1.xml",
+                    Source = ToKhaiSourceConstants.DichVuCong,
+                    ThongBao = new List<ThongBaoEntity>
+                    {
+                        new()
+                        {
+                            Id = "tb-1",
+                            Stt = "1",
+                            SoThongBao = "TB-2026-01",
+                            TieuDe = "Thông báo chấp nhận hồ sơ khai thuế",
+                            NgayGui = "13/01/2026",
+                            NguoiGui = "TCT",
+                            FileUrl = "vault://tb-1.xml"
+                        }
+                    },
+                    ToKhaiAttachments = new List<ToKhaiAttachmentEntity>
+                    {
+                        new()
+                        {
+                            Id = "att-1",
+                            MaTep = "PL01",
+                            MaHso = "HS01",
+                            TenTep = "PhuLuc_01_2_GTGT.xlsx",
+                            DinhDangTep = "xlsx",
+                            EcmId = "ECM-99",
+                            FileUrl = "vault://att-1.xlsx"
+                        }
+                    }
+                }
+            });
+
+            await repo.UpsertGiayNopTienAsync($"{mst}-ql", new[]
+            {
+                new GiayNopTienEntity
+                {
+                    Id = "gnt-1",
+                    UserName = $"{mst}-ql",
+                    MaGiaoDich = "GNT-001",
+                    MaGiaoDichDs = "DS-001",
+                    LanNop = "1",
+                    SoGnt = "9901",
+                    SoTien = "5500000",
+                    LoaiTien = "VND",
+                    TrangThai = "Nộp thuế thành công",
+                    SoChungTu = "CT-9901",
+                    NgayLapGNT = new DateTime(2026, 4, 20),
+                    NganHang = "MBBank",
+                    TaiKhoanNganHang = "05511223344",
+                    CtuId = "CTU-01",
+                    FileUrl = "vault://gnt-1.pdf"
+                }
+            });
+
+            // Nhân sự chỉ có quyền ETAX:VIEW chỉ thấy declarations + sync_histories, tuyệt đối không rò rỉ invoices/suppliers/payment_vouchers
+            var etaxOnlyStreams = ETaxClientSyncService.ResolveAllowedStreams(new HashSet<string> { "ETAX:VIEW" });
+            var partialState = await syncService.GetSyncStateAsync(mst, etaxOnlyStreams);
+            Assert.Equal(2, partialState.Streams.Count);
+            Assert.True(partialState.Streams.ContainsKey(ETaxClientStreamKeys.Declarations));
+            Assert.True(partialState.Streams.ContainsKey(ETaxClientStreamKeys.SyncHistories));
+            Assert.False(partialState.Streams.ContainsKey(ETaxClientStreamKeys.Invoices));
+            Assert.False(partialState.Streams.ContainsKey(ETaxClientStreamKeys.PaymentVouchers));
+
+            // Nhân sự có đủ 3 quyền VIEW nhận đủ cả 5 luồng dữ liệu
+            var fullStreams = ETaxClientSyncService.ResolveAllowedStreams(
+                new HashSet<string> { "EINVOICE:VIEW", "ETAX:VIEW", "GNT:VIEW" });
+            var fullState = await syncService.GetSyncStateAsync(mst, fullStreams);
+            Assert.Equal(5, fullState.Streams.Count);
+            Assert.Equal(4, fullState.SchemaVersion);
+
+            var boot = await syncService.BuildBootstrapPackageAsync(mst, fullStreams);
+            var gzBytes = Convert.FromBase64String(boot.CompressedPayloadBase64);
+            var actualSha = Convert.ToHexString(SHA256.HashData(gzBytes)).ToLowerInvariant();
+            Assert.Equal(boot.PayloadSha256, actualSha);
+
+            using var ms = new MemoryStream(gzBytes);
+            using var gz = new GZipStream(ms, CompressionMode.Decompress);
+            using var doc = await JsonDocument.ParseAsync(gz);
+            var streamsEl = doc.RootElement.GetProperty("streams");
+
+            var invEl = streamsEl.GetProperty("invoices").GetProperty("rows")[0];
+            Assert.Equal("89 Láng Hạ, Đống Đa, Hà Nội", invEl.GetProperty("nbdchi").GetString());
+            Assert.Equal("1903888999", invEl.GetProperty("nbstkhoan").GetString());
+            Assert.Equal("grp-88", invEl.GetProperty("relativeInvoiceGroupId").GetString());
+            Assert.Equal(50_000, invEl.GetProperty("ttcktmai").GetDouble());
+            var lineEl = invEl.GetProperty("lines")[0];
+            Assert.Equal(50_000, lineEl.GetProperty("stckhau").GetDouble());
+            Assert.Equal(10, lineEl.GetProperty("tsuat").GetDouble());
+
+            var declEl = streamsEl.GetProperty("declarations").GetProperty("rows")[0];
+            Assert.Single(declEl.GetProperty("notifications").EnumerateArray());
+            Assert.Single(declEl.GetProperty("attachments").EnumerateArray());
+            Assert.Equal("ECM-99", declEl.GetProperty("attachments")[0].GetProperty("ecmId").GetString());
+
+            var gntEl = streamsEl.GetProperty("payment_vouchers").GetProperty("rows")[0];
+            Assert.Equal("05511223344", gntEl.GetProperty("taiKhoanNganHang").GetString());
+
+            Assert.Equal(1, streamsEl.GetProperty("suppliers").GetProperty("rows").GetArrayLength());
+            Assert.Equal(1, streamsEl.GetProperty("sync_histories").GetProperty("rows").GetArrayLength());
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task MultiUserRelayKeepsDeltaPackagesAfterFirstUserAcknowledgesAndUpdatesRevisionOnFlagChange()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "etax-delta-sync-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var repo = new LocalJsonFdiRepository(path);
+            var relay = new ZeroRetentionETaxSyncRelay();
+            var syncService = new ETaxClientSyncService(repo, repo, relay);
+            var suite = new FdiSuiteService(
+                repo,
+                new StubHttpFactory(),
+                new ConfigurationBuilder().Build(),
+                syncRelay: relay,
+                clientSync: syncService);
+
+            const string mst = "0111192875";
+            await repo.UpsertInvoicesAsync(mst, new[]
+            {
+                new FdiInvoiceEntity
+                {
+                    Id = "inv-flag-1",
+                    CompanyTaxCode = mst,
+                    InvoiceType = "SOLD",
+                    Khmshdon = 1,
+                    Khhdon = "C26TBB",
+                    Shdon = 15,
+                    Tdlap = new DateTime(2026, 12, 15),
+                    Tgtttbso = 2_200_000
+                }
+            });
+
+            var allowed = ETaxClientSyncService.ResolveAllowedStreams(new HashSet<string> { "EINVOICE:VIEW" });
+            var beforeState = await syncService.GetSyncStateAsync(mst, allowed);
+            var beforeRev = beforeState.Streams[ETaxClientStreamKeys.Invoices].Revision;
+
+            Assert.True(await suite.UpdateFlagsAsync(mst, "inv-flag-1", rejected: true, nonDeductible: null, notForDeclaration: null));
+
+            var afterState = await syncService.GetSyncStateAsync(mst, allowed);
+            var afterRev = afterState.Streams[ETaxClientStreamKeys.Invoices].Revision;
+            Assert.NotEqual(beforeRev, afterRev);
+            Assert.Equal(1, afterState.LatestSequence);
+
+            await relay.AcknowledgeClientAsync(mst, "user-a", 1);
+
+            var pendingForUserB = await relay.GetPendingManifestAsync(mst, 0);
+            Assert.Single(pendingForUserB);
+            var pkgForUserB = await relay.PullStagingPackageAsync(mst, pendingForUserB[0].SequenceNumber);
+            Assert.NotNull(pkgForUserB);
+            Assert.Equal(afterRev, pkgForUserB!.Revision);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task MasterSchemaRegistryCoversAllSevenModulesAndPushesIncrementalMigrationsToClients()
+    {
+        var store = new InMemoryMasterSchemaStore();
+        var coreDesc = new CorePlatformModuleDescriptor();
+        var etaxDesc = new ETaxModuleDescriptor();
+        IModuleDescriptor[] modules =
+        [
+            coreDesc,
+            etaxDesc,
+            new BankModuleDescriptor(),
+            new AmisModuleDescriptor(),
+            new AuditModuleDescriptor(),
+            new CashflowModuleDescriptor(),
+            new PortalModuleDescriptor()
+        ];
+        IClientMigrationProvider[] providers = [etaxDesc, coreDesc];
+
+        var registry = new SystemArchitectureRegistry(
+            modules,
+            providers,
+            new ConfigurationBuilder().Build(),
+            store);
+
+        await registry.InitializeMasterAsync();
+
+        var manifestV4 = registry.GetManifest();
+        Assert.Equal(4, manifestV4.DbSchemaVersion);
+        Assert.Equal(7, manifestV4.Modules.Count);
+
+        var status = await registry.GetMasterStatusAsync();
+        Assert.Equal(7, status.TotalModules);
+        Assert.Equal(4, status.TotalMigrations);
+        Assert.True(status.TotalTables >= 29);
+
+        // Khi Server Master DB đăng ký cấu trúc bảng/tác vụ mới (v5), phiên bản tự động tăng và đẩy delta DDL cho Client
+        var added = await registry.RegisterCustomMigrationAsync(
+            new RegisterClientMigrationRequest(
+                ModuleId: "bank",
+                Name: "bank_statement_ocr_batches",
+                PostgresSql: "CREATE TABLE IF NOT EXISTS bank.statement_ocr_batches (id TEXT PRIMARY KEY, company_tax_code TEXT NOT NULL);",
+                Description: "Thêm bảng lô đọc sao kê mới"),
+            actor: "hungtrann2420@gmail.com");
+
+        Assert.Equal(5, added.Version);
+        Assert.Equal(5, registry.CurrentDbSchemaVersion);
+
+        var deltaForExistingClient = registry.GetMigrationsAfter(4);
+        Assert.Single(deltaForExistingClient);
+        Assert.Equal("005_bank_statement_ocr_batches", deltaForExistingClient[0].Name);
+
+        // ETaxClientSyncService tự động phản ánh SchemaVersion = 5 từ Server Master Registry
+        var path = Path.Combine(Path.GetTempPath(), "etax-master-ver-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            var repo = new LocalJsonFdiRepository(path);
+            var syncService = new ETaxClientSyncService(repo, repo, new ZeroRetentionETaxSyncRelay(), registry);
+            var state = await syncService.GetSyncStateAsync(
+                "0111192875",
+                ETaxClientSyncService.ResolveAllowedStreams(new HashSet<string> { "EINVOICE:VIEW" }));
+            Assert.Equal(5, state.SchemaVersion);
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task SqlServerMasterSchemaRepositoryAutoCreatesDatabaseAndGeneratesPostgresDiffWhenMasterAltered()
+    {
+        string testDbName = "HUNG_DB4_TEST_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        string localMasterCs = $"Server=(localdb)\\MSSQLLocalDB;Initial Catalog=master;Trusted_Connection=True;TrustServerCertificate=True;Connect Timeout=5;";
+        string testDbCs = $"Server=(localdb)\\MSSQLLocalDB;Initial Catalog={testDbName};Trusted_Connection=True;TrustServerCertificate=True;Connect Timeout=5;";
+
+        try
+        {
+            await using var probe = new Microsoft.Data.SqlClient.SqlConnection(localMasterCs);
+            await probe.OpenAsync();
+        }
+        catch
+        {
+            // Máy chạy CI không cài LocalDB thì bỏ qua an toàn; các test InMemory vẫn luôn chạy.
+            return;
+        }
+
+        try
+        {
+            var config = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:MasterDb"] = testDbCs
+                })
+                .Build();
+
+            var capturedLogs = new List<string>();
+            var store = new SqlMasterSchemaRepository(config, new CapturingLogger<SqlMasterSchemaRepository>(capturedLogs));
+
+            var coreDesc = new CorePlatformModuleDescriptor();
+            var etaxDesc = new ETaxModuleDescriptor();
+            IModuleDescriptor[] modules =
+            [
+                coreDesc,
+                etaxDesc,
+                new BankModuleDescriptor(),
+                new AmisModuleDescriptor(),
+                new AuditModuleDescriptor(),
+                new CashflowModuleDescriptor(),
+                new PortalModuleDescriptor()
+            ];
+            IClientMigrationProvider[] providers = [etaxDesc, coreDesc];
+
+            var registry = new SystemArchitectureRegistry(modules, providers, config, store);
+            await registry.InitializeMasterAsync();
+
+            Assert.True(store.IsConnected, string.Join(" | ", capturedLogs));
+            Assert.Equal(4, registry.CurrentDbSchemaVersion);
+
+            var status = await registry.GetMasterStatusAsync();
+            Assert.True(status.IsPersistenceConnected);
+            Assert.Equal(7, status.TotalModules);
+            Assert.Equal(4, status.TotalMigrations);
+            Assert.True(status.TotalTables >= 28);
+
+            // Mô phỏng DBA / Developer thêm cột mới vào etax.invoices và thêm bảng mới vào bank trên DB Master (main server)
+            await using (var conn = new Microsoft.Data.SqlClient.SqlConnection(testDbCs))
+            {
+                await conn.OpenAsync();
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText = @"
+                    ALTER TABLE etax.invoices ADD accounting_review_note NVARCHAR(256) NULL;
+                    CREATE TABLE bank.statement_ocr_jobs (
+                        id NVARCHAR(64) NOT NULL PRIMARY KEY,
+                        company_tax_code NVARCHAR(32) NOT NULL,
+                        file_name NVARCHAR(256) NOT NULL DEFAULT (N''),
+                        extra_json NVARCHAR(MAX) NOT NULL DEFAULT (N'{}'),
+                        created_at DATETIME2(3) NOT NULL DEFAULT SYSUTCDATETIME()
+                    );";
+                await cmd.ExecuteNonQueryAsync();
+            }
+
+            var (changed, prevVer, curVer, diffs) = await registry.SyncWithMasterDatabaseAsync("TEST_DBA");
+            Assert.True(changed);
+            Assert.Equal(4, prevVer);
+            Assert.Equal(6, curVer);
+            Assert.Equal(2, diffs.Count);
+
+            var newMigrationsForClient = registry.GetMigrationsAfter(4);
+            Assert.Equal(2, newMigrationsForClient.Count);
+            Assert.Contains(newMigrationsForClient, m =>
+                m.ModuleId == "etax" &&
+                m.PostgresSql.Contains("ALTER TABLE \"etax\".\"invoices\" ADD COLUMN IF NOT EXISTS \"accounting_review_note\" TEXT", StringComparison.Ordinal));
+            Assert.Contains(newMigrationsForClient, m =>
+                m.ModuleId == "bank" &&
+                m.PostgresSql.Contains("CREATE TABLE IF NOT EXISTS \"bank\".\"statement_ocr_jobs\"", StringComparison.Ordinal) &&
+                m.PostgresSql.Contains("\"extra_json\" JSONB", StringComparison.Ordinal));
+        }
+        finally
+        {
+            try
+            {
+                await using var cleanup = new Microsoft.Data.SqlClient.SqlConnection(localMasterCs);
+                await cleanup.OpenAsync();
+                await using var dropCmd = cleanup.CreateCommand();
+                dropCmd.CommandText = $@"
+                    IF DB_ID(N'{testDbName}') IS NOT NULL
+                    BEGIN
+                        ALTER DATABASE [{testDbName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+                        DROP DATABASE [{testDbName}];
+                    END;";
+                await dropCmd.ExecuteNonQueryAsync();
+            }
+            catch
+            {
+                // Ignore cleanup failure
+            }
+        }
+    }
+
+    [Fact]
+    public async Task LiveMasterDatabaseProvisioningSeedsHungDb4WhenEnabled()
+    {
+        if (Environment.GetEnvironmentVariable("PROVISION_HUNG_DB4") != "1")
+            return;
+
+        string appSettingsPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Server", "appsettings.json"));
+        Assert.True(File.Exists(appSettingsPath));
+
+        var config = new ConfigurationBuilder()
+            .AddJsonFile(appSettingsPath, optional: false)
+            .Build();
+
+        using var loggerFactory = Microsoft.Extensions.Logging.LoggerFactory.Create(_ => { });
+        var capturedLogs = new List<string>();
+        var logger = new CapturingLogger<SqlMasterSchemaRepository>(capturedLogs);
+        var store = new SqlMasterSchemaRepository(config, logger);
+
+        var coreDesc = new CorePlatformModuleDescriptor();
+        var etaxDesc = new ETaxModuleDescriptor();
+        IModuleDescriptor[] modules =
+        [
+            coreDesc,
+            etaxDesc,
+            new BankModuleDescriptor(),
+            new AmisModuleDescriptor(),
+            new AuditModuleDescriptor(),
+            new CashflowModuleDescriptor(),
+            new PortalModuleDescriptor()
+        ];
+        IClientMigrationProvider[] providers = [etaxDesc, coreDesc];
+
+        var registry = new SystemArchitectureRegistry(modules, providers, config, store);
+        await registry.InitializeMasterAsync();
+
+        Assert.True(store.IsConnected, string.Join(" | ", capturedLogs));
+        Assert.Equal("HUNG_DB4", store.MasterDatabaseName);
+        Assert.True(registry.CurrentDbSchemaVersion >= 4);
+
+        var status = await registry.GetMasterStatusAsync();
+        Assert.True(status.IsPersistenceConnected);
+        Assert.Equal(7, status.TotalModules);
+        Assert.True(status.TotalMigrations >= 4);
+        Assert.True(status.TotalTables >= 28);
+        Assert.Equal(5, status.Streams.Count);
+    }
+
+    private sealed class StubHttpFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new();
+    }
+
+    private sealed class CapturingLogger<T>(List<string> logs) : Microsoft.Extensions.Logging.ILogger<T>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel,
+            Microsoft.Extensions.Logging.EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            logs.Add($"{logLevel}: {formatter(state, exception)} {(exception != null ? $"[{exception.GetType().Name}: {exception.Message}]" : "")}");
+    }
+}
