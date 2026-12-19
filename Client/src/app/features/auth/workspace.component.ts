@@ -143,17 +143,17 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
       }
       @if (w) {
         @if (codes().length) {
-          <select class="top-sel" aria-label="Mã số thuế" [value]="mst()" (change)="chosen.set($any($event.target).value); drive.set(false)">
+          <select class="top-sel" data-tour="mst-selector" aria-label="Mã số thuế" [value]="mst()" (change)="chosen.set($any($event.target).value); drive.set(false)">
             @for (code of codes(); track code) {
               <option [value]="code">MST: {{ code }}</option>
             }
           </select>
         }
         @if (w.permissions.includes('IAM:MANAGE')) {
-          <a class="top-btn" routerLink="/admin/iam">Quản trị tài khoản</a>
+          <a class="top-btn" data-tour="btn-iam" routerLink="/admin/iam">Quản trị tài khoản</a>
         }
         @if (hasDrive()) {
-          <button type="button" [class.active-toggle]="drive()" (click)="toggleDrive(w.orgId)">
+          <button type="button" data-tour="btn-drive" [class.active-toggle]="drive()" (click)="toggleDrive(w.orgId)">
             {{ drive() ? 'Quay lại' : 'Kho Drive' }}
           </button>
         }

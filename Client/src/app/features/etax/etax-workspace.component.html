@@ -10,12 +10,12 @@
   <nav class="suite-tabs" aria-label="Phân hệ eTax">
     <div class="suite-tabs-main">
       @if (can('EINVOICE:VIEW')) {
-      <button type="button" [class.active]="section() === 'INVOICES' || section() === 'SUPPLIERS'" (click)="utilitiesMenuOpen.set(false); setInvoiceSubTab(invoiceSubTab())">
+      <button type="button" data-tour="tab-invoices" [class.active]="section() === 'INVOICES' || section() === 'SUPPLIERS'" (click)="utilitiesMenuOpen.set(false); setInvoiceSubTab(invoiceSubTab())">
         <i class="fa-regular fa-file-lines" aria-hidden="true"></i> Hóa đơn điện tử
       </button>
       }
       @if (can('ETAX:VIEW') || can('GNT:VIEW')) {
-      <button type="button" [class.active]="section() === 'TAX'" (click)="utilitiesMenuOpen.set(false); show('TAX')">
+      <button type="button" data-tour="tab-tax" [class.active]="section() === 'TAX'" (click)="utilitiesMenuOpen.set(false); show('TAX')">
         <i class="fa-regular fa-file-lines" aria-hidden="true"></i> Tờ khai, giấy nộp tiền
       </button>
       }
