@@ -89,7 +89,7 @@ interface ChatMsg {
       </section>
     }
 
-    <button type="button" class="ai-fab" (click)="open.update(v => !v)">
+    <button type="button" class="ai-fab" (click)="open.set(!open())">
       <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
       <span>{{ open() ? 'Ẩn Trợ lý AI' : 'Trợ lý AI' }}</span>
     </button>
