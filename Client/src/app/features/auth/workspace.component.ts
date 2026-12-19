@@ -79,6 +79,43 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
     button.active-toggle { background: #0f766e; border-color: #0f766e; color: #fff; }
     .role-pill { padding: 3px 9px; border-radius: 999px; background: #e6f4f1; color: #075e61; font-size: 11.5px; font-weight: 700; }
     app-etax-workspace { flex: 1; min-height: 0; overflow: auto; }
+    .pending-showcase { width: 100%; max-width: 1120px; margin: 0 auto; padding: 28px 20px 44px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; }
+    .pending-status-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; background: #fff; border: 1px solid #f5d08a; border-left: 4px solid #d97706; border-radius: 12px; padding: 16px 20px; box-shadow: 0 2px 8px rgba(15, 23, 42, .04); }
+    .pending-status-info { display: flex; flex-direction: column; gap: 5px; max-width: 720px; }
+    .pending-pill { display: inline-flex; align-items: center; gap: 6px; width: fit-content; padding: 3px 10px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 12px; font-weight: 700; }
+    .pending-status-info h2 { margin: 2px 0 0; font-size: 17px; color: #0f172a; }
+    .pending-status-info p { margin: 0; font-size: 13.5px; color: #475569; line-height: 1.5; }
+    .pending-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn-primary-teal { background: #0f766e; border: 1px solid #0f766e; color: #fff; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .btn-primary-teal:hover { background: #0d5f59; }
+    .showcase-hero { background: linear-gradient(135deg, #064e52 0%, #0f766e 58%, #115e59 100%); color: #fff; border-radius: 16px; padding: 28px 30px; box-shadow: 0 8px 24px rgba(7, 94, 97, .16); }
+    .showcase-hero-tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; background: rgba(255,255,255,.15); font-size: 12px; font-weight: 600; letter-spacing: .01em; margin-bottom: 12px; }
+    .showcase-hero h1 { margin: 0 0 10px; font-size: 24px; line-height: 1.3; font-weight: 700; color: #fff; }
+    .showcase-hero p { margin: 0 0 18px; font-size: 14.5px; line-height: 1.6; color: rgba(255,255,255,.9); max-width: 780px; }
+    .hero-highlights { display: flex; flex-wrap: wrap; gap: 10px; }
+    .hero-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.22); font-size: 12.5px; font-weight: 600; color: #f0fdfa; }
+    .showcase-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+    .showcase-section-head h3 { margin: 0; font-size: 16.5px; color: #0f172a; }
+    .showcase-section-head span { font-size: 13px; color: #64748b; }
+    .feature-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .feature-card { background: #fff; border: 1px solid #dce6ee; border-radius: 13px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 3px rgba(15, 23, 42, .03); transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+    .feature-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(15, 23, 42, .07); border-color: #99d5cf; }
+    .feature-icon { width: 38px; height: 38px; border-radius: 10px; background: #e6f4f1; color: #0f766e; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; margin-bottom: 2px; }
+    .feature-card h4 { margin: 0; font-size: 15px; font-weight: 700; color: #0f172a; }
+    .feature-card p { margin: 0; font-size: 13px; line-height: 1.55; color: #475569; }
+    .onboarding-steps { background: #fff; border: 1px solid #dce6ee; border-radius: 13px; padding: 18px 20px; }
+    .onboarding-steps h4 { margin: 0 0 12px; font-size: 14.5px; color: #0f172a; }
+    .steps-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .step-box { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; }
+    .step-box.done { background: #f0fdf4; border-color: #bbf7d0; }
+    .step-box.current { background: #fffbeb; border-color: #fde68a; }
+    .step-num { width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; background: #e2e8f0; color: #334155; }
+    .step-box.done .step-num { background: #16a34a; color: #fff; }
+    .step-box.current .step-num { background: #d97706; color: #fff; }
+    .step-box strong { display: block; font-size: 13px; color: #0f172a; margin-bottom: 2px; }
+    .step-box span { font-size: 12px; color: #64748b; line-height: 1.4; }
+    @media (max-width: 960px) { .feature-grid, .steps-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 640px) { .feature-grid, .steps-row { grid-template-columns: 1fr; } .showcase-hero { padding: 22px 20px; } .showcase-hero h1 { font-size: 20px; } }
   `],
   template: `
     @let w = access.current();
@@ -110,23 +147,140 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
     </header>
 
     @if (!w) {
-      <article class="state-card">
-        @if (access.unavailable) {
-          <h2>Chưa tải được quyền truy cập</h2>
-          <a class="top-btn" href="/">Thử lại</a>
-        } @else if (access.list().length) {
-          <h2 style="margin-top:0;">Chọn tổ chức làm việc</h2>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            @for (org of access.list(); track org.orgId) {
-              <button type="button" (click)="access.select(org)">{{ org.orgName }}</button>
-            }
+      @if (access.unavailable || access.list().length) {
+        <article class="state-card">
+          @if (access.unavailable) {
+            <h2>Chưa tải được quyền truy cập</h2>
+            <a class="top-btn" href="/">Thử lại</a>
+          } @else {
+            <h2 style="margin-top:0;">Chọn tổ chức làm việc</h2>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              @for (org of access.list(); track org.orgId) {
+                <button type="button" (click)="access.select(org)">{{ org.orgName }}</button>
+              }
+            </div>
+          }
+        </article>
+      } @else {
+        <main class="pending-showcase">
+          <section class="pending-status-bar" role="status">
+            <div class="pending-status-info">
+              <span class="pending-pill">● Tài khoản đang chờ cấp quyền</span>
+              <h2>Chào mừng đến với Trợ lý Kế toán THL Consulting</h2>
+              <p>
+                Yêu cầu cấp quyền cho tài khoản <strong>{{ access.email }}</strong> đã được hệ thống tự động ghi nhận và gửi tới Chủ công ty.
+                Ngay sau khi được phê duyệt &amp; gán Mã số thuế, hãy bấm <strong>Kiểm tra lại quyền</strong> để bắt đầu làm việc.
+              </p>
+            </div>
+            <div class="pending-actions">
+              <a class="btn-primary-teal" href="/">Kiểm tra lại quyền</a>
+              <button type="button" (click)="logout()">Đổi tài khoản</button>
+            </div>
+          </section>
+
+          <section class="showcase-hero">
+            <span class="showcase-hero-tag">Nền tảng kế toán &amp; thuế tập trung cho doanh nghiệp và đại lý thuế</span>
+            <h1>Tự động hóa Hóa đơn điện tử, Tờ khai thuế và Kho chứng từ Google Drive</h1>
+            <p>
+              Trợ lý Kế toán THL giúp đội ngũ kế toán đồng bộ dữ liệu trực tiếp từ cổng Tổng cục Thuế, rà soát rủi ro nhà cung cấp,
+              xuất bảng kê chuẩn xác và lưu trữ chứng từ tập trung theo từng Mã số thuế với tốc độ tra cứu tức thì.
+            </p>
+            <div class="hero-highlights">
+              <span class="hero-chip">✓ Đồng bộ tự động Cổng Thuế &amp; HĐĐT</span>
+              <span class="hero-chip">✓ Lưu trữ kho Google Drive riêng theo MST</span>
+              <span class="hero-chip">✓ Phân quyền chặt chẽ theo vai trò &amp; đội nhóm</span>
+            </div>
+          </section>
+
+          <div class="showcase-section-head">
+            <h3>Các tính năng nổi bật của hệ thống</h3>
+            <span>Toàn bộ tính năng sẽ tự động mở ngay sau khi tài khoản được cấp quyền</span>
           </div>
-        } @else {
-          <h2 style="margin-top:0;">Tài khoản đang chờ cấp quyền</h2>
-          <p>Gmail <strong>{{ access.email }}</strong> chưa được phê duyệt hoặc chưa được gán vào tổ chức. Vui lòng liên hệ Chủ công ty để duyệt quyền truy cập.</p>
-          <a class="top-btn" href="/">Kiểm tra lại</a>
-        }
-      </article>
+
+          <section class="feature-grid" aria-label="Giới thiệu tính năng website">
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true"><i class="fa-solid fa-file-invoice"></i></div>
+              <h4>Hóa đơn điện tử Mua vào &amp; Bán ra</h4>
+              <p>
+                Đồng bộ hóa đơn trực tiếp từ Tổng cục Thuế theo kỳ, tách chi tiết từng dòng hàng hóa dịch vụ,
+                theo dõi hóa đơn điều chỉnh/thay thế/hủy và xuất trọn bộ bảng kê Excel, XML, HTML, PDF gộp in hai mặt.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true"><i class="fa-solid fa-landmark"></i></div>
+              <h4>Tờ khai thuế &amp; Giấy nộp tiền</h4>
+              <p>
+                Tập hợp đầy đủ tờ khai từ Dịch vụ công, Thuế điện tử và giấy nộp tiền ngân sách nhà nước;
+                quản lý thông báo chấp nhận của cơ quan thuế cùng tệp đính kèm theo từng kỳ kê khai.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></div>
+              <h4>Kiểm tra rủi ro nhà cung cấp</h4>
+              <p>
+                Tự động tra cứu tình trạng hoạt động của mã số thuế đối tác, cảnh báo sớm doanh nghiệp ngừng hoạt động
+                hoặc bỏ địa chỉ kinh doanh để bảo vệ tính hợp lệ của hóa đơn đầu vào.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true"><i class="fa-brands fa-google-drive"></i></div>
+              <h4>Kho chứng từ Google Drive theo MST</h4>
+              <p>
+                Lưu trữ chứng từ gốc và bảng kê tháng tự động trên Google Drive riêng của doanh nghiệp theo 4 thư mục chuẩn kế toán,
+                tự kiểm tra dung lượng trống định kỳ và kiểm soát quyền tải lên/tải xuống.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true"><i class="fa-solid fa-bolt"></i></div>
+              <h4>Tra cứu tức thì &amp; Đồng bộ nhóm</h4>
+              <p>
+                Dữ liệu được đồng bộ an toàn về cơ sở dữ liệu cục bộ ngay trên trình duyệt giúp lọc, sắp xếp hàng nghìn hóa đơn không độ trễ;
+                thành viên mới trong nhóm tự động nhận đủ dữ liệu ngay khi đăng nhập.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true"><i class="fa-solid fa-users-gear"></i></div>
+              <h4>Quản trị tổ chức &amp; Phân quyền chi tiết</h4>
+              <p>
+                Phân tách rõ vai trò Chủ công ty, Kế toán trưởng, Kế toán viên, Quản lý Drive và Khách hàng theo từng Mã số thuế,
+                hỗ trợ khóa kỳ kế toán và ghi nhận nhật ký thao tác minh bạch.
+              </p>
+            </article>
+          </section>
+
+          <section class="onboarding-steps">
+            <h4>Quy trình bắt đầu làm việc (3 bước)</h4>
+            <div class="steps-row">
+              <div class="step-box done">
+                <span class="step-num">✓</span>
+                <div>
+                  <strong>1. Đăng nhập tài khoản Google</strong>
+                  <span>Đã xác thực email {{ access.email }} thành công.</span>
+                </div>
+              </div>
+              <div class="step-box current">
+                <span class="step-num">2</span>
+                <div>
+                  <strong>2. Chờ phê duyệt &amp; phân quyền MST</strong>
+                  <span>Chủ công ty duyệt tài khoản và gán nhóm doanh nghiệp phụ trách.</span>
+                </div>
+              </div>
+              <div class="step-box">
+                <span class="step-num">3</span>
+                <div>
+                  <strong>3. Tự động đồng bộ &amp; sử dụng</strong>
+                  <span>Bấm “Kiểm tra lại quyền” để vào làm việc ngay với toàn bộ dữ liệu đã đồng bộ.</span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      }
     } @else if (drive()) {
       <div class="drive-hub">
         <div class="drive-hub-head">

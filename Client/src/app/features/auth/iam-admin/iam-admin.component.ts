@@ -138,6 +138,9 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
           </button>
           <button type="button" class="iam-nav-btn" [class.active]="activeTab() === 'members'" (click)="activeTab.set('members')">
             <span>Thành viên &amp; Phân quyền</span>
+            @if ((dashboard()?.pendingMembersCount ?? 0) > 0) {
+              <span class="badge b-pending" style="padding:1px 7px;font-size:11px;">{{ dashboard()!.pendingMembersCount }} chờ</span>
+            }
           </button>
           <button type="button" class="iam-nav-btn" [class.active]="activeTab() === 'companies'" (click)="activeTab.set('companies')">
             <span>Doanh nghiệp (MST)</span>
@@ -296,7 +299,9 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
                       </td>
                       <td>
                         @if (m.primaryRoleCode !== 'SUPER_ADMIN') {
-                          <button type="button" class="btn btn-sm" (click)="openDrawer(m)">Phân quyền ›</button>
+                          <button type="button" class="btn btn-sm" [class.btn-primary]="m.status === 'PENDING'" (click)="openDrawer(m)">
+                            {{ m.status === 'PENDING' ? 'Duyệt & Phân quyền ›' : 'Phân quyền ›' }}
+                          </button>
                         }
                       </td>
                     </tr>
@@ -1072,7 +1077,7 @@ export class IamAdminComponent implements OnInit {
     this.recipient = '';
     this.editingMember.set(m);
     this.editRole = m.primaryRoleCode;
-    this.editStatus = m.status;
+    this.editStatus = m.status === 'PENDING' ? 'ACTIVE' : m.status;
     this.editExpiryDate = m.expiresAtUtc ? m.expiresAtUtc.slice(0, 10) : '';
     this.editTeams = Object.fromEntries(m.teamIds.map(id => [id, true]));
     this.managed = Object.fromEntries(m.managedVaultIds.map(id => [id, true]));

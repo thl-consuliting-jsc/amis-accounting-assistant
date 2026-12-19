@@ -39,11 +39,35 @@ public sealed partial class SqlIdentityRepository
         cmd.CommandText = """
             SET XACT_ABORT ON;
             IF @bind=1
-            UPDATE core.OrganizationMembers SET GoogleSub=@sub
-            WHERE GoogleSub=CONCAT('invited:',LOWER(@email)) AND LOWER(Email)=LOWER(@email)
-              AND Status IN ('PENDING','ACTIVE')
-              AND NOT EXISTS (SELECT 1 FROM core.OrganizationMembers other
-                              WHERE other.OrgId=core.OrganizationMembers.OrgId AND other.GoogleSub=@sub);
+            BEGIN
+              UPDATE core.OrganizationMembers
+              SET GoogleSub=@sub,
+                  DisplayName=CASE WHEN DisplayName=Email AND LEN(@displayName)>0 THEN @displayName ELSE DisplayName END
+              WHERE GoogleSub=CONCAT('invited:',LOWER(@email)) AND LOWER(Email)=LOWER(@email)
+                AND Status IN ('PENDING','ACTIVE')
+                AND NOT EXISTS (SELECT 1 FROM core.OrganizationMembers other
+                                WHERE other.OrgId=core.OrganizationMembers.OrgId AND other.GoogleSub=@sub);
+
+              IF LEN(@sub)>0 AND LEN(@email)>0
+                 AND NOT EXISTS (SELECT 1 FROM core.OrganizationMembers WITH(UPDLOCK,HOLDLOCK)
+                                 WHERE GoogleSub=@sub OR LOWER(Email)=LOWER(@email))
+              BEGIN
+                DECLARE @defaultOrg uniqueidentifier;
+                SELECT TOP 1 @defaultOrg=OrgId
+                FROM core.Organizations
+                WHERE IsActive=1
+                ORDER BY CASE WHEN OrgCode='THL' THEN 0 ELSE 1 END, CreatedAtUtc ASC;
+
+                IF @defaultOrg IS NOT NULL
+                BEGIN
+                  INSERT INTO core.OrganizationMembers(OrgId,GoogleSub,Email,DisplayName,PrimaryRoleCode,Status,RequestedAtUtc)
+                  VALUES(@defaultOrg,@sub,@email,CASE WHEN LEN(@displayName)>0 THEN @displayName ELSE @email END,'ACCOUNTANT','PENDING',SYSUTCDATETIME());
+
+                  INSERT INTO audit.PermissionLogs(OrgId,ActorSub,Action,TargetSub,Detail)
+                  VALUES(@defaultOrg,@sub,'SELF_REGISTER_PENDING',@sub,CONCAT(N'Đăng nhập lần đầu tự tạo yêu cầu chờ duyệt: ',@email));
+                END
+              END
+            END
             SELECT m.MemberId,m.OrgId,o.OrgName,m.PrimaryRoleCode INTO #mine
             FROM core.OrganizationMembers m JOIN core.Organizations o ON o.OrgId=m.OrgId
             WHERE GoogleSub=@sub AND m.Status='ACTIVE' AND o.IsActive=1
@@ -70,6 +94,7 @@ public sealed partial class SqlIdentityRepository
             """;
         cmd.Parameters.AddWithValue("@sub", user.GoogleSub);
         cmd.Parameters.AddWithValue("@email", user.Email);
+        cmd.Parameters.AddWithValue("@displayName", (user.DisplayName ?? "").Trim());
         cmd.Parameters.AddWithValue("@bind", bindInvite);
         var map = new Dictionary<Guid,Workspace>();
         await using var r = await cmd.ExecuteReaderAsync(ct);

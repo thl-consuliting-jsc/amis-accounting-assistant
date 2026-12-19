@@ -186,7 +186,7 @@ public sealed partial class SqlIdentityRepository
             FROM core.OrganizationMembers
             WHERE OrgId = @orgId
               AND (@status IS NULL OR Status = @status)
-            ORDER BY RequestedAtUtc DESC;";
+            ORDER BY CASE Status WHEN N'PENDING' THEN 0 WHEN N'ACTIVE' THEN 1 ELSE 2 END, RequestedAtUtc DESC;";
         cmd.Parameters.AddWithValue("@orgId", orgId);
         cmd.Parameters.AddWithValue("@status", (object?)statusFilter ?? DBNull.Value);
 
