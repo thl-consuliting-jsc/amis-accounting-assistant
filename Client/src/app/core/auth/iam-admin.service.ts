@@ -317,4 +317,29 @@ export class IamAdminService {
       })
     );
   }
+
+  deleteMember(orgId: string, memberId: string): Promise<{ success: boolean }> {
+    return firstValueFrom(
+      this.http.delete<{ success: boolean }>(`${this.baseUrl}/orgs/${orgId}/members/${memberId}`, {
+        withCredentials: true
+      })
+    );
+  }
+
+  deleteCompany(orgId: string, taxCode: string): Promise<{ success: boolean }> {
+    return firstValueFrom(
+      this.http.delete<{ success: boolean }>(
+        `${this.baseUrl}/orgs/${orgId}/companies/${encodeURIComponent(taxCode)}`,
+        { withCredentials: true }
+      )
+    );
+  }
+
+  deleteDriveVault(orgId: string, vaultId: string): Promise<{ success: boolean }> {
+    return firstValueFrom(
+      this.http.delete<{ success: boolean }>(`${this.baseUrl}/orgs/${orgId}/drives/${vaultId}`, {
+        withCredentials: true
+      })
+    );
+  }
 }

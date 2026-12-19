@@ -82,6 +82,30 @@ public sealed class IamController : ControllerBase
         return NoContent();
     }
 
+    [HttpDelete("orgs/{orgId:guid}/companies/{taxCode}")]
+    public async Task<IActionResult> DeleteCompany(
+        Guid orgId,
+        string taxCode,
+        [FromServices] DriveSnapshotService? snapshotService = null,
+        CancellationToken ct = default)
+    {
+        if (((Workspace)HttpContext.Items[typeof(Workspace)]!).Role != "OWNER") return StatusCode(403);
+        try
+        {
+            await _repo.DeleteCompanyAsync(orgId, taxCode.Trim(), ResolveActorSub(), ct);
+            snapshotService?.InvalidateCache(orgId, taxCode.Trim());
+            return Ok(new { success = true });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+    }
+
     [HttpPost("orgs/{orgId:guid}/companies/{taxCode}/vault")]
     public async Task<IActionResult> AssignCompanyVault(
         Guid orgId,
@@ -206,6 +230,25 @@ public sealed class IamController : ControllerBase
         return Ok(new { success = true });
     }
 
+    [HttpDelete("orgs/{orgId:guid}/members/{memberId:guid}")]
+    public async Task<IActionResult> DeleteMember(Guid orgId, Guid memberId, CancellationToken ct)
+    {
+        if (((Workspace)HttpContext.Items[typeof(Workspace)]!).Role != "OWNER") return StatusCode(403);
+        try
+        {
+            await _repo.DeleteMemberAsync(orgId, memberId, ResolveActorSub(), ct);
+            return Ok(new { success = true });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+    }
+
     [HttpGet("orgs/{orgId:guid}/teams")]
     public async Task<IActionResult> GetTeams(Guid orgId, CancellationToken ct)
     {
@@ -250,6 +293,31 @@ public sealed class IamController : ControllerBase
     {
         var w = (Workspace)HttpContext.Items[typeof(Workspace)]!;
         return Ok(await _repo.GetDriveVaultsAsync(orgId, ct, w.Role=="OWNER" ? null : ResolveActorSub()));
+    }
+
+    [HttpDelete("orgs/{orgId:guid}/drives/{vaultId:guid}")]
+    public async Task<IActionResult> DeleteDriveVault(
+        Guid orgId,
+        Guid vaultId,
+        [FromServices] DriveVaultQuotaRefreshService? quotaRefresh = null,
+        CancellationToken ct = default)
+    {
+        var w = (Workspace)HttpContext.Items[typeof(Workspace)]!;
+        if (w.Role != "OWNER" || !w.Permissions.Contains("DRIVE:MANAGE")) return StatusCode(403);
+        try
+        {
+            await _repo.DeleteDriveVaultAsync(orgId, vaultId, ResolveActorSub(), ct);
+            quotaRefresh?.ClearFailureState(vaultId);
+            return Ok(new { success = true });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
     }
 
     [HttpGet("orgs/{orgId:guid}/period-locks")]

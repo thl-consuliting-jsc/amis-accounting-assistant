@@ -273,4 +273,38 @@ public class WorkspaceGateTests
         Assert.False(forbidden.NeedsRelink);
         Assert.Equal("DRIVE_API_FORBIDDEN", forbidden.ErrorCode);
     }
+
+    [Fact]
+    public void EnforcesOwnerOnlyDeletePermissionsAcrossMembersCompaniesAndDriveVaults()
+    {
+        var orgId = Guid.NewGuid();
+        var owner = new Workspace(orgId, "THL", "OWNER", new() { "IAM:MANAGE", "DRIVE:MANAGE" }, new());
+        var chief = new Workspace(orgId, "THL", "CHIEF_ACCOUNTANT", new() { "IAM:MANAGE" }, new());
+        var driveMgr = new Workspace(orgId, "THL", "DRIVE_MANAGER", new() { "DRIVE:MANAGE" }, new());
+
+        bool CheckDelete(Workspace w, string actionName, string template)
+        {
+            var req = new DefaultHttpContext().Request;
+            req.Method = "DELETE";
+            req.RouteValues["orgId"] = orgId.ToString();
+            return WorkspaceGate.Allows(w, req, new ControllerActionDescriptor
+            {
+                ControllerName = "Iam",
+                ActionName = actionName,
+                AttributeRouteInfo = new AttributeRouteInfo { Template = template }
+            });
+        }
+
+        Assert.True(CheckDelete(owner, "DeleteMember", "api/identity/iam/orgs/{orgId}/members/{memberId}"));
+        Assert.True(CheckDelete(owner, "DeleteCompany", "api/identity/iam/orgs/{orgId}/companies/{taxCode}"));
+        Assert.True(CheckDelete(owner, "DeleteDriveVault", "api/identity/iam/orgs/{orgId}/drives/{vaultId}"));
+
+        Assert.False(CheckDelete(chief, "DeleteMember", "api/identity/iam/orgs/{orgId}/members/{memberId}"));
+        Assert.False(CheckDelete(chief, "DeleteCompany", "api/identity/iam/orgs/{orgId}/companies/{taxCode}"));
+        Assert.False(CheckDelete(chief, "DeleteDriveVault", "api/identity/iam/orgs/{orgId}/drives/{vaultId}"));
+
+        Assert.False(CheckDelete(driveMgr, "DeleteMember", "api/identity/iam/orgs/{orgId}/members/{memberId}"));
+        Assert.False(CheckDelete(driveMgr, "DeleteCompany", "api/identity/iam/orgs/{orgId}/companies/{taxCode}"));
+        Assert.False(CheckDelete(driveMgr, "DeleteDriveVault", "api/identity/iam/orgs/{orgId}/drives/{vaultId}"));
+    }
 }

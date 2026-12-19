@@ -89,9 +89,9 @@ public sealed class WorkspaceGate(RequestDelegate next)
             if (req.RouteValues.TryGetValue("orgId",out var org) && Guid.Parse(org!.ToString()!) != w.OrgId) return false;
             if(action.AttributeRouteInfo?.Template?.EndsWith("/drives")==true)
                 return read && w.Permissions.Contains("DRIVE:MANAGE");
-            if(action.ActionName=="AssignCompanyVault")
+            if(action.ActionName is "AssignCompanyVault" or "DeleteDriveVault")
                 return w.Role=="OWNER" && w.Permissions.Contains("DRIVE:MANAGE");
-            if(action.ActionName=="OffboardMember" && w.Role!="OWNER") return false;
+            if(action.ActionName is "OffboardMember" or "DeleteMember" or "DeleteCompany" && w.Role!="OWNER") return false;
             return w.Permissions.Contains("IAM:MANAGE");
         }
         if (action.ControllerName == "SystemArchitecture")

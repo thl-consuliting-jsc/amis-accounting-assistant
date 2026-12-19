@@ -299,9 +299,14 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
                       </td>
                       <td>
                         @if (m.primaryRoleCode !== 'SUPER_ADMIN') {
-                          <button type="button" class="btn btn-sm" [class.btn-primary]="m.status === 'PENDING'" (click)="openDrawer(m)">
-                            {{ m.status === 'PENDING' ? 'Duyệt & Phân quyền ›' : 'Phân quyền ›' }}
-                          </button>
+                          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                            <button type="button" class="btn btn-sm" [class.btn-primary]="m.status === 'PENDING'" (click)="openDrawer(m)">
+                              {{ m.status === 'PENDING' ? 'Duyệt & Phân quyền ›' : 'Phân quyền ›' }}
+                            </button>
+                            @if (access.current()?.role === 'OWNER' && m.email.toLowerCase() !== access.email.toLowerCase()) {
+                              <button type="button" class="btn btn-danger btn-sm" (click)="deleteMember(m)">Xóa</button>
+                            }
+                          </div>
                         }
                       </td>
                     </tr>
@@ -355,6 +360,9 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
                       <th>Nhóm phụ trách</th>
                       <th>Kho Google Drive lưu chứng từ</th>
                       <th>Chứng từ</th>
+                      @if (access.current()?.role === 'OWNER') {
+                        <th>Thao tác</th>
+                      }
                     </tr>
                   </thead>
                   <tbody>
@@ -378,6 +386,11 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
                           }
                         </td>
                         <td>{{ c.documentCount }} tệp</td>
+                        @if (access.current()?.role === 'OWNER') {
+                          <td>
+                            <button type="button" class="btn btn-danger btn-sm" (click)="deleteCompany(c.taxCode, c.companyName)">Xóa MST</button>
+                          </td>
+                        }
                       </tr>
                     }
                   </tbody>
@@ -527,6 +540,9 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
 
                       <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
                         <button type="button" class="btn btn-sm" (click)="refreshVaultQuota(d.vaultId)">Kiểm tra dung lượng</button>
+                        @if (access.current()?.role === 'OWNER') {
+                          <button type="button" class="btn btn-danger btn-sm" (click)="deleteDriveVault(d)">Xóa kho Drive</button>
+                        }
                       </div>
                     </div>
                   }
@@ -1172,6 +1188,60 @@ export class IamAdminComponent implements OnInit {
     if (!confirm('Thu hồi quyền truy cập của ' + this.editingMember()?.email + '?')) return;
     this.editStatus = 'REVOKED';
     await this.saveMemberPermissions();
+  }
+
+  async deleteMember(m: OrgMemberDto): Promise<void> {
+    const orgId = this.selectedOrgId();
+    if (!orgId) return;
+    if (!confirm(`Xóa vĩnh viễn tài khoản Gmail "${m.email}" (${m.displayName}) khỏi tổ chức? Mọi phân quyền MST và nhóm của tài khoản này sẽ bị gỡ bỏ.`)) {
+      return;
+    }
+    this.error.set(null);
+    this.notice.set(null);
+    try {
+      await this.iam.deleteMember(orgId, m.memberId);
+      if (this.editingMember()?.memberId === m.memberId) {
+        this.editingMember.set(null);
+      }
+      this.notice.set(`Đã xóa tài khoản "${m.email}" khỏi tổ chức.`);
+      await this.reloadAll();
+    } catch (e: any) {
+      this.error.set(e?.error?.message || 'Không thể xóa tài khoản thành viên.');
+    }
+  }
+
+  async deleteCompany(taxCode: string, companyName: string): Promise<void> {
+    const orgId = this.selectedOrgId();
+    if (!orgId) return;
+    if (!confirm(`Xóa doanh nghiệp MST ${taxCode} (${companyName}) khỏi tổ chức? Liên kết kho Drive và phân quyền nhân sự cho MST này sẽ bị gỡ (tệp gốc trên Google Drive vẫn được giữ nguyên).`)) {
+      return;
+    }
+    this.error.set(null);
+    this.notice.set(null);
+    try {
+      await this.iam.deleteCompany(orgId, taxCode);
+      this.notice.set(`Đã xóa doanh nghiệp MST ${taxCode} khỏi tổ chức.`);
+      await this.reloadAll();
+    } catch (e: any) {
+      this.error.set(e?.error?.message || 'Không thể xóa doanh nghiệp này.');
+    }
+  }
+
+  async deleteDriveVault(d: DriveVaultSummaryDto): Promise<void> {
+    const orgId = this.selectedOrgId();
+    if (!orgId) return;
+    if (!confirm(`Xóa tài khoản Kho Google Drive "${d.ownerEmail}" khỏi hệ thống? Token lưu trữ và liên kết với ${d.assignedCompaniesCount} doanh nghiệp sẽ bị gỡ (các tệp đã tải lên trên Google Drive của bạn vẫn an toàn).`)) {
+      return;
+    }
+    this.error.set(null);
+    this.notice.set(null);
+    try {
+      await this.iam.deleteDriveVault(orgId, d.vaultId);
+      this.notice.set(`Đã xóa tài khoản kho Google Drive "${d.ownerEmail}".`);
+      await this.reloadAll();
+    } catch (e: any) {
+      this.error.set(e?.error?.message || 'Không thể xóa kho Google Drive.');
+    }
   }
 
   vaultUsagePct(d: DriveVaultSummaryDto): number {

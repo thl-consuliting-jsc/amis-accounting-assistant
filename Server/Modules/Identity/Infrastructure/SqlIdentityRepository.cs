@@ -951,6 +951,195 @@ public sealed partial class SqlIdentityRepository
         return list;
     }
 
+    public async Task DeleteMemberAsync(Guid orgId, Guid memberId, string actorSub, CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct);
+        await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        try
+        {
+            string? targetSub = null, targetEmail = null, targetRole = null, targetStatus = null;
+            bool isSuperAdmin = false;
+            await using (var chk = conn.CreateCommand())
+            {
+                chk.Transaction = tx;
+                chk.CommandText = """
+                    SELECT GoogleSub, Email, PrimaryRoleCode, Status, IsSuperAdmin
+                    FROM core.OrganizationMembers WITH(UPDLOCK, HOLDLOCK)
+                    WHERE OrgId = @orgId AND MemberId = @memberId;
+                    """;
+                chk.Parameters.AddWithValue("@orgId", orgId);
+                chk.Parameters.AddWithValue("@memberId", memberId);
+                await using var rd = await chk.ExecuteReaderAsync(ct);
+                if (!await rd.ReadAsync(ct))
+                    throw new KeyNotFoundException("Không tìm thấy tài khoản thành viên cần xóa.");
+                targetSub = rd.GetString(0);
+                targetEmail = rd.GetString(1);
+                targetRole = rd.GetString(2);
+                targetStatus = rd.GetString(3);
+                isSuperAdmin = rd.GetBoolean(4);
+            }
+
+            if (isSuperAdmin)
+                throw new InvalidOperationException("Không thể xóa tài khoản Super Admin.");
+            if (string.Equals(targetSub, actorSub, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Không thể tự xóa tài khoản đang đăng nhập.");
+
+            if (targetRole == IamRoleCodes.Owner && targetStatus == IamMemberStatuses.Active)
+            {
+                await using var ownerCnt = conn.CreateCommand();
+                ownerCnt.Transaction = tx;
+                ownerCnt.CommandText = """
+                    SELECT COUNT(1) FROM core.OrganizationMembers WITH(UPDLOCK, HOLDLOCK)
+                    WHERE OrgId = @orgId AND PrimaryRoleCode = N'OWNER' AND Status = N'ACTIVE' AND MemberId <> @memberId;
+                    """;
+                ownerCnt.Parameters.AddWithValue("@orgId", orgId);
+                ownerCnt.Parameters.AddWithValue("@memberId", memberId);
+                if (Convert.ToInt32(await ownerCnt.ExecuteScalarAsync(ct)) == 0)
+                    throw new InvalidOperationException("Không thể xóa Chủ công ty đang hoạt động cuối cùng của tổ chức.");
+            }
+
+            await using (var del = conn.CreateCommand())
+            {
+                del.Transaction = tx;
+                del.CommandText = """
+                    UPDATE core.Teams SET LeadMemberId = NULL WHERE OrgId = @orgId AND LeadMemberId = @memberId;
+                    DELETE FROM core.OrganizationMembers WHERE OrgId = @orgId AND MemberId = @memberId;
+                    """;
+                del.Parameters.AddWithValue("@orgId", orgId);
+                del.Parameters.AddWithValue("@memberId", memberId);
+                await del.ExecuteNonQueryAsync(ct);
+            }
+
+            await InsertPermissionLogAsync(
+                conn, orgId, null, actorSub, "DELETE_MEMBER", targetSub,
+                $"Xóa tài khoản thành viên {targetEmail} ({targetRole}/{targetStatus})", ct, tx);
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            throw;
+        }
+    }
+
+    public async Task DeleteCompanyAsync(Guid orgId, string taxCode, string actorSub, CancellationToken ct = default)
+    {
+        var mst = (taxCode ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(mst))
+            throw new KeyNotFoundException("Thiếu mã số thuế doanh nghiệp cần xóa.");
+
+        await using var conn = await OpenAsync(ct);
+        await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        try
+        {
+            string? companyName = null;
+            await using (var chk = conn.CreateCommand())
+            {
+                chk.Transaction = tx;
+                chk.CommandText = """
+                    SELECT CompanyName FROM core.Companies WITH(UPDLOCK, HOLDLOCK)
+                    WHERE OrgId = @orgId AND TaxCode = @mst;
+                    """;
+                chk.Parameters.AddWithValue("@orgId", orgId);
+                chk.Parameters.AddWithValue("@mst", mst);
+                var obj = await chk.ExecuteScalarAsync(ct);
+                if (obj == null || obj == DBNull.Value)
+                    throw new KeyNotFoundException($"Không tìm thấy doanh nghiệp MST {mst} trong tổ chức.");
+                companyName = Convert.ToString(obj);
+            }
+
+            await using (var del = conn.CreateCommand())
+            {
+                del.Transaction = tx;
+                del.CommandText = """
+                    DELETE FROM iam.MemberCompanies
+                    WHERE CompanyTaxCode = @mst
+                      AND MemberId IN (SELECT MemberId FROM core.OrganizationMembers WHERE OrgId = @orgId);
+                    DELETE FROM iam.PermissionOverrides
+                    WHERE CompanyTaxCode = @mst
+                      AND MemberId IN (SELECT MemberId FROM core.OrganizationMembers WHERE OrgId = @orgId);
+                    DELETE FROM core.CompanyPeriodLocks WHERE OrgId = @orgId AND CompanyTaxCode = @mst;
+                    DELETE FROM storage.CompanyVaults WHERE OrgId = @orgId AND CompanyTaxCode = @mst;
+                    DELETE FROM storage.FileManifests WHERE OrgId = @orgId AND CompanyTaxCode = @mst;
+                    DELETE FROM core.Companies WHERE OrgId = @orgId AND TaxCode = @mst;
+                    """;
+                del.Parameters.AddWithValue("@orgId", orgId);
+                del.Parameters.AddWithValue("@mst", mst);
+                await del.ExecuteNonQueryAsync(ct);
+            }
+
+            await InsertPermissionLogAsync(
+                conn, orgId, mst, actorSub, "DELETE_COMPANY", mst,
+                $"Xóa doanh nghiệp MST {mst} ({companyName}) khỏi tổ chức", ct, tx);
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            throw;
+        }
+    }
+
+    public async Task DeleteDriveVaultAsync(Guid orgId, Guid vaultId, string actorSub, CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct);
+        await using var tx = (SqlTransaction)await conn.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        try
+        {
+            Guid accountId;
+            string ownerEmail;
+            await using (var chk = conn.CreateCommand())
+            {
+                chk.Transaction = tx;
+                chk.CommandText = """
+                    SELECT v.DriveAccountId, a.OwnerEmail
+                    FROM storage.DriveVaults v WITH(UPDLOCK, HOLDLOCK)
+                    INNER JOIN storage.DriveAccounts a ON a.DriveAccountId = v.DriveAccountId AND a.OrgId = v.OrgId
+                    WHERE v.OrgId = @orgId AND v.VaultId = @vaultId;
+                    """;
+                chk.Parameters.AddWithValue("@orgId", orgId);
+                chk.Parameters.AddWithValue("@vaultId", vaultId);
+                await using var rd = await chk.ExecuteReaderAsync(ct);
+                if (!await rd.ReadAsync(ct))
+                    throw new KeyNotFoundException("Không tìm thấy kho Google Drive cần xóa.");
+                accountId = rd.GetGuid(0);
+                ownerEmail = rd.GetString(1);
+            }
+
+            await using (var del = conn.CreateCommand())
+            {
+                del.Transaction = tx;
+                del.CommandText = """
+                    DELETE FROM storage.CompanyVaults WHERE OrgId = @orgId AND VaultId = @vaultId;
+                    DELETE FROM storage.FileManifests WHERE OrgId = @orgId AND VaultId = @vaultId;
+                    DELETE FROM storage.DriveVaults WHERE OrgId = @orgId AND VaultId = @vaultId;
+                    IF NOT EXISTS (SELECT 1 FROM storage.DriveVaults WHERE OrgId = @orgId AND DriveAccountId = @accountId)
+                    BEGIN
+                        DELETE FROM storage.DriveAccounts WHERE OrgId = @orgId AND DriveAccountId = @accountId;
+                    END
+                    INSERT INTO audit.StorageLogs(OrgId, CompanyTaxCode, VaultId, ActorSub, Action, Detail)
+                    VALUES(@orgId, NULL, @vaultId, @actor, 'DELETE_DRIVE_VAULT', CONCAT(N'Xóa tài khoản kho Google Drive ', @email));
+                    """;
+                del.Parameters.AddWithValue("@orgId", orgId);
+                del.Parameters.AddWithValue("@vaultId", vaultId);
+                del.Parameters.AddWithValue("@accountId", accountId);
+                del.Parameters.AddWithValue("@actor", actorSub);
+                del.Parameters.AddWithValue("@email", ownerEmail);
+                await del.ExecuteNonQueryAsync(ct);
+            }
+
+            await InsertPermissionLogAsync(
+                conn, orgId, null, actorSub, "DELETE_DRIVE_VAULT", vaultId.ToString(),
+                $"Xóa tài khoản kho Google Drive {ownerEmail}", ct, tx);
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            throw;
+        }
+    }
+
     private static async Task InsertPermissionLogAsync(
         SqlConnection conn,
         Guid orgId,
