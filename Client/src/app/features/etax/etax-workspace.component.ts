@@ -1039,6 +1039,57 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   readonly scheduleModalOpen = signal(false);
   readonly advancedScheduleOpen = signal(false);
   readonly syncToastMinimized = signal(false);
+  readonly taxSyncToastMinimized = signal(false);
+  readonly activeTaxJobs = signal<Array<{
+    id: string;
+    taxCode: string;
+    status: string;
+    documentType: string;
+    totalItems: number;
+    processedItems: number;
+    progressMessage?: string;
+    error?: string;
+  }>>([]);
+  readonly floatingTaxSyncProgress = computed(() => {
+    const jobs = this.activeTaxJobs();
+    if (jobs.length === 0) return null;
+    const running = jobs.filter(j => !['COMPLETED', 'FAILED', 'CANCELLED'].includes((j.status || '').toUpperCase()));
+    if (running.length === 0) return null;
+
+    const totalStreams = jobs.length;
+    const doneStreams = totalStreams - running.length;
+    const active = running.find(j => (j.status || '').toUpperCase() === 'RUNNING') || running[0];
+
+    let activeRatio = (active.status || '').toUpperCase() === 'PENDING' ? 0.08 : 0.25;
+    if (active.totalItems > 0) {
+      activeRatio = Math.min(0.96, Math.max(0.12, active.processedItems / active.totalItems));
+    } else {
+      const m = /(\d+)\s*\/\s*(\d+)/.exec(active.progressMessage || '');
+      if (m) {
+        activeRatio = Math.min(0.96, Math.max(0.12, Number(m[1]) / Math.max(1, Number(m[2]))));
+      }
+    }
+
+    const overallPct = Math.round(((doneStreams + activeRatio) / Math.max(1, totalStreams)) * 100);
+    const totalProcessed = jobs.reduce((acc, j) => acc + Math.max(0, Number(j.processedItems || 0)), 0);
+    const docLabels: Record<string, string> = {
+      TO_KHAI_DICH_VU_CONG: 'Tờ khai (DVC)',
+      TO_KHAI_THUE_DIEN_TU: 'Tờ khai (TĐT)',
+      GIAY_NOP_TIEN: 'Giấy nộp tiền'
+    };
+    const activeLabel = docLabels[active.documentType] || 'Thuế điện tử';
+    const title = totalStreams > 1 ? 'Đang đồng bộ Tờ khai & GNT' : `Đang đồng bộ ${activeLabel}`;
+
+    return {
+      title,
+      mstTag: active.taxCode,
+      percent: Math.max(6, Math.min(98, overallPct)),
+      extraBadge: totalProcessed > 0
+        ? `${totalProcessed} hồ sơ`
+        : (totalStreams > 1 ? `${doneStreams}/${totalStreams} luồng` : activeLabel),
+      subtitle: this.cleanToastSubtitle(active.progressMessage) || `Đang quét ${activeLabel}...`
+    };
+  });
   readonly syncDoneToast = signal<{ text: string; hasWarnings: boolean } | null>(null);
   private noticeTimer?: ReturnType<typeof setTimeout>;
   private doneToastTimer?: ReturnType<typeof setTimeout>;
@@ -2551,37 +2602,89 @@ export class ETaxWorkspaceComponent implements OnDestroy {
 
   private taxPollHandle?: ReturnType<typeof setInterval>;
 
-  private beginTaxJobsPolling(taxCode: string, jobIds: string[]) {
+  private beginTaxJobsPolling(
+    taxCode: string,
+    started: Array<{ id: string; documentType: string }>
+  ) {
     if (this.taxPollHandle) clearInterval(this.taxPollHandle);
-    const pending = new Set(jobIds.filter(Boolean));
-    if (pending.size === 0) return;
+    const valid = started.filter(x => Boolean(x.id));
+    if (valid.length === 0) return;
 
-    this.taxPollHandle = setInterval(() => {
+    const pending = new Set(valid.map(x => x.id));
+    this.taxSyncToastMinimized.set(false);
+    this.activeTaxJobs.set(
+      valid.map(x => ({
+        id: x.id,
+        taxCode,
+        status: 'PENDING',
+        documentType: x.documentType,
+        totalItems: 0,
+        processedItems: 0,
+        progressMessage: 'Đang kết nối cổng Thuế điện tử...'
+      }))
+    );
+
+    const finishIfAllDone = () => {
+      if (pending.size > 0) return;
+      if (this.taxPollHandle) {
+        clearInterval(this.taxPollHandle);
+        this.taxPollHandle = undefined;
+      }
+      const finalJobs = this.activeTaxJobs();
+      const totalProcessed = finalJobs.reduce((acc, j) => acc + Math.max(0, Number(j.processedItems || 0)), 0);
+      const failedCount = finalJobs.filter(j => (j.status || '').toUpperCase() === 'FAILED').length;
+      const firstErr = finalJobs.find(j => j.error)?.error;
+      this.activeTaxJobs.set([]);
+      if (failedCount > 0 && failedCount === finalJobs.length) {
+        this.notice(firstErr || 'Đồng bộ Tờ khai & Giấy nộp tiền gặp lỗi.', true);
+      } else {
+        this.syncDoneToast.set({
+          text: failedCount > 0
+            ? `Hoàn tất đồng bộ Thuế điện tử (${totalProcessed} hồ sơ · ${failedCount} luồng cảnh báo).`
+            : `Hoàn tất đồng bộ Tờ khai & Giấy nộp tiền (${totalProcessed} hồ sơ).`,
+          hasWarnings: failedCount > 0
+        });
+      }
+    };
+
+    const pollOnce = () => {
       for (const jid of Array.from(pending)) {
         this.api.taxJobStatus(taxCode, jid).subscribe({
           next: st => {
+            this.activeTaxJobs.update(list =>
+              list.map(item =>
+                item.id === jid
+                  ? {
+                      ...item,
+                      status: st.status || item.status,
+                      documentType: st.documentType || item.documentType,
+                      totalItems: Number(st.totalItems || 0),
+                      processedItems: Number(st.processedItems || 0),
+                      progressMessage: st.progressMessage || item.progressMessage,
+                      error: st.error
+                    }
+                  : item
+              )
+            );
             if (['COMPLETED', 'FAILED', 'CANCELLED'].includes((st.status || '').toUpperCase())) {
               pending.delete(jid);
               this.pgliteVault.invalidateSyncCheck(taxCode);
               if (this.currentTaxCode() === taxCode) {
                 this.load(true);
               }
-              if (pending.size === 0 && this.taxPollHandle) {
-                clearInterval(this.taxPollHandle);
-                this.taxPollHandle = undefined;
-              }
+              finishIfAllDone();
             }
           },
           error: () => {
             pending.delete(jid);
-            if (pending.size === 0 && this.taxPollHandle) {
-              clearInterval(this.taxPollHandle);
-              this.taxPollHandle = undefined;
-            }
+            finishIfAllDone();
           }
         });
       }
-    }, 2000);
+    };
+
+    pollOnce();
+    this.taxPollHandle = setInterval(pollOnce, 1800);
   }
 
   private beginPolling(taxCode: string, id: string) {
@@ -3263,7 +3366,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         }
 
         const jobs: Array<ReturnType<ETaxApiService['startTaxSyncJob']>> = [];
+        const docTypes: string[] = [];
         if (this.taxDocType === 'ALL' || this.taxDocType === 'TO_KHAI_DICH_VU_CONG') {
+          docTypes.push('TO_KHAI_DICH_VU_CONG');
           jobs.push(this.api.startTaxSyncJob(taxCode, {
             sessionId: dvcSid,
             documentType: 'TO_KHAI_DICH_VU_CONG',
@@ -3274,6 +3379,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
           }));
         }
         if (this.taxDocType === 'ALL' || this.taxDocType === 'TO_KHAI_THUE_DIEN_TU') {
+          docTypes.push('TO_KHAI_THUE_DIEN_TU');
           jobs.push(this.api.startTaxSyncJob(taxCode, {
             sessionId: tdtSid,
             documentType: 'TO_KHAI_THUE_DIEN_TU',
@@ -3284,6 +3390,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
           }));
         }
         if (this.taxDocType === 'GIAY_NOP_TIEN' || (this.taxDocType === 'ALL' && this.taxAccountType === 'DN')) {
+          docTypes.push('GIAY_NOP_TIEN');
           jobs.push(this.api.startTaxSyncJob(taxCode, {
             sessionId: tdtSid,
             documentType: 'GIAY_NOP_TIEN',
@@ -3299,7 +3406,10 @@ export class ETaxWorkspaceComponent implements OnDestroy {
             this.busy.set(false);
             this.closeTaxSync();
             this.notice(`Đã gửi ${jobs.length} luồng đồng bộ Tờ khai & Giấy nộp tiền chạy nền.`);
-            this.beginTaxJobsPolling(taxCode, startedJobs.map(j => j.id));
+            this.beginTaxJobsPolling(
+              taxCode,
+              startedJobs.map((j, idx) => ({ id: j.id, documentType: docTypes[idx] || 'TO_KHAI_DICH_VU_CONG' }))
+            );
             this.load(true);
           },
           error: err => this.failed(err, 'Không khởi tạo được tác vụ đồng bộ Thuế.')

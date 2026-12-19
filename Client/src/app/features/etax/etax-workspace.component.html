@@ -2375,6 +2375,53 @@
     </div>
   }
 
+  @if (floatingTaxSyncProgress(); as tfp) {
+    @if (taxSyncToastMinimized()) {
+      <button type="button" class="sync-toast-pill" (click)="taxSyncToastMinimized.set(false)" title="Mở chi tiết tiến trình đồng bộ Tờ khai &amp; GNT">
+        <span class="pill-pulse-dot"></span>
+        <i class="fa-solid fa-arrows-rotate fa-spin" aria-hidden="true"></i>
+        <span>{{tfp.title}}</span>
+        @if (tfp.extraBadge) { <small class="pill-sub-count">{{tfp.extraBadge}}</small> }
+        <strong>{{tfp.percent}}%</strong>
+      </button>
+    } @else {
+      <div class="sync-progress-toast">
+        <div class="spt-head">
+          <div class="spt-title-wrap">
+            <span class="spt-spin"><i class="fa-solid fa-arrows-rotate fa-spin" aria-hidden="true"></i></span>
+            <div class="spt-heading">
+              <div class="spt-title-line">
+                <strong class="spt-title">{{tfp.title}}</strong>
+                @if (tfp.mstTag) {
+                  <code class="spt-mst">{{tfp.mstTag}}</code>
+                }
+              </div>
+            </div>
+          </div>
+          <div class="spt-right">
+            <span class="spt-pct">{{tfp.percent}}%</span>
+            <button type="button" class="spt-icon-btn" (click)="taxSyncToastMinimized.set(true)" title="Thu gọn">
+              <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="spt-bar-track">
+          <div class="spt-bar-fill" [style.width.%]="tfp.percent"></div>
+        </div>
+
+        <div class="spt-foot">
+          <div class="spt-meta">
+            @if (tfp.extraBadge) {
+              <span class="spt-badge">{{tfp.extraBadge}}</span>
+            }
+            <span class="spt-sub" [title]="tfp.subtitle">{{tfp.subtitle}}</span>
+          </div>
+        </div>
+      </div>
+    }
+  }
+
   @if (floatingSyncProgress(); as fp) {
     @if (syncToastMinimized()) {
       <button type="button" class="sync-toast-pill" (click)="syncToastMinimized.set(false)" title="Mở chi tiết tiến trình đồng bộ">
