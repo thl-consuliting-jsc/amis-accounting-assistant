@@ -176,6 +176,21 @@ public sealed partial class SqlIdentityRepository
                 INSERT INTO audit.PermissionLogs(OrgId, ActorSub, Action, TargetSub, Detail)
                 VALUES(@org, @sub, 'SELF_REGISTER_PENDING', @sub, CONCAT(N'Người dùng chọn tổ chức gửi yêu cầu gia nhập: ', @email));
             END
+            ELSE IF EXISTS (SELECT 1 FROM core.OrganizationMembers WITH(UPDLOCK, HOLDLOCK) WHERE OrgId = @org AND GoogleSub = @sub AND Status IN (N'REVOKED', N'REJECTED'))
+            BEGIN
+                UPDATE core.OrganizationMembers
+                SET Status = N'PENDING',
+                    Email = @email,
+                    DisplayName = CASE WHEN LEN(@displayName) > 0 THEN @displayName ELSE DisplayName END,
+                    RequestedAtUtc = SYSUTCDATETIME(),
+                    ReviewedAtUtc = NULL,
+                    ApprovedBySub = NULL,
+                    PermissionVersion = PermissionVersion + 1
+                WHERE OrgId = @org AND GoogleSub = @sub AND Status IN (N'REVOKED', N'REJECTED');
+
+                INSERT INTO audit.PermissionLogs(OrgId, ActorSub, Action, TargetSub, Detail)
+                VALUES(@org, @sub, 'SELF_REAPPLY_PENDING', @sub, CONCAT(N'Người dùng từng bị thu hồi quyền đã gửi lại yêu cầu gia nhập: ', @email));
+            END
             """;
         cmd.Parameters.AddWithValue("@org", orgId);
         cmd.Parameters.AddWithValue("@sub", user.GoogleSub);
