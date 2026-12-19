@@ -795,4 +795,33 @@ export class ETaxApiService {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
   }
+
+  retryQueue(taxCode: string) {
+    return this.http.get<FdiRetryQueueItem[]>(`${this.company(taxCode)}/retry-queue`);
+  }
+
+  runRetryQueueNow(taxCode: string) {
+    return this.http.post<{ queuedCount: number }>(`${this.company(taxCode)}/retry-queue/run-now`, {});
+  }
+
+  dismissRetryQueueItem(taxCode: string, itemId: string) {
+    return this.http.delete<{ removed: boolean }>(`${this.company(taxCode)}/retry-queue/${encodeURIComponent(itemId)}`);
+  }
+}
+
+export interface FdiRetryQueueItem {
+  id: string;
+  kind: 'FAILED_SLICE' | 'MISSING_XML' | string;
+  companyTaxCode: string;
+  stream: string;
+  dateFrom: string;
+  dateTo: string;
+  invoiceCount: number;
+  lastError: string;
+  status: 'PENDING' | 'RUNNING' | 'WAITING_AUTH' | 'EXHAUSTED' | string;
+  attemptCount: number;
+  maxAttempts: number;
+  createdAtUtc: string;
+  lastAttemptAtUtc?: string | null;
+  nextRetryAtUtc?: string | null;
 }

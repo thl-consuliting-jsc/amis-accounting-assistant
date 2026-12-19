@@ -10,7 +10,7 @@ import { CompanyVaultService, DriveVaultCategory, DriveVaultFile } from '../../c
 import { AuthService } from '../../core/auth/auth.service';
 import { Access } from '../../core/auth/workspace';
 import {
-  FdiInvoicePreset, FdiParityReport, FdiSchedulerQueueSummary, FdiScheduleRunStatus, FdiScheduleUpsertPayload, FdiScheduleView,
+  FdiInvoicePreset, FdiParityReport, FdiRetryQueueItem, FdiSchedulerQueueSummary, FdiScheduleRunStatus, FdiScheduleUpsertPayload, FdiScheduleView,
   FdiStreamCoverageSummary, ETaxApiService, FdiSuiteCompany, FdiSuiteFilter, FdiSuiteHistory,
   FdiSuiteInvoice, FdiSuiteSupplier, FdiSuiteSyncJob, FdiSyncDepth, FdiInvoiceExportReport
 } from './etax-api.service';
@@ -1403,12 +1403,65 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     });
   }
 
+  readonly retryQueueItems = signal<FdiRetryQueueItem[]>([]);
+
   loadCoverage(taxCode = this.currentTaxCode()) {
-    if (!taxCode || !this.canViewCombined(taxCode)) return;
-    this.api.coverage(taxCode).subscribe({
-      next: list => this.coverageList.set(list),
-      error: () => this.coverageList.set([])
+    if (!taxCode) return;
+    if (this.canViewCombined(taxCode)) {
+      this.api.coverage(taxCode).subscribe({
+        next: list => this.coverageList.set(list),
+        error: () => this.coverageList.set([])
+      });
+    }
+    this.loadRetryQueue(taxCode);
+  }
+
+  loadRetryQueue(taxCode = this.currentTaxCode()) {
+    if (!taxCode || !this.can('EINVOICE:VIEW', taxCode)) {
+      this.retryQueueItems.set([]);
+      return;
+    }
+    this.api.retryQueue(taxCode).subscribe({
+      next: list => this.retryQueueItems.set(list || []),
+      error: () => this.retryQueueItems.set([])
     });
+  }
+
+  triggerRetryQueueNow() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    this.api.runRetryQueueNow(taxCode).subscribe({
+      next: res => {
+        this.notice(
+          res.queuedCount > 0
+            ? `Đã kích hoạt thử lại ngay ${res.queuedCount} mục lỗi cho MST ${taxCode}.`
+            : 'Không có mục lỗi nào cần thử lại.'
+        );
+        this.loadRetryQueue(taxCode);
+      },
+      error: err => this.failed(err, 'Không kích hoạt được thử lại hàng đợi lỗi.')
+    });
+  }
+
+  dismissRetryItem(itemId: string) {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    this.api.dismissRetryQueueItem(taxCode, itemId).subscribe({
+      next: () => this.loadRetryQueue(taxCode),
+      error: err => this.failed(err, 'Không xóa được mục khỏi hàng đợi lỗi.')
+    });
+  }
+
+  formatRetryStream(stream: string): string {
+    const map: Record<string, string> = {
+      PURCHASE_REGULAR: 'Mua vào thông thường',
+      PURCHASE_SCO: 'Mua vào máy tính tiền',
+      SOLD_REGULAR: 'Bán ra thông thường',
+      SOLD_SCO: 'Bán ra máy tính tiền',
+      PURCHASE_ALL: 'Mua vào (XML gốc)',
+      SOLD_ALL: 'Bán ra (XML gốc)'
+    };
+    return map[stream] || stream;
   }
 
   selectCompany(taxCode: string) { this.selectedTaxCode.set(taxCode); }

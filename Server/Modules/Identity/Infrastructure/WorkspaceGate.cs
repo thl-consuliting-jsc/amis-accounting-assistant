@@ -116,6 +116,10 @@ public sealed class WorkspaceGate(RequestDelegate next)
             {
                 "CompanySchedules" or "Coverage" or "LatestScheduleRun" =>
                     read && taxCode != null && permitted.Contains(taxCode),
+                "CompanyRetryQueue" =>
+                    read && InvoiceAccess(w, taxCode, sync: false),
+                "RunRetryQueueNow" or "DismissRetryQueueItem" =>
+                    !read && InvoiceAccess(w, taxCode, sync: true),
                 "UpsertSchedule" or "StartOnboardingSync" or "CancelCompanyScheduleRun" =>
                     !read && taxCode != null && permitted.Contains(taxCode),
                 "AllSchedules" or "QueueSummary" => read && permitted.Count > 0,

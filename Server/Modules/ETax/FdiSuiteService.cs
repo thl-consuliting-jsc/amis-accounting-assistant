@@ -65,6 +65,7 @@ public sealed class FdiSuiteService
     private readonly CompanyVaultService? _companyVaults;
     private readonly ETaxClientSyncService? _clientSync;
     private readonly MonthlyInvoiceDrive? _monthlyDrive;
+    private readonly FdiSyncRetryQueueService? _retryQueue;
 
     public FdiSuiteService(
         IEInvoiceRepository repo,
@@ -76,7 +77,8 @@ public sealed class FdiSuiteService
         IETaxClientSyncRelay? syncRelay = null,
         CompanyVaultService? companyVaults = null,
         ETaxClientSyncService? clientSync = null,
-        MonthlyInvoiceDrive? monthlyDrive = null)
+        MonthlyInvoiceDrive? monthlyDrive = null,
+        FdiSyncRetryQueueService? retryQueue = null)
     {
         _repo = repo;
         _http = http;
@@ -88,6 +90,7 @@ public sealed class FdiSuiteService
         _companyVaults = companyVaults;
         _clientSync = clientSync;
         _monthlyDrive = monthlyDrive;
+        _retryQueue = retryQueue;
     }
 
     public static string TaxCode(string value)
@@ -369,6 +372,7 @@ public sealed class FdiSuiteService
                         GdtUsername = request.Username.Trim()
                     });
                 await _repo.SaveCompanyTokenAsync(candidateMst, token.Trim());
+                _retryQueue?.NotifyTokenRefreshed(candidateMst);
                 if (!request.SuppressAutoResume)
                     _authNotifier?.NotifyGdtTokenReady(candidateMst, token.Trim());
             }
@@ -495,6 +499,7 @@ public sealed class FdiSuiteService
             await PublishAndArchiveSyncedInvoicesAsync(taxCode, detailed.Invoices, detailed.Warnings, ct);
         }
         await _repo.SaveCompanyTokenAsync(taxCode, request.Token.Trim());
+        _retryQueue?.RecordSyncResult(taxCode, request.From, request.To, wantXml, wantLines, detailed);
 
         if (_repo is ISyncScheduleRepository scheduleRepo && detailed.StreamOutcomes.Count > 0)
         {

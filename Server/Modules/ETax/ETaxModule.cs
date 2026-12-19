@@ -51,9 +51,11 @@ public static class FdiEInvoiceModule
         services.AddScoped<FdiTaxSuiteService>();
         services.AddSingleton<FdiSyncJobService>();
         services.AddSingleton<FdiTaxSyncJobService>();
+        services.AddSingleton<FdiSyncRetryQueueService>();
         services.AddHostedService(sp => sp.GetRequiredService<FdiSyncJobService>());
         services.AddHostedService(sp => sp.GetRequiredService<FdiTaxSyncJobService>());
         services.AddHostedService(sp => sp.GetRequiredService<FdiSyncSchedulerService>());
+        services.AddHostedService(sp => sp.GetRequiredService<FdiSyncRetryQueueService>());
         return services;
     }
 }

@@ -10,12 +10,14 @@ namespace AmisAssistant.Server.Controllers.Invoicing;
 public sealed class FdiSyncScheduleController : ControllerBase
 {
     private readonly FdiSyncSchedulerService _scheduler;
+    private readonly FdiSyncRetryQueueService? _retryQueue;
     private HashSet<string> Permitted(bool sync) =>
         WorkspaceGate.CombinedCompanies((Workspace)HttpContext.Items[typeof(Workspace)]!, sync);
 
-    public FdiSyncScheduleController(FdiSyncSchedulerService scheduler)
+    public FdiSyncScheduleController(FdiSyncSchedulerService scheduler, FdiSyncRetryQueueService? retryQueue = null)
     {
         _scheduler = scheduler;
+        _retryQueue = retryQueue;
     }
 
     [HttpGet("schedules")]
@@ -94,6 +96,18 @@ public sealed class FdiSyncScheduleController : ControllerBase
     [HttpPost("schedules/stop-all")]
     public Task<IActionResult> StopAllScheduleRuns() =>
         Run(async () => Ok(new { stoppedCount = await _scheduler.StopCompanyRunsAsync(Permitted(sync: true)) }));
+
+    [HttpGet("companies/{taxCode}/retry-queue")]
+    public IActionResult CompanyRetryQueue(string taxCode) =>
+        Ok(_retryQueue?.ListForCompany(taxCode) ?? Array.Empty<FdiRetryQueueItem>());
+
+    [HttpPost("companies/{taxCode}/retry-queue/run-now")]
+    public IActionResult RunRetryQueueNow(string taxCode) =>
+        Ok(new { queuedCount = _retryQueue?.TriggerRetryNow(taxCode) ?? 0 });
+
+    [HttpDelete("companies/{taxCode}/retry-queue/{itemId}")]
+    public IActionResult DismissRetryQueueItem(string taxCode, string itemId) =>
+        Ok(new { removed = _retryQueue?.DismissItem(taxCode, itemId) ?? false });
 
     private Task<IActionResult> RunForSchedules(IReadOnlyCollection<string>? ids, Func<Task<IActionResult>> action) =>
         Run(async () =>

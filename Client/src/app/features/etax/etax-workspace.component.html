@@ -332,6 +332,71 @@
       @if (currentTaxCode() && coverageList().length) {
         <div class="sched-top-grid">
           <div class="sched-left-col">
+            @if (retryQueueItems().length > 0) {
+              <div style="margin-bottom:14px;background:#fff;border:1px solid #f5d08a;border-left:4px solid #d97706;border-radius:10px;padding:12px 14px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <i class="fa-solid fa-rotate" style="color:#b45309;" aria-hidden="true"></i>
+                    <strong style="font-size:13.5px;color:#0f172a;">Hàng đợi lỗi tự động thử lại ({{retryQueueItems().length}} mục)</strong>
+                    <span style="font-size:12px;color:#64748b;">Tự động lưu log &amp; chạy nền thử lại giãn cách cho đến khi hoàn tất</span>
+                  </div>
+                  <div style="display:flex;gap:6px;">
+                    @if (can('EINVOICE:SYNC')) {
+                      <button type="button" class="active" style="padding:5px 10px;font-size:12px;" (click)="triggerRetryQueueNow()">Thử lại ngay</button>
+                    }
+                    <button type="button" style="padding:5px 10px;font-size:12px;" (click)="loadRetryQueue()">Làm mới</button>
+                  </div>
+                </div>
+                <div class="table-scroll" style="margin:0;max-height:220px;">
+                  <table style="min-width:580px;font-size:12.5px;">
+                    <thead>
+                      <tr>
+                        <th>Loại</th>
+                        <th>Luồng &amp; Khoảng ngày</th>
+                        <th>Lỗi gần nhất</th>
+                        <th>Trạng thái / Lần thử</th>
+                        <th>Thử tiếp</th>
+                        @if (can('EINVOICE:SYNC')) { <th></th> }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (rq of retryQueueItems(); track rq.id) {
+                        <tr>
+                          <td>
+                            <span style="font-weight:600;color:#92400e;">{{rq.kind === 'MISSING_XML' ? 'Thiếu XML gốc' : 'Lát lỗi (429/mạng)'}}</span>
+                          </td>
+                          <td>
+                            <div style="font-weight:600;">{{formatRetryStream(rq.stream)}}</div>
+                            <div style="font-size:11.5px;color:#64748b;">{{rq.dateFrom | date:'dd/MM/yyyy'}} – {{rq.dateTo | date:'dd/MM/yyyy'}}@if (rq.invoiceCount > 0) { · {{rq.invoiceCount}} HĐ }</div>
+                          </td>
+                          <td style="max-width:260px;overflow-wrap:anywhere;color:#475569;">{{rq.lastError}}</td>
+                          <td>
+                            @if (rq.status === 'RUNNING') {
+                              <span style="color:#0f766e;font-weight:600;">Đang thử lại…</span>
+                            } @else if (rq.status === 'WAITING_AUTH') {
+                              <span style="color:#b91c1c;font-weight:600;">Chờ đăng nhập lại</span>
+                            } @else if (rq.status === 'EXHAUSTED') {
+                              <span style="color:#b91c1c;font-weight:600;">Đã thử tối đa ({{rq.attemptCount}}/{{rq.maxAttempts}})</span>
+                            } @else {
+                              <span style="color:#b45309;font-weight:600;">Chờ thử ({{rq.attemptCount}}/{{rq.maxAttempts}})</span>
+                            }
+                          </td>
+                          <td style="white-space:nowrap;color:#475569;">
+                            {{rq.nextRetryAtUtc ? (rq.nextRetryAtUtc | date:'HH:mm dd/MM') : '—'}}
+                          </td>
+                          @if (can('EINVOICE:SYNC')) {
+                            <td>
+                              <button type="button" style="padding:3px 7px;font-size:11.5px;" (click)="dismissRetryItem(rq.id)" title="Bỏ qua mục này">×</button>
+                            </td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            }
+
             <h4 class="sched-section-title">
               <span>Tiến độ đồng bộ 7 luồng</span>
               <span class="sched-comp-badge">{{currentCompanyObj()?.companyName || currentTaxCode()}}</span>

@@ -8,6 +8,7 @@ using AmisAssistant.Server.Modules.FdiEInvoice.Manifest;
 using FdiEInvoice.Core.Models;
 using FdiEInvoice.Core.Services;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Server.Tests;
@@ -618,6 +619,71 @@ public sealed class ETaxClientSyncServiceTests
         Assert.False(streams.TryGetProperty("invoices", out _));
         Assert.False(streams.TryGetProperty("suppliers", out _));
         Assert.False(streams.TryGetProperty("payment_vouchers", out _));
+    }
+
+    [Fact]
+    public void RetryQueuePersists429SlicesAndMissingXmlThenPausesOn401AndAutoClearsOnSuccess()
+    {
+        string queueFile = Path.Combine(Path.GetTempPath(), $"thl-retry-queue-{Guid.NewGuid():N}.json");
+        try
+        {
+            var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection().BuildServiceProvider();
+            var scopeFactory = services.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+            var gate = new FdiCompanySyncGate();
+            var logger = new CapturingLogger<FdiSyncRetryQueueService>([]);
+            var queue = new FdiSyncRetryQueueService(scopeFactory, gate, logger, queueFile);
+
+            const string mst = "0111192875";
+            var failedResult = new GdtDetailedFetchResult
+            {
+                Warnings =
+                [
+                    "sco-query/invoices/purchase (01/02/2023-28/02/2023): HTTP 429",
+                    "Không tải được XML gốc của 2/10 hóa đơn; dữ liệu chưa đầy đủ."
+                ],
+                Invoices =
+                [
+                    new FdiInvoiceEntity { Id = "inv-1", CompanyTaxCode = mst, InvoiceType = "PURCHASE", Tdlap = new DateTime(2026, 11, 5), FileName = null },
+                    new FdiInvoiceEntity { Id = "inv-2", CompanyTaxCode = mst, InvoiceType = "PURCHASE", Tdlap = new DateTime(2026, 11, 12), FileName = null }
+                ],
+                StreamOutcomes =
+                [
+                    new GdtStreamFetchOutcome { Stream = FdiSyncStreamConstants.PurchaseSco, Succeeded = false, ErrorMessage = "HTTP 429" }
+                ]
+            };
+
+            queue.RecordSyncResult(mst, new DateTime(2023, 2, 1), new DateTime(2026, 12, 19), wantXml: true, wantLines: true, failedResult);
+            var listed = queue.ListForCompany(mst);
+            Assert.Equal(2, listed.Count);
+            Assert.Contains(listed, x => x.Kind == "FAILED_SLICE" && x.Stream == FdiSyncStreamConstants.PurchaseSco && x.Status == "PENDING");
+            Assert.Contains(listed, x => x.Kind == "MISSING_XML" && x.InvoiceCount == 2 && x.Status == "PENDING");
+
+            // Khởi tạo lại service từ file đĩa phải giữ nguyên 2 mục chờ retry
+            var reloaded = new FdiSyncRetryQueueService(scopeFactory, gate, logger, queueFile);
+            Assert.Equal(2, reloaded.ListForCompany(mst).Count);
+
+            // Gặp HTTP 401 -> tự dừng thành WAITING_AUTH (không retry mù)
+            reloaded.RecordSyncResult(mst, new DateTime(2026, 11, 1), new DateTime(2026, 11, 30), wantXml: true, wantLines: true,
+                new GdtDetailedFetchResult { Warnings = ["query/invoices/purchase (01/11/2026-30/11/2026): HTTP 401"] });
+            Assert.All(reloaded.ListForCompany(mst), x => Assert.Equal("WAITING_AUTH", x.Status));
+
+            // Đăng nhập lại -> tự chuyển lại PENDING
+            reloaded.NotifyTokenRefreshed(mst);
+            Assert.All(reloaded.ListForCompany(mst), x => Assert.Equal("PENDING", x.Status));
+
+            // Đồng bộ lại thành công toàn phần -> tự gạch bỏ khỏi hàng đợi
+            reloaded.RecordSyncResult(mst, new DateTime(2023, 1, 1), new DateTime(2026, 12, 31), wantXml: true, wantLines: true,
+                new GdtDetailedFetchResult
+                {
+                    Warnings = ["OK query/invoices/purchase"],
+                    StreamOutcomes = [new GdtStreamFetchOutcome { Stream = FdiSyncStreamConstants.PurchaseSco, Succeeded = true }]
+                });
+            Assert.Empty(reloaded.ListForCompany(mst));
+        }
+        finally
+        {
+            if (File.Exists(queueFile)) File.Delete(queueFile);
+        }
     }
 
     private sealed class StubHttpFactory : IHttpClientFactory
