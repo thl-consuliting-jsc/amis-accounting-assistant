@@ -97,6 +97,31 @@ public sealed class IdentityAuthTests
         Assert.Contains("drive.file", res.AuthorizationUrl);
     }
 
+    [Fact]
+    public void BuildDriveRootFolderName_FormatsTaxCodeAndCompanyName()
+    {
+        var orgId = Guid.Parse("3dec00eb-9893-4323-831a-76e770f2f1d0");
+
+        Assert.Equal(
+            "0101234567-Công ty TNHH ABC",
+            GoogleAuthService.BuildDriveRootFolderName("0101234567", "Công ty TNHH ABC", orgId));
+        Assert.Equal(
+            "0101234567-Công ty A-B",
+            GoogleAuthService.BuildDriveRootFolderName("0101234567", "  Công ty   A/B  ", orgId));
+        Assert.Equal(
+            "0101234567",
+            GoogleAuthService.BuildDriveRootFolderName("0101234567", "0101234567", orgId));
+        Assert.Equal(
+            "0101234567",
+            GoogleAuthService.BuildDriveRootFolderName("0101234567", null, orgId));
+        Assert.Equal(
+            "Tổ chức Kế toán THL",
+            GoogleAuthService.BuildDriveRootFolderName("", "Tổ chức Kế toán THL", orgId));
+        Assert.Equal(
+            "THL_3dec00eb98934323831a76e770f2f1d0",
+            GoogleAuthService.BuildDriveRootFolderName("", null, orgId));
+    }
+
     private static GoogleAuthService CreateAuthService(
         Dictionary<string, string?> settings,
         CompanyVaultService? vault = null,

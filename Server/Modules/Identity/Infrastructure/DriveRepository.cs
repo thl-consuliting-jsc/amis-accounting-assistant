@@ -26,6 +26,27 @@ public sealed partial class SqlIdentityRepository
         await tx.CommitAsync(ct);
     }
 
+    public async Task<string?> GetCompanyNameAsync(Guid org, string mst, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT TOP 1 CompanyName FROM core.Companies WHERE OrgId = @org AND TaxCode = @mst AND IsActive = 1;";
+        cmd.Parameters.AddWithValue("@org", org);
+        cmd.Parameters.AddWithValue("@mst", mst);
+        var result = await cmd.ExecuteScalarAsync(ct);
+        return result is string s && !string.IsNullOrWhiteSpace(s) ? s.Trim() : null;
+    }
+
+    public async Task<string?> GetOrganizationNameAsync(Guid org, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT TOP 1 OrgName FROM core.Organizations WHERE OrgId = @org AND IsActive = 1;";
+        cmd.Parameters.AddWithValue("@org", org);
+        var result = await cmd.ExecuteScalarAsync(ct);
+        return result is string s && !string.IsNullOrWhiteSpace(s) ? s.Trim() : null;
+    }
+
     public Task LinkDrive(Guid org,string actor,string mst,AuthUserSessionDto account,string cipher,
         string root,QuotaEvaluationResult quota,CancellationToken ct) =>
         ChangeDrive(org,actor,mst ?? "","LINK_DRIVE","""

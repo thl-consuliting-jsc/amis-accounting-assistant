@@ -12,6 +12,20 @@ export interface Workspace {
   companies: Record<string,string[]>;
 }
 
+export interface PendingOrgRequest {
+  orgId: string;
+  orgName: string;
+  status: string;
+  requestedAtUtc: string;
+}
+
+export interface JoinableOrganization {
+  orgId: string;
+  orgCode: string;
+  orgName: string;
+  orgType: string;
+}
+
 export const workspaceInterceptor: HttpInterceptorFn = (request,next) => {
   if (!request.url.startsWith(apiBaseUrl() + '/') && !request.url.startsWith(location.origin + '/api/') && !request.url.startsWith('/api/')) return next(request);
   const org = sessionStorage.getItem('thl.org');
@@ -22,6 +36,8 @@ export const workspaceInterceptor: HttpInterceptorFn = (request,next) => {
 export class Access {
   readonly current = signal<Workspace|null>(null);
   readonly list = signal<Workspace[]>([]);
+  readonly pendingOrganizations = signal<PendingOrgRequest[]>([]);
+  readonly availableOrganizations = signal<JoinableOrganization[]>([]);
   email = '';
   unavailable = false;
   select(w: Workspace|null) {
@@ -35,14 +51,23 @@ export const workspaceGuard: CanActivateFn = async route => {
   const access = inject(Access), router = inject(Router), http = inject(HttpClient);
   access.unavailable = false;
   try {
-    const data = await firstValueFrom(http.get<{email:string,workspaces:Workspace[]}>(apiBaseUrl()+'/identity/workspaces'));
+    const data = await firstValueFrom(http.get<{
+      email: string;
+      workspaces: Workspace[];
+      pendingOrganizations?: PendingOrgRequest[];
+      availableOrganizations?: JoinableOrganization[];
+    }>(apiBaseUrl()+'/identity/workspaces'));
     access.email = data.email;
     access.list.set(data.workspaces);
+    access.pendingOrganizations.set(data.pendingOrganizations ?? []);
+    access.availableOrganizations.set(data.availableOrganizations ?? []);
     access.select(data.workspaces.find(w=>w.orgId===sessionStorage.getItem('thl.org')) ??
       (data.workspaces.length===1 ? data.workspaces[0] : null));
   } catch (error:any) {
     access.select(null);
     access.list.set([]);
+    access.pendingOrganizations.set([]);
+    access.availableOrganizations.set([]);
     access.email = '';
     if (error.status===401) return router.parseUrl('/login');
     access.unavailable = true;

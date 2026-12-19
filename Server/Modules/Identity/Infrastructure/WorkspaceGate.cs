@@ -4,19 +4,64 @@ namespace AmisAssistant.Server.Modules.Identity.Infrastructure;
 
 public sealed class WorkspaceGate(RequestDelegate next)
 {
+    private sealed record JoinWorkspaceRequest(Guid OrgId);
+
     public async Task InvokeAsync(HttpContext ctx, GoogleAuthService auth, SqlIdentityRepository repo)
     {
         var req = ctx.Request;
         ctx.Response.Headers.CacheControl = "no-store";
         var action = ctx.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
         bool workspace = req.Path == "/api/identity/workspaces";
-        if (action?.ControllerName == "Auth" || (!workspace && action == null && !req.Path.StartsWithSegments("/hubs")))
+        bool joinRequest = req.Path == "/api/identity/workspaces/request-join" && HttpMethods.IsPost(req.Method);
+        if (action?.ControllerName == "Auth" || (!workspace && !joinRequest && action == null && !req.Path.StartsWithSegments("/hubs")))
         {
             await next(ctx);
             return;
         }
         var user = auth.ReadSession(req.Cookies[GoogleAuthService.SessionCookieName]).User;
         if (user == null) { ctx.Response.StatusCode = 401; return; }
+        if (joinRequest)
+        {
+            JoinWorkspaceRequest? body;
+            try
+            {
+                body = await req.ReadFromJsonAsync<JoinWorkspaceRequest>(ctx.RequestAborted);
+            }
+            catch
+            {
+                ctx.Response.StatusCode = 400;
+                await ctx.Response.WriteAsJsonAsync(new { message = "Dữ liệu yêu cầu không hợp lệ." });
+                return;
+            }
+            if (body == null || body.OrgId == Guid.Empty)
+            {
+                ctx.Response.StatusCode = 400;
+                await ctx.Response.WriteAsJsonAsync(new { message = "Vui lòng chọn công ty / tổ chức." });
+                return;
+            }
+            try
+            {
+                await repo.RequestJoinOrganizationAsync(user, body.OrgId, ctx.RequestAborted);
+                var pending = await repo.GetPendingMembershipsAsync(user.GoogleSub, ctx.RequestAborted);
+                var available = await repo.GetJoinableOrganizationsAsync(ctx.RequestAborted);
+                await ctx.Response.WriteAsJsonAsync(new { success = true, pendingOrganizations = pending, availableOrganizations = available });
+            }
+            catch (KeyNotFoundException ex)
+            {
+                ctx.Response.StatusCode = 404;
+                await ctx.Response.WriteAsJsonAsync(new { message = ex.Message });
+            }
+            catch (ArgumentException ex)
+            {
+                ctx.Response.StatusCode = 400;
+                await ctx.Response.WriteAsJsonAsync(new { message = ex.Message });
+            }
+            catch (Microsoft.Data.SqlClient.SqlException)
+            {
+                ctx.Response.StatusCode = 503;
+            }
+            return;
+        }
         List<Workspace> list;
         try
         {
@@ -29,7 +74,9 @@ public sealed class WorkspaceGate(RequestDelegate next)
         }
         if (workspace)
         {
-            await ctx.Response.WriteAsJsonAsync(new { user.Email, workspaces = list });
+            var pending = list.Count == 0 ? await repo.GetPendingMembershipsAsync(user.GoogleSub, ctx.RequestAborted) : [];
+            var available = list.Count == 0 ? await repo.GetJoinableOrganizationsAsync(ctx.RequestAborted) : [];
+            await ctx.Response.WriteAsJsonAsync(new { user.Email, workspaces = list, pendingOrganizations = pending, availableOrganizations = available });
             return;
         }
         var w = Guid.TryParse(req.Headers["X-Organization-Id"],out var id)
@@ -94,6 +141,10 @@ public sealed class WorkspaceGate(RequestDelegate next)
             if(action.ActionName is "OffboardMember" or "DeleteMember" or "DeleteCompany" && w.Role!="OWNER") return false;
             return w.Permissions.Contains("IAM:MANAGE");
         }
+        if (action.ControllerName == "Assistant")
+            return HttpMethods.IsPost(req.Method) && action.ActionName == "Ask";
+        if (action.ControllerName == "Feedback")
+            return action.ActionName is "CheckAccess" or "Submit" or "List" or "DownloadFile" or "UpdateStatus";
         if (action.ControllerName == "SystemArchitecture")
         {
             if (read && action.ActionName is "GetManifest" or "GetClientMigrations" or "GetMasterStatus")

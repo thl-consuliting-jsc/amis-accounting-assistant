@@ -4,6 +4,10 @@ namespace AmisAssistant.Server.Modules.Identity.Infrastructure;
 public sealed record Workspace(Guid OrgId, string OrgName, string Role, HashSet<string> Permissions,
     Dictionary<string, HashSet<string>> Companies);
 
+public sealed record PendingOrgRequest(Guid OrgId, string OrgName, string Status, DateTime RequestedAtUtc);
+
+public sealed record JoinableOrganization(Guid OrgId, string OrgCode, string OrgName, string OrgType);
+
 public sealed partial class SqlIdentityRepository
 {
     public async Task RegisterCompanyAsync(Guid orgId,string taxCode,string name,string actor,CancellationToken ct)
@@ -47,26 +51,6 @@ public sealed partial class SqlIdentityRepository
                 AND Status IN ('PENDING','ACTIVE')
                 AND NOT EXISTS (SELECT 1 FROM core.OrganizationMembers other
                                 WHERE other.OrgId=core.OrganizationMembers.OrgId AND other.GoogleSub=@sub);
-
-              IF LEN(@sub)>0 AND LEN(@email)>0
-                 AND NOT EXISTS (SELECT 1 FROM core.OrganizationMembers WITH(UPDLOCK,HOLDLOCK)
-                                 WHERE GoogleSub=@sub OR LOWER(Email)=LOWER(@email))
-              BEGIN
-                DECLARE @defaultOrg uniqueidentifier;
-                SELECT TOP 1 @defaultOrg=OrgId
-                FROM core.Organizations
-                WHERE IsActive=1
-                ORDER BY CASE WHEN OrgCode='THL' THEN 0 ELSE 1 END, CreatedAtUtc ASC;
-
-                IF @defaultOrg IS NOT NULL
-                BEGIN
-                  INSERT INTO core.OrganizationMembers(OrgId,GoogleSub,Email,DisplayName,PrimaryRoleCode,Status,RequestedAtUtc)
-                  VALUES(@defaultOrg,@sub,@email,CASE WHEN LEN(@displayName)>0 THEN @displayName ELSE @email END,'ACCOUNTANT','PENDING',SYSUTCDATETIME());
-
-                  INSERT INTO audit.PermissionLogs(OrgId,ActorSub,Action,TargetSub,Detail)
-                  VALUES(@defaultOrg,@sub,'SELF_REGISTER_PENDING',@sub,CONCAT(N'Đăng nhập lần đầu tự tạo yêu cầu chờ duyệt: ',@email));
-                END
-              END
             END
             SELECT m.MemberId,m.OrgId,o.OrgName,m.PrimaryRoleCode INTO #mine
             FROM core.OrganizationMembers m JOIN core.Organizations o ON o.OrgId=m.OrgId
@@ -120,5 +104,91 @@ public sealed partial class SqlIdentityRepository
             else if (w.Companies.TryGetValue(r.GetString(2),out var set)) Apply(set);
         }
         return map.Values.ToList();
+    }
+
+    public async Task<List<PendingOrgRequest>> GetPendingMembershipsAsync(string googleSub, CancellationToken ct)
+    {
+        await using var conn = await OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT m.OrgId, o.OrgName, m.Status, m.RequestedAtUtc
+            FROM core.OrganizationMembers m
+            JOIN core.Organizations o ON o.OrgId = m.OrgId
+            WHERE m.GoogleSub = @sub AND m.Status = 'PENDING' AND o.IsActive = 1
+            ORDER BY m.RequestedAtUtc DESC;
+            """;
+        cmd.Parameters.AddWithValue("@sub", googleSub);
+        var rows = new List<PendingOrgRequest>();
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            rows.Add(new PendingOrgRequest(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetDateTime(3)));
+        }
+        return rows;
+    }
+
+    public async Task<List<JoinableOrganization>> GetJoinableOrganizationsAsync(CancellationToken ct)
+    {
+        await using var conn = await OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT OrgId, OrgCode, OrgName, OrgType
+            FROM core.Organizations
+            WHERE IsActive = 1
+            ORDER BY CASE WHEN OrgCode = N'THL' THEN 0 ELSE 1 END, OrgName ASC;
+            """;
+        var rows = new List<JoinableOrganization>();
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            rows.Add(new JoinableOrganization(r.GetGuid(0), r.GetString(1), r.GetString(2), r.GetString(3)));
+        }
+        return rows;
+    }
+
+    public async Task RequestJoinOrganizationAsync(AuthUserSessionDto user, Guid orgId, CancellationToken ct)
+    {
+        if (orgId == Guid.Empty) throw new ArgumentException("Vui lòng chọn tổ chức.");
+        if (string.IsNullOrWhiteSpace(user.GoogleSub) || string.IsNullOrWhiteSpace(user.Email))
+            throw new ArgumentException("Thiếu thông tin tài khoản Google.");
+
+        await using var conn = await OpenAsync(ct);
+        await using var tx = (Microsoft.Data.SqlClient.SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = """
+            IF NOT EXISTS (SELECT 1 FROM core.Organizations WHERE OrgId = @org AND IsActive = 1)
+                THROW 51002, 'Organization not found', 1;
+
+            UPDATE core.OrganizationMembers
+            SET GoogleSub = @sub,
+                DisplayName = CASE WHEN DisplayName = Email AND LEN(@displayName) > 0 THEN @displayName ELSE DisplayName END
+            WHERE OrgId = @org
+              AND GoogleSub = CONCAT('invited:', LOWER(@email))
+              AND LOWER(Email) = LOWER(@email)
+              AND NOT EXISTS (SELECT 1 FROM core.OrganizationMembers o WHERE o.OrgId = @org AND o.GoogleSub = @sub);
+
+            IF NOT EXISTS (SELECT 1 FROM core.OrganizationMembers WITH(UPDLOCK, HOLDLOCK) WHERE OrgId = @org AND GoogleSub = @sub)
+            BEGIN
+                INSERT INTO core.OrganizationMembers(OrgId, GoogleSub, Email, DisplayName, PrimaryRoleCode, Status, RequestedAtUtc)
+                VALUES(@org, @sub, @email, CASE WHEN LEN(@displayName) > 0 THEN @displayName ELSE @email END, 'ACCOUNTANT', 'PENDING', SYSUTCDATETIME());
+
+                INSERT INTO audit.PermissionLogs(OrgId, ActorSub, Action, TargetSub, Detail)
+                VALUES(@org, @sub, 'SELF_REGISTER_PENDING', @sub, CONCAT(N'Người dùng chọn tổ chức gửi yêu cầu gia nhập: ', @email));
+            END
+            """;
+        cmd.Parameters.AddWithValue("@org", orgId);
+        cmd.Parameters.AddWithValue("@sub", user.GoogleSub);
+        cmd.Parameters.AddWithValue("@email", user.Email);
+        cmd.Parameters.AddWithValue("@displayName", (user.DisplayName ?? "").Trim());
+        try
+        {
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 51002)
+        {
+            throw new KeyNotFoundException("Không tìm thấy công ty / tổ chức đã chọn.");
+        }
+        await tx.CommitAsync(ct);
     }
 }

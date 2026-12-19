@@ -1053,7 +1053,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   readonly floatingTaxSyncProgress = computed(() => {
     const jobs = this.activeTaxJobs();
     if (jobs.length === 0) return null;
-    const running = jobs.filter(j => !['COMPLETED', 'FAILED', 'CANCELLED'].includes((j.status || '').toUpperCase()));
+    const running = jobs.filter(j => !['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'].includes((j.status || '').toUpperCase()));
     if (running.length === 0) return null;
 
     const totalStreams = jobs.length;
@@ -2686,16 +2686,18 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       const finalJobs = this.activeTaxJobs();
       const totalProcessed = finalJobs.reduce((acc, j) => acc + Math.max(0, Number(j.processedItems || 0)), 0);
       const failedCount = finalJobs.filter(j => (j.status || '').toUpperCase() === 'FAILED').length;
+      const partialCount = finalJobs.filter(j => (j.status || '').toUpperCase() === 'PARTIAL').length;
+      const warnCount = failedCount + partialCount;
       const firstErr = finalJobs.find(j => j.error)?.error;
       this.activeTaxJobs.set([]);
       if (failedCount > 0 && failedCount === finalJobs.length) {
         this.notice(firstErr || 'Đồng bộ Tờ khai & Giấy nộp tiền gặp lỗi.', true);
       } else {
         this.syncDoneToast.set({
-          text: failedCount > 0
-            ? `Hoàn tất đồng bộ Thuế điện tử (${totalProcessed} hồ sơ · ${failedCount} luồng cảnh báo).`
+          text: warnCount > 0
+            ? `Hoàn tất đồng bộ Thuế điện tử (${totalProcessed} hồ sơ · ${warnCount} luồng cảnh báo).`
             : `Hoàn tất đồng bộ Tờ khai & Giấy nộp tiền (${totalProcessed} hồ sơ).`,
-          hasWarnings: failedCount > 0
+          hasWarnings: warnCount > 0
         });
       }
     };
@@ -2719,7 +2721,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
                   : item
               )
             );
-            if (['COMPLETED', 'FAILED', 'CANCELLED'].includes((st.status || '').toUpperCase())) {
+            if (['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'].includes((st.status || '').toUpperCase())) {
               pending.delete(jid);
               this.pgliteVault.invalidateSyncCheck(taxCode);
               if (this.currentTaxCode() === taxCode) {

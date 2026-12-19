@@ -8,7 +8,10 @@ import { AuthService } from '../../core/auth/auth.service';
 import { DriveVaultSummaryDto, IamAdminService } from '../../core/auth/iam-admin.service';
 import { Access } from '../../core/auth/workspace';
 import { ETaxWorkspaceComponent } from '../etax/etax-workspace.component';
+import { AssistantWidgetComponent } from './assistant-widget.component';
 import { DrivePanelComponent } from './drive-panel.component';
+import { FeedbackModalComponent } from './feedback-widget.component';
+import { OnboardingTourComponent } from './onboarding-tour.component';
 
 export function describeDriveCallbackResult(outcome: string | null, detail: string | null): { text: string; isSuccess: boolean; helpUrl?: string } | null {
   if (!outcome) return null;
@@ -61,7 +64,7 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
 
 @Component({
   standalone: true,
-  imports: [CommonModule, RouterLink, ETaxWorkspaceComponent, DrivePanelComponent],
+  imports: [CommonModule, RouterLink, ETaxWorkspaceComponent, DrivePanelComponent, OnboardingTourComponent, AssistantWidgetComponent, FeedbackModalComponent],
   styles: [`
     :host { display: flex; flex-direction: column; height: 100dvh; background: #f4f7fa; color: #153249; font: 14px system-ui, -apple-system, sans-serif; overflow: auto; }
     header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff; border-bottom: 1px solid #d8e3eb; padding: 10px 20px; position: sticky; top: 0; z-index: 20; }
@@ -79,43 +82,57 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
     button.active-toggle { background: #0f766e; border-color: #0f766e; color: #fff; }
     .role-pill { padding: 3px 9px; border-radius: 999px; background: #e6f4f1; color: #075e61; font-size: 11.5px; font-weight: 700; }
     app-etax-workspace { flex: 1; min-height: 0; overflow: auto; }
-    .pending-showcase { width: 100%; max-width: 1120px; margin: 0 auto; padding: 28px 20px 44px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; }
-    .pending-status-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; background: #fff; border: 1px solid #f5d08a; border-left: 4px solid #d97706; border-radius: 12px; padding: 16px 20px; box-shadow: 0 2px 8px rgba(15, 23, 42, .04); }
-    .pending-status-info { display: flex; flex-direction: column; gap: 5px; max-width: 720px; }
-    .pending-pill { display: inline-flex; align-items: center; gap: 6px; width: fit-content; padding: 3px 10px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 12px; font-weight: 700; }
-    .pending-status-info h2 { margin: 2px 0 0; font-size: 17px; color: #0f172a; }
-    .pending-status-info p { margin: 0; font-size: 13.5px; color: #475569; line-height: 1.5; }
-    .pending-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .btn-primary-teal { background: #0f766e; border: 1px solid #0f766e; color: #fff; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-    .btn-primary-teal:hover { background: #0d5f59; }
-    .showcase-hero { background: linear-gradient(135deg, #064e52 0%, #0f766e 58%, #115e59 100%); color: #fff; border-radius: 16px; padding: 28px 30px; box-shadow: 0 8px 24px rgba(7, 94, 97, .16); }
-    .showcase-hero-tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; background: rgba(255,255,255,.15); font-size: 12px; font-weight: 600; letter-spacing: .01em; margin-bottom: 12px; }
-    .showcase-hero h1 { margin: 0 0 10px; font-size: 24px; line-height: 1.3; font-weight: 700; color: #fff; }
-    .showcase-hero p { margin: 0 0 18px; font-size: 14.5px; line-height: 1.6; color: rgba(255,255,255,.9); max-width: 780px; }
-    .hero-highlights { display: flex; flex-wrap: wrap; gap: 10px; }
-    .hero-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.22); font-size: 12.5px; font-weight: 600; color: #f0fdfa; }
-    .showcase-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
-    .showcase-section-head h3 { margin: 0; font-size: 16.5px; color: #0f172a; }
-    .showcase-section-head span { font-size: 13px; color: #64748b; }
-    .feature-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-    .feature-card { background: #fff; border: 1px solid #dce6ee; border-radius: 13px; padding: 18px 20px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 3px rgba(15, 23, 42, .03); transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
-    .feature-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(15, 23, 42, .07); border-color: #99d5cf; }
-    .feature-icon { width: 38px; height: 38px; border-radius: 10px; background: #e6f4f1; color: #0f766e; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; margin-bottom: 2px; }
-    .feature-card h4 { margin: 0; font-size: 15px; font-weight: 700; color: #0f172a; }
-    .feature-card p { margin: 0; font-size: 13px; line-height: 1.55; color: #475569; }
-    .onboarding-steps { background: #fff; border: 1px solid #dce6ee; border-radius: 13px; padding: 18px 20px; }
-    .onboarding-steps h4 { margin: 0 0 12px; font-size: 14.5px; color: #0f172a; }
-    .steps-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-    .step-box { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; }
-    .step-box.done { background: #f0fdf4; border-color: #bbf7d0; }
-    .step-box.current { background: #fffbeb; border-color: #fde68a; }
-    .step-num { width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex-shrink: 0; background: #e2e8f0; color: #334155; }
-    .step-box.done .step-num { background: #16a34a; color: #fff; }
-    .step-box.current .step-num { background: #d97706; color: #fff; }
-    .step-box strong { display: block; font-size: 13px; color: #0f172a; margin-bottom: 2px; }
-    .step-box span { font-size: 12px; color: #64748b; line-height: 1.4; }
-    @media (max-width: 960px) { .feature-grid, .steps-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 640px) { .feature-grid, .steps-row { grid-template-columns: 1fr; } .showcase-hero { padding: 22px 20px; } .showcase-hero h1 { font-size: 20px; } }
+    .pending-showcase { width: 100%; max-width: 1040px; margin: 0 auto; padding: 32px 20px 48px; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px; }
+    .onboard-hero { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .onboard-avatar { width: 52px; height: 52px; border-radius: 16px; background: linear-gradient(135deg, #064e52, #0f766e); color: #fff; font-size: 20px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 8px 20px rgba(15, 118, 110, .2); }
+    .onboard-hero h1 { margin: 0; font-size: 24px; font-weight: 800; color: #0f172a; letter-spacing: -.015em; }
+    .onboard-hero p { margin: 0; font-size: 14px; color: #475569; max-width: 560px; line-height: 1.5; }
+    .onboard-email-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: #e6f4f1; color: #075e61; font-size: 12.5px; font-weight: 600; }
+    .stepper { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; width: 100%; background: #fff; border: 1px solid #dbe5ee; border-radius: 14px; padding: 10px; box-sizing: border-box; }
+    .step-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: #f8fafc; }
+    .step-item.done { background: #f0fdf4; }
+    .step-item.current { background: #fffbeb; box-shadow: inset 0 0 0 1px #fde68a; }
+    .step-dot { width: 26px; height: 26px; border-radius: 999px; background: #e2e8f0; color: #475569; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .step-item.done .step-dot { background: #16a34a; color: #fff; }
+    .step-item.current .step-dot { background: #d97706; color: #fff; }
+    .step-item strong { display: block; font-size: 12.5px; color: #0f172a; line-height: 1.25; }
+    .step-item span { display: block; font-size: 11.5px; color: #64748b; }
+    .onboard-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+    .onboard-card { background: #fff; border: 1px solid #dbe5ee; border-radius: 16px; padding: 22px; box-shadow: 0 4px 16px rgba(15, 23, 42, .04); display: flex; flex-direction: column; gap: 14px; }
+    .onboard-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .onboard-card-head h2 { margin: 0; font-size: 16.5px; font-weight: 700; color: #0f172a; }
+    .onboard-card-head p { margin: 4px 0 0; font-size: 13px; color: #64748b; line-height: 1.45; }
+    .way-badge { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 3px 9px; border-radius: 999px; background: #e6f4f1; color: #075e61; white-space: nowrap; }
+    .way-badge.secondary { background: #f1f5f9; color: #475569; }
+    .org-search { width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 13.5px; color: #0f172a; outline: none; background: #f8fafc; transition: border-color .15s ease, background .15s ease; }
+    .org-search:focus { border-color: #0f766e; background: #fff; box-shadow: 0 0 0 3px rgba(15, 118, 110, .12); }
+    .org-list { display: flex; flex-direction: column; gap: 10px; }
+    .org-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; transition: border-color .15s ease, background .15s ease, box-shadow .15s ease; }
+    .org-row:hover { border-color: #99d5cf; background: #fff; box-shadow: 0 4px 12px rgba(15, 118, 110, .07); }
+    .org-row.is-pending { border-color: #fde68a; background: #fffbeb; }
+    .org-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .org-monogram { width: 40px; height: 40px; border-radius: 11px; background: linear-gradient(135deg, #0f766e, #14b8a6); color: #fff; font-size: 14px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .org-row.is-pending .org-monogram { background: linear-gradient(135deg, #d97706, #f59e0b); }
+    .org-meta { min-width: 0; }
+    .org-meta strong { display: block; font-size: 14px; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .org-meta span { display: block; font-size: 12px; color: #64748b; margin-top: 1px; }
+    .pending-chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .btn-primary-teal { background: #0f766e; border: 1px solid #0f766e; color: #fff; border-radius: 9px; padding: 8px 14px; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+    .btn-primary-teal:hover:not(:disabled) { background: #0d5f59; }
+    .btn-primary-teal:disabled { opacity: .6; cursor: not-allowed; }
+    .btn-ghost-slate { background: #fff; border: 1px solid #cbd5e1; color: #334155; border-radius: 9px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    .btn-ghost-slate:hover { background: #f8fafc; border-color: #94a3b8; }
+    .join-alert { padding: 10px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; background: #f0fdfa; border: 1px solid #99f6e4; color: #0f766e; }
+    .join-alert.err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+    .invite-box { background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%); border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; font-size: 12.5px; color: #475569; line-height: 1.5; }
+    .invite-box strong { color: #0f172a; }
+    .invite-actions { display: flex; flex-direction: column; gap: 8px; }
+    .feature-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .feature-mini { display: flex; align-items: flex-start; gap: 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; }
+    .feature-mini-icon { width: 34px; height: 34px; border-radius: 9px; background: #e6f4f1; color: #0f766e; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0; }
+    .feature-mini strong { display: block; font-size: 13px; color: #0f172a; margin-bottom: 2px; }
+    .feature-mini span { display: block; font-size: 12px; color: #64748b; line-height: 1.4; }
+    @media (max-width: 820px) { .onboard-grid { grid-template-columns: 1fr; } .stepper, .feature-strip { grid-template-columns: 1fr; } }
   `],
   template: `
     @let w = access.current();
@@ -140,6 +157,8 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
             {{ drive() ? 'Quay lại' : 'Kho Drive' }}
           </button>
         }
+        <button type="button" (click)="feedbackOpen.set(true)">Phản hồi</button>
+        <button type="button" (click)="tourOpen.set(true)">Hướng dẫn</button>
         <span class="role-pill">{{ roleNames[w.role] || w.role }}</span>
       }
       <span style="font-size:13px;color:#334155;">{{ access.email }}</span>
@@ -163,119 +182,141 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
         </article>
       } @else {
         <main class="pending-showcase">
-          <section class="pending-status-bar" role="status">
-            <div class="pending-status-info">
-              <span class="pending-pill">● Tài khoản đang chờ cấp quyền</span>
-              <h2>Chào mừng đến với Trợ lý Kế toán THL Consulting</h2>
-              <p>
-                Yêu cầu cấp quyền cho tài khoản <strong>{{ access.email }}</strong> đã được hệ thống tự động ghi nhận và gửi tới Chủ công ty.
-                Ngay sau khi được phê duyệt &amp; gán Mã số thuế, hãy bấm <strong>Kiểm tra lại quyền</strong> để bắt đầu làm việc.
-              </p>
+          <section class="onboard-hero">
+            <div class="onboard-avatar" aria-hidden="true">{{ userInitial() }}</div>
+            <h1>Chào mừng bạn đến với Trợ lý Kế toán</h1>
+            <p>Tài khoản của bạn đã xác thực Google thành công. Chỉ cần chọn đúng công ty để Chủ công ty duyệt và phân quyền truy cập.</p>
+            <span class="onboard-email-chip">● {{ access.email }}</span>
+          </section>
+
+          <section class="stepper" aria-label="Tiến trình kích hoạt tài khoản">
+            <div class="step-item done">
+              <span class="step-dot">✓</span>
+              <div>
+                <strong>1. Đăng nhập Google</strong>
+                <span>Đã xác thực email</span>
+              </div>
             </div>
-            <div class="pending-actions">
-              <a class="btn-primary-teal" href="/">Kiểm tra lại quyền</a>
-              <button type="button" (click)="logout()">Đổi tài khoản</button>
+            <div class="step-item current">
+              <span class="step-dot">2</span>
+              <div>
+                <strong>{{ access.pendingOrganizations().length > 0 ? '2. Chờ Chủ công ty duyệt' : '2. Chọn công ty của bạn' }}</strong>
+                <span>{{ access.pendingOrganizations().length > 0 ? 'Đã gửi yêu cầu gia nhập' : 'Gửi yêu cầu phân quyền' }}</span>
+              </div>
+            </div>
+            <div class="step-item">
+              <span class="step-dot">3</span>
+              <div>
+                <strong>3. Bắt đầu làm việc</strong>
+                <span>Mở HĐĐT, Tờ khai &amp; Drive</span>
+              </div>
             </div>
           </section>
 
-          <section class="showcase-hero">
-            <span class="showcase-hero-tag">Nền tảng kế toán &amp; thuế tập trung cho doanh nghiệp và đại lý thuế</span>
-            <h1>Tự động hóa Hóa đơn điện tử, Tờ khai thuế và Kho chứng từ Google Drive</h1>
-            <p>
-              Trợ lý Kế toán THL giúp đội ngũ kế toán đồng bộ dữ liệu trực tiếp từ cổng Tổng cục Thuế, rà soát rủi ro nhà cung cấp,
-              xuất bảng kê chuẩn xác và lưu trữ chứng từ tập trung theo từng Mã số thuế với tốc độ tra cứu tức thì.
-            </p>
-            <div class="hero-highlights">
-              <span class="hero-chip">✓ Đồng bộ tự động Cổng Thuế &amp; HĐĐT</span>
-              <span class="hero-chip">✓ Lưu trữ kho Google Drive riêng theo MST</span>
-              <span class="hero-chip">✓ Phân quyền chặt chẽ theo vai trò &amp; đội nhóm</span>
-            </div>
-          </section>
+          <div class="onboard-grid">
+            <section class="onboard-card" aria-label="Chọn công ty hoặc tổ chức">
+              <div class="onboard-card-head">
+                <div>
+                  <h2>{{ access.pendingOrganizations().length > 0 ? 'Công ty bạn đã yêu cầu' : 'Bạn thuộc công ty nào?' }}</h2>
+                  <p>Chọn đúng tổ chức làm việc để gửi yêu cầu tới Chủ công ty phân quyền nhóm &amp; Mã số thuế phụ trách.</p>
+                </div>
+                <span class="way-badge">Cách 1</span>
+              </div>
 
-          <div class="showcase-section-head">
-            <h3>Các tính năng nổi bật của hệ thống</h3>
-            <span>Toàn bộ tính năng sẽ tự động mở ngay sau khi tài khoản được cấp quyền</span>
+              @if (access.availableOrganizations().length > 3) {
+                <input
+                  type="search"
+                  class="org-search"
+                  placeholder="Tìm theo tên hoặc mã công ty (VD: THL, AMA)..."
+                  [value]="orgQuery()"
+                  (input)="orgQuery.set($any($event.target).value)" />
+              }
+
+              @if (joinMessage()) {
+                <div role="status" class="join-alert" [class.err]="joinError()">{{ joinMessage() }}</div>
+              }
+
+              <div class="org-list">
+                @for (p of access.pendingOrganizations(); track p.orgId) {
+                  <div class="org-row is-pending">
+                    <div class="org-left">
+                      <span class="org-monogram">{{ orgInitials(p.orgName) }}</span>
+                      <div class="org-meta">
+                        <strong>{{ p.orgName }}</strong>
+                        <span>Yêu cầu đang chờ Chủ công ty duyệt &amp; phân quyền</span>
+                      </div>
+                    </div>
+                    <span class="pending-chip">● Chờ duyệt</span>
+                  </div>
+                }
+
+                @for (org of filteredAvailableOrgs(); track org.orgId) {
+                  <div class="org-row">
+                    <div class="org-left">
+                      <span class="org-monogram">{{ orgInitials(org.orgName) }}</span>
+                      <div class="org-meta">
+                        <strong>{{ org.orgName }}</strong>
+                        <span>Mã: {{ org.orgCode }} · {{ org.orgType === 'ACCOUNTING_FIRM' ? 'Đại lý thuế / Dịch vụ kế toán' : 'Doanh nghiệp' }}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn-primary-teal"
+                      [disabled]="joinBusy()"
+                      (click)="requestJoin(org.orgId, org.orgName)">
+                      {{ joinBusy() && joiningOrgId() === org.orgId ? 'Đang gửi...' : 'Gửi yêu cầu' }}
+                    </button>
+                  </div>
+                }
+
+                @if (access.pendingOrganizations().length === 0 && filteredAvailableOrgs().length === 0) {
+                  <div class="invite-box">
+                    Chưa tìm thấy công ty phù hợp. Nếu công ty của bạn chưa hiển thị, hãy liên hệ Chủ công ty gửi lời mời qua Gmail.
+                  </div>
+                }
+              </div>
+            </section>
+
+            <aside class="onboard-card" aria-label="Đã được mời qua Gmail">
+              <div class="onboard-card-head">
+                <div>
+                  <h2>Đã được mời qua Gmail?</h2>
+                  <p>Chủ công ty có thể mời trực tiếp email của bạn trong mục Quản trị tài khoản.</p>
+                </div>
+                <span class="way-badge secondary">Cách 2</span>
+              </div>
+
+              <div class="invite-box">
+                Nếu quản trị viên đã thêm <strong>{{ access.email }}</strong> vào hệ thống hoặc vừa duyệt yêu cầu của bạn, hãy bấm nút kiểm tra bên dưới để vào làm việc ngay.
+              </div>
+
+              <div class="invite-actions">
+                <a class="btn-primary-teal" href="/">Kiểm tra lại quyền</a>
+                <button type="button" class="btn-ghost-slate" (click)="logout()">Đổi tài khoản Google</button>
+              </div>
+            </aside>
           </div>
 
-          <section class="feature-grid" aria-label="Giới thiệu tính năng website">
-            <article class="feature-card">
-              <div class="feature-icon" aria-hidden="true"><i class="fa-solid fa-file-invoice"></i></div>
-              <h4>Hóa đơn điện tử Mua vào &amp; Bán ra</h4>
-              <p>
-                Đồng bộ hóa đơn trực tiếp từ Tổng cục Thuế theo kỳ, tách chi tiết từng dòng hàng hóa dịch vụ,
-                theo dõi hóa đơn điều chỉnh/thay thế/hủy và xuất trọn bộ bảng kê Excel, XML, HTML, PDF gộp in hai mặt.
-              </p>
-            </article>
-
-            <article class="feature-card">
-              <div class="feature-icon" aria-hidden="true"><i class="fa-solid fa-landmark"></i></div>
-              <h4>Tờ khai thuế &amp; Giấy nộp tiền</h4>
-              <p>
-                Tập hợp đầy đủ tờ khai từ Dịch vụ công, Thuế điện tử và giấy nộp tiền ngân sách nhà nước;
-                quản lý thông báo chấp nhận của cơ quan thuế cùng tệp đính kèm theo từng kỳ kê khai.
-              </p>
-            </article>
-
-            <article class="feature-card">
-              <div class="feature-icon" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></div>
-              <h4>Kiểm tra rủi ro nhà cung cấp</h4>
-              <p>
-                Tự động tra cứu tình trạng hoạt động của mã số thuế đối tác, cảnh báo sớm doanh nghiệp ngừng hoạt động
-                hoặc bỏ địa chỉ kinh doanh để bảo vệ tính hợp lệ của hóa đơn đầu vào.
-              </p>
-            </article>
-
-            <article class="feature-card">
-              <div class="feature-icon" aria-hidden="true"><i class="fa-brands fa-google-drive"></i></div>
-              <h4>Kho chứng từ Google Drive theo MST</h4>
-              <p>
-                Lưu trữ chứng từ gốc và bảng kê tháng tự động trên Google Drive riêng của doanh nghiệp theo 4 thư mục chuẩn kế toán,
-                tự kiểm tra dung lượng trống định kỳ và kiểm soát quyền tải lên/tải xuống.
-              </p>
-            </article>
-
-            <article class="feature-card">
-              <div class="feature-icon" aria-hidden="true"><i class="fa-solid fa-bolt"></i></div>
-              <h4>Tra cứu tức thì &amp; Đồng bộ nhóm</h4>
-              <p>
-                Dữ liệu được đồng bộ an toàn về cơ sở dữ liệu cục bộ ngay trên trình duyệt giúp lọc, sắp xếp hàng nghìn hóa đơn không độ trễ;
-                thành viên mới trong nhóm tự động nhận đủ dữ liệu ngay khi đăng nhập.
-              </p>
-            </article>
-
-            <article class="feature-card">
-              <div class="feature-icon" aria-hidden="true"><i class="fa-solid fa-users-gear"></i></div>
-              <h4>Quản trị tổ chức &amp; Phân quyền chi tiết</h4>
-              <p>
-                Phân tách rõ vai trò Chủ công ty, Kế toán trưởng, Kế toán viên, Quản lý Drive và Khách hàng theo từng Mã số thuế,
-                hỗ trợ khóa kỳ kế toán và ghi nhận nhật ký thao tác minh bạch.
-              </p>
-            </article>
-          </section>
-
-          <section class="onboarding-steps">
-            <h4>Quy trình bắt đầu làm việc (3 bước)</h4>
-            <div class="steps-row">
-              <div class="step-box done">
-                <span class="step-num">✓</span>
-                <div>
-                  <strong>1. Đăng nhập tài khoản Google</strong>
-                  <span>Đã xác thực email {{ access.email }} thành công.</span>
-                </div>
+          <section class="feature-strip" aria-label="Tính năng sẽ mở sau khi được duyệt">
+            <div class="feature-mini">
+              <span class="feature-mini-icon" aria-hidden="true"><i class="fa-solid fa-file-invoice"></i></span>
+              <div>
+                <strong>Hóa đơn &amp; Tờ khai thuế</strong>
+                <span>Đồng bộ tự động từ Tổng cục Thuế, xuất bảng kê Excel/PDF.</span>
               </div>
-              <div class="step-box current">
-                <span class="step-num">2</span>
-                <div>
-                  <strong>2. Chờ phê duyệt &amp; phân quyền MST</strong>
-                  <span>Chủ công ty duyệt tài khoản và gán nhóm doanh nghiệp phụ trách.</span>
-                </div>
+            </div>
+            <div class="feature-mini">
+              <span class="feature-mini-icon" aria-hidden="true"><i class="fa-brands fa-google-drive"></i></span>
+              <div>
+                <strong>Kho Google Drive theo MST</strong>
+                <span>Tập trung chứng từ gốc, phân quyền chặt chẽ theo nhóm.</span>
               </div>
-              <div class="step-box">
-                <span class="step-num">3</span>
-                <div>
-                  <strong>3. Tự động đồng bộ &amp; sử dụng</strong>
-                  <span>Bấm “Kiểm tra lại quyền” để vào làm việc ngay với toàn bộ dữ liệu đã đồng bộ.</span>
-                </div>
+            </div>
+            <div class="feature-mini">
+              <span class="feature-mini-icon" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></span>
+              <div>
+                <strong>Kiểm tra rủi ro &amp; Phân quyền</strong>
+                <span>Cảnh báo nhà cung cấp rủi ro và tách bạch dữ liệu từng công ty.</span>
               </div>
             </div>
           </section>
@@ -362,6 +403,21 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
         }
       </article>
     }
+
+    @if (w) {
+      <app-onboarding-tour
+        [open]="tourOpen()"
+        [canManageIam]="w.permissions.includes('IAM:MANAGE')"
+        [canUseDrive]="hasDrive()"
+        (closed)="onTourClosed($event)" />
+      <app-assistant-widget
+        [activeTaxCode]="mst() || ''"
+        (openTour)="tourOpen.set(true)" />
+      <app-feedback-modal
+        [open]="feedbackOpen()"
+        [activeTaxCode]="mst() || ''"
+        (closed)="feedbackOpen.set(false)" />
+    }
   `
 })
 export class WorkspaceComponent implements OnInit {
@@ -401,11 +457,85 @@ export class WorkspaceComponent implements OnInit {
   readonly drive = signal(false);
   readonly drives = signal<DriveVaultSummaryDto[]>([]);
   readonly message = signal('');
+  readonly tourOpen = signal(false);
+  readonly feedbackOpen = signal(false);
+
+  private tourStorageKey(): string {
+    const email = (this.access.email || 'anon').trim().toLowerCase();
+    return `thl.tour.hidden.${email}`;
+  }
+
+  onTourClosed(ev: { dontShowAgain: boolean }): void {
+    this.tourOpen.set(false);
+    if (ev.dontShowAgain) {
+      try {
+        localStorage.setItem(this.tourStorageKey(), '1');
+      } catch {}
+    }
+  }
+  readonly joinBusy = signal(false);
+  readonly joiningOrgId = signal('');
+  readonly joinMessage = signal('');
+  readonly joinError = signal(false);
+  readonly orgQuery = signal('');
+
+  readonly userInitial = computed(() => (this.access.email || 'U').trim().charAt(0).toUpperCase());
+
+  readonly filteredAvailableOrgs = computed(() => {
+    const pendingIds = new Set(this.access.pendingOrganizations().map(o => o.orgId));
+    const q = this.orgQuery().trim().toLowerCase();
+    return this.access.availableOrganizations().filter(o => {
+      if (pendingIds.has(o.orgId)) return false;
+      if (!q) return true;
+      return o.orgName.toLowerCase().includes(q) || o.orgCode.toLowerCase().includes(q);
+    });
+  });
+
+  orgInitials(name: string): string {
+    const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'CT';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+
+  async requestJoin(orgId: string, orgName: string): Promise<void> {
+    this.joinBusy.set(true);
+    this.joiningOrgId.set(orgId);
+    this.joinError.set(false);
+    this.joinMessage.set('');
+    try {
+      const res = await firstValueFrom(
+        this.http.post<{
+          success: boolean;
+          pendingOrganizations?: { orgId: string; orgName: string; status: string; requestedAtUtc: string }[];
+          availableOrganizations?: { orgId: string; orgCode: string; orgName: string; orgType: string }[];
+        }>(apiBaseUrl() + '/identity/workspaces/request-join', { orgId })
+      );
+      if (res.pendingOrganizations) this.access.pendingOrganizations.set(res.pendingOrganizations);
+      if (res.availableOrganizations) this.access.availableOrganizations.set(res.availableOrganizations);
+      this.joinMessage.set(`Đã gửi yêu cầu tham gia "${orgName}". Vui lòng chờ Chủ công ty duyệt & phân quyền.`);
+    } catch (e: any) {
+      this.joinError.set(true);
+      this.joinMessage.set(e?.error?.message || 'Không gửi được yêu cầu tham gia. Vui lòng thử lại.');
+    } finally {
+      this.joinBusy.set(false);
+      this.joiningOrgId.set('');
+    }
+  }
 
   ngOnInit(): void {
     const w = this.access.current();
     if (this.outcome && w && this.hasDrive()) {
       void this.toggleDrive(w.orgId);
+    }
+    if (w) {
+      try {
+        if (localStorage.getItem(this.tourStorageKey()) !== '1') {
+          this.tourOpen.set(true);
+        }
+      } catch {
+        this.tourOpen.set(true);
+      }
     }
   }
 

@@ -184,7 +184,21 @@ public sealed class GoogleAuthService
                         : $"under_10gb:{((quota.FreeBytes ?? 0) / 1073741824d):0.##}";
                     return new OAuthCallbackOutcome(BuildDriveRedirect("quota", quotaDetail));
                 }
-                var root=await _driveStorage.EnsureRootFolderAsync(accessToken,"THL_"+org.ToString("N"),ct);
+                var resolvedCompanyName = pending.CompanyName;
+                if (mst.Length > 0)
+                {
+                    var dbCompanyName = await _repo.GetCompanyNameAsync(org, mst, ct);
+                    if (!string.IsNullOrWhiteSpace(dbCompanyName))
+                        resolvedCompanyName = dbCompanyName;
+                }
+                else
+                {
+                    var orgName = await _repo.GetOrganizationNameAsync(org, ct);
+                    if (!string.IsNullOrWhiteSpace(orgName))
+                        resolvedCompanyName = orgName;
+                }
+                var rootFolderName = BuildDriveRootFolderName(mst, resolvedCompanyName, org);
+                var root=await _driveStorage.EnsureRootFolderAsync(accessToken,rootFolderName,ct);
                 if (mst.Length > 0)
                 {
                     await _driveStorage.EnsureAccountingFoldersAsync(accessToken, root, mst, ct);
@@ -215,6 +229,37 @@ public sealed class GoogleAuthService
             }
             return new OAuthCallbackOutcome($"{frontendBase}/login?error=verification_failed");
         }
+    }
+
+    public static string BuildDriveRootFolderName(string? taxCode, string? companyName, Guid orgId)
+    {
+        var cleanTax = (taxCode ?? "").Trim();
+        if (cleanTax.Length > 0)
+        {
+            var cleanName = SanitizeFolderSegment(companyName);
+            if (cleanName.Length > 0 && !string.Equals(cleanName, cleanTax, StringComparison.OrdinalIgnoreCase))
+            {
+                var combined = $"{cleanTax}-{cleanName}";
+                return combined.Length > 150 ? combined[..150].TrimEnd() : combined;
+            }
+            return cleanTax;
+        }
+
+        var fallbackOrgName = SanitizeFolderSegment(companyName);
+        if (fallbackOrgName.Length > 0)
+        {
+            return fallbackOrgName.Length > 150 ? fallbackOrgName[..150].TrimEnd() : fallbackOrgName;
+        }
+
+        return "THL_" + orgId.ToString("N");
+    }
+
+    private static string SanitizeFolderSegment(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "";
+        var replaced = value.Replace('/', '-').Replace('\\', '-');
+        var collapsed = string.Join(' ', replaced.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return collapsed.Trim(' ', '-');
     }
 
     public string ProtectSession(string googleSub, string email, string displayName, string? pictureUrl) =>
