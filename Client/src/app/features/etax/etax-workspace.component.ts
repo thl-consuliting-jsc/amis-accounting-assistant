@@ -15,11 +15,12 @@ import {
   FdiSuiteInvoice, FdiSuiteSupplier, FdiSuiteSyncJob, FdiSyncDepth, FdiInvoiceExportReport
 } from './etax-api.service';
 import { extractZipBlobToDirectory, pickExportDirectory, supportsDirectoryExport } from './zip-folder-export';
+import { BankStatementsPanelComponent } from '../bank/bank-statements-panel.component';
 
 @Component({
   selector: 'app-etax-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, BankStatementsPanelComponent],
   templateUrl: './etax-workspace.component.html',
   styleUrl: './etax-workspace.component.css'
 })
@@ -72,7 +73,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   readonly companies = signal<FdiSuiteCompany[]>([]);
   readonly selectedTaxCode = signal('');
   readonly currentTaxCode = computed(() => this.selectedTaxCode() || this.taxCode());
-  readonly section = signal<'INVOICES' | 'TAX' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT'>('INVOICES');
+  readonly section = signal<'INVOICES' | 'TAX' | 'BANK' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT'>('INVOICES');
   readonly invoiceViewMode = signal<'SUMMARY' | 'LINES'>('SUMMARY');
   readonly showAdvancedFilters = signal(false);
   readonly invoiceSubTab = signal<'SOLD' | 'PURCHASE' | 'SUPPLIERS'>('SOLD');

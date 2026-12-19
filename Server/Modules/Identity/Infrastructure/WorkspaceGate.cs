@@ -89,7 +89,7 @@ public sealed class WorkspaceGate(RequestDelegate next)
         ctx.Items[typeof(Workspace)] = w;
         ctx.Items["actor"] = user.GoogleSub;
         try { await next(ctx); }
-        catch(Exception ex) when(action.ControllerName=="Drive" && !ctx.Response.HasStarted && ex is not OperationCanceledException)
+        catch(Exception ex) when((action.ControllerName=="Drive" || action.ControllerName=="BankStatements") && !ctx.Response.HasStarted && ex is not OperationCanceledException)
         {
             ctx.Response.StatusCode=502;
             await ctx.Response.WriteAsJsonAsync(new {message="Không truy cập được kho. Kiểm tra kết nối Google Drive."});
@@ -113,6 +113,19 @@ public sealed class WorkspaceGate(RequestDelegate next)
     public static bool Allows(Workspace w,HttpRequest req,ControllerActionDescriptor action)
     {
         var read = HttpMethods.IsGet(req.Method);
+        if(action.ControllerName=="BankStatements")
+        {
+            if(action.ActionName=="Catalog") return read;
+            if(!w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "", out var bp)) return false;
+            bool canReadBank = bp.Contains("DRIVE:READ") || bp.Contains("DRIVE:WRITE") || bp.Contains("DRIVE:MANAGE") || HasBusinessView(bp);
+            bool canWriteBank = bp.Contains("DRIVE:WRITE") || bp.Contains("DRIVE:MANAGE");
+            return action.ActionName switch
+            {
+                "List" or "Download" or "Overview" or "Transactions" => read && canReadBank,
+                "Inspect" or "Upload" or "PublishSnapshot" => !read && canWriteBank,
+                _ => false
+            };
+        }
         if(action.ControllerName=="Drive")
         {
             if(action.ActionName=="RefreshQuota")return w.Permissions.Contains("DRIVE:MANAGE");
@@ -126,7 +139,7 @@ public sealed class WorkspaceGate(RequestDelegate next)
                 "List" or "Download" => p.Contains("DRIVE:READ"),
                 "Upload" => p.Contains("DRIVE:WRITE"),
                 "SnapshotMeta" => hasAnyDrive || hasAnyView,
-                "DownloadSnapshot" => hasAnyView,
+                "DownloadSnapshot" => hasAnyDrive || hasAnyView,
                 "UploadSnapshot" => p.Contains("DRIVE:WRITE") || p.Contains("DRIVE:MANAGE"),
                 _ => false
             };

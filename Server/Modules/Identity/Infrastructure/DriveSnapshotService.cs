@@ -255,6 +255,121 @@ public sealed class DriveSnapshotService
         }
     }
 
+    /// <summary>
+    /// Hợp nhất (merge) các luồng dữ liệu mới (VD: bank_accounts, bank_statements, bank_transactions)
+    /// vào đúng 1 tệp gói đồng bộ chuẩn ETax_PGlite_Latest_&lt;MST&gt;.json.gz trên Kho Drive công ty,
+    /// giữ nguyên các luồng eTax hiện có và cập nhật SHA-256 / Revision để máy khách khác tự phát hiện bản mới.
+    /// </summary>
+    public async Task<DriveSnapshotUploadResultDto?> MergeAndPublishStreamsAsync(
+        Guid orgId,
+        string actor,
+        string taxCode,
+        IReadOnlyDictionary<string, JsonObject> updatedStreams,
+        int minSchemaVersion = 4,
+        CancellationToken ct = default)
+    {
+        var mst = NormalizeTaxCode(taxCode);
+        if (updatedStreams.Count == 0) return null;
+
+        var gate = Locks[HashCode.Combine(orgId, mst) & 63];
+        await gate.WaitAsync(ct);
+        try
+        {
+            var target = await _repo.ResolveDrive(orgId, mst, null, ct);
+            if (target == null) return null;
+
+            var token = await GetAccessTokenAsync(orgId, target.Value.Key, ct);
+            var folderId = await _storage.EnsureCategoryFolderAsync(token, target.Value.Key.Root, mst, SnapshotCategory, ct);
+            var existing = await _storage.FindManagedFileAsync(token, folderId, SnapshotAppPropertyKey, mst, ct);
+
+            JsonObject root;
+            if (existing != null)
+            {
+                try
+                {
+                    var downloaded = await _storage.DownloadFileAsync(token, existing.FileId, ct);
+                    byte[] rawBytes;
+                    await using (downloaded.Content)
+                    {
+                        using var ms = new MemoryStream();
+                        await downloaded.Content.CopyToAsync(ms, ct);
+                        rawBytes = ms.ToArray();
+                    }
+                    var text = DecompressToUtf8Text(rawBytes, IsGzip(rawBytes));
+                    root = JsonNode.Parse(text) as JsonObject ?? CreateEmptyEnvelope(mst, minSchemaVersion);
+                }
+                catch
+                {
+                    root = CreateEmptyEnvelope(mst, minSchemaVersion);
+                }
+            }
+            else
+            {
+                root = CreateEmptyEnvelope(mst, minSchemaVersion);
+            }
+
+            root["envelopeVersion"] = 2;
+            root["minSchemaVersion"] = Math.Max(root["minSchemaVersion"]?.GetValue<int>() ?? minSchemaVersion, minSchemaVersion);
+            root["companyTaxCode"] = mst;
+            root["createdAtUtc"] = DateTime.UtcNow.ToString("O");
+
+            if (root["streams"] is not JsonObject streamsObj)
+            {
+                streamsObj = new JsonObject();
+                root["streams"] = streamsObj;
+            }
+
+            foreach (var kv in updatedStreams)
+            {
+                streamsObj[kv.Key] = kv.Value.DeepClone();
+            }
+
+            int totalRows = 0;
+            var revParts = new List<string>();
+            foreach (var prop in streamsObj.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                int cnt = 0;
+                string rev = "";
+                if (prop.Value is JsonObject sObj)
+                {
+                    if (sObj["rows"] is JsonArray arr) cnt = arr.Count;
+                    rev = sObj["revision"]?.GetValue<string>() ?? "";
+                }
+                totalRows += cnt;
+                revParts.Add($"{prop.Key}:{cnt}:{rev}");
+            }
+
+            var revision = Convert.ToHexString(
+                SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|", revParts))).AsSpan(0, 10)).ToLowerInvariant();
+            root["rowCount"] = totalRows;
+            root["revision"] = revision;
+
+            var utf8 = Encoding.UTF8.GetBytes(root.ToJsonString());
+            var gzBytes = CompressGzip(utf8);
+            if (gzBytes.Length > MaxSnapshotBytes)
+                throw new InvalidOperationException("Gói đồng bộ PGlite sau khi hợp nhất vượt quá giới hạn 25 MB.");
+
+            var sha256Lower = Convert.ToHexString(SHA256.HashData(gzBytes)).ToLowerInvariant();
+            return await WriteSnapshotCoreAsync(
+                orgId, actor, mst, target.Value.Key, gzBytes, sha256Lower, totalRows,
+                root["minSchemaVersion"]!.GetValue<int>(), revision, ct);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private static JsonObject CreateEmptyEnvelope(string mst, int minSchemaVersion) => new()
+    {
+        ["envelopeVersion"] = 2,
+        ["minSchemaVersion"] = minSchemaVersion,
+        ["moduleId"] = "etax",
+        ["companyTaxCode"] = mst,
+        ["createdAtUtc"] = DateTime.UtcNow.ToString("O"),
+        ["streams"] = new JsonObject()
+    };
+
     public async Task<DriveScopedSnapshotPayload?> DownloadSnapshotScopedAsync(
         Guid orgId,
         string taxCode,

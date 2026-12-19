@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using AmisAssistant.Server.BuildingBlocks.Architecture;
 using AmisAssistant.Server.Modules.Accounting;
+using AmisAssistant.Server.Modules.Bank;
 using AmisAssistant.Server.Modules.FdiEInvoice;
 using AmisAssistant.Server.Modules.Identity;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -45,6 +46,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     });
 builder.Services.AddSystemArchitectureBuildingBlocks();
 builder.Services.AddIdentityModule();
+builder.Services.AddBankModule(builder.Configuration);
 builder.Services.AddAccountingModule();
 builder.Services.AddETaxModule(builder.Configuration);
 
@@ -72,7 +74,7 @@ string[] clientCandidates = new[]
     Path.Combine(currentDir, "Client", "dist", "amt-chat-internal", "browser"),
     Path.Combine(AppContext.BaseDirectory, "Client"),
     Path.Combine(AppContext.BaseDirectory, "..", "Client", "dist", "amt-chat-internal", "browser"),
-    @"D:\THL\Client\dist\amt-chat-internal\browser"
+    @"D:\2026\1.Work\9.PHUONG\Client\dist\amt-chat-internal\browser"
 };
 
 string? clientDist = clientCandidates.FirstOrDefault(Directory.Exists);

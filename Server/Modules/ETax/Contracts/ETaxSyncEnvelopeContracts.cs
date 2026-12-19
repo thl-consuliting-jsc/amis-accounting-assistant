@@ -9,6 +9,9 @@ public static class ETaxClientStreamKeys
     public const string PaymentVouchers = "payment_vouchers";
     public const string Suppliers = "suppliers";
     public const string SyncHistories = "sync_histories";
+    public const string BankAccounts = "bank_accounts";
+    public const string BankStatements = "bank_statements";
+    public const string BankTransactions = "bank_transactions";
 
     public static readonly string[] All =
     [
@@ -17,6 +20,13 @@ public static class ETaxClientStreamKeys
         PaymentVouchers,
         Suppliers,
         SyncHistories
+    ];
+
+    public static readonly string[] BankStreams =
+    [
+        BankAccounts,
+        BankStatements,
+        BankTransactions
     ];
 }
 

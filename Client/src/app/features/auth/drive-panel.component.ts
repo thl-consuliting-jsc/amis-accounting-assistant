@@ -20,6 +20,7 @@ export interface StoredDriveDoc {
 const DRIVE_FOLDERS = [
   { code: 'ALL', short: 'Tất cả', label: 'Tất cả thư mục' },
   { code: '01_DuLieuRaw', short: '01 · Dữ liệu thô', label: '01 · Dữ liệu thô — Chứng từ đầu vào & Sao kê' },
+  { code: '02_SaoKeNganHang', short: 'Bước 2 · Sao kê NH', label: 'Bước 2 · Sao kê ngân hàng (Năm YYYY)' },
   { code: '02_ChungTuGoc_ETax', short: '02 · Hóa đơn & Thuế', label: '02 · Hóa đơn & Thuế — Hóa đơn XML/PDF & Tờ khai' },
   { code: '03_FileTongHop', short: '03 · Báo cáo tổng hợp', label: '03 · Báo cáo tổng hợp — Sổ sách & Báo cáo Excel' },
   { code: '04_GoiDongBo_PGlite', short: '04 · Gói đồng bộ', label: '04 · Gói đồng bộ — Gói sao lưu dữ liệu' }

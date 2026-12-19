@@ -19,6 +19,11 @@
         <i class="fa-regular fa-file-lines" aria-hidden="true"></i> Tờ khai, giấy nộp tiền
       </button>
       }
+      @if (can('DRIVE:READ') || can('DRIVE:WRITE') || can('DRIVE:MANAGE') || can('EINVOICE:VIEW')) {
+      <button type="button" data-tour="tab-bank" [class.active]="section() === 'BANK'" (click)="utilitiesMenuOpen.set(false); section.set('BANK')">
+        <i class="fa-solid fa-building-columns" aria-hidden="true"></i> Sao kê ngân hàng (Bước 2)
+      </button>
+      }
       @if (canViewCombined()) {
       <button type="button" [class.active]="section() === 'SCHEDULES' || section() === 'HISTORY'" (click)="openSyncDiagnosticsTab()">
         <i class="fa-regular fa-calendar" aria-hidden="true"></i> Lịch đồng bộ
@@ -75,6 +80,12 @@
         <button type="button" [class.active]="section() === 'PARITY'" (click)="vaultSubTab.set('PARITY'); show('PARITY')">Đối chiếu dữ liệu</button>
       </div>
     </div>
+  }
+
+  @if (section() === 'BANK') {
+    <app-bank-statements-panel
+      [taxCode]="currentTaxCode()"
+      [canWrite]="can('DRIVE:WRITE') || can('DRIVE:MANAGE')" />
   }
 
   @if (section() === 'INVOICES') {

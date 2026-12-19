@@ -90,6 +90,24 @@ public class MonthlyInvoiceDriveTests
         Assert.Contains("Năm 2026", fake.Folders);
     }
 
+    [Fact]
+    public async Task BankStatementsFolderOrganizesByStep2AndYearWithoutDuplicates()
+    {
+        var fake = new DriveFake();
+        var client = new GoogleDriveStorageClient(fake, new ConfigurationBuilder().Build());
+
+        var step2a = await client.EnsureBankStatementsBaseFolderAsync("test", "root", "0000000001", default);
+        var step2b = await client.EnsureBankStatementsBaseFolderAsync("test", "root", "0000000001", default);
+        Assert.Equal(step2a, step2b);
+
+        var y26a = await client.EnsureChildFolderAsync("test", step2a, "Năm 2026", default);
+        var y26b = await client.EnsureChildFolderAsync("test", step2a, "Năm 2026", default);
+        Assert.Equal(y26a, y26b);
+
+        Assert.Contains("Bước 2 - Tải sao kê ngân hàng", fake.Folders);
+        Assert.Contains("Năm 2026", fake.Folders);
+    }
+
     private sealed class DriveFake : HttpMessageHandler, IHttpClientFactory
     {
         public List<string> Folders = [];

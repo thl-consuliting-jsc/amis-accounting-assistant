@@ -363,4 +363,43 @@ public sealed partial class SqlIdentityRepository
             ("@category", file.FolderCategory),
             ("@size", file.SizeBytes),
             ("@hash", hash));
+
+    public Task UpsertManagedDocumentAsync(
+        Guid org, string actor, string mst, Guid vault, DriveVaultFileDto file, string hash, string auditAction, string auditDetail, CancellationToken ct) =>
+        ChangeDrive(org, actor, mst, auditAction, """
+            DECLARE @existing uniqueidentifier;
+            SELECT TOP 1 @existing = ManifestId
+            FROM storage.FileManifests WITH(UPDLOCK)
+            WHERE OrgId = @org AND CompanyTaxCode = @mst AND FolderCategory = @category
+              AND (DriveFileId = @file OR LOWER(FileName) = LOWER(@name))
+            ORDER BY UploadedAtUtc DESC;
+            IF @existing IS NOT NULL
+            BEGIN
+                UPDATE storage.FileManifests
+                SET VaultId = @vault,
+                    DriveFileId = @file,
+                    FileName = @name,
+                    SizeBytes = @size,
+                    Sha256Checksum = @hash,
+                    UploadedBySub = @actor,
+                    UploadedAtUtc = SYSUTCDATETIME()
+                WHERE ManifestId = @existing;
+            END
+            ELSE
+            BEGIN
+                INSERT storage.FileManifests(OrgId,CompanyTaxCode,VaultId,DriveFileId,FileName,FolderCategory,SizeBytes,Sha256Checksum,UploadedBySub)
+                VALUES(@org,@mst,@vault,@file,@name,@category,@size,@hash,@actor);
+            END
+            INSERT audit.StorageLogs(OrgId,CompanyTaxCode,VaultId,ActorSub,Action,Detail)
+              VALUES(@org,@mst,@vault,@actor,@auditAction,@auditDetail);
+            """,
+            ct,
+            ("@vault", vault),
+            ("@file", file.FileId),
+            ("@name", file.Name),
+            ("@category", file.FolderCategory),
+            ("@size", file.SizeBytes),
+            ("@hash", hash),
+            ("@auditAction", auditAction),
+            ("@auditDetail", auditDetail));
 }

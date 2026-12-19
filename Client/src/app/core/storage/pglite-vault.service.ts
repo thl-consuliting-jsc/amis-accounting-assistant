@@ -41,7 +41,10 @@ export type ETaxStreamKey =
   | 'declarations'
   | 'payment_vouchers'
   | 'suppliers'
-  | 'sync_histories';
+  | 'sync_histories'
+  | 'bank_accounts'
+  | 'bank_statements'
+  | 'bank_transactions';
 
 export interface PgliteCompanyStats {
   taxCode: string;
@@ -1623,12 +1626,32 @@ export class PgliteVaultService {
       [taxCode]
     );
     const row = res.rows[0];
+    let bankAcc = 0;
+    let bankStmt = 0;
+    let bankTx = 0;
+    try {
+      const bankRes = await db.query<{ acc_cnt: number; stmt_cnt: number; tx_cnt: number }>(
+        `SELECT
+          (SELECT COUNT(*)::int FROM bank.bank_accounts WHERE company_tax_code = $1) AS acc_cnt,
+          (SELECT COUNT(*)::int FROM bank.bank_statements WHERE company_tax_code = $1) AS stmt_cnt,
+          (SELECT COUNT(*)::int FROM bank.bank_transactions WHERE company_tax_code = $1) AS tx_cnt;`,
+        [taxCode]
+      );
+      bankAcc = Number(bankRes.rows[0]?.acc_cnt ?? 0);
+      bankStmt = Number(bankRes.rows[0]?.stmt_cnt ?? 0);
+      bankTx = Number(bankRes.rows[0]?.tx_cnt ?? 0);
+    } catch {
+      // schema bank.* chưa khởi tạo trên DB cũ
+    }
     return {
       invoices: Number(row?.inv_cnt ?? 0),
       declarations: Number(row?.tk_cnt ?? 0),
       payment_vouchers: Number(row?.gnt_cnt ?? 0),
       suppliers: Number(row?.sup_cnt ?? 0),
-      sync_histories: Number(row?.hist_cnt ?? 0)
+      sync_histories: Number(row?.hist_cnt ?? 0),
+      bank_accounts: bankAcc,
+      bank_statements: bankStmt,
+      bank_transactions: bankTx
     };
   }
 
@@ -2857,7 +2880,15 @@ export class PgliteVaultService {
     let totalImported = 0;
 
     if (parsed.streams && typeof parsed.streams === 'object') {
-      for (const [rawKey, payload] of Object.entries(parsed.streams)) {
+      const streamOrder: Record<string, number> = {
+        bank_accounts: 10,
+        bank_statements: 11,
+        bank_transactions: 12
+      };
+      const orderedEntries = Object.entries(parsed.streams).sort(
+        ([a], [b]) => (streamOrder[a.toLowerCase()] ?? 0) - (streamOrder[b.toLowerCase()] ?? 0)
+      );
+      for (const [rawKey, payload] of orderedEntries) {
         if (!payload || !Array.isArray(payload.rows)) continue;
         const key = rawKey.toLowerCase() as ETaxStreamKey;
         const replace = (payload.operation || 'REPLACE_STREAM') === 'REPLACE_STREAM';
@@ -2871,7 +2902,7 @@ export class PgliteVaultService {
             key,
             payload.revision,
             sequenceNumber,
-            actualCounts[key] ?? payload.rows.length
+            (actualCounts as Record<string, number>)[key] ?? payload.rows.length
           );
         }
       }
@@ -2926,6 +2957,256 @@ export class PgliteVaultService {
       case 'sync_histories':
         await this.upsertSyncHistories(normalized, rows as FdiSuiteHistory[], replaceAll);
         break;
+      case 'bank_accounts':
+        await this.upsertBankAccounts(normalized, rows as Record<string, any>[], replaceAll);
+        break;
+      case 'bank_statements':
+        await this.upsertBankStatements(normalized, rows as Record<string, any>[], replaceAll);
+        break;
+      case 'bank_transactions':
+        await this.upsertBankTransactions(normalized, rows as Record<string, any>[], replaceAll);
+        break;
+    }
+  }
+
+  /**
+   * Kiểm tra phiên bản gói đồng bộ trên Kho Google Drive; nếu phát hiện SHA-256 mới hơn
+   * so với watermark cục bộ -> tự động kéo về và cập nhật vào PGlite trình duyệt.
+   */
+  async checkAndSyncBankFromDrive(
+    taxCode: string,
+    forceRefresh = false
+  ): Promise<{ synced: boolean; importedCount: number; meta: DrivePgliteSnapshotMeta | null; localSha: string | null }> {
+    const normalized = this.normalizeTaxCode(taxCode);
+    if (!normalized || !this.canAccessDriveSnapshot(normalized)) {
+      return { synced: false, importedCount: 0, meta: null, localSha: null };
+    }
+    const db = await this.ensureCompanyDb(normalized);
+    let meta: DrivePgliteSnapshotMeta;
+    try {
+      meta = await firstValueFrom(
+        this.http.get<DrivePgliteSnapshotMeta>(`${this.driveBaseUrl(normalized)}/pglite-snapshot/meta`, {
+          params: forceRefresh ? { refresh: 'true' } : undefined
+        })
+      );
+      this.driveSyncMeta.set(meta);
+    } catch {
+      return { synced: false, importedCount: 0, meta: null, localSha: null };
+    }
+
+    const driveWm = await this.readDriveSnapshotWatermark(db, normalized);
+    const localSha = (driveWm?.revision || '').trim().toLowerCase() || null;
+    const driveSha = (meta.sha256 || '').trim().toLowerCase();
+
+    if (meta.available && driveSha && (forceRefresh || driveSha !== localSha)) {
+      const pulled = await this.pullCompanySnapshotFromDrive(normalized, driveSha);
+      if (pulled.importedCount > 0) {
+        this.driveSyncNotice.set(`Đã đồng bộ phiên bản dữ liệu mới nhất từ Kho Drive (${pulled.importedCount} bản ghi).`);
+      }
+      return { synced: true, importedCount: pulled.importedCount, meta, localSha: pulled.sha256 || driveSha };
+    }
+
+    return { synced: false, importedCount: 0, meta, localSha };
+  }
+
+  private async ensureBankTables(db: PGlite): Promise<void> {
+    await db.exec(`
+      CREATE SCHEMA IF NOT EXISTS bank;
+      CREATE TABLE IF NOT EXISTS bank.bank_accounts (
+        id TEXT PRIMARY KEY,
+        company_tax_code TEXT NOT NULL,
+        bank_code TEXT NOT NULL DEFAULT '',
+        bank_name TEXT NOT NULL DEFAULT '',
+        account_number TEXT NOT NULL,
+        account_holder TEXT NOT NULL DEFAULT '',
+        currency_code TEXT NOT NULL DEFAULT 'VND',
+        gl_account_code TEXT NOT NULL DEFAULT '1121',
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        extra_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        source_type TEXT NOT NULL DEFAULT 'IMPORT',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS bank.bank_statements (
+        id TEXT PRIMARY KEY,
+        company_tax_code TEXT NOT NULL,
+        bank_account_id TEXT,
+        bank_code TEXT NOT NULL DEFAULT '',
+        account_number TEXT NOT NULL DEFAULT '',
+        period_from DATE,
+        period_to DATE,
+        opening_balance NUMERIC(18, 2) NOT NULL DEFAULT 0,
+        closing_balance NUMERIC(18, 2) NOT NULL DEFAULT 0,
+        total_debit NUMERIC(18, 2) NOT NULL DEFAULT 0,
+        total_credit NUMERIC(18, 2) NOT NULL DEFAULT 0,
+        tx_count INTEGER NOT NULL DEFAULT 0,
+        file_name TEXT NOT NULL DEFAULT '',
+        drive_file_id TEXT,
+        extra_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        source_type TEXT NOT NULL DEFAULT 'EXCEL_IMPORT',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS bank.bank_transactions (
+        id TEXT PRIMARY KEY,
+        statement_id TEXT NOT NULL REFERENCES bank.bank_statements(id) ON DELETE CASCADE,
+        company_tax_code TEXT NOT NULL,
+        account_number TEXT NOT NULL DEFAULT '',
+        tx_date TIMESTAMPTZ NOT NULL,
+        value_date DATE,
+        ref_no TEXT NOT NULL DEFAULT '',
+        debit_amount NUMERIC(18, 2) NOT NULL DEFAULT 0,
+        credit_amount NUMERIC(18, 2) NOT NULL DEFAULT 0,
+        running_balance NUMERIC(18, 2),
+        currency_code TEXT NOT NULL DEFAULT 'VND',
+        description TEXT NOT NULL DEFAULT '',
+        counterparty_name TEXT NOT NULL DEFAULT '',
+        counterparty_account TEXT NOT NULL DEFAULT '',
+        counterparty_bank TEXT NOT NULL DEFAULT '',
+        counterparty_tax_code TEXT NOT NULL DEFAULT '',
+        matched_status TEXT NOT NULL DEFAULT 'UNMATCHED',
+        debit_gl_account TEXT NOT NULL DEFAULT '',
+        credit_gl_account TEXT NOT NULL DEFAULT '',
+        extra_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        source_type TEXT NOT NULL DEFAULT 'EXCEL_IMPORT',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+  }
+
+  private async upsertBankAccounts(normalized: string, rows: Record<string, any>[], replaceAll: boolean): Promise<void> {
+    const db = await this.ensureCompanyDb(normalized);
+    await this.ensureBankTables(db);
+    if (replaceAll) {
+      await db.query(`DELETE FROM bank.bank_accounts WHERE company_tax_code = $1`, [normalized]);
+    }
+    for (const r of rows) {
+      await db.query(
+        `INSERT INTO bank.bank_accounts
+          (id, company_tax_code, bank_code, bank_name, account_number, account_holder, currency_code, gl_account_code, is_active, extra_json, source_type, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13)
+         ON CONFLICT (id) DO UPDATE SET
+          bank_code = EXCLUDED.bank_code,
+          bank_name = EXCLUDED.bank_name,
+          account_holder = EXCLUDED.account_holder,
+          currency_code = EXCLUDED.currency_code,
+          gl_account_code = EXCLUDED.gl_account_code,
+          extra_json = EXCLUDED.extra_json,
+          updated_at = EXCLUDED.updated_at`,
+        [
+          r['id'],
+          r['companyTaxCode'] || normalized,
+          r['bankCode'] || '',
+          r['bankName'] || '',
+          r['accountNumber'] || '',
+          r['accountHolder'] || '',
+          r['currencyCode'] || 'VND',
+          r['glAccountCode'] || '1121',
+          r['isActive'] ?? true,
+          typeof r['extraJson'] === 'string' ? r['extraJson'] : JSON.stringify(r['extraJson'] || {}),
+          r['sourceType'] || 'EXCEL_IMPORT',
+          r['createdAtUtc'] || new Date().toISOString(),
+          r['updatedAtUtc'] || new Date().toISOString()
+        ]
+      );
+    }
+  }
+
+  private async upsertBankStatements(normalized: string, rows: Record<string, any>[], replaceAll: boolean): Promise<void> {
+    const db = await this.ensureCompanyDb(normalized);
+    await this.ensureBankTables(db);
+    if (replaceAll) {
+      await db.query(`DELETE FROM bank.bank_statements WHERE company_tax_code = $1`, [normalized]);
+    }
+    for (const r of rows) {
+      await db.query(
+        `INSERT INTO bank.bank_statements
+          (id, company_tax_code, bank_account_id, bank_code, account_number, period_from, period_to,
+           opening_balance, closing_balance, total_debit, total_credit, tx_count, file_name, drive_file_id, extra_json, source_type, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16,$17,$18)
+         ON CONFLICT (id) DO UPDATE SET
+          opening_balance = EXCLUDED.opening_balance,
+          closing_balance = EXCLUDED.closing_balance,
+          total_debit = EXCLUDED.total_debit,
+          total_credit = EXCLUDED.total_credit,
+          tx_count = EXCLUDED.tx_count,
+          file_name = EXCLUDED.file_name,
+          drive_file_id = EXCLUDED.drive_file_id,
+          extra_json = EXCLUDED.extra_json,
+          updated_at = EXCLUDED.updated_at`,
+        [
+          r['id'],
+          r['companyTaxCode'] || normalized,
+          r['bankAccountId'] || null,
+          r['bankCode'] || '',
+          r['accountNumber'] || '',
+          this.extractDateOnly(r['periodFrom']),
+          this.extractDateOnly(r['periodTo']),
+          Number(r['openingBalance'] ?? 0),
+          Number(r['closingBalance'] ?? 0),
+          Number(r['totalDebit'] ?? 0),
+          Number(r['totalCredit'] ?? 0),
+          Number(r['txCount'] ?? 0),
+          r['fileName'] || '',
+          r['driveFileId'] || null,
+          typeof r['extraJson'] === 'string' ? r['extraJson'] : JSON.stringify(r['extraJson'] || {}),
+          r['sourceType'] || 'EXCEL_IMPORT',
+          r['createdAtUtc'] || new Date().toISOString(),
+          r['updatedAtUtc'] || new Date().toISOString()
+        ]
+      );
+    }
+  }
+
+  private async upsertBankTransactions(normalized: string, rows: Record<string, any>[], replaceAll: boolean): Promise<void> {
+    const db = await this.ensureCompanyDb(normalized);
+    await this.ensureBankTables(db);
+    if (replaceAll) {
+      await db.query(`DELETE FROM bank.bank_transactions WHERE company_tax_code = $1`, [normalized]);
+    }
+    for (const r of rows) {
+      await db.query(
+        `INSERT INTO bank.bank_transactions
+          (id, statement_id, company_tax_code, account_number, tx_date, value_date, ref_no,
+           debit_amount, credit_amount, running_balance, currency_code, description,
+           counterparty_name, counterparty_account, counterparty_bank, counterparty_tax_code,
+           matched_status, debit_gl_account, credit_gl_account, extra_json, source_type, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21,$22,$23)
+         ON CONFLICT (id) DO UPDATE SET
+          debit_amount = EXCLUDED.debit_amount,
+          credit_amount = EXCLUDED.credit_amount,
+          running_balance = EXCLUDED.running_balance,
+          description = EXCLUDED.description,
+          counterparty_name = EXCLUDED.counterparty_name,
+          matched_status = EXCLUDED.matched_status,
+          updated_at = EXCLUDED.updated_at`,
+        [
+          r['id'],
+          r['statementId'],
+          r['companyTaxCode'] || normalized,
+          r['accountNumber'] || '',
+          r['txDate'] || new Date().toISOString(),
+          this.extractDateOnly(r['valueDate']),
+          r['refNo'] || '',
+          Number(r['debitAmount'] ?? 0),
+          Number(r['creditAmount'] ?? 0),
+          r['runningBalance'] != null ? Number(r['runningBalance']) : null,
+          r['currencyCode'] || 'VND',
+          r['description'] || '',
+          r['counterpartyName'] || '',
+          r['counterpartyAccount'] || '',
+          r['counterpartyBank'] || '',
+          r['counterpartyTaxCode'] || '',
+          r['matchedStatus'] || 'UNMATCHED',
+          r['debitGlAccount'] || '',
+          r['creditGlAccount'] || '',
+          typeof r['extraJson'] === 'string' ? r['extraJson'] : JSON.stringify(r['extraJson'] || {}),
+          r['sourceType'] || 'EXCEL_IMPORT',
+          r['createdAtUtc'] || new Date().toISOString(),
+          r['updatedAtUtc'] || new Date().toISOString()
+        ]
+      );
     }
   }
 

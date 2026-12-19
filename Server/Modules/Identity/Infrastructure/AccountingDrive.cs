@@ -32,6 +32,13 @@ public sealed partial class GoogleDriveStorageClient
                 await FindOrCreateFolderAsync(token, invoices, "2. Hóa đơn đầu vào", ct));
     }
 
+    public async Task<string> EnsureBankStatementsBaseFolderAsync(
+        string accessToken, string rootFolderId, string mst, CancellationToken ct = default)
+    {
+        var company = await FindOrCreateFolderAsync(accessToken, rootFolderId, mst, ct);
+        return await FindOrCreateFolderAsync(accessToken, company, Steps[1], ct);
+    }
+
     public Task<string> EnsureChildFolderAsync(
         string accessToken, string parentFolderId, string folderName, CancellationToken ct = default) =>
         FindOrCreateFolderAsync(accessToken, parentFolderId, folderName, ct);

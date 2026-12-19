@@ -59,6 +59,12 @@ public sealed class ETaxClientSyncService
         {
             allowed.Add(ETaxClientStreamKeys.SyncHistories);
         }
+        if (hasAny || companyRights.Contains("DRIVE:READ") || companyRights.Contains("DRIVE:WRITE") || companyRights.Contains("DRIVE:MANAGE"))
+        {
+            allowed.Add(ETaxClientStreamKeys.BankAccounts);
+            allowed.Add(ETaxClientStreamKeys.BankStatements);
+            allowed.Add(ETaxClientStreamKeys.BankTransactions);
+        }
         return allowed;
     }
 
