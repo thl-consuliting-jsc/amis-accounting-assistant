@@ -28,6 +28,7 @@ interface ChatMsg {
     .ai-msg { max-width: 88%; padding: 9px 12px; border-radius: 12px; font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
     .ai-msg.user { align-self: flex-end; background: #0f766e; color: #fff; border-bottom-right-radius: 4px; }
     .ai-msg.assistant { align-self: flex-start; background: #fff; color: #1e293b; border: 1px solid #e2e8f0; border-bottom-left-radius: 4px; }
+    .ai-msg code { background: #f1f5f9; color: #0f766e; padding: 1px 5px; border-radius: 5px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
     .ai-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-top: 1px solid #e2e8f0; background: #fff; }
     .ai-chip { border: 1px solid #c9dce3; background: #f0fdfa; color: #075e61; border-radius: 999px; padding: 4px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; }
     .ai-chip:hover { background: #ccfbf1; }
@@ -59,7 +60,11 @@ interface ChatMsg {
         <div class="ai-messages" #scrollBox>
           @for (m of messages(); track $index) {
             <div class="ai-msg" [class.user]="m.role === 'user'" [class.assistant]="m.role === 'assistant'">
-              <div>{{ m.text }}</div>
+              @if (m.role === 'assistant') {
+                <div [innerHTML]="formatMessage(m.text)"></div>
+              } @else {
+                <div>{{ m.text }}</div>
+              }
               @if (m.role === 'assistant' && m.mode === 'llm') {
                 <div class="ai-mode">Trả lời bằng AI trực tuyến</div>
               }
@@ -106,15 +111,15 @@ export class AssistantWidgetComponent {
   readonly busy = signal(false);
   readonly draft = signal('');
   readonly suggestions = signal<string[]>([
-    'Cách liên kết kho Google Drive?',
     'Cách đồng bộ hóa đơn điện tử?',
-    'Cách phân quyền thành viên và chia nhóm?',
-    'Tại sao đồng bộ tờ khai có cảnh báo?'
+    'Lỗi HTTP 429 hoặc phiên hết hạn xử lý sao?',
+    'Cấu trúc thư mục Google Drive theo năm?',
+    'Cách phân quyền & duyệt thành viên mới?'
   ]);
   readonly messages = signal<ChatMsg[]>([
     {
       role: 'assistant',
-      text: 'Xin chào! Bạn muốn hỏi gì về cách sử dụng website (Hóa đơn, Tờ khai, Kho Google Drive, Phân quyền…)? Mình sẵn sàng hỗ trợ.'
+      text: 'Xin chào! Bạn muốn hỏi gì về cách sử dụng website (Hóa đơn, Tờ khai, Lỗi 429/401, Kho Google Drive, Phân quyền…)? Cứ gõ tự nhiên, mình sẵn sàng hỗ trợ.'
     }
   ]);
 
@@ -127,9 +132,23 @@ export class AssistantWidgetComponent {
     ]);
   }
 
+  formatMessage(raw: string): string {
+    const escaped = (raw || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    return escaped
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+      .replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+  }
+
   async send(raw: string): Promise<void> {
     const question = (raw || '').trim();
     if (!question || this.busy()) return;
+    const history = this.messages()
+      .slice(-6)
+      .map(m => ({ role: m.role, text: m.text }));
     this.draft.set('');
     this.messages.update(list => [...list, { role: 'user', text: question }]);
     this.scrollToBottom();
@@ -141,14 +160,15 @@ export class AssistantWidgetComponent {
           {
             question,
             currentPage: location.pathname,
-            activeTaxCode: this.activeTaxCode()
+            activeTaxCode: this.activeTaxCode(),
+            history
           }
         )
       );
       if (res.suggestions?.length) this.suggestions.set(res.suggestions);
       this.messages.update(list => [
         ...list,
-        { role: 'assistant', text: (res.answer || '').replace(/\*\*/g, ''), mode: res.mode }
+        { role: 'assistant', text: res.answer || '', mode: res.mode }
       ]);
     } catch (e: any) {
       this.messages.update(list => [
