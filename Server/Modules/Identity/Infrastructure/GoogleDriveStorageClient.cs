@@ -16,6 +16,7 @@ public sealed record ManagedDriveFileMeta(
 public interface IGoogleDriveStorageClient
 {
     Task<(string Sold, string Purchase)> EnsureAccountingFoldersAsync(string token, string root, string mst, CancellationToken ct);
+    Task<string> EnsureChildFolderAsync(string accessToken, string parentFolderId, string folderName, CancellationToken ct = default);
     Task PutWorkbookAsync(string token, string folder, string key, string name, Stream data, CancellationToken ct);
     Task<ManagedDriveFileMeta?> FindManagedFileAsync(string accessToken, string folderId, string appPropertyKey, string appPropertyValue, CancellationToken ct = default);
     Task<DriveVaultFileDto> UpsertManagedFileAsync(string accessToken, string folderId, string category, string appPropertyKey, string appPropertyValue, string fileName, string contentType, Stream data, IReadOnlyDictionary<string, string>? extraAppProperties = null, CancellationToken ct = default);

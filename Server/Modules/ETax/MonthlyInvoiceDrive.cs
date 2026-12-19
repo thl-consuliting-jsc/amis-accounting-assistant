@@ -30,12 +30,23 @@ public sealed class MonthlyInvoiceDrive(SqlIdentityRepository? identity = null, 
                 if (!check.Meets10GbRequirement) throw new InvalidOperationException("Drive quota");
                 stage = "folders";
                 var folders = await storage.EnsureAccountingFoldersAsync(token, vault.Root, mst, ct);
+                var yearFolders = new Dictionary<(string Direction, int Year), string>();
                 stage = "excel";
                 await WriteMonthsAsync(mst, from, to, read, async (direction, key, name, data) =>
                 {
-                    var folder = direction == "SOLD" ? folders.Sold : folders.Purchase;
+                    var baseFolder = direction == "SOLD" ? folders.Sold : folders.Purchase;
+                    var targetFolder = baseFolder;
+                    if (TryExtractYearFromKey(key, out int year))
+                    {
+                        if (!yearFolders.TryGetValue((direction, year), out var yf))
+                        {
+                            yf = await storage.EnsureChildFolderAsync(token, baseFolder, $"Năm {year}", ct);
+                            yearFolders[(direction, year)] = yf;
+                        }
+                        targetFolder = yf;
+                    }
                     stage = key;
-                    await storage.PutWorkbookAsync(token, folder, key, name, data, ct);
+                    await storage.PutWorkbookAsync(token, targetFolder, key, name, data, ct);
                     uploaded++;
                     stage = "excel";
                 }, enrich);
@@ -84,6 +95,15 @@ public sealed class MonthlyInvoiceDrive(SqlIdentityRepository? identity = null, 
         {
             logger?.LogWarning("Auto-publish PGlite snapshot to Drive skipped ({ErrorType})", ex.GetType().Name);
         }
+    }
+
+    public static bool TryExtractYearFromKey(string key, out int year)
+    {
+        year = 0;
+        if (string.IsNullOrWhiteSpace(key)) return false;
+        var parts = key.Split('-');
+        return parts.Length >= 2 && parts[1].Length >= 4 &&
+               int.TryParse(parts[1][..4], out year) && year is >= 2000 and <= 2100;
     }
 
     public static async Task WriteMonthsAsync(string mst, DateTime from, DateTime to,

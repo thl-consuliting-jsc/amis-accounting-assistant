@@ -32,6 +32,10 @@ public sealed partial class GoogleDriveStorageClient
                 await FindOrCreateFolderAsync(token, invoices, "2. Hóa đơn đầu vào", ct));
     }
 
+    public Task<string> EnsureChildFolderAsync(
+        string accessToken, string parentFolderId, string folderName, CancellationToken ct = default) =>
+        FindOrCreateFolderAsync(accessToken, parentFolderId, folderName, ct);
+
     // Identify generated reports independently of display names. Never overwrite a manual upload.
     public async Task PutWorkbookAsync(string token, string folder, string key, string name, Stream data, CancellationToken ct)
     {

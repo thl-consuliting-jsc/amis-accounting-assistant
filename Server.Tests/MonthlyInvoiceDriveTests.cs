@@ -68,6 +68,28 @@ public class MonthlyInvoiceDriveTests
         Assert.Equal(1,fake.Updated);
     }
 
+    [Fact]
+    public async Task YearSubfoldersOrganizeMonthlyWorkbooksByYearWithoutDuplicates()
+    {
+        var fake = new DriveFake();
+        var client = new GoogleDriveStorageClient(fake, new ConfigurationBuilder().Build());
+        var folders = await client.EnsureAccountingFoldersAsync("test", "root", "0000000001", default);
+
+        Assert.True(MonthlyInvoiceDrive.TryExtractYearFromKey("0000000001-202512-SOLD-summary", out var y25));
+        Assert.Equal(2025, y25);
+        Assert.True(MonthlyInvoiceDrive.TryExtractYearFromKey("0000000001-202601-SOLD-summary", out var y26));
+        Assert.Equal(2026, y26);
+
+        var f25a = await client.EnsureChildFolderAsync("test", folders.Sold, $"Năm {y25}", default);
+        var f25b = await client.EnsureChildFolderAsync("test", folders.Sold, $"Năm {y25}", default);
+        var f26 = await client.EnsureChildFolderAsync("test", folders.Sold, $"Năm {y26}", default);
+
+        Assert.Equal(f25a, f25b);
+        Assert.NotEqual(f25a, f26);
+        Assert.Contains("Năm 2025", fake.Folders);
+        Assert.Contains("Năm 2026", fake.Folders);
+    }
+
     private sealed class DriveFake : HttpMessageHandler, IHttpClientFactory
     {
         public List<string> Folders = [];
