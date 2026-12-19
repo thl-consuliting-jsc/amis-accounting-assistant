@@ -1,8 +1,13 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
+
+interface PendingAttachment {
+  file: File;
+  previewUrl: string | null;
+}
 
 interface FeedbackAttachment {
   fileId: string;
@@ -28,6 +33,9 @@ interface FeedbackItem {
   selector: 'app-feedback-modal',
   standalone: true,
   imports: [CommonModule],
+  host: {
+    '(window:paste)': 'onWindowPaste($event)'
+  },
   styles: [`
     .fb-backdrop { position: fixed; inset: 0; z-index: 1250; background: rgba(15, 23, 42, .48); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 18px; }
     .fb-modal { width: 100%; max-width: 720px; max-height: calc(100dvh - 36px); background: #fff; border-radius: 16px; border: 1px solid #dbe5ee; box-shadow: 0 24px 60px rgba(15, 23, 42, .24); display: flex; flex-direction: column; overflow: hidden; }
@@ -44,10 +52,14 @@ interface FeedbackItem {
     .fb-select, .fb-textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 12px; font-size: 13.5px; color: #0f172a; font-family: inherit; outline: none; }
     .fb-select:focus, .fb-textarea:focus { border-color: #0f766e; box-shadow: 0 0 0 3px rgba(15, 118, 110, .12); }
     .fb-textarea { min-height: 115px; resize: vertical; }
-    .fb-drop { border: 1.5px dashed #94a3b8; border-radius: 12px; padding: 14px; background: #f8fafc; text-align: center; cursor: pointer; font-size: 13px; color: #475569; }
-    .fb-drop:hover { border-color: #0f766e; background: #f0fdfa; }
+    .fb-drop { border: 1.5px dashed #94a3b8; border-radius: 12px; padding: 14px; background: #f8fafc; text-align: center; cursor: pointer; font-size: 13px; color: #475569; transition: border-color .15s ease, background .15s ease; }
+    .fb-drop:hover, .fb-drop.dragging { border-color: #0f766e; background: #f0fdfa; color: #0f766e; }
+    .fb-kbd { display: inline-block; padding: 1px 6px; margin: 0 2px; border-radius: 5px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 11.5px; font-weight: 700; font-family: inherit; box-shadow: 0 1px 0 #cbd5e1; }
     .fb-file-list { display: flex; flex-direction: column; gap: 7px; }
-    .fb-file-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; font-size: 12.5px; }
+    .fb-file-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; font-size: 12.5px; }
+    .fb-file-info { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+    .fb-file-thumb { width: 42px; height: 42px; border-radius: 7px; object-fit: cover; border: 1px solid #cbd5e1; flex-shrink: 0; background: #f8fafc; }
+    .fb-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .fb-file-rm { border: 0; background: #fee2e2; color: #991b1b; border-radius: 6px; padding: 3px 8px; font-size: 11.5px; font-weight: 600; cursor: pointer; }
     .fb-alert { padding: 10px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; background: #f0fdf4; border: 1px solid #86efac; color: #166534; }
     .fb-alert.err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
@@ -118,17 +130,29 @@ interface FeedbackItem {
 
               <div>
                 <label class="fb-label">Đính kèm hình ảnh / file (tối đa 5 file, mỗi file ≤ 10 MB)</label>
-                <label class="fb-drop" style="display:block;">
+                <label
+                  class="fb-drop"
+                  [class.dragging]="dragging()"
+                  style="display:block;"
+                  (dragover)="onDragOver($event)"
+                  (dragleave)="onDragLeave($event)"
+                  (drop)="onDrop($event)">
                   <input type="file" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.xml,.txt,.zip" style="display:none;" (change)="onFilesPicked($event)" />
-                  <i class="fa-solid fa-paperclip" aria-hidden="true"></i> Bấm để chọn hình ảnh hoặc tài liệu đính kèm
+                  <i class="fa-solid fa-paperclip" aria-hidden="true"></i>
+                  Bấm để chọn, kéo thả hoặc nhấn <kbd class="fb-kbd">Ctrl+V</kbd> để dán ảnh chụp màn hình
                 </label>
               </div>
 
-              @if (files().length > 0) {
+              @if (attachments().length > 0) {
                 <div class="fb-file-list">
-                  @for (f of files(); track $index) {
+                  @for (att of attachments(); track $index) {
                     <div class="fb-file-row">
-                      <span>{{ f.name }} <small style="color:#64748b;">({{ formatSize(f.size) }})</small></span>
+                      <div class="fb-file-info">
+                        @if (att.previewUrl) {
+                          <img class="fb-file-thumb" [src]="att.previewUrl" [alt]="att.file.name" />
+                        }
+                        <span class="fb-file-name">{{ att.file.name }} <small style="color:#64748b;">({{ formatSize(att.file.size) }})</small></span>
+                      </div>
                       <button type="button" class="fb-file-rm" (click)="removeFile($index)">Xóa</button>
                     </div>
                   }
@@ -138,7 +162,7 @@ interface FeedbackItem {
 
             <div class="fb-foot">
               <button type="button" class="btn-fb" (click)="closed.emit()">Đóng</button>
-              <button type="button" class="btn-fb primary" [disabled]="busy() || (!message().trim() && files().length === 0)" (click)="submit()">
+              <button type="button" class="btn-fb primary" [disabled]="busy() || (!message().trim() && attachments().length === 0)" (click)="submit()">
                 {{ busy() ? 'Đang gửi...' : 'Gửi phản hồi' }}
               </button>
             </div>
@@ -202,7 +226,10 @@ interface FeedbackItem {
     }
   `
 })
-export class FeedbackModalComponent implements OnInit {
+export class FeedbackModalComponent implements OnInit, OnDestroy {
+  private static readonly MAX_FILES = 5;
+  private static readonly MAX_FILE_BYTES = 10 * 1024 * 1024;
+
   private readonly http = inject(HttpClient);
   readonly open = input<boolean>(false);
   readonly activeTaxCode = input<string>('');
@@ -212,7 +239,8 @@ export class FeedbackModalComponent implements OnInit {
   readonly isSuperAdmin = signal(false);
   readonly category = signal('SUGGESTION');
   readonly message = signal('');
-  readonly files = signal<File[]>([]);
+  readonly attachments = signal<PendingAttachment[]>([]);
+  readonly dragging = signal(false);
   readonly busy = signal(false);
   readonly notice = signal('');
   readonly isError = signal(false);
@@ -231,16 +259,129 @@ export class FeedbackModalComponent implements OnInit {
     } catch {}
   }
 
+  ngOnDestroy(): void {
+    this.clearAttachments();
+  }
+
+  onWindowPaste(ev: ClipboardEvent): void {
+    if (!this.open() || this.tab() !== 'send' || this.busy()) return;
+    const clipboard = ev.clipboardData;
+    if (!clipboard) return;
+
+    const pastedFiles: File[] = [];
+    if (clipboard.items && clipboard.items.length > 0) {
+      for (let i = 0; i < clipboard.items.length; i++) {
+        const item = clipboard.items[i];
+        if (item.kind === 'file') {
+          const file = item.getAsFile();
+          if (file) pastedFiles.push(file);
+        }
+      }
+    }
+    if (pastedFiles.length === 0 && clipboard.files && clipboard.files.length > 0) {
+      pastedFiles.push(...Array.from(clipboard.files));
+    }
+    if (pastedFiles.length === 0) return;
+
+    ev.preventDefault();
+    const normalized = pastedFiles.map((file, idx) => this.normalizePastedFile(file, idx));
+    this.addFiles(normalized, 'paste');
+  }
+
+  onDragOver(ev: DragEvent): void {
+    ev.preventDefault();
+    this.dragging.set(true);
+  }
+
+  onDragLeave(ev: DragEvent): void {
+    ev.preventDefault();
+    this.dragging.set(false);
+  }
+
+  onDrop(ev: DragEvent): void {
+    ev.preventDefault();
+    this.dragging.set(false);
+    const dropped = ev.dataTransfer?.files;
+    if (!dropped || dropped.length === 0) return;
+    this.addFiles(Array.from(dropped), 'drop');
+  }
+
   onFilesPicked(ev: Event): void {
     const input = ev.target as HTMLInputElement;
-    if (!input.files) return;
-    const merged = [...this.files(), ...Array.from(input.files)].slice(0, 5);
-    this.files.set(merged);
+    if (!input.files || input.files.length === 0) return;
+    this.addFiles(Array.from(input.files), 'pick');
     input.value = '';
   }
 
   removeFile(idx: number): void {
-    this.files.update(list => list.filter((_, i) => i !== idx));
+    const list = this.attachments();
+    const target = list[idx];
+    if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+    this.attachments.set(list.filter((_, i) => i !== idx));
+  }
+
+  private clearAttachments(): void {
+    for (const att of this.attachments()) {
+      if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
+    }
+    this.attachments.set([]);
+  }
+
+  private normalizePastedFile(file: File, index: number): File {
+    const isGenericImage =
+      this.isImage(file.type) &&
+      (!file.name || /^image\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name));
+    if (!isGenericImage) return file;
+
+    const rawExt = (file.type.split('/')[1] || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const ext = rawExt === 'jpeg' ? 'jpg' : rawExt || 'png';
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const stamp =
+      `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-` +
+      `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+    const suffix = index > 0 ? `-${index + 1}` : '';
+    return new File([file], `anh-chup-${stamp}${suffix}.${ext}`, {
+      type: file.type || 'image/png',
+      lastModified: Date.now()
+    });
+  }
+
+  private addFiles(incoming: File[], source: 'paste' | 'pick' | 'drop'): void {
+    const current = this.attachments();
+    const valid: PendingAttachment[] = [];
+    let oversizedCount = 0;
+
+    for (const file of incoming) {
+      if (file.size > FeedbackModalComponent.MAX_FILE_BYTES) {
+        oversizedCount++;
+        continue;
+      }
+      const previewUrl = this.isImage(file.type) ? URL.createObjectURL(file) : null;
+      valid.push({ file, previewUrl });
+    }
+
+    const slotsLeft = Math.max(0, FeedbackModalComponent.MAX_FILES - current.length);
+    const accepted = valid.slice(0, slotsLeft);
+    const trimmed = valid.slice(slotsLeft);
+    for (const att of trimmed) {
+      if (att.previewUrl) URL.revokeObjectURL(att.previewUrl);
+    }
+
+    if (accepted.length > 0) {
+      this.attachments.set([...current, ...accepted]);
+    }
+
+    if (oversizedCount > 0 || trimmed.length > 0) {
+      this.isError.set(true);
+      const parts: string[] = [];
+      if (oversizedCount > 0) parts.push(`${oversizedCount} file vượt quá 10 MB đã bị bỏ qua`);
+      if (trimmed.length > 0) parts.push(`chỉ được đính kèm tối đa ${FeedbackModalComponent.MAX_FILES} file`);
+      this.notice.set(`Lưu ý: ${parts.join('; ')}.`);
+    } else if (source === 'paste' && accepted.length > 0) {
+      this.isError.set(false);
+      this.notice.set(`Đã dán ${accepted.length} ảnh từ clipboard.`);
+    }
   }
 
   async submit(): Promise<void> {
@@ -252,11 +393,11 @@ export class FeedbackModalComponent implements OnInit {
       form.append('message', this.message().trim());
       form.append('category', this.category());
       if (this.activeTaxCode()) form.append('taxCode', this.activeTaxCode());
-      for (const f of this.files()) form.append('files', f, f.name);
+      for (const att of this.attachments()) form.append('files', att.file, att.file.name);
 
       await firstValueFrom(this.http.post(apiBaseUrl() + '/feedback', form));
       this.message.set('');
-      this.files.set([]);
+      this.clearAttachments();
       this.notice.set('Đã gửi phản hồi thành công tới Super Admin. Cảm ơn bạn!');
       if (this.isSuperAdmin()) void this.loadInbox();
     } catch (e: any) {
