@@ -25,10 +25,23 @@ public sealed class DriveController(
     {
         var cipher = await repo.QuotaKey(Scope.OrgId, vault, Scope.Role == "OWNER" ? null : Actor, ct);
         if (cipher == null) return NotFound();
-        var token = await Token(new VaultKey(vault, "", cipher), ct);
-        var value = await quota.EvaluateQuotaAsync(token, null, null, ct);
-        await repo.SaveQuota(Scope.OrgId, vault, value, ct);
-        return Ok(value);
+        try
+        {
+            var token = await Token(new VaultKey(vault, "", cipher), ct);
+            var value = await quota.EvaluateQuotaAsync(token, null, null, ct);
+            await repo.SaveQuota(Scope.OrgId, vault, value, ct);
+            quotaRefresh?.ClearFailureState(vault);
+            return Ok(value);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            var (needsRelink, code, message) = DriveVaultQuotaRefreshService.ClassifyRefreshFailure(ex);
+            return StatusCode(StatusCodes.Status502BadGateway, new { message, code, needsRelink });
+        }
     }
 
     [HttpGet("status")]
@@ -42,12 +55,40 @@ public sealed class DriveController(
             {
                 bool forceRefresh = refresh && Scope.Companies.TryGetValue(taxCode, out var rights) &&
                     (rights.Contains("DRIVE:MANAGE") || rights.Contains("DRIVE:WRITE") || Scope.Role == "OWNER");
-                var eval = await quotaRefresh.RefreshVaultIfNeededAsync(
+                var outcome = await quotaRefresh.RefreshVaultWithDetailsAsync(
                     Scope.OrgId, resolved.Value.Key, status.UpdatedAtUtc, forceRefresh, ct);
-                if (eval != null)
+                if (outcome.Evaluation != null)
                 {
                     status = await repo.GetCompanyDriveStatusAsync(Scope.OrgId, taxCode, ct);
                 }
+                else if (!outcome.Succeeded)
+                {
+                    status = status with
+                    {
+                        NeedsRelink = outcome.NeedsRelink,
+                        RefreshWarning = outcome.ErrorMessage
+                    };
+                    if (forceRefresh)
+                    {
+                        return StatusCode(StatusCodes.Status502BadGateway, new
+                        {
+                            message = outcome.ErrorMessage,
+                            code = outcome.ErrorCode,
+                            needsRelink = outcome.NeedsRelink,
+                            status
+                        });
+                    }
+                }
+            }
+            else if (refresh)
+            {
+                return StatusCode(StatusCodes.Status502BadGateway, new
+                {
+                    message = "Không tìm thấy token ủy quyền hợp lệ của kho Google Drive. Hãy bấm \"Liên kết hoặc đổi Gmail kho\" để kết nối lại.",
+                    code = "DRIVE_TOKEN_MISSING",
+                    needsRelink = true,
+                    status = status with { NeedsRelink = true }
+                });
             }
         }
         return Ok(status);

@@ -1,6 +1,11 @@
 using AmisAssistant.Server.BuildingBlocks.Architecture;
 using AmisAssistant.Server.Modules.Identity.Application;
 using AmisAssistant.Server.Modules.Identity.Infrastructure;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace AmisAssistant.Server.Modules.Identity;
 
@@ -23,7 +28,39 @@ public static class IdentityModule
 {
     public static IServiceCollection AddIdentityModule(this IServiceCollection services)
     {
-        services.AddDataProtection();
+        services.AddDataProtection()
+            .SetApplicationName("THL.AmisAssistant");
+        services.AddSingleton<IPostConfigureOptions<KeyManagementOptions>>(sp =>
+            new PostConfigureOptions<KeyManagementOptions>(Options.DefaultName, options =>
+            {
+                var cfg = sp.GetService<IConfiguration>();
+                var keysPath = cfg?["DataProtection:KeysPath"];
+                var cs = cfg?.GetConnectionString("IdentityDb");
+                if (!string.IsNullOrWhiteSpace(keysPath))
+                {
+                    Directory.CreateDirectory(keysPath);
+                    options.XmlRepository = new FileSystemXmlRepository(
+                        new DirectoryInfo(keysPath),
+                        sp.GetService<ILoggerFactory>() ?? NullLoggerFactory.Instance);
+                    options.XmlEncryptor = null;
+                }
+                else if (!string.IsNullOrWhiteSpace(cs))
+                {
+                    options.XmlRepository = new SqlDataProtectionKeyRepository(
+                        cs,
+                        sp.GetService<ILogger<SqlDataProtectionKeyRepository>>());
+                    options.XmlEncryptor = null;
+                }
+                else
+                {
+                    var fallbackDir = Path.Combine(AppContext.BaseDirectory, "DataProtectionKeys");
+                    Directory.CreateDirectory(fallbackDir);
+                    options.XmlRepository = new FileSystemXmlRepository(
+                        new DirectoryInfo(fallbackDir),
+                        sp.GetService<ILoggerFactory>() ?? NullLoggerFactory.Instance);
+                    options.XmlEncryptor = null;
+                }
+            }));
         services.AddSingleton<CoreIdentityModuleDescriptor>();
         services.AddSingleton<IModuleDescriptor>(sp => sp.GetRequiredService<CoreIdentityModuleDescriptor>());
         services.AddSingleton<IGoogleDriveQuotaClient, GoogleDriveQuotaClient>();

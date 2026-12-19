@@ -1,7 +1,12 @@
+using System.Security.Cryptography;
+using AmisAssistant.Server.Modules.Identity;
 using AmisAssistant.Server.Modules.Identity.Infrastructure;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 public class WorkspaceGateTests
@@ -200,5 +205,72 @@ public class WorkspaceGateTests
         Assert.False(WorkspaceGate.Allows(driveManager, req, dlAction)); // Không có quyền :VIEW thì không tải nội dung thuế
         req.Method = "PUT";
         Assert.True(WorkspaceGate.Allows(driveManager, req, upAction));
+    }
+
+    [Fact]
+    public void IdentityModuleDataProtectionPersistsKeysAcrossRestarts()
+    {
+        var keysDir = Path.Combine(Path.GetTempPath(), $"thl-dp-keys-{Guid.NewGuid():N}");
+        try
+        {
+            var orgId = Guid.NewGuid().ToString();
+            const string sampleRefreshToken = "1//0gSampleGoogleDriveRefreshToken";
+            string cipher;
+
+            ServiceProvider BuildProvider()
+            {
+                var cfg = new ConfigurationBuilder()
+                    .AddInMemoryCollection(new Dictionary<string, string?>
+                    {
+                        ["DataProtection:KeysPath"] = keysDir
+                    })
+                    .Build();
+                var services = new ServiceCollection();
+                services.AddSingleton<IConfiguration>(cfg);
+                services.AddLogging();
+                services.AddHttpClient();
+                services.AddIdentityModule();
+                return services.BuildServiceProvider();
+            }
+
+            using (var p1 = BuildProvider())
+            {
+                var dp1 = p1.GetRequiredService<IDataProtectionProvider>();
+                cipher = dp1.CreateProtector("THL.Drive.v1", orgId).Protect(sampleRefreshToken);
+            }
+
+            Assert.True(Directory.Exists(keysDir));
+            Assert.NotEmpty(Directory.GetFiles(keysDir, "*.xml"));
+
+            using (var p2 = BuildProvider())
+            {
+                var dp2 = p2.GetRequiredService<IDataProtectionProvider>();
+                var plain = dp2.CreateProtector("THL.Drive.v1", orgId).Unprotect(cipher);
+                Assert.Equal(sampleRefreshToken, plain);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(keysDir)) Directory.Delete(keysDir, true);
+        }
+    }
+
+    [Fact]
+    public void DriveQuotaRefreshFailureClassificationIdentifiesRelinkConditions()
+    {
+        var crypto = DriveVaultQuotaRefreshService.ClassifyRefreshFailure(
+            new CryptographicException("The key {abc} was not found in the key ring."));
+        Assert.True(crypto.NeedsRelink);
+        Assert.Equal("DRIVE_TOKEN_UNREADABLE", crypto.ErrorCode);
+
+        var revoked = DriveVaultQuotaRefreshService.ClassifyRefreshFailure(
+            new InvalidOperationException("Không làm mới được Google Drive token (HTTP 400): {\"error\":\"invalid_grant\"}"));
+        Assert.True(revoked.NeedsRelink);
+        Assert.Equal("DRIVE_TOKEN_REVOKED", revoked.ErrorCode);
+
+        var forbidden = DriveVaultQuotaRefreshService.ClassifyRefreshFailure(
+            new InvalidOperationException("Không kiểm tra được quota Google Drive (HTTP 403): insufficientPermissions"));
+        Assert.False(forbidden.NeedsRelink);
+        Assert.Equal("DRIVE_API_FORBIDDEN", forbidden.ErrorCode);
     }
 }

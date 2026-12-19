@@ -283,9 +283,10 @@ export class WorkspaceComponent implements OnInit {
         this.drives.set(rows);
         this.message.set(res.message);
       }
-    } catch {
-      this.drives.set([]);
-      this.message.set('Không kiểm tra được dung lượng. Vui lòng kiểm tra kết nối Gmail kho.');
+    } catch (e: any) {
+      this.message.set(
+        e?.error?.message || 'Không kiểm tra được dung lượng. Vui lòng kiểm tra kết nối Gmail kho.'
+      );
     }
   }
 

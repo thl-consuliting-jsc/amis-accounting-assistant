@@ -197,4 +197,6 @@ public sealed record CompanyDriveStatusDto(
     string? QuotaStatus,
     int DocumentCount,
     long TotalDocumentBytes,
-    DateTime? UpdatedAtUtc);
+    DateTime? UpdatedAtUtc,
+    bool NeedsRelink = false,
+    string? RefreshWarning = null);

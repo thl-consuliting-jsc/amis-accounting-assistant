@@ -130,7 +130,7 @@ public sealed partial class SqlIdentityRepository
                 r.GetString(7),
                 r.GetInt32(9),
                 r.GetInt64(10),
-                r.GetDateTime(8));
+                DateTime.SpecifyKind(r.GetDateTime(8), DateTimeKind.Utc));
         }
         await r.CloseAsync();
         await using var cntCmd=db.CreateCommand();

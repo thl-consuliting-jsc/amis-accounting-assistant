@@ -152,6 +152,8 @@ export interface CompanyDriveStatusDto {
   documentCount: number;
   totalDocumentBytes: number;
   updatedAtUtc?: string | null;
+  needsRelink?: boolean;
+  refreshWarning?: string | null;
 }
 
 @Injectable({ providedIn: 'root' })

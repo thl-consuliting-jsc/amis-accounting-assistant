@@ -864,7 +864,8 @@ public sealed partial class SqlIdentityRepository
 
             list.Add(new DriveVaultSummaryDto(
                 r.VaultId, r.OrgId, r.AccId, r.Name, r.Email, r.RootId,
-                r.Limit, r.Usage, r.Free, r.Status, r.Assigned, mgrs, r.Updated));
+                r.Limit, r.Usage, r.Free, r.Status, r.Assigned, mgrs,
+                DateTime.SpecifyKind(r.Updated, DateTimeKind.Utc)));
         }
 
         return list;

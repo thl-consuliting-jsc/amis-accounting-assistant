@@ -129,6 +129,11 @@ const DRIVE_FOLDERS = [
                     Kiểm tra dung lượng gần nhất: <strong>{{ st.updatedAtUtc | date:'dd/MM/yyyy HH:mm' }}</strong> (tự động làm mới định kỳ)
                   </div>
                 }
+                @if (st.refreshWarning) {
+                  <div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:12px;line-height:1.45;">
+                    <strong>Chưa đồng bộ được dung lượng mới từ Google Drive:</strong> {{ st.refreshWarning }}
+                  </div>
+                }
               </div>
             } @else {
               <div class="dp-meta-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e;">
@@ -442,13 +447,20 @@ export class DrivePanelComponent implements OnInit {
 
   refreshQuotaNow(): Promise<void> {
     return this.run(async () => {
-      const st = await firstValueFrom(
-        this.http.get<CompanyDriveStatusDto>(this.url() + '/status', { params: { refresh: 'true' } })
-      );
-      this.driveStatus.set(st);
-      const freeLabel = st.freeBytes != null ? this.formatGb(st.freeBytes) : 'Chưa xác minh';
-      this.message.set(`Đã làm mới dung lượng kho Drive (Còn trống ${freeLabel}).`);
-      this.vaultChanged.emit();
+      try {
+        const st = await firstValueFrom(
+          this.http.get<CompanyDriveStatusDto>(this.url() + '/status', { params: { refresh: 'true' } })
+        );
+        this.driveStatus.set(st);
+        const freeLabel = st.freeBytes != null ? this.formatGb(st.freeBytes) : 'Chưa xác minh';
+        this.message.set(`Đã làm mới dung lượng kho Drive từ Google (Còn trống ${freeLabel}).`);
+        this.vaultChanged.emit();
+      } catch (e: any) {
+        if (e?.error?.status) {
+          this.driveStatus.set(e.error.status);
+        }
+        throw e;
+      }
     });
   }
 
