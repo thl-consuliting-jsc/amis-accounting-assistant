@@ -1,4 +1,4 @@
-param([switch]$Rollback,[switch]$Resume,[switch]$CheckOnly)
+param([switch]$Rollback,[switch]$Resume,[switch]$CheckOnly,[switch]$Prune)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $Root=Split-Path $PSScriptRoot -Parent
@@ -38,12 +38,6 @@ function Get-History {
     Get-ChildItem -LiteralPath $History -Directory | Where-Object {
         $_.Name -match '^\d{17}-[a-f0-9]{12}$' -and (Test-Path "$($_.FullName)\ok")
     } | Sort-Object Name -Descending
-}
-function Remove-OldFolder($folder,$parent){
-    $item=Get-Item -LiteralPath $folder -Force
-    if($item.Parent.FullName -ne $parent -or $item.Name -notmatch '^(\d{17}-[a-f0-9]{12}|[a-f0-9]{32})$' -or
-       ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe cleanup'}
-    Remove-Item -LiteralPath $item.FullName -Recurse -Force
 }
 try {$lock=[IO.File]::Open("$Root\State\lock",'OpenOrCreate','ReadWrite','None')}catch{throw 'Deployment is busy or state is not accessible'}
 $phase='initialization'
@@ -92,7 +86,10 @@ try {
     $Headers=New-Headers ([Text.Encoding]::UTF8.GetString($bytes))
     $sha=Get-MainSha
     if($blocked -eq $sha -and !$CheckOnly){return}
-    if(!$CheckOnly -and (Test-Path $marker) -and (Get-Content $marker -Raw).Trim() -eq $sha){return}
+    if(!$CheckOnly -and (Test-Path $marker) -and (Get-Content $marker -Raw).Trim() -eq $sha){
+        if($Prune){Probe $sha; Remove-ExpiredReleases $History}
+        return
+    }
     $phase="workflow $sha"
     $artifact=Get-ApprovedArtifact $sha
     if(!$artifact){
@@ -134,7 +131,7 @@ try {
         throw
     }
     Log "Healthy $sha"
-    foreach($old in (Get-History | Select-Object -Skip 5)){Remove-OldFolder $old.FullName $History}
+    Remove-ExpiredReleases $History
 } catch {
     $innerErr=$_.Exception.GetBaseException()
     $target=$_.Exception.Data['Target']

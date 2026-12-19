@@ -1,4 +1,33 @@
+function Remove-OldFolder($folder,$parent){
+    $item=Get-Item -LiteralPath $folder -Force
+    if($item.Parent.FullName -ne $parent -or $item.Name -notmatch '^(\d{17}-[a-f0-9]{12}|[a-f0-9]{32})$' -or
+       ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe cleanup'}
+    Remove-Item -LiteralPath $item.FullName -Recurse -Force
+}
 # Windows PowerShell 5.1. All paths refer to a fixed IIS installation.
+function Remove-ExpiredReleases($History){
+    # Only after a healthy probe, with the deployment lock held.
+    if((Test-Path "$History\pending.txt") -or (Test-Path "$History\..\State\pause")){return}
+    $root=Get-Item -LiteralPath $History -Force
+    if($root.Name -ne 'Releases' -or ($root.Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Unsafe release root'}
+    $retained=0
+    foreach($item in Get-ChildItem -LiteralPath $root.FullName -Directory | Sort-Object Name -Descending){
+        if($item.Name -notmatch '^\d{17}-[a-f0-9]{12}$' -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){continue}
+        $record=Join-Path $item.FullName 'restore.json'
+        if(!(Test-Path -LiteralPath $record -PathType Leaf)){continue}
+        try {
+            $revision=(Get-Content -LiteralPath $record -Raw | ConvertFrom-Json -ErrorAction Stop).revision
+            if($revision -notmatch '^[a-f0-9]{40}$' -or !$item.Name.EndsWith($revision.Substring(0,12))){continue}
+            if(Test-Path -LiteralPath "$($item.FullName)\ok" -PathType Leaf){
+                $retained++
+                if($retained -le 3){continue}
+            }
+            Remove-OldFolder $item.FullName $root.FullName
+            Write-Host "Removed expired release $($item.Name)"
+        } catch {Write-Warning "Skipped cleanup of $($item.Name)"}
+    }
+}
+
 function Get-PayloadFiles($Source,$Site) {
     foreach($part in 'Server','Client'){
         # TEMP may use an 8.3 alias while enumerated names use the long path.

@@ -45,7 +45,7 @@ if($MyInvocation.InvocationName -ne '.'){
     if(!(Test-Path "$root\State\github.bin" -PathType Leaf)){throw 'Existing deployment configuration required.'}
     Update-DeploymentFiles $root
     Write-Host 'Runner upgraded. Checking latest approved main build...'
-    & "$root\Deployment\Poll.ps1"
+    & "$root\Deployment\Poll.ps1" -Prune
     if($LASTEXITCODE){exit $LASTEXITCODE}
     Get-Content "$root\Logs\deploy.log" -Tail 5
     Write-Host "Hook task: $((Get-ScheduledTask -TaskName 'THL-GitHub-Hook').State)"

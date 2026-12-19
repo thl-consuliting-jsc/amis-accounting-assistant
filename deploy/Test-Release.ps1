@@ -99,3 +99,21 @@ if((Get-Content "$($backup.FullName)\Poll.ps1") -ne 'old' -or (Test-Path "$runne
     throw 'Bad runner upgrade'
 }
 Write-Host 'PASS: syntax, deploy, restore, rollback, protected files, workflow gates, lock retry, runner upgrade'
+$history="$runner\Releases"
+foreach($n in 1..6){
+    $id="2026121812000000$n-aaaaaaaaaaaa"
+    [void][IO.Directory]::CreateDirectory("$history\$id")
+    @{revision=('a'*40)} | ConvertTo-Json | Set-Content "$history\$id\restore.json"
+    if($n -ne 5){Set-Content "$history\$id\ok" 'ok'}
+}
+[void][IO.Directory]::CreateDirectory("$history\unmanaged")
+foreach($guard in "$history\pending.txt","$runner\State\pause"){
+    Set-Content $guard 'pending'
+    Remove-ExpiredReleases $history
+    if(@(Get-ChildItem $history -Directory).Count -ne 7){throw 'Unsafe pruning'}
+    Remove-Item -LiteralPath $guard
+}
+Remove-ExpiredReleases $history
+$left=(Get-ChildItem $history -Directory | Sort-Object Name).Name -join ','
+if($left -ne '20261218120000003-aaaaaaaaaaaa,20261218120000004-aaaaaaaaaaaa,20261218120000006-aaaaaaaaaaaa,unmanaged'){throw "Wrong retention $left"}
+Write-Host 'PASS: three latest rollback points, pending and paused protected'
