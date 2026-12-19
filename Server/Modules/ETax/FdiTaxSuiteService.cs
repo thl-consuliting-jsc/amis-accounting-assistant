@@ -15,6 +15,7 @@ public sealed class FdiTaxSuiteService
     private readonly IConfiguration _configuration;
     private readonly IFdiAuthResumeNotifier? _authNotifier;
     private readonly ETaxClientSyncService? _clientSync;
+    private readonly MonthlyInvoiceDrive? _monthlyDrive;
     private readonly SemaphoreSlim _schemaGate = new(1, 1);
     private bool _schemaEnsured;
 
@@ -26,7 +27,8 @@ public sealed class FdiTaxSuiteService
         ThueDienTuPortalClient tdtClient,
         IConfiguration configuration,
         IFdiAuthResumeNotifier? authNotifier = null,
-        ETaxClientSyncService? clientSync = null)
+        ETaxClientSyncService? clientSync = null,
+        MonthlyInvoiceDrive? monthlyDrive = null)
     {
         _einvoiceRepo = einvoiceRepo;
         _taxRepo = taxRepo;
@@ -36,6 +38,7 @@ public sealed class FdiTaxSuiteService
         _configuration = configuration;
         _authNotifier = authNotifier;
         _clientSync = clientSync;
+        _monthlyDrive = monthlyDrive;
     }
 
     public static string NormalizePortal(string? portal) =>
@@ -307,7 +310,11 @@ public sealed class FdiTaxSuiteService
             string finalDesc = warnings.Count > 0 ? $"{desc} | {string.Join(" | ", warnings.Take(5))}" : desc;
             await _taxRepo.UpdateSyncHistoryAsync(historyId, finalStatus, fetched, inserted + updated, finalDesc);
             if (_clientSync != null)
+            {
                 await _clientSync.PublishSyncHistoriesSnapshotAsync(taxCode, ct);
+                if (_monthlyDrive != null && (inserted + updated > 0 || fetched > 0))
+                    await _monthlyDrive.PublishPgliteSnapshotAsync(taxCode, _clientSync, CancellationToken.None);
+            }
 
             if (_einvoiceRepo is ISyncScheduleRepository scheduleRepo)
             {
@@ -356,6 +363,8 @@ public sealed class FdiTaxSuiteService
                 await _clientSync.PublishDeclarationsSnapshotAsync(taxCode);
             if (delGnt > 0 || !string.Equals(request.DataType, "tokhai", StringComparison.OrdinalIgnoreCase))
                 await _clientSync.PublishPaymentVouchersSnapshotAsync(taxCode);
+            if (_monthlyDrive != null && (delTk > 0 || delGnt > 0))
+                await _monthlyDrive.PublishPgliteSnapshotAsync(taxCode, _clientSync, CancellationToken.None);
         }
         return (delTk, delGnt);
     }

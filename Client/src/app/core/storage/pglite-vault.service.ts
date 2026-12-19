@@ -1,5 +1,5 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
-import { HttpErrorResponse } from '@angular/common/http';
 import type { PGlite } from '@electric-sql/pglite';
 import { firstValueFrom } from 'rxjs';
 import type {
@@ -9,8 +9,32 @@ import type {
   FdiSuiteInvoice,
   FdiSuiteSupplier
 } from '../../features/etax/etax-api.service';
+import { apiBaseUrl } from '../api-base-url';
 import { ArchitectureSyncService, ClientSqlMigration } from '../architecture/architecture-sync.service';
+import { Access } from '../auth/workspace';
 import { DocumentsFolderService } from './documents-folder.service';
+
+export interface DrivePgliteSnapshotMeta {
+  available: boolean;
+  driveLinked: boolean;
+  companyTaxCode: string;
+  fileId?: string | null;
+  fileName?: string | null;
+  sizeBytes: number;
+  sha256?: string | null;
+  rowCount: number;
+  schemaVersion: number;
+  revision?: string | null;
+  modifiedTimeUtc?: string | null;
+  uploadedBy?: string | null;
+  quotaStatus?: string | null;
+}
+
+export interface DriveSnapshotUploadResult {
+  uploaded: boolean;
+  duplicate: boolean;
+  meta: DrivePgliteSnapshotMeta;
+}
 
 export type ETaxStreamKey =
   | 'invoices'
@@ -839,16 +863,21 @@ CREATE TABLE IF NOT EXISTS portal.client_notes (
 ];
 
 const SYNC_FRESHNESS_WINDOW_MS = 12_000;
+const DRIVE_META_CHECK_WINDOW_MS = 30_000;
 
 @Injectable({ providedIn: 'root' })
 export class PgliteVaultService {
+  private readonly http = inject(HttpClient);
+  private readonly access = inject(Access);
   private readonly architectureSync = inject(ArchitectureSyncService);
   private readonly documentsFolder = inject(DocumentsFolderService);
   private readonly dbs = new Map<string, Promise<PGlite>>();
   private readonly dbAppliedVersion = new Map<string, number>();
   private readonly migrationLocks = new Map<string, Promise<number>>();
   private readonly inFlightSyncs = new Map<string, Promise<boolean>>();
+  private readonly inFlightDrivePushes = new Map<string, Promise<DriveSnapshotUploadResult | null>>();
   private readonly lastStateCheckAtMs = new Map<string, number>();
+  private readonly lastDriveCheckAtMs = new Map<string, number>();
   private readonly observedSequences = new Map<string, number>();
   private readonly offlineCompanies = signal<ReadonlySet<string>>(new Set());
 
@@ -868,6 +897,8 @@ export class PgliteVaultService {
   readonly stats = signal<PgliteCompanyStats | null>(null);
   readonly busy = signal(false);
   readonly lastError = signal<string | null>(null);
+  readonly driveSyncMeta = signal<DrivePgliteSnapshotMeta | null>(null);
+  readonly driveSyncNotice = signal<string | null>(null);
 
   constructor() {
     // Ngay khi Server Master DB (HUNG_DB4) phát hành cấu trúc bảng/cột mới qua SignalR hoặc X-Schema-Version,
@@ -888,9 +919,40 @@ export class PgliteVaultService {
   invalidateSyncCheck(taxCode?: string): void {
     if (!taxCode) {
       this.lastStateCheckAtMs.clear();
+      this.lastDriveCheckAtMs.clear();
       return;
     }
-    this.lastStateCheckAtMs.delete(this.normalizeTaxCode(taxCode));
+    const norm = this.normalizeTaxCode(taxCode);
+    this.lastStateCheckAtMs.delete(norm);
+    this.lastDriveCheckAtMs.delete(norm);
+  }
+
+  private driveBaseUrl(taxCode: string): string {
+    return `${apiBaseUrl()}/identity/drive/${encodeURIComponent(this.normalizeTaxCode(taxCode))}`;
+  }
+
+  private companyRights(taxCode: string): string[] {
+    const ws = this.access.current();
+    if (!ws?.companies) return [];
+    const norm = this.normalizeTaxCode(taxCode);
+    return ws.companies[norm] ?? ws.companies[taxCode] ?? [];
+  }
+
+  canWriteCompanyDrive(taxCode: string): boolean {
+    const rights = this.companyRights(taxCode);
+    return rights.includes('DRIVE:WRITE') || rights.includes('DRIVE:MANAGE');
+  }
+
+  canAccessDriveSnapshot(taxCode: string): boolean {
+    const rights = this.companyRights(taxCode);
+    return (
+      rights.includes('DRIVE:READ') ||
+      rights.includes('DRIVE:WRITE') ||
+      rights.includes('DRIVE:MANAGE') ||
+      rights.includes('EINVOICE:VIEW') ||
+      rights.includes('ETAX:VIEW') ||
+      rights.includes('GNT:VIEW')
+    );
   }
 
   async ensureCompanyDb(taxCode: string, minRequiredSchemaVersion?: number): Promise<PGlite> {
@@ -1114,14 +1176,14 @@ export class PgliteVaultService {
     }
 
     this.lastStateCheckAtMs.delete(normalized);
-    const task = this.executeCompanySync(normalized, api).finally(() => {
+    const task = this.executeCompanySync(normalized, api, force).finally(() => {
       this.inFlightSyncs.delete(normalized);
     });
     this.inFlightSyncs.set(normalized, task);
     return task;
   }
 
-  private async executeCompanySync(normalized: string, api: ETaxApiService): Promise<boolean> {
+  private async executeCompanySync(normalized: string, api: ETaxApiService, force = false): Promise<boolean> {
     let db = await this.ensureCompanyDb(normalized);
     const localWatermarks = await this.readWatermarks(db, normalized);
 
@@ -1155,6 +1217,9 @@ export class PgliteVaultService {
       return false;
     }
 
+    const remoteTotalRows = remoteEntries.reduce((acc, [, info]) => acc + Number(info.rowCount || 0), 0);
+    let pulledFromServer = false;
+
     const mismatchedBeforeDelta = remoteEntries.filter(([key, info]) => {
       const local = localWatermarks.get(key.toLowerCase());
       return !local || local.revision !== info.revision || local.row_count !== info.rowCount;
@@ -1164,6 +1229,7 @@ export class PgliteVaultService {
     const lastSequence = this.observedSequences.get(normalized) ?? Math.min(...scopedSequences);
     const reset = lastSequence > remoteState.latestSequence;
     if (mismatchedBeforeDelta.length === 0 && remoteState.latestSequence === lastSequence) {
+      await this.reconcileWithCompanyDriveSnapshot(normalized, db, remoteTotalRows, force, false);
       this.observedSequences.set(normalized, lastSequence);
       this.lastStateCheckAtMs.set(normalized, Date.now());
       return true;
@@ -1186,6 +1252,7 @@ export class PgliteVaultService {
             item.payloadSha256 || pkg.payloadSha256,
             item.sequenceNumber
           );
+          pulledFromServer = true;
           if (item.sequenceNumber > maxAppliedSeq) {
             maxAppliedSeq = item.sequenceNumber;
           }
@@ -1217,6 +1284,14 @@ export class PgliteVaultService {
         continue;
       }
 
+      // Không xóa dữ liệu cục bộ (đã nạp từ Drive hoặc đồng bộ trước) nếu Server trống 0 dòng mà không có sequence xóa mới
+      if (remoteInfo.rowCount === 0 && actualCnt > 0 && !deltaFailed) {
+        const explicitServerDelete = Boolean(local && remoteState.latestSequence > local.last_sequence);
+        if (!explicitServerDelete) {
+          continue;
+        }
+      }
+
       if (deltaFailed || !local || local.revision !== remoteInfo.revision || actualCnt !== remoteInfo.rowCount) {
         streamsNeedingBootstrap.push(key);
       }
@@ -1233,17 +1308,243 @@ export class PgliteVaultService {
         boot.payloadSha256,
         boot.latestSequence
       );
+      pulledFromServer = true;
       if (boot.latestSequence > 0) {
         const appliedVer = this.dbAppliedVersion.get(normalized) ?? 4;
         void firstValueFrom(api.clientSyncAck(normalized, boot.latestSequence, appliedVer)).catch(() => {});
       }
     }
 
+    // Tự động đối chiếu 2 chiều với Kho Google Drive của công ty:
+    // - Người mới / máy chưa đồng bộ: tự động tải & import gói ETax_PGlite_Latest_<MST>.json.gz từ Drive.
+    // - Máy Quản lý Drive / người có quyền ghi Drive khi đã đồng bộ đủ: tự động đẩy ngược gói mới lên Drive.
+    await this.reconcileWithCompanyDriveSnapshot(normalized, db, remoteTotalRows, force, pulledFromServer);
+
     await this.refreshStats(normalized);
     this.observedSequences.set(normalized, remoteState.latestSequence);
     this.lastStateCheckAtMs.set(normalized, Date.now());
     this.lastError.set(null);
     return true;
+  }
+
+  private sumCounts(counts: Record<ETaxStreamKey, number>): number {
+    return (
+      (counts.invoices || 0) +
+      (counts.declarations || 0) +
+      (counts.payment_vouchers || 0) +
+      (counts.suppliers || 0) +
+      (counts.sync_histories || 0)
+    );
+  }
+
+  private async readDriveSnapshotWatermark(
+    db: PGlite,
+    taxCode: string
+  ): Promise<{ revision: string; rowCount: number; syncedAtUtc: string | null } | null> {
+    if ((this.dbAppliedVersion.get(taxCode) ?? 0) < 4) return null;
+    const res = await db.query<{ revision: string; row_count: number; synced_at_utc: string | null }>(
+      `SELECT revision, row_count::int AS row_count, synced_at_utc::text AS synced_at_utc
+       FROM core.sync_watermarks
+       WHERE module_id = 'drive' AND stream_key = 'pglite_snapshot' AND company_tax_code = $1;`,
+      [taxCode]
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      revision: row.revision || '',
+      rowCount: Number(row.row_count || 0),
+      syncedAtUtc: row.synced_at_utc ?? null
+    };
+  }
+
+  private async writeDriveSnapshotWatermark(
+    db: PGlite,
+    taxCode: string,
+    sha256: string,
+    rowCount: number
+  ): Promise<void> {
+    if ((this.dbAppliedVersion.get(taxCode) ?? 0) < 4) return;
+    await db.query(
+      `INSERT INTO core.sync_watermarks (module_id, stream_key, company_tax_code, revision, last_sequence, row_count, synced_at_utc)
+       VALUES ('drive', 'pglite_snapshot', $1, $2, 0, $3, NOW())
+       ON CONFLICT (module_id, stream_key, company_tax_code) DO UPDATE SET
+         revision = EXCLUDED.revision,
+         row_count = EXCLUDED.row_count,
+         synced_at_utc = NOW();`,
+      [taxCode, sha256, Math.max(0, rowCount)]
+    );
+  }
+
+  private async reconcileWithCompanyDriveSnapshot(
+    normalized: string,
+    db: PGlite,
+    remoteServerTotalRows: number,
+    force: boolean,
+    justPulledFromServer: boolean
+  ): Promise<void> {
+    if (!this.canAccessDriveSnapshot(normalized)) return;
+
+    const localCounts = await this.readActualTableCounts(db, normalized);
+    const localTotalRows = this.sumCounts(localCounts);
+    const now = Date.now();
+    const lastDriveCheck = this.lastDriveCheckAtMs.get(normalized) ?? 0;
+
+    if (!force && !justPulledFromServer && localTotalRows > 0 && lastDriveCheck > 0 && now - lastDriveCheck < DRIVE_META_CHECK_WINDOW_MS) {
+      return;
+    }
+    this.lastDriveCheckAtMs.set(normalized, now);
+
+    let meta: DrivePgliteSnapshotMeta;
+    try {
+      meta = await firstValueFrom(
+        this.http.get<DrivePgliteSnapshotMeta>(`${this.driveBaseUrl(normalized)}/pglite-snapshot/meta`)
+      );
+      this.driveSyncMeta.set(meta);
+    } catch {
+      return;
+    }
+
+    if (!meta.driveLinked) return;
+
+    const driveWm = await this.readDriveSnapshotWatermark(db, normalized);
+    const driveSha = (meta.sha256 || '').trim().toLowerCase();
+    const localDriveSha = (driveWm?.revision || '').trim().toLowerCase();
+    const driveIsDifferent = Boolean(driveSha && driveSha !== localDriveSha);
+
+    const driveModMs = meta.modifiedTimeUtc ? Date.parse(meta.modifiedTimeUtc) : 0;
+    const localSyncMs = driveWm?.syncedAtUtc ? Date.parse(driveWm.syncedAtUtc) : 0;
+    const driveNewerThanLocal = driveModMs > 0 && (localSyncMs === 0 || driveModMs > localSyncMs + 3000);
+
+    const shouldAutoPullFromDrive =
+      meta.available &&
+      meta.rowCount > 0 &&
+      (localTotalRows === 0 ||
+        (driveIsDifferent && (remoteServerTotalRows === 0 || meta.rowCount > localTotalRows || (!justPulledFromServer && driveNewerThanLocal))));
+
+    if (shouldAutoPullFromDrive) {
+      try {
+        const imported = await this.pullCompanySnapshotFromDrive(normalized, meta.sha256 ?? undefined);
+        if (imported.importedCount > 0) {
+          this.driveSyncNotice.set(
+            `Đã tự động nạp ${imported.importedCount} bản ghi từ Kho Google Drive vào PGlite cục bộ.`
+          );
+          return;
+        }
+      } catch {
+        // Bỏ qua lỗi tạm thời khi tự tải từ Drive để không chặn luồng đọc dữ liệu hiện tại.
+      }
+    }
+
+    if (!this.canWriteCompanyDrive(normalized) || localTotalRows === 0) return;
+
+    const shouldAutoPushToDrive =
+      !meta.available ||
+      localTotalRows > meta.rowCount ||
+      (justPulledFromServer && localTotalRows >= meta.rowCount);
+
+    if (shouldAutoPushToDrive) {
+      void this.pushCompanySnapshotToDrive(normalized, false).catch(() => {});
+    }
+  }
+
+  async pullCompanySnapshotFromDrive(
+    taxCode: string,
+    expectedMetaSha?: string
+  ): Promise<{ importedCount: number; sha256: string }> {
+    const normalized = this.normalizeTaxCode(taxCode);
+    const db = await this.ensureCompanyDb(normalized);
+    const res = await firstValueFrom(
+      this.http.get(`${this.driveBaseUrl(normalized)}/pglite-snapshot`, {
+        observe: 'response',
+        responseType: 'blob'
+      })
+    );
+    const blob = res.body;
+    if (!blob || blob.size === 0) {
+      return { importedCount: 0, sha256: '' };
+    }
+
+    const headerSha = res.headers.get('X-Payload-Sha256') || expectedMetaSha || undefined;
+    const arrayBuf = await blob.arrayBuffer();
+    const bytes = new Uint8Array(arrayBuf);
+    if (headerSha) {
+      await this.verifyPayloadSha256(bytes, headerSha);
+    }
+
+    let jsonText: string;
+    if (bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b && typeof DecompressionStream !== 'undefined') {
+      jsonText = await new Response(
+        new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+      ).text();
+    } else {
+      jsonText = new TextDecoder().decode(bytes);
+    }
+
+    const parsed = JSON.parse(jsonText) as Partial<ETaxSnapshotEnvelope>;
+    const importedCount = await this.applyParsedEnvelope(normalized, parsed, Number(parsed.latestSequence ?? 0));
+    const effectiveSha = (headerSha || expectedMetaSha || '').toLowerCase();
+    if (effectiveSha) {
+      const counts = await this.readActualTableCounts(db, normalized);
+      await this.writeDriveSnapshotWatermark(db, normalized, effectiveSha, this.sumCounts(counts));
+    }
+    await this.refreshStats(normalized);
+    return { importedCount, sha256: effectiveSha };
+  }
+
+  async pushCompanySnapshotToDrive(
+    taxCode: string,
+    throwOnError = true
+  ): Promise<DriveSnapshotUploadResult | null> {
+    const normalized = this.normalizeTaxCode(taxCode);
+    if (!normalized) return null;
+
+    const existing = this.inFlightDrivePushes.get(normalized);
+    if (existing) return existing;
+
+    const task = this.executePushToDrive(normalized, throwOnError).finally(() => {
+      this.inFlightDrivePushes.delete(normalized);
+    });
+    this.inFlightDrivePushes.set(normalized, task);
+    return task;
+  }
+
+  private async executePushToDrive(
+    normalized: string,
+    throwOnError: boolean
+  ): Promise<DriveSnapshotUploadResult | null> {
+    try {
+      const db = await this.ensureCompanyDb(normalized);
+      const { blob, fileName, rowCount } = await this.exportSnapshotBlob(normalized);
+      if (rowCount <= 0) return null;
+
+      const schemaVer = this.dbAppliedVersion.get(normalized) ?? 4;
+      const form = new FormData();
+      form.append('file', blob, fileName);
+      form.append('rowCount', String(rowCount));
+      form.append('schemaVersion', String(schemaVer));
+
+      const result = await firstValueFrom(
+        this.http.put<DriveSnapshotUploadResult>(
+          `${this.driveBaseUrl(normalized)}/pglite-snapshot`,
+          form
+        )
+      );
+      if (result?.meta) {
+        this.driveSyncMeta.set(result.meta);
+        if (result.meta.sha256) {
+          await this.writeDriveSnapshotWatermark(db, normalized, result.meta.sha256, result.meta.rowCount || rowCount);
+        }
+        if (result.uploaded) {
+          this.driveSyncNotice.set(
+            `Đã tự động đẩy gói dữ liệu PGlite (${result.meta.rowCount || rowCount} bản ghi) lên Kho Google Drive công ty.`
+          );
+        }
+      }
+      return result;
+    } catch (err) {
+      if (throwOnError) throw err;
+      return null;
+    }
   }
 
   private async readWatermarks(db: PGlite, taxCode: string): Promise<Map<string, LocalWatermarkRow>> {

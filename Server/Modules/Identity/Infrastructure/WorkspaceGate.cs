@@ -70,12 +70,17 @@ public sealed class WorkspaceGate(RequestDelegate next)
         {
             if(action.ActionName=="RefreshQuota")return w.Permissions.Contains("DRIVE:MANAGE");
             if(!w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "",out var p)) return false;
+            bool hasAnyView = HasBusinessView(p);
+            bool hasAnyDrive = p.Contains("DRIVE:READ") || p.Contains("DRIVE:WRITE") || p.Contains("DRIVE:MANAGE");
             return action.ActionName switch
             {
-                "Status" => p.Contains("DRIVE:READ") || p.Contains("DRIVE:WRITE") || p.Contains("DRIVE:MANAGE"),
+                "Status" => hasAnyDrive,
                 "Unlink" => w.Role=="OWNER" && p.Contains("DRIVE:MANAGE"),
                 "List" or "Download" => p.Contains("DRIVE:READ"),
                 "Upload" => p.Contains("DRIVE:WRITE"),
+                "SnapshotMeta" => hasAnyDrive || hasAnyView,
+                "DownloadSnapshot" => hasAnyView,
+                "UploadSnapshot" => p.Contains("DRIVE:WRITE") || p.Contains("DRIVE:MANAGE"),
                 _ => false
             };
         }

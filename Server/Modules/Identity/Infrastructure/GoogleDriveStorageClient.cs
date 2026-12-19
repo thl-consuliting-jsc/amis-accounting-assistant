@@ -6,10 +6,19 @@ using Microsoft.Extensions.Configuration;
 
 namespace AmisAssistant.Server.Modules.Identity.Infrastructure;
 
+public sealed record ManagedDriveFileMeta(
+    string FileId,
+    string Name,
+    long SizeBytes,
+    DateTime? ModifiedTimeUtc,
+    IReadOnlyDictionary<string, string> AppProperties);
+
 public interface IGoogleDriveStorageClient
 {
     Task<(string Sold, string Purchase)> EnsureAccountingFoldersAsync(string token, string root, string mst, CancellationToken ct);
     Task PutWorkbookAsync(string token, string folder, string key, string name, Stream data, CancellationToken ct);
+    Task<ManagedDriveFileMeta?> FindManagedFileAsync(string accessToken, string folderId, string appPropertyKey, string appPropertyValue, CancellationToken ct = default);
+    Task<DriveVaultFileDto> UpsertManagedFileAsync(string accessToken, string folderId, string category, string appPropertyKey, string appPropertyValue, string fileName, string contentType, Stream data, IReadOnlyDictionary<string, string>? extraAppProperties = null, CancellationToken ct = default);
     Task<string> RefreshAccessTokenAsync(string refreshToken, CancellationToken ct = default);
     Task<string> EnsureRootFolderAsync(string accessToken, string folderName = "TroLyKeToan_THL", CancellationToken ct = default);
     Task<string> EnsureCategoryFolderAsync(string accessToken, string driveRootFolderId, string taxCode, string category, CancellationToken ct = default);

@@ -120,10 +120,15 @@ const DRIVE_FOLDERS = [
                        [class.err]="usagePercent(st) >= 90"
                        [style.width.%]="usagePercent(st)"></div>
                 </div>
-                <div style="display:flex;justify-content:space-between;font-size:12px;color:#64748b;flex-wrap:wrap;">
+                <div style="display:flex;justify-content:space-between;font-size:12px;color:#64748b;flex-wrap:wrap;gap:6px;">
                   <span>Đã dùng: <strong>{{ formatGb(st.usageBytes) }}</strong>@if (st.limitBytes) { / {{ formatGb(st.limitBytes) }} }</span>
                   <span>Còn trống: <strong style="color:#0f172a;">{{ st.freeBytes != null ? formatGb(st.freeBytes) : 'Chưa xác minh' }}</strong></span>
                 </div>
+                @if (st.updatedAtUtc) {
+                  <div style="margin-top:6px;font-size:11.5px;color:#64748b;">
+                    Kiểm tra dung lượng gần nhất: <strong>{{ st.updatedAtUtc | date:'dd/MM/yyyy HH:mm' }}</strong> (tự động làm mới định kỳ)
+                  </div>
+                }
               </div>
             } @else {
               <div class="dp-meta-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e;">
@@ -156,6 +161,11 @@ const DRIVE_FOLDERS = [
               <button type="button" class="dp-btn dp-btn-primary" [disabled]="busy()" (click)="link()">
                 Liên kết hoặc đổi Gmail kho
               </button>
+              @if (driveStatus()?.isLinked) {
+                <button type="button" class="dp-btn" [disabled]="busy()" (click)="refreshQuotaNow()">
+                  Làm mới dung lượng
+                </button>
+              }
               @if (workspace().role === 'OWNER') {
                 <button type="button" class="dp-btn dp-btn-danger" [disabled]="busy()" (click)="unlink()">
                   Ngắt kho cho MST này
@@ -427,6 +437,18 @@ export class DrivePanelComponent implements OnInit {
       this.files.set(docs);
       await this.refreshCurrentMst(true);
       this.message.set(docs.length + ' chứng từ');
+    });
+  }
+
+  refreshQuotaNow(): Promise<void> {
+    return this.run(async () => {
+      const st = await firstValueFrom(
+        this.http.get<CompanyDriveStatusDto>(this.url() + '/status', { params: { refresh: 'true' } })
+      );
+      this.driveStatus.set(st);
+      const freeLabel = st.freeBytes != null ? this.formatGb(st.freeBytes) : 'Chưa xác minh';
+      this.message.set(`Đã làm mới dung lượng kho Drive (Còn trống ${freeLabel}).`);
+      this.vaultChanged.emit();
     });
   }
 

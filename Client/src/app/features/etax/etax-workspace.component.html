@@ -1021,6 +1021,18 @@
                 <span>Cấu trúc DB ({{pg.storageUri}})</span>
                 <strong>{{pg.schemaCount || 7}} phân hệ · {{pg.tableCount || 29}} bảng · Schema v{{pg.schemaVersion}} (đồng bộ Master HUNG_DB4)</strong>
               </div>
+              @if (pgliteVault.driveSyncMeta(); as dm) {
+                <div class="vault-meta-item">
+                  <span>Đồng bộ tự động Kho Drive</span>
+                  @if (dm.available) {
+                    <strong>{{dm.fileName}} · {{dm.rowCount}} bản ghi@if (dm.modifiedTimeUtc) { · cập nhật {{dm.modifiedTimeUtc | date:'dd/MM/yyyy HH:mm'}} }</strong>
+                  } @else if (dm.driveLinked) {
+                    <strong>Đã gắn Drive — sẽ tự đẩy gói lên khi có dữ liệu</strong>
+                  } @else {
+                    <strong>Chưa gắn Kho Google Drive cho MST này</strong>
+                  }
+                </div>
+              }
             } @else {
               <div class="vault-meta-item">
                 <span>Trạng thái PGlite</span>
@@ -1036,6 +1048,14 @@
             <button type="button" (click)="exportPgliteSnapshot()" [disabled]="pgliteVault.busy()">
               <i class="fa-solid fa-file-export" aria-hidden="true"></i> Xuất gói (.json.gz)
             </button>
+            <button type="button" (click)="pullLatestPgliteFromDrive()" [disabled]="pgliteVault.busy()">
+              <i class="fa-solid fa-cloud-arrow-down" aria-hidden="true"></i> Tải bản mới từ Drive
+            </button>
+            @if (pgliteVault.canWriteCompanyDrive(currentTaxCode())) {
+              <button type="button" (click)="pushPgliteToDrive()" [disabled]="pgliteVault.busy()">
+                <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Đẩy gói lên Drive
+              </button>
+            }
             <label class="file-btn vault-upload-lbl">
               <i class="fa-solid fa-file-import" aria-hidden="true"></i>
               <span>Nạp gói (.json.gz)</span>

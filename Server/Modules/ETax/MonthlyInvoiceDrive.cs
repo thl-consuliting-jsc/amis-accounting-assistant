@@ -5,13 +5,16 @@ using Microsoft.AspNetCore.DataProtection;
 
 namespace AmisAssistant.Server.Modules.FdiEInvoice;
 
-public sealed class MonthlyInvoiceDrive(SqlIdentityRepository identity, IGoogleDriveStorageClient storage,
-    IGoogleDriveQuotaClient quota, IDataProtectionProvider protection, ILogger<MonthlyInvoiceDrive> logger)
+public sealed class MonthlyInvoiceDrive(SqlIdentityRepository? identity = null, IGoogleDriveStorageClient? storage = null,
+    IGoogleDriveQuotaClient? quota = null, IDataProtectionProvider? protection = null, ILogger<MonthlyInvoiceDrive>? logger = null,
+    DriveSnapshotService? snapshotService = null)
 {
     public async Task<string?> PublishAsync(string mst, DateTime from, DateTime to,
         Func<InvoiceFilter,Task<List<FdiInvoiceEntity>>> read, CancellationToken ct,
         Func<string,List<FdiInvoiceEntity>,Task<List<FdiInvoiceDto>>> enrich)
     {
+        if (identity == null || storage == null || quota == null || protection == null)
+            return "Chưa liên kết kho Drive cho MST. Sau khi liên kết, đồng bộ lại kỳ này để tạo bảng kê.";
         var uploaded = 0;
         var stage = "vault";
         try
@@ -23,6 +26,7 @@ public sealed class MonthlyInvoiceDrive(SqlIdentityRepository identity, IGoogleD
                 var token = await storage.RefreshAccessTokenAsync(refresh, ct);
                 stage = "quota";
                 var check = await quota.EvaluateQuotaAsync(token, null, null, ct);
+                await identity.SaveQuota(org, vault.Id, check, ct);
                 if (!check.Meets10GbRequirement) throw new InvalidOperationException("Drive quota");
                 stage = "folders";
                 var folders = await storage.EnsureAccountingFoldersAsync(token, vault.Root, mst, ct);
@@ -36,15 +40,49 @@ public sealed class MonthlyInvoiceDrive(SqlIdentityRepository identity, IGoogleD
                     stage = "excel";
                 }, enrich);
             }, ct);
-            logger.LogInformation("Monthly Drive {Mst} {From:yyyy-MM} to {To:yyyy-MM}, linked={Linked}, uploaded={Uploaded}",
+            logger?.LogInformation("Monthly Drive {Mst} {From:yyyy-MM} to {To:yyyy-MM}, linked={Linked}, uploaded={Uploaded}",
                 mst, from, to, linked, uploaded);
             return linked ? null : "Chưa liên kết kho Drive cho MST. Sau khi liên kết, đồng bộ lại kỳ này để tạo bảng kê.";
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning("Monthly Drive failed for {Mst} {From:yyyy-MM} to {To:yyyy-MM}, stage={Stage}, uploaded={Uploaded}, error={ErrorType}",
+            logger?.LogWarning("Monthly Drive failed for {Mst} {From:yyyy-MM} to {To:yyyy-MM}, stage={Stage}, uploaded={Uploaded}, error={ErrorType}",
                 mst, from, to, stage, uploaded, ex.GetType().Name);
             return $"Đã lưu hóa đơn eTax nhưng chưa hoàn tất bảng kê Drive ({uploaded} tệp đã cập nhật). Kiểm tra kho và đồng bộ lại kỳ này.";
+        }
+    }
+
+    /// <summary>
+    /// Tự động cập nhật gói chuẩn ETax_PGlite_Latest_&lt;MST&gt;.json.gz lên Kho Google Drive công ty
+    /// ngay sau khi Server hoàn tất đồng bộ hóa đơn / tờ khai / giấy nộp tiền để mọi thành viên cùng nhóm MST
+    /// (kể cả người mới hoặc máy cũ chưa đồng bộ) có thể tự tải về nhập vào PGlite cục bộ.
+    /// </summary>
+    public async Task PublishPgliteSnapshotAsync(
+        string mst,
+        ETaxClientSyncService clientSync,
+        CancellationToken ct = default)
+    {
+        if (snapshotService == null || identity == null) return;
+        try
+        {
+            var allStreams = new HashSet<string>(
+                Contracts.ETaxClientStreamKeys.All,
+                StringComparer.OrdinalIgnoreCase);
+            var boot = await clientSync.BuildBootstrapPackageAsync(mst, allStreams, ct: ct);
+            int totalRows = boot.Streams.Values.Sum(s => s.RowCount);
+            if (totalRows <= 0) return;
+
+            var gzBytes = Convert.FromBase64String(boot.CompressedPayloadBase64);
+            string rev = string.Join("|", boot.Streams.OrderBy(k => k.Key).Select(k => $"{k.Key}:{k.Value.Revision}"));
+            await identity.WithInvoiceVaultAsync(mst, async (org, vault) =>
+            {
+                await snapshotService.PublishServerSnapshotAsync(
+                    org, vault, mst, gzBytes, totalRows, boot.MinSchemaVersion, rev, ct);
+            }, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger?.LogWarning("Auto-publish PGlite snapshot to Drive skipped ({ErrorType})", ex.GetType().Name);
         }
     }
 

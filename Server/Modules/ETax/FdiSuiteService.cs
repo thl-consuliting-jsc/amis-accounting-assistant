@@ -339,6 +339,10 @@ public sealed class FdiSuiteService
         if (invoices.Count > 0 && _clientSync != null)
         {
             await _clientSync.PublishSyncHistoriesSnapshotAsync(taxCode);
+            if (_monthlyDrive != null)
+            {
+                await _monthlyDrive.PublishPgliteSnapshotAsync(taxCode, _clientSync);
+            }
         }
         return (inserted, updated, invoices.Count);
     }
@@ -551,6 +555,10 @@ public sealed class FdiSuiteService
         if (_clientSync != null)
         {
             await _clientSync.PublishSyncHistoriesSnapshotAsync(taxCode, ct);
+            if (_monthlyDrive != null && detailed.StreamOutcomes.Any(o => o.Succeeded || o.FetchedCount > 0))
+            {
+                await _monthlyDrive.PublishPgliteSnapshotAsync(taxCode, _clientSync, CancellationToken.None);
+            }
         }
         return (detailed.Invoices, inserted, updated, detailed.Warnings, detailed);
     }

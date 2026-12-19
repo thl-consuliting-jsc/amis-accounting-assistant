@@ -708,11 +708,30 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     const taxCode = this.currentTaxCode();
     if (!taxCode) return;
     try {
-      const { blob, fileName, rowCount } = await this.pgliteVault.exportSnapshotBlob(taxCode);
-      const uploaded = await this.vault.uploadDriveFile(taxCode, '04_GoiDongBo_PGlite', blob, fileName);
-      this.notice(`Đã đẩy gói PGlite (${rowCount} hóa đơn: ${uploaded.name}) lên Google Drive.`);
+      const res = await this.pgliteVault.pushCompanySnapshotToDrive(taxCode, true);
+      if (!res) {
+        this.notice('Chưa có dữ liệu trong PGlite cục bộ để đẩy lên Google Drive.', true);
+        return;
+      }
+      if (res.duplicate) {
+        this.notice(`Gói dữ liệu trên Google Drive đã khớp mới nhất (${res.meta.rowCount} bản ghi).`);
+      } else {
+        this.notice(`Đã đẩy gói PGlite chuẩn (${res.meta.rowCount} bản ghi: ${res.meta.fileName}) lên Google Drive.`);
+      }
     } catch (err) {
       this.failed(err, 'Không đẩy được gói PGlite lên Google Drive.');
+    }
+  }
+
+  async pullLatestPgliteFromDrive() {
+    const taxCode = this.currentTaxCode();
+    if (!taxCode) return;
+    try {
+      const { importedCount } = await this.pgliteVault.pullCompanySnapshotFromDrive(taxCode);
+      this.notice(`Đã tự động tải và nạp ${importedCount} bản ghi mới nhất từ Kho Google Drive vào PGlite cục bộ.`);
+      this.load(false);
+    } catch (err) {
+      this.failed(err, 'Chưa có gói đồng bộ trên Kho Google Drive hoặc không tải được.');
     }
   }
 

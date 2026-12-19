@@ -4,6 +4,8 @@ namespace AmisAssistant.Server.Modules.Identity.Infrastructure;
 
 public record VaultKey(Guid Id,string Root,string Cipher);
 public record StoredDocument(Guid Id,string Name,long Bytes,DateTime Created,string Category="01_DuLieuRaw",string? UploadedBy=null);
+public record ActiveVaultRefreshTarget(Guid OrgId,Guid VaultId,string RootFolderId,string Cipher,DateTime UpdatedAtUtc);
+public record ManagedSnapshotManifestRow(Guid ManifestId,string DriveFileId,string FileName,long SizeBytes,string? Sha256,DateTime UploadedAtUtc,string? UploadedBy);
 public sealed partial class SqlIdentityRepository
 {
     private async Task ChangeDrive(Guid org,string actor,string mst,string action,string sql,
@@ -103,7 +105,7 @@ public sealed partial class SqlIdentityRepository
                 a.StorageQuotaUsageBytes,
                 a.FreeBytes,
                 a.QuotaStatus,
-                c.UpdatedAtUtc,
+                a.UpdatedAtUtc,
                 (SELECT COUNT(1) FROM storage.FileManifests f WHERE f.OrgId=@org AND f.CompanyTaxCode=@mst) AS DocCount,
                 ISNULL((SELECT SUM(f.SizeBytes) FROM storage.FileManifests f WHERE f.OrgId=@org AND f.CompanyTaxCode=@mst),0) AS TotalBytes
             FROM storage.CompanyVaults c
@@ -246,4 +248,98 @@ public sealed partial class SqlIdentityRepository
             SELECT @org,@mst,@vault,@file,@name,@category,@size,@hash,@actor
             WHERE NOT EXISTS(SELECT 1 FROM storage.FileManifests WITH(UPDLOCK) WHERE OrgId=@org AND CompanyTaxCode=@mst AND Sha256Checksum=@hash)
             """,ct,("@vault",vault),("@file",file.FileId),("@name",file.Name),("@category",file.FolderCategory),("@size",file.SizeBytes),("@hash",hash));
+
+    public async Task<List<ActiveVaultRefreshTarget>> ListActiveVaultRefreshTargetsAsync(CancellationToken ct)
+    {
+        await using var db = await OpenAsync(ct);
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT v.OrgId, v.VaultId, v.DriveRootFolderId, a.EncryptedRefreshToken, a.UpdatedAtUtc
+            FROM storage.DriveVaults v
+            JOIN storage.DriveAccounts a ON a.OrgId = v.OrgId AND a.DriveAccountId = v.DriveAccountId
+            JOIN core.Organizations o ON o.OrgId = v.OrgId AND o.IsActive = 1
+            WHERE v.IsActive = 1 AND a.IsActive = 1 AND a.EncryptedRefreshToken IS NOT NULL
+            ORDER BY a.UpdatedAtUtc ASC;
+            """;
+        var rows = new List<ActiveVaultRefreshTarget>();
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+        {
+            rows.Add(new ActiveVaultRefreshTarget(
+                r.GetGuid(0),
+                r.GetGuid(1),
+                r.GetString(2),
+                r.GetString(3),
+                r.GetDateTime(4)));
+        }
+        return rows;
+    }
+
+    public async Task<ManagedSnapshotManifestRow?> GetManagedSnapshotManifestAsync(
+        Guid org, string mst, string fileName, CancellationToken ct)
+    {
+        await using var db = await OpenAsync(ct);
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT TOP 1
+                f.ManifestId, f.DriveFileId, f.FileName, f.SizeBytes,
+                f.Sha256Checksum, f.UploadedAtUtc, COALESCE(m.Email, f.UploadedBySub)
+            FROM storage.FileManifests f
+            LEFT JOIN core.OrganizationMembers m ON m.OrgId = f.OrgId AND m.GoogleSub = f.UploadedBySub
+            WHERE f.OrgId = @org AND f.CompanyTaxCode = @mst
+              AND f.FolderCategory = @cat AND LOWER(f.FileName) = LOWER(@name)
+            ORDER BY f.UploadedAtUtc DESC;
+            """;
+        cmd.Parameters.AddWithValue("@org", org);
+        cmd.Parameters.AddWithValue("@mst", mst);
+        cmd.Parameters.AddWithValue("@cat", DriveVaultCategories.PgliteSnapshots);
+        cmd.Parameters.AddWithValue("@name", fileName);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        if (!await r.ReadAsync(ct)) return null;
+        return new ManagedSnapshotManifestRow(
+            r.GetGuid(0),
+            r.GetString(1),
+            r.GetString(2),
+            r.GetInt64(3),
+            r.IsDBNull(4) ? null : r.GetString(4),
+            r.GetDateTime(5),
+            r.IsDBNull(6) ? null : r.GetString(6));
+    }
+
+    public Task UpsertManagedSnapshotDocumentAsync(
+        Guid org, string actor, string mst, Guid vault, DriveVaultFileDto file, string hash, CancellationToken ct) =>
+        ChangeDrive(org, actor, mst, "UPSERT_PGLITE_SNAPSHOT", """
+            DECLARE @existing uniqueidentifier;
+            SELECT TOP 1 @existing = ManifestId
+            FROM storage.FileManifests WITH(UPDLOCK)
+            WHERE OrgId = @org AND CompanyTaxCode = @mst AND FolderCategory = @category
+              AND (DriveFileId = @file OR LOWER(FileName) = LOWER(@name))
+            ORDER BY UploadedAtUtc DESC;
+            IF @existing IS NOT NULL
+            BEGIN
+                UPDATE storage.FileManifests
+                SET VaultId = @vault,
+                    DriveFileId = @file,
+                    FileName = @name,
+                    SizeBytes = @size,
+                    Sha256Checksum = @hash,
+                    UploadedBySub = @actor,
+                    UploadedAtUtc = SYSUTCDATETIME()
+                WHERE ManifestId = @existing;
+            END
+            ELSE
+            BEGIN
+                INSERT storage.FileManifests(OrgId,CompanyTaxCode,VaultId,DriveFileId,FileName,FolderCategory,SizeBytes,Sha256Checksum,UploadedBySub)
+                VALUES(@org,@mst,@vault,@file,@name,@category,@size,@hash,@actor);
+            END
+            INSERT audit.StorageLogs(OrgId,CompanyTaxCode,VaultId,ActorSub,Action,Detail)
+              VALUES(@org,@mst,@vault,@actor,'UPSERT_PGLITE_SNAPSHOT',CONCAT(N'Cập nhật gói đồng bộ PGlite ',@name,N' (',@size,N' bytes)'));
+            """,
+            ct,
+            ("@vault", vault),
+            ("@file", file.FileId),
+            ("@name", file.Name),
+            ("@category", file.FolderCategory),
+            ("@size", file.SizeBytes),
+            ("@hash", hash));
 }

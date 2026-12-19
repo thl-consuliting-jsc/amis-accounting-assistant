@@ -150,4 +150,55 @@ public class WorkspaceGateTests
         };
         Assert.True(WorkspaceGate.Allows(access, archReq, masterStatusAction));
     }
+
+    [Fact]
+    public void EnforcesDrivePgliteSnapshotPermissionsAcrossViewersAndDriveManagers()
+    {
+        var req = new DefaultHttpContext().Request;
+        req.RouteValues["taxCode"] = "1234567890";
+
+        var metaAction = new ControllerActionDescriptor
+        {
+            ControllerName = "Drive",
+            ActionName = "SnapshotMeta",
+            AttributeRouteInfo = new AttributeRouteInfo { Template = "api/identity/drive/{taxCode}/pglite-snapshot/meta" }
+        };
+        var dlAction = new ControllerActionDescriptor
+        {
+            ControllerName = "Drive",
+            ActionName = "DownloadSnapshot",
+            AttributeRouteInfo = new AttributeRouteInfo { Template = "api/identity/drive/{taxCode}/pglite-snapshot" }
+        };
+        var upAction = new ControllerActionDescriptor
+        {
+            ControllerName = "Drive",
+            ActionName = "UploadSnapshot",
+            AttributeRouteInfo = new AttributeRouteInfo { Template = "api/identity/drive/{taxCode}/pglite-snapshot" }
+        };
+
+        // Thành viên được phân quyền MST có quyền VIEW: được tự kiểm tra & tải gói (sẽ bị lọc theo quyền), KHÔNG được ghi đè lên Drive
+        req.Method = "GET";
+        Assert.True(WorkspaceGate.Allows(access, req, metaAction));
+        Assert.True(WorkspaceGate.Allows(access, req, dlAction));
+        req.Method = "PUT";
+        Assert.False(WorkspaceGate.Allows(access, req, upAction));
+
+        // Thành viên không thuộc MST đó bị chặn hoàn toàn
+        req.RouteValues["taxCode"] = "9876543210";
+        req.Method = "GET";
+        Assert.False(WorkspaceGate.Allows(access, req, metaAction));
+        Assert.False(WorkspaceGate.Allows(access, req, dlAction));
+
+        // Người quản lý Drive (DRIVE:WRITE hoặc DRIVE:MANAGE) của đúng MST được phép đẩy ngược snapshot lên Drive
+        var driveManager = new Workspace(Guid.NewGuid(), "THL", "DRIVE_MANAGER", new() { "DRIVE:MANAGE" }, new()
+        {
+            ["1234567890"] = new() { "DRIVE:READ", "DRIVE:WRITE", "DRIVE:MANAGE" }
+        });
+        req.RouteValues["taxCode"] = "1234567890";
+        req.Method = "GET";
+        Assert.True(WorkspaceGate.Allows(driveManager, req, metaAction));
+        Assert.False(WorkspaceGate.Allows(driveManager, req, dlAction)); // Không có quyền :VIEW thì không tải nội dung thuế
+        req.Method = "PUT";
+        Assert.True(WorkspaceGate.Allows(driveManager, req, upAction));
+    }
 }

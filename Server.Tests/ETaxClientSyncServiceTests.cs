@@ -558,6 +558,68 @@ public sealed class ETaxClientSyncServiceTests
         Assert.Equal(5, status.Streams.Count);
     }
 
+    [Fact]
+    public async Task DriveSnapshotFilterStrictlyScopesStreamsByCallerPermissionsAndPreservesIntegrity()
+    {
+        var envelope = new
+        {
+            envelopeVersion = 3,
+            minSchemaVersion = 4,
+            moduleId = "etax",
+            companyTaxCode = "0111192875",
+            rowCount = 4,
+            rows = new[] { new { id = "inv-1" } },
+            streams = new Dictionary<string, object>
+            {
+                ["invoices"] = new { operation = "REPLACE_STREAM", rows = new[] { new { id = "inv-1" } } },
+                ["declarations"] = new { operation = "REPLACE_STREAM", rows = new[] { new { id = "tk-1" } } },
+                ["payment_vouchers"] = new { operation = "REPLACE_STREAM", rows = new[] { new { id = "gnt-1" } } },
+                ["suppliers"] = new { operation = "REPLACE_STREAM", rows = new[] { new { mst = "0100233583" } } },
+                ["sync_histories"] = new { operation = "REPLACE_STREAM", rows = new[] { new { id = "h-1" } } }
+            }
+        };
+
+        byte[] gzBytes;
+        using (var ms = new MemoryStream())
+        {
+            using (var gz = new GZipStream(ms, CompressionLevel.Optimal, leaveOpen: true))
+            {
+                var utf8 = JsonSerializer.SerializeToUtf8Bytes(envelope);
+                gz.Write(utf8, 0, utf8.Length);
+            }
+            gzBytes = ms.ToArray();
+        }
+
+        // Quyền đầy đủ (tất cả 5 luồng): giữ nguyên gói gốc zero-copy
+        var fullAllowed = ETaxClientSyncService.ResolveAllowedStreams(
+            new HashSet<string> { "EINVOICE:VIEW", "ETAX:VIEW", "GNT:VIEW" });
+        var fullRes = AmisAssistant.Server.Modules.Identity.Infrastructure.DriveSnapshotService.FilterSnapshotStreamsGzip(
+            gzBytes, fullAllowed);
+        Assert.Equal(gzBytes, fullRes.GzipBytes);
+        Assert.Equal(5, fullRes.RowCount);
+        Assert.Equal(4, fullRes.SchemaVersion);
+
+        // Nhân sự chỉ có ETAX:VIEW: tự động gỡ sạch invoices, suppliers, payment_vouchers và legacy rows
+        var etaxOnly = ETaxClientSyncService.ResolveAllowedStreams(new HashSet<string> { "ETAX:VIEW" });
+        var scopedRes = AmisAssistant.Server.Modules.Identity.Infrastructure.DriveSnapshotService.FilterSnapshotStreamsGzip(
+            gzBytes, etaxOnly);
+        Assert.Equal(2, scopedRes.RowCount);
+        Assert.Equal(
+            Convert.ToHexString(SHA256.HashData(scopedRes.GzipBytes)).ToLowerInvariant(),
+            scopedRes.Sha256);
+
+        using var outMs = new MemoryStream(scopedRes.GzipBytes);
+        using var outGz = new GZipStream(outMs, CompressionMode.Decompress);
+        using var doc = await JsonDocument.ParseAsync(outGz);
+        Assert.False(doc.RootElement.TryGetProperty("rows", out _));
+        var streams = doc.RootElement.GetProperty("streams");
+        Assert.True(streams.TryGetProperty("declarations", out _));
+        Assert.True(streams.TryGetProperty("sync_histories", out _));
+        Assert.False(streams.TryGetProperty("invoices", out _));
+        Assert.False(streams.TryGetProperty("suppliers", out _));
+        Assert.False(streams.TryGetProperty("payment_vouchers", out _));
+    }
+
     private sealed class StubHttpFactory : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new();
