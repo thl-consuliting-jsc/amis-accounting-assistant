@@ -197,7 +197,12 @@ interface ExtractResponse {
             </div>
           }
 
-          @if (selectedFileName()) {
+          @if (reviewErrors().length) {
+            <div class="cf-alert warn" role="alert">
+              @for (err of reviewErrors(); track err) { <div>{{ err }}</div> }
+            </div>
+          }
+          @if (selectedFileName() && !extracting()) {
             <div class="cf-split">
               <div class="cf-pdf-box">
                 <div style="padding:8px 12px;border-bottom:1px solid #dbe5ee;font-size:12px;font-weight:600;display:flex;justify-content:space-between;">
@@ -248,6 +253,11 @@ interface ExtractResponse {
                       }
                     </datalist>
                   </label>
+                  @if (isNewProject()) {
+                    <label class="cf-field">Tên công trình mới (tạo A3 khi duyệt)
+                      <input class="cf-input" [(ngModel)]="newProjectName" />
+                    </label>
+                  }
                   <label class="cf-field">Tài khoản hạch toán
                     <select class="cf-select" [(ngModel)]="form.costBucket">
                       <option value="REV_511">Doanh thu (511)</option>
@@ -259,6 +269,18 @@ interface ExtractResponse {
                   </label>
                   <label class="cf-field full">Địa chỉ thi công
                     <input class="cf-input" [(ngModel)]="form.siteAddress" />
+                  </label>
+                  <label class="cf-field">Thuế suất GTGT (%)
+                    <input type="number" class="cf-input" [(ngModel)]="form.vatRate" />
+                  </label>
+                  <label class="cf-field">Bảo hành (tháng)
+                    <input type="number" class="cf-input" [(ngModel)]="form.warrantyMonths" />
+                  </label>
+                  <label class="cf-field">Số tài khoản đối tác
+                    <input class="cf-input" [(ngModel)]="form.partnerBankAccount" />
+                  </label>
+                  <label class="cf-field">Ngân hàng đối tác
+                    <input class="cf-input" [(ngModel)]="form.partnerBankName" />
                   </label>
                   <label class="cf-field">Trước thuế (đ)
                     <input type="number" class="cf-input" [(ngModel)]="form.preTaxAmount" (ngModelChange)="recalcTotal()" />
@@ -282,7 +304,7 @@ interface ExtractResponse {
                     <input type="checkbox" [(ngModel)]="form.learnAlias" />
                     Nhớ địa chỉ cho mã vụ việc
                   </label>
-                  <button type="button" class="cf-btn cf-btn-primary" [disabled]="saving() || !canWrite()" (click)="approveAndSave()">
+                  <button type="button" class="cf-btn cf-btn-primary" [disabled]="saving() || extracting() || reviewErrors().length > 0 || !canWrite()" (click)="approveAndSave()">
                     <i class="fa-solid fa-check" aria-hidden="true"></i>
                     {{ saving() ? 'Đang lưu…' : 'Duyệt & Lưu' }}
                   </button>
@@ -484,6 +506,35 @@ export class CFlowContractsPanelComponent {
   readonly pagedContracts = computed(() => this.contracts().slice((this.cPage() - 1) * this.cPageSize(), this.cPage() * this.cPageSize()));
   readonly pagedPnl = computed(() => this.pnlRows().slice((this.pPage() - 1) * this.pPageSize(), this.pPage() * this.pPageSize()));
 
+  private draftCompany = '';
+  newProjectName = '';
+  isNewProject(): boolean {
+    const code = this.form.projectCode.trim().toUpperCase();
+    return !!code && !this.projects().some(p => p.projectCode.toUpperCase() === code);
+  }
+
+  reviewErrors(): string[] {
+    const f = this.form;
+    if (this.extracting() || !this.selectedFileName()) return [];
+    if (this.draftCompany !== this.taxCode()) return ['Hãy chọn lại PDF cho MST hiện tại.'];
+    if (f.docType !== 'HDKT') return [];
+    const errors: string[] = [];
+    if (!f.contractNo.trim() || !f.contractDate) errors.push('Bổ sung số hợp đồng và ngày ký.');
+    if (!f.partnerName.trim() || !/^\d{10}(?:-?\d{3})?$/.test(f.partnerTaxCode.trim()) ||
+        f.partnerTaxCode.trim().replace('-', '') === this.taxCode().replace('-', ''))
+      errors.push('Kiểm tra tên và MST đối tác. Không dùng MST của công ty đang mở.');
+    if (!f.siteAddress.trim() || !f.projectCode.trim() || (this.isNewProject() && !this.newProjectName.trim()))
+      errors.push('Điền địa chỉ, chọn mã A3 hoặc nhập mã và tên công trình mới.');
+    if (!(f.preTaxAmount > 0) || f.vatRate == null || f.vatRate < 0 || f.vatRate > 100 ||
+        Math.round(f.preTaxAmount * f.vatRate / 100) !== f.vatAmount)
+      errors.push('Thuế GTGT phải bằng tiền trước thuế nhân thuế suất, làm tròn đến đồng.');
+    if (f.preTaxAmount + f.vatAmount !== f.totalAmount)
+      errors.push('Tổng thanh toán phải bằng tiền trước thuế cộng thuế GTGT.');
+    if (!f.paymentTerms.trim()) errors.push('Bổ sung điều khoản thanh toán.');
+    if ((f.warrantyMonths ?? 0) < 0) errors.push('Thời gian bảo hành không hợp lệ.');
+    return errors;
+  }
+
   form = {
     sampleId: '',
     fileSha256: '',
@@ -520,6 +571,10 @@ export class CFlowContractsPanelComponent {
       const code = this.taxCode();
       if (code && code !== this.lastCode) {
         this.lastCode = code;
+        this.draftCompany = '';
+        this.selectedFileName.set('');
+        this.projects.set([]);
+        this.warnings.set([]);
         untracked(() => {
           void this.loadProjects();
           void this.loadContracts();
@@ -563,6 +618,9 @@ export class CFlowContractsPanelComponent {
     if (this.rawObjectUrl) URL.revokeObjectURL(this.rawObjectUrl);
     this.rawObjectUrl = URL.createObjectURL(file);
     this.previewUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.rawObjectUrl));
+    const company = this.taxCode();
+    this.draftCompany = '';
+    this.newProjectName = '';
     this.selectedFileName.set(file.name);
     this.extracting.set(true);
     this.notice.set('');
@@ -573,6 +631,8 @@ export class CFlowContractsPanelComponent {
       const fd = new FormData();
       fd.append('file', file, file.name);
       const res = await firstValueFrom(this.http.post<ExtractResponse>(`${this.base()}/contracts/extract`, fd));
+      if (company !== this.taxCode()) return;
+      this.draftCompany = company;
       const d = res.draft;
       this.form = {
         sampleId: res.sampleId,
@@ -589,7 +649,7 @@ export class CFlowContractsPanelComponent {
         siteAddress: d.siteAddress || '',
         projectCode: d.suggestedProjectCode || '',
         preTaxAmount: d.preTaxAmount || 0,
-        vatRate: d.vatRate || 8,
+        vatRate: d.vatRate ?? 0,
         vatAmount: d.vatAmount || 0,
         totalAmount: d.totalAmount || 0,
         paymentTerms: d.paymentTerms || '',
@@ -602,7 +662,7 @@ export class CFlowContractsPanelComponent {
         teacherOutputJson: JSON.stringify(d),
         learnAlias: true
       };
-      this.warnings.set(d.warnings || []);
+      this.warnings.set(d.engineUsed === 'OCR_FAILED' ? ['Không đọc được bản scan. Chọn PDF tối đa 12 trang hoặc kiểm tra và nhập tay.'] : d.docType === 'HDKT' ? [] : d.warnings || []);
     } catch (e: any) {
       this.noticeErr.set(true);
       this.notice.set(e?.error?.message || 'Không trích xuất được thông tin hồ sơ.');
@@ -620,13 +680,15 @@ export class CFlowContractsPanelComponent {
   }
 
   async approveAndSave(): Promise<void> {
-    if (this.saving()) return;
+    if (this.saving() || this.extracting() || this.draftCompany !== this.taxCode() || this.reviewErrors().length) return;
+    if (this.isNewProject() && !window.confirm('Tạo mã A3 ' + this.form.projectCode + ' cho ' + this.newProjectName + '?')) return;
     this.saving.set(true);
     this.notice.set('');
     this.noticeErr.set(false);
     try {
       await firstValueFrom(this.http.post(`${this.base()}/contracts/approve`, {
         ...this.form,
+        newProjectName: this.isNewProject() ? this.newProjectName.trim() : null,
         fileName: this.selectedFileName(),
         preTaxAmount: Number(this.form.preTaxAmount) || 0,
         vatRate: Number(this.form.vatRate) || 0,

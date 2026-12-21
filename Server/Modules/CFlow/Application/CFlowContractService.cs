@@ -35,6 +35,15 @@ public sealed class CFlowContractService(
         var projects = await repo.GetProjectsAsync(companyTaxCode, ct);
         var aliases = await repo.GetProjectAliasesAsync(companyTaxCode, ct);
         var ocrText = localOcrText ?? "";
+        bool scanned = string.IsNullOrWhiteSpace(ocrText) && fileBytes.AsSpan().StartsWith("%PDF-"u8);
+        if (scanned)
+        {
+            try { ocrText = await ScanReader.ReadAsync(fileBytes, ct); }
+            catch (Exception e) when (e is not OperationCanceledException and not OutOfMemoryException)
+            {
+                ocrText = "";
+            }
+        }
 
         // Tầng 1: Local Rule
         var draft = await localRule.TryExtractAsync(companyTaxCode, fileName, contentType, fileBytes, ocrText, projects, aliases, ct);
@@ -58,6 +67,8 @@ public sealed class CFlowContractService(
             0, 8, 0, 0, "", null, "Hợp đồng gốc", null, "LOCAL_RULE", "LOW", ocrText, "{}",
             ["Chưa cấu hình AI Vision (GEMINI_API_KEY) — vui lòng nhập tay để hệ thống bắt đầu học."]);
 
+        if (scanned && draft.EngineUsed == "LOCAL_RULE")
+            draft = draft with { EngineUsed = ocrText.Length > 0 ? "OCR_VIE" : "OCR_FAILED" };
         var validatedWarnings = ContractValidator.ValidateDraft(draft, companyTaxCode, projects);
         draft = draft with { Warnings = validatedWarnings };
 
@@ -101,6 +112,9 @@ public sealed class CFlowContractService(
     {
         var now = DateTime.UtcNow;
         var projectCode = (req.ProjectCode ?? "").Trim();
+        var existingProjects = await repo.GetProjectsAsync(companyTaxCode, ct);
+        ContractValidator.CheckApproval(req, companyTaxCode, existingProjects);
+        projectCode = existingProjects.FirstOrDefault(p => p.ProjectCode.Equals(projectCode, StringComparison.OrdinalIgnoreCase))?.ProjectCode ?? projectCode;
         var docType = (req.DocType ?? "HDKT").Trim().ToUpperInvariant();
         var direction = string.Equals(req.Direction, "SALE", StringComparison.OrdinalIgnoreCase) ? "SALE" : "PURCHASE";
         DateTime? contractDate = ParseIsoDate(req.ContractDate);
@@ -109,7 +123,7 @@ public sealed class CFlowContractService(
         // 1. Đảm bảo Mã vụ việc (projects) & học Alias địa chỉ
         if (!string.IsNullOrWhiteSpace(projectCode))
         {
-            var existingProjects = await repo.GetProjectsAsync(companyTaxCode, ct);
+
             if (!existingProjects.Any(p => string.Equals(p.ProjectCode, projectCode, StringComparison.OrdinalIgnoreCase)))
             {
                 await repo.UpsertProjectAsync(new ProjectRowDto(

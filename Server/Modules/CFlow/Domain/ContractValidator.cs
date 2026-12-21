@@ -41,7 +41,7 @@ public static partial class ContractValidator
         {
             var expected = draft.PreTaxAmount + draft.VatAmount;
             var diff = Math.Abs(expected - draft.TotalAmount);
-            if (diff > 5m)
+            if (diff > 0m)
             {
                 warnings.Add(
                     $"Lệch cộng tiền: Trước thuế ({draft.PreTaxAmount:N0}) + VAT ({draft.VatAmount:N0}) = {expected:N0}, khác Tổng thanh toán ({draft.TotalAmount:N0}, lệch {diff:N0} đ).");
@@ -55,7 +55,7 @@ public static partial class ContractValidator
         else if (projects.Count > 0 &&
                  !projects.Any(p => string.Equals(p.ProjectCode, draft.SuggestedProjectCode, StringComparison.OrdinalIgnoreCase)))
         {
-            warnings.Add($"Mã vụ việc gợi ý \"{draft.SuggestedProjectCode}\" chưa có trong danh mục A3 (sẽ tự tạo khi duyệt).");
+            warnings.Add($"Mã vụ việc gợi ý \"{draft.SuggestedProjectCode}\" chưa có trong danh mục A3 (cần xác nhận tạo mới).");
         }
 
         return warnings.Distinct(StringComparer.Ordinal).ToList();
@@ -74,42 +74,45 @@ public static partial class ContractValidator
         IReadOnlyList<ProjectRowDto> projects,
         IReadOnlyList<ProjectAliasRowDto> aliases)
     {
-        var haystack = NormalizeAscii($"{siteAddress} {contractNo} {partnerName}");
-        if (string.IsNullOrWhiteSpace(haystack)) return "";
-
-        // 1. Exact alias match (learned from previous accountant approvals)
-        foreach (var alias in aliases.OrderByDescending(a => a.AliasText.Length))
+        static string Address(string? raw) => Regex.Replace(NormalizeAscii(raw), @"\b(?:THANH PHO|TP) +", "");
+        var site = Address(siteAddress);
+        if (site.Length < 6) return "";
+        bool MatchAddress(string raw)
         {
-            var normAlias = NormalizeAscii(alias.AliasText);
-            if (normAlias.Length >= 3 && haystack.Contains(normAlias, StringComparison.Ordinal))
-                return alias.ProjectCode;
+            var candidate = Address(raw);
+            if (candidate == site) return true;
+            if (candidate.Length < 7) return false;
+            var left = " " + candidate + " ";
+            var right = " " + site + " ";
+            return candidate.Any(char.IsDigit) && (right.Contains(left) || left.Contains(right));
         }
+        var matches = projects.Where(p => MatchAddress(p.SiteAddress) ||
+            MatchAddress(p.ProjectName) || aliases.Any(a => a.ProjectCode == p.ProjectCode &&
+                a.CompanyTaxCode == p.CompanyTaxCode && MatchAddress(a.AliasText)))
+            .Select(p => p.ProjectCode).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToList();
+        return matches.Count == 1 ? matches[0] : "";
+    }
 
-        // 2. Match against existing projects by code, site address, or name tokens
-        string bestCode = "";
-        int bestScore = 0;
-        foreach (var proj in projects)
-        {
-            var normCode = NormalizeAscii(proj.ProjectCode);
-            if (normCode.Length >= 3 && haystack.Contains(normCode, StringComparison.Ordinal))
-                return proj.ProjectCode;
-
-            int score = 0;
-            var addrTokens = Tokenize(proj.SiteAddress);
-            var nameTokens = Tokenize(proj.ProjectName);
-            foreach (var tok in addrTokens.Concat(nameTokens).Distinct())
-            {
-                if (tok.Length >= 3 && haystack.Contains(tok, StringComparison.Ordinal))
-                    score += tok.Length >= 5 ? 2 : 1;
-            }
-            if (score > bestScore && score >= 3)
-            {
-                bestScore = score;
-                bestCode = proj.ProjectCode;
-            }
-        }
-
-        return bestCode;
+    public static void CheckApproval(ApproveContractRequest r, string company, IReadOnlyList<ProjectRowDto> projects)
+    {
+        if (r.DocType is "PLHD" or "BBNT" or "DNTT" or "QT") return;
+        if (r.DocType != "HDKT") throw new ArgumentException("Loại hồ sơ không hợp lệ.");
+        if (string.IsNullOrWhiteSpace(r.ContractNo) ||
+            !DateOnly.TryParseExact(r.ContractDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            throw new ArgumentException("Thiếu số hợp đồng hoặc ngày hợp đồng không hợp lệ.");
+        if (r.Direction is not ("PURCHASE" or "SALE") || string.IsNullOrWhiteSpace(r.PartnerName) ||
+            !TaxCodeRegex().IsMatch((r.PartnerTaxCode ?? "").Trim()) ||
+            r.PartnerTaxCode!.Trim().Replace("-", "") == company.Replace("-", ""))
+            throw new ArgumentException("Kiểm tra chiều giao dịch, tên và MST đối tác. MST phải khác công ty đang mở.");
+        if (string.IsNullOrWhiteSpace(r.SiteAddress) || string.IsNullOrWhiteSpace(r.ProjectCode) ||
+            (!projects.Any(p => p.ProjectCode.Equals(r.ProjectCode.Trim(), StringComparison.OrdinalIgnoreCase))
+                && string.IsNullOrWhiteSpace(r.NewProjectName)))
+            throw new ArgumentException("Chọn mã A3 hoặc nhập tên để xác nhận tạo mới và điền địa chỉ thi công.");
+        if (r.PreTaxAmount <= 0 || r.VatAmount < 0 || r.TotalAmount != r.PreTaxAmount + r.VatAmount ||
+            r.VatRate is < 0 or > 100 || Math.Round(r.PreTaxAmount * r.VatRate / 100m, MidpointRounding.AwayFromZero) != r.VatAmount)
+            throw new ArgumentException("Kiểm tra tiền trước thuế, thuế suất, tiền thuế và tổng thanh toán.");
+        if (string.IsNullOrWhiteSpace(r.PaymentTerms) || r.WarrantyMonths < 0)
+            throw new ArgumentException("Kiểm tra điều khoản thanh toán và thời hạn bảo hành.");
     }
 
     public static IReadOnlyList<string> DiffCorrectedFields(

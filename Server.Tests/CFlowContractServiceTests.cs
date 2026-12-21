@@ -1,3 +1,4 @@
+using AmisAssistant.Server.Modules.CFlow.Domain;
 using AmisAssistant.Server.Modules.CFlow.Application;
 using AmisAssistant.Server.Modules.CFlow.Contracts;
 using AmisAssistant.Server.Modules.CFlow.Infrastructure;
@@ -8,6 +9,18 @@ namespace Server.Tests;
 
 public class CFlowContractServiceTests
 {
+    [Fact]
+    public void AddressMatchIgnoresCityPrefixButRejectsAmbiguity()
+    {
+        var p = new ProjectRowDto("A","0000000001","Example","","","42 Example, TP Hà Nội",2026,"",0,"",default,default);
+        string Match(params ProjectRowDto[] rows) =>
+            ContractValidator.SuggestProjectCode("Shop 42 Example Hà Nội", "", "", rows, []);
+        Assert.Equal("A", Match(p));
+        Assert.Empty(Match(p, p with { ProjectCode = "B" }));
+        Assert.Empty(Match(p with { SiteAddress = "142 Example Hà Nội" }));
+        Assert.Empty(Match());
+    }
+
     [Fact]
     public async Task EndToEndExtractApproveLearnsAliasBuildsPnLAndExportsVerifiedJsonl()
     {
@@ -48,7 +61,7 @@ public class CFlowContractServiceTests
             Assert.Equal(79_549_560m, draft.TotalAmount);
 
             // Accountant approves & maps to project code "ConCung-392LyBon"
-            var (contract, _, sample) = await svc.ApproveAndSaveAsync(mst, "ketoan@thl.vn", new ApproveContractRequest(
+            var request = new ApproveContractRequest(
                 SampleId: sampleId,
                 ContractId: null,
                 DocType: "HDKT",
@@ -78,7 +91,14 @@ public class CFlowContractServiceTests
                 EngineUsed: draft.EngineUsed,
                 LocalOcrText: ocrText,
                 TeacherOutputJson: null,
-                LearnAlias: true));
+                LearnAlias: true);
+            foreach (var invalid in new[] {
+                request with { PartnerTaxCode = mst }, request with { TotalAmount = 1 },
+                request with { VatRate = 10 }, request with { ProjectCode = "" },
+                request with { NewProjectName = null }, request with { PaymentTerms = "" } })
+                await Assert.ThrowsAsync<ArgumentException>(() => svc.ApproveAndSaveAsync(mst, "test", invalid));
+            Assert.Empty(await repo.GetProjectsAsync(mst, default));
+            var (contract, _, sample) = await svc.ApproveAndSaveAsync(mst, "test", request);
 
             Assert.Equal("APPROVED", contract.Status);
             Assert.True(sample.IsVerified);

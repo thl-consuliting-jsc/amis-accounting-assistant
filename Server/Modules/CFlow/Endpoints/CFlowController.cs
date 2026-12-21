@@ -84,19 +84,23 @@ public sealed class CFlowController(
     public async Task<IActionResult> ApproveContract(string taxCode, [FromBody] ApproveContractRequest req, CancellationToken ct = default)
     {
         if (req == null) return BadRequest(new { message = "Thiếu dữ liệu duyệt hợp đồng." });
-        var (contract, milestone, sample) = await service.ApproveAndSaveAsync(taxCode.Trim(), ActorEmail, req, ct);
-        return Ok(new
+        try
         {
-            contract,
-            milestone,
-            trainingSample = new
+            var (contract, milestone, sample) = await service.ApproveAndSaveAsync(taxCode.Trim(), ActorEmail, req, ct);
+            return Ok(new
             {
-                sample.SampleId,
-                sample.EngineUsed,
-                sample.CorrectedFields,
-                sample.IsVerified
-            }
-        });
+                contract,
+                milestone,
+                trainingSample = new
+                {
+                    sample.SampleId,
+                    sample.EngineUsed,
+                    sample.CorrectedFields,
+                    sample.IsVerified
+                }
+            });
+        }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
     }
 
     [HttpGet("training/stats")]

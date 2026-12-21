@@ -42,33 +42,62 @@ public sealed partial class LocalRuleContractExtractor : IDocumentExtractor
         CancellationToken ct = default)
     {
         var meta = AccountingDocumentNaming.Inspect("STEP4", companyTaxCode, fileName, fileBytes.Length);
-        var text = localOcrText ?? "";
-
-        string contractNo = MatchGroup(ContractNoRegex(), text);
-        string partnerMst = ExtractOtherTaxCode(text, companyTaxCode);
-        string partnerName = MatchGroup(PartnerNameRegex(), text);
-        if (string.IsNullOrWhiteSpace(partnerName) && !string.IsNullOrWhiteSpace(meta.Partner))
-            partnerName = meta.Partner;
-
-        string siteAddress = MatchGroup(SiteAddressRegex(), text);
+        var text = Regex.Replace(localOcrText ?? "", @"(?i)\bthuê(?=\s*(?:GTGT|:|\d))", "thuế")
+            .Replace("Tông giá trị", "Tổng giá trị").Replace("TỎNG HỢP", "TỔNG HỢP");
+        string Field(string source, string pattern) =>
+            Regex.Match(source, pattern, RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(500)).Groups[1].Value.Trim();
+        var contractNo = MatchGroup(ContractNoRegex(), text);
+        var date = Regex.Match(text, @"(?i)hôm nay[, ]+ngày\s+(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(\d{4})");
+        var iso = date.Success ? $"{date.Groups[3]}-{date.Groups[2].Value.PadLeft(2,'0')}-{date.Groups[1].Value.PadLeft(2,'0')}"
+            : Field(fileName, @"^(\d{4}-\d{2}-\d{2})");
+        var parties = Regex.Matches(text, @"(?im)^\s*(BÊN MUA|BÊN BÁN|NHÀ THẦU)[^:\r\n]*:\s*");
+        string Section(string label)
+        {
+            for (int i = 0; i < parties.Count; i++)
+            {
+                var m = parties[i];
+                if (!m.Groups[1].Value.Equals(label, StringComparison.OrdinalIgnoreCase)) continue;
+                var start = m.Index + m.Length;
+                var end = i+1 < parties.Count ? parties[i+1].Index : text.Length;
+                return text.Substring(start, Math.Min(1200, end-start));
+            }
+            return "";
+        }
+        var buyer = Section("BÊN MUA");
+        var seller = Section("BÊN BÁN");
+        if (seller.Length == 0) seller = Section("NHÀ THẦU");
+        bool sale = MatchGroup(MstInTextRegex(), seller) == companyTaxCode;
+        var direction = sale ? "SALE" : "PURCHASE";
+        var partner = sale ? buyer : seller;
+        var partnerMst = ExtractOtherTaxCode(partner.Length > 0 ? partner : text, companyTaxCode);
+        var partnerName = Field(partner, @"^([^\r\n]+(?:\r?\n(?!Đại diện|Địa chỉ|Mã số|MST|Số tài|Tài khoản)[^\r\n]{2,90})?)");
+        partnerName = Regex.Replace(partnerName, @"\s+", " ").Trim(' ', '|');
+        if (partnerName.Length == 0) partnerName = meta.Partner ?? "";
+        var bankAccount = Field(partner, @"(?:Số tài khoản|Tài khoản số)\s*:\s*([\d ]+)");
+        var bankName = Field(partner, @"(?:Số tài khoản|Tài khoản số)[^\n]*?tại\s+([^\r\n]+)");
+        var siteAddress = MatchGroup(SiteAddressRegex(), text);
+        var delivery = Field(text, @"Địa điểm giao hàng\s*:\s*([^\r\n]+)");
+        var street = delivery.Split('.')[0].Trim();
+        var pos = siteAddress.IndexOf(street, StringComparison.OrdinalIgnoreCase);
+        if (street.Length >= 5 && pos >= 0 && delivery.Contains('.'))
+            siteAddress = siteAddress[..pos] + delivery;
         decimal preTax = ParseMoney(MatchGroup(PreTaxRegex(), text));
         decimal vat = ParseMoney(MatchGroup(VatRegex(), text));
         decimal total = ParseMoney(MatchGroup(TotalRegex(), text));
-        decimal vatRate = preTax > 0 && vat > 0 ? Math.Round((vat / preTax) * 100m, 0) : 8m;
+        var rate = Field(text, @"Thuế\s*GTGT\s*(\d{1,2})\s*%");
+        decimal vatRate = decimal.TryParse(rate, out var printed) ? printed :
+            preTax > 0 ? Math.Round(vat * 100m / preTax, 2) : 0;
+        var warranty = Regex.Match(text, @"(?i)thời hạn bảo hành\s*:\s*(\d+)\s*(năm|tháng)");
+        int? months = warranty.Success && int.TryParse(warranty.Groups[1].Value, out var count) && count < 1000
+            ? count * (warranty.Groups[2].Value.Equals("năm", StringComparison.OrdinalIgnoreCase) ? 12 : 1) : null;
+        var terms = Field(text, @"(?:Phương thức|Điều khoản) thanh toán\s*:\s*([\s\S]{1,600}?)(?=\r?\nĐiều\s+\d|$)");
+        terms = Regex.Replace(terms, @"\s+", " ").Replace("chuyên khoản", "chuyển khoản");
+        if (Regex.IsMatch(terms, @"(?i)ngay sau khi (?:2|hai) bên ký biên bản nghiệm.{0,12}thu") &&
+            terms.Contains("chuyển khoản") && terms.Contains("giá trị hợp đồng") && !terms.Contains('%'))
+            terms = "Chuyển khoản toàn bộ giá trị hợp đồng ngay sau khi hai bên ký biên bản nghiệm thu bàn giao.";
+        var suggestedProject = ContractValidator.SuggestProjectCode(siteAddress, partnerName, contractNo, projects, aliases);
 
-        var suggestedProject = ContractValidator.SuggestProjectCode(
-            siteAddress, partnerName, contractNo, projects, aliases);
-
-        string direction = text.Contains("BÊN MUA", StringComparison.OrdinalIgnoreCase) &&
-                           !string.IsNullOrWhiteSpace(companyTaxCode) &&
-                           text.IndexOf(companyTaxCode, StringComparison.OrdinalIgnoreCase) is int idx &&
-                           idx >= 0 &&
-                           text.IndexOf("BÊN BÁN", StringComparison.OrdinalIgnoreCase) is int sellerIdx &&
-                           (sellerIdx < 0 || idx < sellerIdx)
-            ? "PURCHASE"
-            : "PURCHASE";
-
-        bool hasMath = preTax > 0 && total > 0 && Math.Abs((preTax + vat) - total) <= 5m;
+        bool hasMath = preTax > 0 && total > 0 && Math.Abs((preTax + vat) - total) == 0m && Math.Round(preTax * vatRate / 100m, MidpointRounding.AwayFromZero) == vat;
         bool hasCore = !string.IsNullOrWhiteSpace(contractNo) && !string.IsNullOrWhiteSpace(partnerMst) && hasMath;
         string confidence = hasCore ? "HIGH" : (total > 0 || !string.IsNullOrWhiteSpace(contractNo) ? "MEDIUM" : "LOW");
 
@@ -77,19 +106,19 @@ public sealed partial class LocalRuleContractExtractor : IDocumentExtractor
             Direction: direction,
             ContractNo: contractNo,
             ContractType: "Thi công",
-            ContractDate: $"{meta.Year:0000}-{meta.Month:00}-01",
+            ContractDate: iso,
             PartnerTaxCode: partnerMst,
             PartnerName: partnerName,
-            PartnerBankAccount: "",
-            PartnerBankName: "",
+            PartnerBankAccount: bankAccount.Replace(" ", ""),
+            PartnerBankName: bankName,
             SiteAddress: siteAddress,
             SuggestedProjectCode: suggestedProject,
             PreTaxAmount: preTax,
             VatRate: vatRate,
             VatAmount: vat,
             TotalAmount: total,
-            PaymentTerms: "",
-            WarrantyMonths: null,
+            PaymentTerms: terms,
+            WarrantyMonths: months,
             StageName: meta.DocType == "BBNT" ? "Nghiệm thu bàn giao" : meta.DocType == "DNTT" ? "Đề nghị thanh toán" : "Hợp đồng gốc",
             DueDate: null,
             EngineUsed: EngineName,
