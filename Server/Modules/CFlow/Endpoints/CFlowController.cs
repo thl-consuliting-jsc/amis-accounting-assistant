@@ -62,6 +62,7 @@ public sealed class CFlowController(
         string taxCode,
         IFormFile file,
         [FromForm] string? localOcrText = null,
+        [FromForm] bool previewOnly = false,
         CancellationToken ct = default)
     {
         if (file == null || file.Length is <= 0 or > 25 * 1024 * 1024)
@@ -75,9 +76,27 @@ public sealed class CFlowController(
             file.ContentType ?? "application/octet-stream",
             ms.ToArray(),
             localOcrText,
-            ct);
+            ct, previewOnly);
 
         return Ok(new { sampleId, fileSha256 = sha256, draft });
+    }
+
+    [HttpPost("contracts/batch-preview")]
+    public async Task<IActionResult> PreviewBatch(string taxCode,[FromBody] BatchDraft[] items,CancellationToken ct)
+    {
+        try { return Ok(await service.PreviewBatchAsync(taxCode.Trim(),items,ct)); }
+        catch (ArgumentException e) { return BadRequest(new {message=e.Message}); }
+    }
+
+    [HttpPost("contracts/batch-approve")]
+    public async Task<IActionResult> ApproveBatch(string taxCode,[FromBody] ApproveContractRequest[] items,CancellationToken ct)
+    {
+        try
+        {
+            await service.ApproveBatchAsync(taxCode.Trim(),ActorEmail,items,ct);
+            return Ok(new { count=items.Length });
+        }
+        catch (ArgumentException e) { return BadRequest(new {message=e.Message}); }
     }
 
     [HttpPost("contracts/approve")]

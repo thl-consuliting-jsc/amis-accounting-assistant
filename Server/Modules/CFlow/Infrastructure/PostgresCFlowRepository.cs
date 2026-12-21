@@ -11,6 +11,18 @@ namespace AmisAssistant.Server.Modules.CFlow.Infrastructure;
 /// </summary>
 public sealed class PostgresCFlowRepository(string connectionString) : ICFlowRepository
 {
+    public async Task RunBatchAsync(Func<ICFlowRepository,Task> action, CancellationToken ct)
+    {
+        await EnsureSchemaAsync(ct);
+        if (!new NpgsqlConnectionStringBuilder(connectionString).Enlist)
+            throw new ArgumentException("Cấu hình PostgreSQL chưa bật giao dịch theo lô.");
+        using var scope = new System.Transactions.TransactionScope(
+            System.Transactions.TransactionScopeOption.Required,
+            System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
+        await action(this);
+        scope.Complete();
+    }
+
     private volatile bool _schemaReady;
     private readonly SemaphoreSlim _schemaLock = new(1, 1);
 

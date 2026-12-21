@@ -6,7 +6,7 @@ using AmisAssistant.Server.Modules.CFlow.Infrastructure;
 
 namespace AmisAssistant.Server.Modules.CFlow.Application;
 
-internal sealed class ContractChain(ICFlowRepository repo)
+internal sealed class ContractChain(ICFlowRepository repo, IReadOnlyList<ContractRowDto>? preview=null, List<ContractMilestoneRowDto>? additions=null)
 {
     private static string Norm(string? text) => ContractValidator.NormalizeAscii(text);
     private static string Digits(string? text) => Regex.Replace(text ?? "", "[^0-9]", "");
@@ -18,13 +18,13 @@ internal sealed class ContractChain(ICFlowRepository repo)
     private async Task<ContractRowDto?> Parent(string mst, string number, CancellationToken ct)
     {
         if (Key(number).Length == 0) return null;
-        var rows = (await repo.GetContractsAsync(mst, ct)).Where(c => c.CompanyTaxCode == mst &&
+        var rows = (preview ?? await repo.GetContractsAsync(mst, ct)).Where(c => c.CompanyTaxCode == mst &&
             c.DocType == "HDKT" && c.ApprovedAtUtc != null && Key(c.ContractNo) == Key(number)).Take(2).ToList();
         return rows.Count == 1 ? rows[0] : null;
     }
 
     private async Task<ContractMilestoneRowDto[]> Acceptances(ContractRowDto parent, CancellationToken ct) =>
-        (await repo.GetMilestonesAsync(parent.CompanyTaxCode, parent.Id, ct))
+        (await repo.GetMilestonesAsync(parent.CompanyTaxCode, parent.Id, ct)).Concat(additions ?? []).DistinctBy(m=>m.Id)
         .Where(m => m.ContractId == parent.Id && m.CompanyTaxCode == parent.CompanyTaxCode &&
             m.DocType is "BBNT" or "QT" && m.Status is "APPROVED" or "PAID").ToArray();
 
@@ -59,6 +59,7 @@ internal sealed class ContractChain(ICFlowRepository repo)
     {
         var src = d.Sources;
         var warnings = new List<string>();
+        if (preview != null && d.Sources.GetValueOrDefault("totalAmount")=="rule") warnings.Add("Tổng tiền tính từ giá trị trước thuế và thuế suất. Kiểm tra bản gốc.");
         void Warn(string key, string message)
         {
             warnings.Add(message);

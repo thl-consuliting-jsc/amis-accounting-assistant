@@ -199,8 +199,26 @@ public sealed class LocalJsonCFlowRepository : ICFlowRepository
         finally { _gate.Release(); }
     }
 
+    private StoreState? snapshot;
+
+    public async Task RunBatchAsync(Func<ICFlowRepository,Task> action, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var state = File.Exists(_filePath)
+                ? JsonSerializer.Deserialize<StoreState>(await File.ReadAllTextAsync(_filePath,ct))
+                    ?? throw new InvalidDataException("Không đọc được kho hợp đồng.")
+                : new StoreState();
+            await action(new LocalJsonCFlowRepository(_filePath) { snapshot=state });
+            await SaveAsync(state,ct);
+        }
+        finally { _gate.Release(); }
+    }
+
     private async Task<StoreState> LoadAsync(CancellationToken ct)
     {
+        if (snapshot!=null) return snapshot;
         await EnsureSchemaAsync(ct);
         if (!File.Exists(_filePath)) return new StoreState();
         try
@@ -216,6 +234,7 @@ public sealed class LocalJsonCFlowRepository : ICFlowRepository
 
     private async Task SaveAsync(StoreState state, CancellationToken ct)
     {
+        if (snapshot!=null) return;
         await EnsureSchemaAsync(ct);
         var tmp = _filePath + ".tmp";
         await File.WriteAllTextAsync(tmp, JsonSerializer.Serialize(state), ct);

@@ -191,15 +191,29 @@ interface ExtractResponse {
             <h3>Đọc &amp; duyệt hồ sơ hợp đồng</h3>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               @if (canWrite()) {
-                <button type="button" class="cf-btn cf-btn-primary" [disabled]="extracting()" (click)="pdfPick.click()">
+                <button type="button" class="cf-btn cf-btn-primary" [disabled]="extracting() || saving()" (click)="pdfPick.click()">
                   <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
-                  {{ extracting() ? 'Đang đọc PDF…' : 'Chọn PDF đọc tự động' }}
+                  {{ extracting() ? 'Đang đọc PDF…' : 'Chọn một hoặc nhiều PDF' }}
                 </button>
-                <input #pdfPick type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden (change)="onPickPdf($event)" />
+                <input #pdfPick type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp" hidden (change)="onPickPdf($event)" />
               }
             </div>
           </div>
 
+          @if (progress()) { <div class="cf-alert" role="status">{{ progress() }}</div> }
+          @if (batch.length > 1) {
+            <div class="cf-alert">
+              <strong>{{ batch.length }} hồ sơ · Chọn từng tệp để kiểm tra trước khi duyệt chung</strong>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+                @for (row of batch; track row.form.fileSha256; let i=$index) {
+                  <button type="button" class="cf-btn" [class.cf-btn-primary]="active===i" [disabled]="saving()" (click)="openRow(i)">
+                    {{ i+1 }}. {{ row.form.docType }} · {{ row.form.contractNo || 'Thiếu số' }} · {{ row.file.name }}
+                    @if(row.draft.warnings.length){ ⚠ {{ row.draft.warnings.length }} }
+                  </button>
+                }
+              </div>
+            </div>
+          }
           @if (isChild() && selectedFileName() && !extracting()) {
             <div class="cf-alert">{{ linkedContractId ? 'Đã liên kết hợp đồng ' + initial['contractNo'] : 'Chưa liên kết hợp đồng gốc' }}
               {{ linkedMilestoneId ? ' · Đã khớp biên bản nghiệm thu' : '' }}</div>
@@ -234,7 +248,7 @@ interface ExtractResponse {
               <div>
                 <div class="cf-grid">
                   <label class="cf-field"><span>Loại hồ sơ <small class="origin" [class]="'origin ' + origin('docType')">{{ originLabel[origin('docType')] }}</small></span>
-                    <select class="cf-select" [disabled]="!!linkedContractId" [(ngModel)]="form.docType">
+                    <select class="cf-select" [disabled]="batch.length > 1 || !!linkedContractId" [(ngModel)]="form.docType">
                       <option value="HDKT">Hợp đồng kinh tế</option>
                       <option value="PLHD">Phụ lục hợp đồng</option>
                       <option value="BBNT">Biên bản nghiệm thu</option>
@@ -249,7 +263,7 @@ interface ExtractResponse {
                     </select>
                   </label>
                   <label class="cf-field"><span>Số hợp đồng <small class="origin" [class]="'origin ' + origin('contractNo')">{{ originLabel[origin('contractNo')] }}</small></span>
-                    <input class="cf-input" [(ngModel)]="form.contractNo" />
+                    <input class="cf-input" [readonly]="batch.length > 1" [(ngModel)]="form.contractNo" />
                   </label>
                   <label class="cf-field"><span>Ngày chứng từ <small class="origin" [class]="'origin ' + origin('contractDate')">{{ originLabel[origin('contractDate')] }}</small></span>
                     <input type="date" class="cf-input" [(ngModel)]="form.contractDate" />
@@ -261,14 +275,14 @@ interface ExtractResponse {
                     <input class="cf-input" [(ngModel)]="form.partnerName" />
                   </label>
                   <label class="cf-field"><span>Mã vụ việc <small class="origin" [class]="'origin ' + origin('projectCode')">{{ originLabel[origin('projectCode')] }}</small></span>
-                    <input class="cf-input" list="cflow-projects-list" [(ngModel)]="form.projectCode" />
+                    <input class="cf-input" list="cflow-projects-list" [readonly]="batch.length > 1 && isChild()" [(ngModel)]="form.projectCode" />
                     <datalist id="cflow-projects-list">
                       @for (p of projects(); track p.projectCode) {
                         <option [value]="p.projectCode">{{ p.projectName }}</option>
                       }
                     </datalist>
                   </label>
-                  @if (isNewProject()) {
+                  @if (isNewProject() && !(batch.length > 1 && isChild())) {
                     <label class="cf-field">Tên công trình mới (tạo A3 khi duyệt)
                       <input class="cf-input" [(ngModel)]="newProjectName" />
                     </label>
@@ -316,15 +330,15 @@ interface ExtractResponse {
 
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:10px;flex-wrap:wrap;">
                   <label style="font-size:12.5px;color:#334155;display:inline-flex;align-items:center;gap:6px;">
-                    @if (isChild()) {
+                    @if (isChild() && batch.length > 1) { Xác nhận chung khi duyệt bộ hồ sơ } @else if (isChild()) {
                       <input type="checkbox" [(ngModel)]="reviewedWarnings" /> Đã đối chiếu bản gốc và các cảnh báo
                     } @else {
                     <input type="checkbox" [(ngModel)]="form.learnAlias" />
                     Nhớ địa chỉ cho mã vụ việc }
                   </label>
-                  <button type="button" class="cf-btn cf-btn-primary" [disabled]="saving() || extracting() || (isChild() && !reviewedWarnings) || reviewErrors().length > 0 || !canWrite()" (click)="approveAndSave()">
+                  <button type="button" class="cf-btn cf-btn-primary" [disabled]="saving() || extracting() || (batch.length < 2 && isChild() && !reviewedWarnings) || reviewErrors().length > 0 || !canWrite()" (click)="approveAndSave()">
                     <i class="fa-solid fa-check" aria-hidden="true"></i>
-                    {{ saving() ? 'Đang lưu…' : 'Duyệt & Lưu' }}
+                    {{ saving() ? 'Đang lưu…' : batch.length > 1 ? 'Duyệt cả bộ (' + batch.length + ')' : 'Duyệt & Lưu' }}
                   </button>
                 </div>
               </div>
@@ -610,8 +624,9 @@ export class CFlowContractsPanelComponent {
   constructor() {
     effect(() => {
       const code = this.taxCode();
-      if (code && code !== this.lastCode) {
+      if (code !== this.lastCode) {
         this.lastCode = code;
+        this.resetBatch();
         this.draftCompany = '';
         this.selectedFileName.set('');
         this.projects.set([]);
@@ -650,37 +665,9 @@ export class CFlowContractsPanelComponent {
     catch { this.stats.set(null); }
   }
 
-  async onPickPdf(ev: Event): Promise<void> {
-    const inputEl = ev.target as HTMLInputElement | null;
-    const file = inputEl?.files?.[0];
-    if (inputEl) inputEl.value = '';
-    if (!file) return;
-
-    if (this.rawObjectUrl) URL.revokeObjectURL(this.rawObjectUrl);
-    this.rawObjectUrl = URL.createObjectURL(file);
-    this.previewUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.rawObjectUrl));
-    const company = this.taxCode();
-    this.draftCompany = '';
-    this.newProjectName = '';
-    this.selectedFileName.set(file.name);
-    this.extracting.set(true);
-    this.notice.set('');
-    this.noticeErr.set(false);
-    this.warnings.set([]);
-
-    try {
-      const fd = new FormData();
-      fd.append('file', file, file.name);
-      const res = await firstValueFrom(this.http.post<ExtractResponse>(`${this.base()}/contracts/extract`, fd));
-      if (company !== this.taxCode()) return;
-      this.draftCompany = company;
-      const d = res.draft;
-      this.sources = d.sources ?? {};
-      this.conflicts = d.conflictFields ?? [];
-      this.linkedContractId = d.linkedContractId;
-      this.linkedMilestoneId = d.linkedMilestoneId;
-      this.reviewedWarnings = false;
-      this.form = {
+  private makeForm(res:ExtractResponse) {
+      const d=res.draft;
+      return {
         sampleId: res.sampleId,
         fileSha256: res.fileSha256,
         docType: d.docType || 'HDKT',
@@ -708,14 +695,134 @@ export class CFlowContractsPanelComponent {
         teacherOutputJson: JSON.stringify(d),
         learnAlias: true
       };
-      this.initial = {...this.form};
-      this.warnings.set(d.engineUsed === 'OCR_FAILED' ? ['Không đọc được bản scan. Chọn PDF tối đa 12 trang hoặc kiểm tra và nhập tay.'] : d.docType === 'HDKT' ? [] : d.warnings || []);
-    } catch (e: any) {
-      this.noticeErr.set(true);
-      this.notice.set(e?.error?.message || 'Không trích xuất được thông tin hồ sơ.');
+  }
+
+  batch: Array<{file:File; draft:ExtractResponse['draft']; form:CFlowContractsPanelComponent['form']; initial:Record<string,unknown>; name:string}> = [];
+  active = 0;
+  progress = signal('');
+  private pickId = 0;
+  private resetBatch() {
+    this.pickId++;
+    this.batch=[];
+    this.selectedFileName.set('');
+    this.previewUrl.set(null);
+    if(this.rawObjectUrl) URL.revokeObjectURL(this.rawObjectUrl);
+    this.rawObjectUrl='';
+    this.extracting.set(false);
+    this.progress.set('');
+    this.reviewedWarnings=false;
+  }
+  ngOnDestroy() { this.resetBatch(); }
+
+  async onPickPdf(ev: Event): Promise<void> {
+    const input = ev.target as HTMLInputElement;
+    const files=Array.from(input.files ?? []);
+    input.value='';
+    if(!files.length || this.saving() || this.extracting()) return;
+    this.resetBatch();
+    const id=this.pickId, company=this.taxCode(), base=this.base();
+    this.notice.set('');
+    this.noticeErr.set(false);
+    this.warnings.set([]);
+    this.extracting.set(true);
+    const records=new Map<string,{file:File; res:ExtractResponse}>();
+    try {
+      for(const file of files) {
+        this.progress.set('Đang đọc '+(records.size+1)+'/'+files.length+' · '+file.name);
+        const fd=new FormData();
+        fd.append('file',file,file.name);
+        if(files.length>1) fd.append('previewOnly','true');
+        const res=await firstValueFrom(this.http.post<ExtractResponse>(base+'/contracts/extract',fd));
+        if(id!==this.pickId || company!==this.taxCode()) return;
+        if(records.has(res.fileSha256)) throw new Error('Tệp trùng nội dung: '+file.name);
+        records.set(res.fileSha256,{file,res});
+      }
+      const rows=Array.from(records.values(),v=>v.res);
+      this.progress.set('Đang liên kết hồ sơ…');
+      const sorted=files.length===1 ? rows : await firstValueFrom(this.http.post<ExtractResponse[]>(base+'/contracts/batch-preview',rows));
+      if(id!==this.pickId || company!==this.taxCode()) return;
+      this.batch=sorted.map(({fileSha256,draft})=>{
+        const {file,res}=records.get(fileSha256)!;
+        const form=this.makeForm({...res,draft});
+        return {file,draft,form,initial:{...form},name:''};
+      });
+      this.draftCompany=company;
+      this.openRow(0,false);
+    } catch(e:any) {
+      if(id===this.pickId) {
+        this.noticeErr.set(true);
+        this.notice.set(e?.error?.message || e.message || 'Không đọc được hồ sơ.');
+      }
     } finally {
-      this.extracting.set(false);
+      if(id===this.pickId) {this.extracting.set(false);this.progress.set('');}
     }
+  }
+
+  private syncBatch() {
+    this.batch[this.active].name=this.newProjectName;
+    const key=(n:string)=>n.toUpperCase().replace(/Đ/g,'D').replace(/\s/g,'');
+    for(const row of this.batch) {
+      if(row.form.docType==='HDKT') continue;
+      const parent=this.batch.find(x=>x.form.docType==='HDKT' && key(x.form.contractNo)===key(row.form.contractNo));
+      if(!parent) continue;
+      row.form.projectCode=parent.form.projectCode;
+      row.initial['projectCode']=parent.form.projectCode;
+      row.form.direction=parent.form.direction;
+      row.form.costBucket=parent.form.costBucket;
+      for(const k of ['partnerTaxCode','partnerName','partnerBankName','partnerBankAccount','siteAddress','paymentTerms','warrantyMonths'] as const) {
+        if(row.draft.sources?.[k]==='contract' && row.form[k]===row.initial[k]){
+          Object.assign(row.form,{[k]:parent.form[k]});
+          row.initial[k]=parent.form[k];
+        }
+      }
+    }
+  }
+
+  openRow(index:number,remember=true) {
+    if(remember) this.syncBatch();
+    this.active=index;
+    const row=this.batch[index],d=row.draft;
+    this.form=row.form;
+    this.initial=row.initial;
+    this.newProjectName=row.name;
+    this.sources=d.sources ?? {};
+    this.conflicts=d.conflictFields ?? [];
+    this.linkedContractId=d.linkedContractId;
+    this.linkedMilestoneId=d.linkedMilestoneId;
+    this.selectedFileName.set(row.file.name);
+    if(this.rawObjectUrl) URL.revokeObjectURL(this.rawObjectUrl);
+    this.rawObjectUrl=URL.createObjectURL(row.file);
+    this.previewUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.rawObjectUrl));
+    this.warnings.set(d.engineUsed==='OCR_FAILED' ? ['Không đọc được bản scan. Kiểm tra và nhập tay.'] : d.docType==='HDKT'?[]:d.warnings || []);
+  }
+
+  async saveBatch() {
+    this.syncBatch();
+    const id=this.pickId;
+    const missing=this.batch.findIndex(row=>row.form.docType!=='HDKT' && !row.draft.linkedContractId);
+    if(missing>=0){this.openRow(missing);return;}
+    const payload=this.batch.map(row=>({...row.form,fileName:row.file.name,
+      contractId:row.draft.linkedContractId,linkedMilestoneId:row.draft.linkedMilestoneId,
+      reviewedWarnings:true,newProjectName:row.name.trim() || null}));
+    const issues=this.batch.flatMap(row=>(row.draft.warnings||[]).map(w=>row.file.name+' — '+w));
+    const summary=this.batch.map(r=>r.form.docType+' · '+r.form.contractNo+' · '+r.form.projectCode+' · '+Number(r.form.totalAmount).toLocaleString('vi-VN')+' đ'+(r.name?' · Tạo A3 '+r.name:'')).join('\n');
+    if(!window.confirm('Duyệt '+payload.length+' hồ sơ cho MST '+this.taxCode()+'?\n'+summary+'\n\n'+issues.join('\n')+'\nXác nhận đã đối chiếu toàn bộ bản gốc và cảnh báo.')) return;
+    this.saving.set(true);
+    try {
+      await firstValueFrom(this.http.post(this.base()+'/contracts/batch-approve',payload));
+      if(id!==this.pickId) return;
+      this.resetBatch();
+      this.noticeErr.set(false);
+      this.notice.set('Đã duyệt '+payload.length+' hồ sơ.');
+      await Promise.all([this.loadProjects(),this.loadContracts(),this.loadPnl(),this.loadStats()]);
+    }catch(e:any){
+      if(id!==this.pickId) return;
+      const msg=e?.error?.message || 'Không xác nhận được kết quả. Kiểm tra danh sách hợp đồng trước khi thử lại.';
+      const at=this.batch.findIndex(r=>msg.startsWith(r.file.name+' —'));
+      if(at>=0) this.openRow(at);
+      this.noticeErr.set(true);
+      this.notice.set(msg);
+    }finally{this.saving.set(false);}
   }
 
   onDirectionChange(): void {
@@ -729,6 +836,7 @@ export class CFlowContractsPanelComponent {
 
   async approveAndSave(): Promise<void> {
     if (this.saving() || this.extracting() || this.draftCompany !== this.taxCode() || this.reviewErrors().length) return;
+    if (this.batch.length > 1) return this.saveBatch();
     if (this.isNewProject() && !window.confirm('Tạo mã A3 ' + this.form.projectCode + ' cho ' + this.newProjectName + '?')) return;
     this.saving.set(true);
     this.notice.set('');

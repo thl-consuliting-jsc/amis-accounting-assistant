@@ -4,6 +4,7 @@ namespace AmisAssistant.Server.Modules.CFlow.Infrastructure;
 
 public interface ICFlowRepository
 {
+    Task RunBatchAsync(Func<ICFlowRepository,Task> action, CancellationToken ct);
     string BackendName { get; }
     Task EnsureSchemaAsync(CancellationToken ct = default);
 

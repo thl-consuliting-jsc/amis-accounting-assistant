@@ -92,6 +92,27 @@ public class CFlowContractServiceTests
                 LocalOcrText: ocrText,
                 TeacherOutputJson: null,
                 LearnAlias: true);
+            // Simulate an unordered selection. No parent or milestone exists at preview time.
+            var root = new BatchDraft(sha, draft with { ContractDate="2026-10-01", SuggestedProjectCode=request.ProjectCode });
+            var acceptanceFile = new BatchDraft(new string('b',64),draft with {
+                DocType="BBNT", ContractDate="2026-10-22", LocalOcrText="BIÊN BẢN NGHIỆM THU",
+                Sources=new(), PartnerTaxCode="", SuggestedProjectCode="" });
+            var paymentFile = new BatchDraft(new string('c',64),draft with {
+                DocType="DNTT", ContractDate="2026-10-28", LocalOcrText="ĐỀ NGHỊ THANH TOÁN",
+                Sources=new(), PartnerTaxCode="", SuggestedProjectCode="", PreTaxAmount=0, VatAmount=0 });
+            var batch = await svc.PreviewBatchAsync(mst,[paymentFile,acceptanceFile,root]);
+            Assert.Equal(new[]{"HDKT","BBNT","DNTT"},batch.Select(b=>b.Draft.DocType));
+            Assert.NotNull(batch[2].Draft.LinkedMilestoneId);
+            Assert.Equal(request.ProjectCode,batch[2].Draft.SuggestedProjectCode);
+            await Assert.ThrowsAsync<ArgumentException>(()=>svc.PreviewBatchAsync(mst,[root,root]));
+            var docs=batch.Select(b=>request with {DocType=b.Draft.DocType, FileSha256=b.FileSha256,
+                ContractId=b.Draft.LinkedContractId, LinkedMilestoneId=b.Draft.LinkedMilestoneId,
+                ContractDate=b.Draft.ContractDate, ReviewedWarnings=true}).ToArray();
+            await Assert.ThrowsAsync<ArgumentException>(()=>svc.ApproveBatchAsync(mst,"test",
+                [docs[2] with {TotalAmount=1},docs[1],docs[0]]));
+            Assert.Empty(await repo.GetContractsAsync(mst));
+            Assert.Empty(await repo.GetLinksAsync(mst));
+
             foreach (var invalid in new[] {
                 request with { PartnerTaxCode = mst }, request with { TotalAmount = 1 },
                 request with { VatRate = 10 }, request with { ProjectCode = "" },
@@ -139,6 +160,17 @@ public class CFlowContractServiceTests
             Assert.Equal("acceptance",payment.Sources["preTaxAmount"]);
             Assert.Contains("partnerBankAccount",payment.ConflictFields);
             Assert.Single(await repo.GetLinksAsync(mst,default));
+            var batchRepo = new LocalJsonCFlowRepository(tempFile+".batch");
+            try
+            {
+                var batchService=new CFlowContractService(batchRepo,new LocalRuleContractExtractor(),
+                    new LocalModelContractExtractor(fakeFactory,cfg),new GeminiVisionContractExtractor(fakeFactory,cfg));
+                await batchService.ApproveBatchAsync(mst,"test",[docs[2],docs[0],docs[1]]);
+                Assert.Single(await batchRepo.GetContractsAsync(mst));
+                Assert.Equal(2,(await batchRepo.GetMilestonesAsync(mst)).Count);
+                Assert.Single(await batchRepo.GetLinksAsync(mst));
+            }
+            finally { File.Delete(tempFile+".batch"); }
         }
         finally
         {

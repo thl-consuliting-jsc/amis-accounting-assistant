@@ -8,7 +8,7 @@ using AmisAssistant.Server.Modules.CFlow.Infrastructure;
 
 namespace AmisAssistant.Server.Modules.CFlow.Application;
 
-public sealed class CFlowContractService(
+public sealed partial class CFlowContractService(
     ICFlowRepository repo,
     LocalRuleContractExtractor localRule,
     LocalModelContractExtractor localModel,
@@ -22,7 +22,7 @@ public sealed class CFlowContractService(
     /// 1) LocalRule (0đ) -> nếu HIGH &amp; không có cảnh báo nghiêm trọng -> chốt ngay.
     /// 2) LocalModel tự train (0đ, Ollama/vLLM) -> nếu đã cấu hình &amp; đọc tốt -> dùng luôn.
     /// 3) Gemini Vision API (tạm thời làm Thầy) -> đọc PDF scan có dấu đỏ/chữ ký tay.
-    /// Luôn lưu bản nháp vào ai_training_samples để kế toán duyệt thành Ground Truth.
+    /// Với tệp đơn, lưu bản nháp vào ai_training_samples để kế toán duyệt thành Ground Truth.
     /// </summary>
     public async Task<(string SampleId, string Sha256, ExtractedContractDraft Draft)> ExtractDocumentAsync(
         string companyTaxCode,
@@ -30,7 +30,7 @@ public sealed class CFlowContractService(
         string contentType,
         byte[] fileBytes,
         string? localOcrText = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default, bool previewOnly = false)
     {
         var projects = await repo.GetProjectsAsync(companyTaxCode, ct);
         var aliases = await repo.GetProjectAliasesAsync(companyTaxCode, ct);
@@ -75,6 +75,7 @@ public sealed class CFlowContractService(
 
         var sha256 = Convert.ToHexString(SHA256.HashData(fileBytes));
         var sampleId = $"{companyTaxCode}:{sha256[..16]}";
+        if (previewOnly) return (sampleId, sha256, draft with {LocalOcrText=ocrText});
         var teacherJson = JsonSerializer.Serialize(draft, CamelJson);
 
         await repo.UpsertTrainingSampleAsync(new AiTrainingSampleRowDto(
