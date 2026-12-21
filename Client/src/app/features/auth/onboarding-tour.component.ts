@@ -244,7 +244,7 @@ export class OnboardingTourComponent implements OnDestroy {
           icon: 'fa-solid fa-building-columns',
           badge: 'Bước 2',
           title: 'Sao kê ngân hàng & Bóc tách giao dịch',
-          targetHint: 'Mục “Sao kê ngân hàng (B2)” ở thanh bên trái',
+          targetHint: 'Mục “Sao kê ngân hàng” ở thanh bên trái',
           targetSelector: '[data-tour="tab-bank"]',
           description: 'Kéo thả sao kê (.xlsx, .xls, .csv, .pdf) — hệ thống tự nhận diện ngân hàng, số tài khoản, kỳ và đổi tên chuẩn vào thư mục Năm YYYY, đồng thời bóc tách sổ chi tiết giao dịch và đối chiếu số dư.',
           tip: 'Nếu đang tải tệp dở mà chuyển sang tab khác, hệ thống sẽ hỏi xác nhận cho phép chạy nền và tự động tải lại khi hoàn tất.'
@@ -253,7 +253,7 @@ export class OnboardingTourComponent implements OnDestroy {
           icon: 'fa-solid fa-money-check-dollar',
           badge: 'Bước 3 & 4',
           title: 'Bảng lương, BHXH & Hợp đồng, NT, QT',
-          targetHint: 'Mục “Bảng lương, BHXH (B3)” & “Hợp đồng, NT, QT (B4)”',
+          targetHint: 'Mục “Bảng lương, BHXH” & “Hợp đồng, NT, QT”',
           targetSelector: '[title="Bước 3: Bảng lương, BHXH"]',
           description: 'Quản lý tập trung hồ sơ lương, bảo hiểm, hợp đồng kinh tế, biên bản nghiệm thu và quyết toán. Mỗi tệp tải lên được tự phân loại, đổi tên theo chuẩn <MM>_<MST>_... và xem trước trực tiếp (PDF, Excel, ảnh, CSV).',
           tip: 'Bấm “Xem” trên từng dòng tệp để mở bản xem trước ngay trên trình duyệt mà không cần tải về máy.'

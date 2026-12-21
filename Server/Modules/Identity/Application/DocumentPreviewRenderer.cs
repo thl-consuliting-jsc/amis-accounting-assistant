@@ -1,5 +1,8 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
+using System.Xml;
+using System.Xml.Linq;
 using ClosedXML.Excel;
 
 namespace AmisAssistant.Server.Modules.Identity.Application;
@@ -95,6 +98,330 @@ public static class DocumentPreviewRenderer
 
     private static DocumentPreviewResult BuildExcelPreview(string fileName, string mime, byte[] content)
     {
+        // Fast path: stream raw OOXML zip entries directly without building ClosedXML DOM or evaluating formulas.
+        try
+        {
+            return BuildExcelPreviewFastOoxml(fileName, mime, content);
+        }
+        catch
+        {
+            // Safe fallback to ClosedXML for unusual/non-standard workbooks.
+            return BuildExcelPreviewClosedXmlFallback(fileName, mime, content);
+        }
+    }
+
+    private static DocumentPreviewResult BuildExcelPreviewFastOoxml(string fileName, string mime, byte[] content)
+    {
+        using var ms = new MemoryStream(content, writable: false);
+        using var zip = new ZipArchive(ms, ZipArchiveMode.Read, leaveOpen: false);
+
+        var sharedStrings = ReadSharedStrings(zip);
+        var sheetEntries = ResolveWorksheetTargets(zip);
+        var sheets = new List<DocumentPreviewSheet>(sheetEntries.Count);
+
+        foreach (var (name, entryPath) in sheetEntries)
+        {
+            var entry = FindZipEntry(zip, entryPath);
+            if (entry == null)
+            {
+                sheets.Add(new DocumentPreviewSheet(name, 0, 0, false, Array.Empty<IReadOnlyList<string>>()));
+                continue;
+            }
+
+            sheets.Add(ReadWorksheetFast(entry, name, sharedStrings));
+        }
+
+        return new DocumentPreviewResult(fileName, "spreadsheet", mime, Sheets: sheets);
+    }
+
+    private static List<string> ReadSharedStrings(ZipArchive zip)
+    {
+        var entry = FindZipEntry(zip, "xl/sharedStrings.xml");
+        if (entry == null) return [];
+
+        var result = new List<string>(256);
+        using var stream = entry.Open();
+        using var reader = XmlReader.Create(stream, CreateXmlSettings());
+
+        var sb = new StringBuilder();
+        bool inSi = false;
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.Element)
+            {
+                if (reader.LocalName == "si")
+                {
+                    inSi = true;
+                    sb.Clear();
+                }
+                else if (inSi && reader.LocalName == "t")
+                {
+                    if (!reader.IsEmptyElement)
+                        sb.Append(reader.ReadElementContentAsString());
+                }
+            }
+            else if (reader.NodeType == XmlNodeType.EndElement && reader.LocalName == "si")
+            {
+                result.Add(sb.ToString());
+                inSi = false;
+            }
+        }
+        return result;
+    }
+
+    private static List<(string Name, string EntryPath)> ResolveWorksheetTargets(ZipArchive zip)
+    {
+        var relsMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var relsEntry = FindZipEntry(zip, "xl/_rels/workbook.xml.rels");
+        if (relsEntry != null)
+        {
+            using var rs = relsEntry.Open();
+            var relsDoc = XDocument.Load(rs);
+            foreach (var rel in relsDoc.Descendants().Where(e => e.Name.LocalName == "Relationship"))
+            {
+                var id = (string?)rel.Attribute("Id");
+                var target = (string?)rel.Attribute("Target");
+                if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(target)) continue;
+                var normalized = target.Replace('\\', '/').TrimStart('/');
+                if (!normalized.StartsWith("xl/", StringComparison.OrdinalIgnoreCase))
+                    normalized = "xl/" + normalized;
+                relsMap[id] = normalized;
+            }
+        }
+
+        var wbEntry = FindZipEntry(zip, "xl/workbook.xml");
+        if (wbEntry == null) return [];
+
+        var list = new List<(string Name, string EntryPath)>();
+        using var ws = wbEntry.Open();
+        var wbDoc = XDocument.Load(ws);
+        XNamespace rNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        int idx = 1;
+        foreach (var sh in wbDoc.Descendants().Where(e => e.Name.LocalName == "sheet"))
+        {
+            var name = (string?)sh.Attribute("name") ?? $"Sheet{idx}";
+            var rid = (string?)sh.Attribute(rNs + "id") ?? (string?)sh.Attribute("id");
+            var path = rid != null && relsMap.TryGetValue(rid, out var mapped)
+                ? mapped
+                : $"xl/worksheets/sheet{idx}.xml";
+            list.Add((name, path));
+            idx++;
+        }
+        return list;
+    }
+
+    private static DocumentPreviewSheet ReadWorksheetFast(ZipArchiveEntry entry, string name, List<string> sharedStrings)
+    {
+        var rows = new List<IReadOnlyList<string>>(Math.Min(64, MaxSheetRows));
+        int maxColSeen = 0;
+        int totalRows = 0;
+        bool truncated = false;
+
+        using var stream = entry.Open();
+        using var reader = XmlReader.Create(stream, CreateXmlSettings());
+
+        List<string>? currentRow = null;
+        int currentRowIndex = -1;
+        int currentColIndex = -1;
+        string? cellType = null;
+        string? cellValue = null;
+        StringBuilder? inlineBuf = null;
+        bool inInlineT = false;
+        bool inValue = false;
+
+        while (reader.Read())
+        {
+            if (reader.NodeType == XmlNodeType.Element)
+            {
+                switch (reader.LocalName)
+                {
+                    case "dimension":
+                        // Optional hint: e.g. ref="A1:Z500"
+                        var dimRef = reader.GetAttribute("ref");
+                        if (!string.IsNullOrEmpty(dimRef))
+                        {
+                            var colon = dimRef.IndexOf(':');
+                            if (colon > 0)
+                            {
+                                ParseCellRef(dimRef[(colon + 1)..], out int dimRow, out int dimCol);
+                                if (dimRow > totalRows) totalRows = dimRow;
+                                if (dimCol > maxColSeen) maxColSeen = dimCol;
+                            }
+                        }
+                        break;
+
+                    case "row":
+                        totalRows = Math.Max(totalRows, rows.Count + 1);
+                        if (rows.Count >= MaxSheetRows)
+                        {
+                            truncated = true;
+                            break;
+                        }
+                        var rAttr = reader.GetAttribute("r");
+                        currentRowIndex = int.TryParse(rAttr, out int rNum) ? rNum : rows.Count + 1;
+                        currentRow = new List<string>(Math.Min(maxColSeen, MaxSheetCols));
+                        currentColIndex = -1;
+                        break;
+
+                    case "c" when currentRow != null && rows.Count < MaxSheetRows:
+                        var refAttr = reader.GetAttribute("r");
+                        if (!string.IsNullOrEmpty(refAttr))
+                        {
+                            ParseCellRef(refAttr, out _, out int colNum);
+                            currentColIndex = colNum - 1;
+                        }
+                        else
+                        {
+                            currentColIndex++;
+                        }
+                        cellType = reader.GetAttribute("t");
+                        cellValue = null;
+                        inlineBuf = null;
+                        inInlineT = false;
+                        inValue = false;
+                        if (currentColIndex + 1 > maxColSeen) maxColSeen = currentColIndex + 1;
+                        if (currentColIndex >= MaxSheetCols) truncated = true;
+                        break;
+
+                    case "v" when currentRow != null && currentColIndex >= 0 && currentColIndex < MaxSheetCols:
+                        inValue = true;
+                        break;
+
+                    case "t" when currentRow != null && currentColIndex >= 0 && currentColIndex < MaxSheetCols && cellType == "inlineStr":
+                        inInlineT = true;
+                        inlineBuf ??= new StringBuilder();
+                        break;
+                }
+            }
+            else if (reader.NodeType is XmlNodeType.Text or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace or XmlNodeType.CDATA)
+            {
+                if (inValue)
+                {
+                    cellValue = (cellValue ?? "") + reader.Value;
+                }
+                else if (inInlineT && inlineBuf != null)
+                {
+                    inlineBuf.Append(reader.Value);
+                }
+            }
+            else if (reader.NodeType == XmlNodeType.EndElement)
+            {
+                switch (reader.LocalName)
+                {
+                    case "v":
+                        inValue = false;
+                        break;
+                    case "t":
+                        inInlineT = false;
+                        break;
+                    case "c" when currentRow != null && currentColIndex >= 0 && currentColIndex < MaxSheetCols:
+                        var text = ResolveFastCellText(cellType, cellValue, inlineBuf, sharedStrings);
+                        while (currentRow.Count <= currentColIndex)
+                            currentRow.Add("");
+                        currentRow[currentColIndex] = text;
+                        cellType = null;
+                        cellValue = null;
+                        inlineBuf = null;
+                        inValue = false;
+                        inInlineT = false;
+                        break;
+                    case "row" when currentRow != null:
+                        rows.Add(currentRow);
+                        if (rows.Count > totalRows) totalRows = rows.Count;
+                        currentRow = null;
+                        break;
+                }
+            }
+
+            if (truncated && rows.Count >= MaxSheetRows)
+            {
+                break;
+            }
+        }
+
+        // Normalize column count for display (capped at MaxSheetCols).
+        int displayCols = Math.Min(maxColSeen, MaxSheetCols);
+        if (maxColSeen > MaxSheetCols) truncated = true;
+        if (totalRows < rows.Count) totalRows = rows.Count;
+
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var r = rows[i];
+            if (r is List<string> list && list.Count < displayCols)
+            {
+                while (list.Count < displayCols) list.Add("");
+            }
+        }
+
+        return new DocumentPreviewSheet(name, totalRows, maxColSeen, truncated, rows);
+    }
+
+    private static string ResolveFastCellText(
+        string? cellType,
+        string? rawValue,
+        StringBuilder? inlineBuf,
+        List<string> sharedStrings)
+    {
+        if (cellType == "inlineStr")
+            return inlineBuf?.ToString() ?? "";
+
+        if (string.IsNullOrEmpty(rawValue))
+            return "";
+
+        return cellType switch
+        {
+            "s" when int.TryParse(rawValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ssIdx)
+                     && ssIdx >= 0 && ssIdx < sharedStrings.Count => sharedStrings[ssIdx],
+            "b" => rawValue == "1" ? "TRUE" : "FALSE",
+            "str" or "e" => rawValue,
+            _ => FormatNumericOrRaw(rawValue)
+        };
+    }
+
+    private static string FormatNumericOrRaw(string rawValue)
+    {
+        if (double.TryParse(rawValue, NumberStyles.Float, CultureInfo.InvariantCulture, out double num))
+        {
+            if (Math.Abs(num) < 1e15)
+            {
+                if (Math.Abs(num - Math.Round(num)) < 1e-9)
+                    return num.ToString("#,##0", CultureInfo.InvariantCulture);
+                return num.ToString("#,##0.##", CultureInfo.InvariantCulture);
+            }
+        }
+        return rawValue;
+    }
+
+    private static void ParseCellRef(string cellRef, out int row, out int col)
+    {
+        row = 0;
+        col = 0;
+        foreach (char ch in cellRef)
+        {
+            if (ch is >= 'A' and <= 'Z')
+                col = col * 26 + (ch - 'A' + 1);
+            else if (ch is >= 'a' and <= 'z')
+                col = col * 26 + (ch - 'a' + 1);
+            else if (ch is >= '0' and <= '9')
+                row = row * 10 + (ch - '0');
+        }
+    }
+
+    private static ZipArchiveEntry? FindZipEntry(ZipArchive zip, string path)
+    {
+        return zip.Entries.FirstOrDefault(e =>
+            string.Equals(e.FullName.Replace('\\', '/'), path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static XmlReaderSettings CreateXmlSettings() => new()
+    {
+        IgnoreComments = true,
+        IgnoreProcessingInstructions = true,
+        DtdProcessing = DtdProcessing.Prohibit
+    };
+
+    private static DocumentPreviewResult BuildExcelPreviewClosedXmlFallback(string fileName, string mime, byte[] content)
+    {
         try
         {
             using var ms = new MemoryStream(content, writable: false);
@@ -128,7 +455,7 @@ public static class DocumentPreviewRenderer
                     int rowNum = firstRow + r;
                     for (int c = 0; c < takeCols; c++)
                     {
-                        rowCells[c] = FormatCell(ws.Cell(rowNum, firstCol + c));
+                        rowCells[c] = FormatCellFast(ws.Cell(rowNum, firstCol + c));
                     }
                     rows.Add(rowCells);
                 }
@@ -175,18 +502,11 @@ public static class DocumentPreviewRenderer
         return new DocumentPreviewResult(fileName, "spreadsheet", mime, Sheets: [sheet]);
     }
 
-    private static string FormatCell(IXLCell cell)
+    private static string FormatCellFast(IXLCell cell)
     {
         try
         {
-            var formatted = cell.GetFormattedString();
-            if (!string.IsNullOrEmpty(formatted)) return formatted;
-        }
-        catch { }
-
-        try
-        {
-            var val = cell.Value;
+            var val = cell.CachedValue;
             if (val.IsBlank) return "";
             if (val.IsDateTime) return val.GetDateTime().ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
             if (val.IsNumber) return val.GetNumber().ToString("#,##0.##", CultureInfo.InvariantCulture);

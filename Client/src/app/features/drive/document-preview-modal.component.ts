@@ -60,12 +60,14 @@ interface PreviewApiResult {
     .pv-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; box-shadow: 0 8px 24px rgba(15,23,42,.12); background: #fff; }
     .pv-text { margin: 0; padding: 18px 20px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55; color: #0f172a; white-space: pre-wrap; word-break: break-word; background: #fff; min-height: 100%; box-sizing: border-box; }
     .pv-grid-wrap { width: 100%; height: 100%; overflow: auto; background: #fff; }
-    .pv-grid { border-collapse: collapse; font-size: 12px; min-width: 100%; }
+    .pv-grid { border-collapse: collapse; font-size: 12px; min-width: 100%; font-variant-numeric: tabular-nums; }
     .pv-grid td, .pv-grid th { border: 1px solid #e2e8f0; padding: 5px 9px; white-space: nowrap; max-width: 340px; overflow: hidden; text-overflow: ellipsis; color: #0f172a; }
-    .pv-grid tr:first-child td { background: #f1f5f9; font-weight: 700; position: sticky; top: 0; z-index: 2; }
-    .pv-grid td.row-num { background: #f8fafc; color: #64748b; text-align: right; font-variant-numeric: tabular-nums; position: sticky; left: 0; z-index: 1; min-width: 38px; }
-    .pv-grid tr:first-child td.row-num { z-index: 3; }
-    .pv-grid tr:hover td { background: #f0fdfa; }
+    .pv-grid thead th { background: #f1f5f9; color: #475569; font-weight: 700; text-align: center; position: sticky; top: 0; z-index: 3; font-size: 11px; }
+    .pv-grid thead th.row-num { left: 0; z-index: 4; min-width: 40px; }
+    .pv-grid tbody td.row-num { background: #f8fafc; color: #64748b; text-align: right; position: sticky; left: 0; z-index: 1; min-width: 40px; font-weight: 600; }
+    .pv-grid tbody tr:hover td { background: #f0fdfa; }
+    .pv-spin { width: 22px; height: 22px; border: 3px solid #ccfbf1; border-top-color: #0f766e; border-radius: 50%; animation: pvSpin .75s linear infinite; }
+    @keyframes pvSpin { to { transform: rotate(360deg); } }
   `],
   template: `
     @if (target(); as t) {
@@ -106,7 +108,10 @@ interface PreviewApiResult {
 
           <div class="pv-body">
             @if (loading()) {
-              <div class="pv-center">Đang tải nội dung xem trực tiếp…</div>
+              <div class="pv-center">
+                <span class="pv-spin" aria-hidden="true"></span>
+                <span>Đang tải nội dung xem trực tiếp…</span>
+              </div>
             } @else if (error()) {
               <div class="pv-center">
                 <div style="color:#b91c1c;font-weight:600;">{{ error() }}</div>
@@ -126,6 +131,14 @@ interface PreviewApiResult {
                   } @else {
                     <div class="pv-grid-wrap">
                       <table class="pv-grid">
+                        <thead>
+                          <tr>
+                            <th class="row-num">#</th>
+                            @for (col of colLetters(cs); track $index) {
+                              <th>{{ col }}</th>
+                            }
+                          </tr>
+                        </thead>
                         <tbody>
                           @for (row of cs.rows; track $index; let rIdx = $index) {
                             <tr>
@@ -173,6 +186,24 @@ export class DocumentPreviewModalComponent implements OnDestroy {
   readonly currentSheet = computed(() => this.sheets()[this.activeSheetIdx()] ?? null);
 
   private activeRequestId = 0;
+  private readonly previewCache = new Map<string, PreviewApiResult>();
+  private readonly blobCache = new Map<string, { blob: Blob; kind: 'pdf' | 'image'; contentType: string }>();
+
+  colLetters(sheet: PreviewSheet): string[] {
+    const count = Math.min(sheet.rows[0]?.length ?? sheet.totalColumns ?? 0, 40);
+    const out: string[] = [];
+    for (let i = 0; i < count; i++) {
+      let n = i + 1;
+      let label = '';
+      while (n > 0) {
+        const rem = (n - 1) % 26;
+        label = String.fromCharCode(65 + rem) + label;
+        n = Math.floor((n - 1) / 26);
+      }
+      out.push(label);
+    }
+    return out;
+  }
 
   constructor() {
     effect(() => {
@@ -214,27 +245,49 @@ export class DocumentPreviewModalComponent implements OnDestroy {
 
   private async load(t: PreviewTarget): Promise<void> {
     const reqId = ++this.activeRequestId;
-    this.loading.set(true);
-    try {
-      const ext = this.fileExt(t.fileName).toLowerCase();
-      if (ext === 'pdf' || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'].includes(ext)) {
+    const ext = this.fileExt(t.fileName).toLowerCase();
+
+    if (ext === 'pdf' || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'].includes(ext)) {
+      const cachedBlob = this.blobCache.get(t.inlineUrl);
+      if (cachedBlob) {
+        const url = URL.createObjectURL(cachedBlob.blob);
+        this.rawBlobUrl.set(url);
+        this.safeBlobUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(url));
+        this.data.set({ fileName: t.fileName, kind: cachedBlob.kind, contentType: cachedBlob.contentType });
+        return;
+      }
+      this.loading.set(true);
+      try {
         const blob = await firstValueFrom(this.http.get(t.inlineUrl, { responseType: 'blob' }));
         if (reqId !== this.activeRequestId) return;
         const mime = ext === 'pdf' ? 'application/pdf' : (blob.type || `image/${ext === 'jpg' ? 'jpeg' : ext}`);
         const typedBlob = blob.type === mime ? blob : new Blob([blob], { type: mime });
+        const kind: 'pdf' | 'image' = ext === 'pdf' ? 'pdf' : 'image';
+        this.blobCache.set(t.inlineUrl, { blob: typedBlob, kind, contentType: mime });
         const url = URL.createObjectURL(typedBlob);
         this.rawBlobUrl.set(url);
         this.safeBlobUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(url));
-        this.data.set({
-          fileName: t.fileName,
-          kind: ext === 'pdf' ? 'pdf' : 'image',
-          contentType: mime
-        });
-        return;
+        this.data.set({ fileName: t.fileName, kind, contentType: mime });
+      } catch (e: any) {
+        if (reqId !== this.activeRequestId) return;
+        this.error.set(e?.error?.message || `Không mở xem trực tiếp được tệp "${t.fileName}".`);
+      } finally {
+        if (reqId === this.activeRequestId) this.loading.set(false);
       }
+      return;
+    }
 
+    const cached = this.previewCache.get(t.previewUrl);
+    if (cached) {
+      this.data.set(cached);
+      return;
+    }
+
+    this.loading.set(true);
+    try {
       const res = await firstValueFrom(this.http.get<PreviewApiResult>(t.previewUrl));
       if (reqId !== this.activeRequestId) return;
+      this.previewCache.set(t.previewUrl, res);
       this.data.set(res);
     } catch (e: any) {
       if (reqId !== this.activeRequestId) return;
