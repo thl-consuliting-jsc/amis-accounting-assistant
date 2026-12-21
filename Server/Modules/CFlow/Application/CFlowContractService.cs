@@ -69,6 +69,7 @@ public sealed class CFlowContractService(
 
         if (scanned && draft.EngineUsed == "LOCAL_RULE")
             draft = draft with { EngineUsed = ocrText.Length > 0 ? "OCR_VIE" : "OCR_FAILED" };
+        draft = await new ContractChain(repo).ResolveAsync(companyTaxCode, draft, ocrText, ct);
         var validatedWarnings = ContractValidator.ValidateDraft(draft, companyTaxCode, projects);
         draft = draft with { Warnings = validatedWarnings };
 
@@ -120,8 +121,14 @@ public sealed class CFlowContractService(
         DateTime? contractDate = ParseIsoDate(req.ContractDate);
         DateTime? dueDate = ParseIsoDate(req.DueDate);
 
+        var normContractNo = ContractValidator.NormalizeContractNo(req.ContractNo);
+        bool child = docType is "BBNT" or "DNTT" or "QT";
+        var parentContract = child
+            ? await new ContractChain(repo).ValidateAsync(companyTaxCode, req, ct)
+            : normContractNo.Length == 0 ? null : await repo.FindContractByNoAsync(companyTaxCode, normContractNo, ct);
+
         // 1. Đảm bảo Mã vụ việc (projects) & học Alias địa chỉ
-        if (!string.IsNullOrWhiteSpace(projectCode))
+        if (!child && !string.IsNullOrWhiteSpace(projectCode))
         {
 
             if (!existingProjects.Any(p => string.Equals(p.ProjectCode, projectCode, StringComparison.OrdinalIgnoreCase)))
@@ -154,10 +161,7 @@ public sealed class CFlowContractService(
         }
 
         // 2. Lưu Contract hoặc gắn Milestone vào Contract gốc theo Số hợp đồng
-        var normContractNo = ContractValidator.NormalizeContractNo(req.ContractNo);
-        ContractRowDto? parentContract = !string.IsNullOrWhiteSpace(normContractNo)
-            ? await repo.FindContractByNoAsync(companyTaxCode, normContractNo, ct)
-            : null;
+
 
         ContractRowDto savedContract;
         ContractMilestoneRowDto? savedMilestone = null;
@@ -234,7 +238,7 @@ public sealed class CFlowContractService(
         }
 
         // 3. Tự tạo link hạch toán sang Bảng Doanh thu - Giá vốn công trình
-        if (!string.IsNullOrWhiteSpace(projectCode) && (docType == "HDKT" || docType == "BBNT" || docType == "QT"))
+        if (!string.IsNullOrWhiteSpace(projectCode) && docType == "HDKT")
         {
             var bucket = ContractValidator.DefaultBucket(direction, req.CostBucket);
             var linkId = $"{companyTaxCode}:{projectCode}:{savedContract.Id}:{bucket}";
@@ -285,6 +289,8 @@ public sealed class CFlowContractService(
             paymentTerms = req.PaymentTerms.Trim(),
             warrantyMonths = req.WarrantyMonths,
             stageName = req.StageName,
+            reviewedWarnings = req.ReviewedWarnings,
+            linkedMilestoneId = req.LinkedMilestoneId,
             dueDate = req.DueDate
         }, CamelJson);
 

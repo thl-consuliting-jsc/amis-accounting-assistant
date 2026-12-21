@@ -130,7 +130,14 @@ public sealed record ExtractedContractDraft(
     string Confidence,
     string LocalOcrText,
     string RawAiJson,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings)
+{
+    public Dictionary<string,string> Sources { get; init; } = new();
+    public string? LinkedContractId { get; init; }
+    public string? LinkedMilestoneId { get; init; }
+    public string? CostBucket { get; init; }
+    public List<string> ConflictFields { get; init; } = [];
+}
 
 public sealed record ApproveContractRequest(
     string? SampleId,
@@ -162,7 +169,7 @@ public sealed record ApproveContractRequest(
     string EngineUsed,
     string? LocalOcrText,
     string? TeacherOutputJson,
-    bool LearnAlias = true);
+    bool LearnAlias = true, bool ReviewedWarnings = false, string? LinkedMilestoneId = null);
 
 public sealed record UpsertProjectRequest(
     string ProjectCode,

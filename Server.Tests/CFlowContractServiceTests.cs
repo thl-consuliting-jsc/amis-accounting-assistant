@@ -122,6 +122,23 @@ public class CFlowContractServiceTests
             var jsonl = await svc.ExportTrainingJsonlAsync(mst);
             Assert.Contains("ConCung-392LyBon", jsonl);
             Assert.Contains("79549560", jsonl);
+
+            var child = request with { DocType="BBNT", ContractId=contract.Id, SampleId=null,
+                FileSha256=new string('a',64), ContractDate="2026-10-22", NewProjectName=null };
+            await Assert.ThrowsAsync<ArgumentException>(() => svc.ApproveAndSaveAsync(mst,"test",child));
+            child=child with { ReviewedWarnings=true };
+            foreach (var bad in new[] { child with {ContractId=null}, child with {ProjectCode="OTHER"},
+                child with {ContractDate="2025-01-01"}, child with {TotalAmount=1} })
+                await Assert.ThrowsAsync<ArgumentException>(() => svc.ApproveAndSaveAsync(mst,"test",bad));
+            var (_, acceptance, _) = await svc.ApproveAndSaveAsync(mst,"test",child);
+            var (_, _, payment) = await svc.ExtractDocumentAsync(mst,"2026-10-28_DNTT.pdf","application/pdf",[7,8,9],
+                "ĐỀ NGHỊ THANH TOÁN, ngày 28 tháng 10 năm 2026 Hợp đồng số: " + request.ContractNo +
+                " Số tiền cần thanh toán là: 79.549.560 đồng Tài khoản số: 123456789 Tại MB");
+            Assert.Equal(contract.Id,payment.LinkedContractId);
+            Assert.Equal(acceptance!.Id,payment.LinkedMilestoneId);
+            Assert.Equal("acceptance",payment.Sources["preTaxAmount"]);
+            Assert.Contains("partnerBankAccount",payment.ConflictFields);
+            Assert.Single(await repo.GetLinksAsync(mst,default));
         }
         finally
         {

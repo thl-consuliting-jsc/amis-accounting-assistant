@@ -105,6 +105,11 @@ interface ExtractResponse {
     engineUsed: string;
     confidence: string;
     localOcrText: string;
+    sources?: Record<string,string>;
+    conflictFields?: string[];
+    linkedContractId?: string;
+    linkedMilestoneId?: string;
+    costBucket?: string;
     warnings: string[];
   };
 }
@@ -132,6 +137,12 @@ interface ExtractResponse {
     .cf-pdf-box iframe { width: 100%; flex: 1; border: 0; }
     .cf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .cf-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #334155; }
+    .origin { float:right; font-size:11px; padding:1px 6px; border-radius:6px; color:#475569; background:#eef2f6 }
+    .origin.pdf { background:#ccfbef;color:#065f46 }
+    .origin.contract { background:#dbeafe;color:#1e40af }
+    .origin.acceptance { background:#ede9fe;color:#5b21b6 }
+    .origin.rule { background:#fef3c7;color:#92400e }
+    .origin.conflict { background:#fee2e2;color:#991b1b }
     .cf-field.full { grid-column: 1 / -1; }
     .cf-input, .cf-select { padding: 7px 9px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; width: 100%; box-sizing: border-box; }
     .cf-alert { padding: 10px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 500; border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; margin-bottom: 10px; }
@@ -189,6 +200,10 @@ interface ExtractResponse {
             </div>
           </div>
 
+          @if (isChild() && selectedFileName() && !extracting()) {
+            <div class="cf-alert">{{ linkedContractId ? 'Đã liên kết hợp đồng ' + initial['contractNo'] : 'Chưa liên kết hợp đồng gốc' }}
+              {{ linkedMilestoneId ? ' · Đã khớp biên bản nghiệm thu' : '' }}</div>
+          }
           @if (warnings().length > 0) {
             <div class="cf-alert warn">
               @for (w of warnings(); track w) {
@@ -218,8 +233,8 @@ interface ExtractResponse {
 
               <div>
                 <div class="cf-grid">
-                  <label class="cf-field">Loại hồ sơ
-                    <select class="cf-select" [(ngModel)]="form.docType">
+                  <label class="cf-field"><span>Loại hồ sơ <small class="origin" [class]="'origin ' + origin('docType')">{{ originLabel[origin('docType')] }}</small></span>
+                    <select class="cf-select" [disabled]="!!linkedContractId" [(ngModel)]="form.docType">
                       <option value="HDKT">Hợp đồng kinh tế</option>
                       <option value="PLHD">Phụ lục hợp đồng</option>
                       <option value="BBNT">Biên bản nghiệm thu</option>
@@ -227,25 +242,25 @@ interface ExtractResponse {
                       <option value="QT">Quyết toán</option>
                     </select>
                   </label>
-                  <label class="cf-field">Chiều giao dịch
+                  <label class="cf-field"><span>Chiều giao dịch <small class="origin" [class]="'origin ' + origin('direction')">{{ originLabel[origin('direction')] }}</small></span>
                     <select class="cf-select" [(ngModel)]="form.direction" (ngModelChange)="onDirectionChange()">
                       <option value="PURCHASE">Đầu vào</option>
                       <option value="SALE">Đầu ra</option>
                     </select>
                   </label>
-                  <label class="cf-field">Số hợp đồng
+                  <label class="cf-field"><span>Số hợp đồng <small class="origin" [class]="'origin ' + origin('contractNo')">{{ originLabel[origin('contractNo')] }}</small></span>
                     <input class="cf-input" [(ngModel)]="form.contractNo" />
                   </label>
-                  <label class="cf-field">Ngày chứng từ
+                  <label class="cf-field"><span>Ngày chứng từ <small class="origin" [class]="'origin ' + origin('contractDate')">{{ originLabel[origin('contractDate')] }}</small></span>
                     <input type="date" class="cf-input" [(ngModel)]="form.contractDate" />
                   </label>
-                  <label class="cf-field">MST đối tác
+                  <label class="cf-field"><span>MST đối tác <small class="origin" [class]="'origin ' + origin('partnerTaxCode')">{{ originLabel[origin('partnerTaxCode')] }}</small></span>
                     <input class="cf-input" [(ngModel)]="form.partnerTaxCode" />
                   </label>
-                  <label class="cf-field">Tên NCC / Khách hàng
+                  <label class="cf-field"><span>Tên NCC / Khách hàng <small class="origin" [class]="'origin ' + origin('partnerName')">{{ originLabel[origin('partnerName')] }}</small></span>
                     <input class="cf-input" [(ngModel)]="form.partnerName" />
                   </label>
-                  <label class="cf-field">Mã vụ việc
+                  <label class="cf-field"><span>Mã vụ việc <small class="origin" [class]="'origin ' + origin('projectCode')">{{ originLabel[origin('projectCode')] }}</small></span>
                     <input class="cf-input" list="cflow-projects-list" [(ngModel)]="form.projectCode" />
                     <datalist id="cflow-projects-list">
                       @for (p of projects(); track p.projectCode) {
@@ -258,7 +273,7 @@ interface ExtractResponse {
                       <input class="cf-input" [(ngModel)]="newProjectName" />
                     </label>
                   }
-                  <label class="cf-field">Tài khoản hạch toán
+                  <label class="cf-field"><span>Tài khoản hạch toán <small class="origin" [class]="'origin ' + origin('costBucket')">{{ originLabel[origin('costBucket')] }}</small></span>
                     <select class="cf-select" [(ngModel)]="form.costBucket">
                       <option value="REV_511">Doanh thu (511)</option>
                       <option value="MAT_621">Vật liệu (621)</option>
@@ -267,44 +282,47 @@ interface ExtractResponse {
                       <option value="SUB_331">Thuê ngoài (331)</option>
                     </select>
                   </label>
-                  <label class="cf-field full">Địa chỉ thi công
+                  <label class="cf-field full"><span>Địa chỉ thi công <small class="origin" [class]="'origin ' + origin('siteAddress')">{{ originLabel[origin('siteAddress')] }}</small></span>
                     <input class="cf-input" [(ngModel)]="form.siteAddress" />
                   </label>
-                  <label class="cf-field">Thuế suất GTGT (%)
+                  <label class="cf-field"><span>Thuế suất GTGT (%) <small class="origin" [class]="'origin ' + origin('vatRate')">{{ originLabel[origin('vatRate')] }}</small></span>
                     <input type="number" class="cf-input" [(ngModel)]="form.vatRate" />
                   </label>
-                  <label class="cf-field">Bảo hành (tháng)
+                  <label class="cf-field"><span>Bảo hành (tháng) <small class="origin" [class]="'origin ' + origin('warrantyMonths')">{{ originLabel[origin('warrantyMonths')] }}</small></span>
                     <input type="number" class="cf-input" [(ngModel)]="form.warrantyMonths" />
                   </label>
-                  <label class="cf-field">Số tài khoản đối tác
+                  <label class="cf-field"><span>Số tài khoản đối tác <small class="origin" [class]="'origin ' + origin('partnerBankAccount')">{{ originLabel[origin('partnerBankAccount')] }}</small></span>
                     <input class="cf-input" [(ngModel)]="form.partnerBankAccount" />
                   </label>
-                  <label class="cf-field">Ngân hàng đối tác
+                  <label class="cf-field"><span>Ngân hàng đối tác <small class="origin" [class]="'origin ' + origin('partnerBankName')">{{ originLabel[origin('partnerBankName')] }}</small></span>
                     <input class="cf-input" [(ngModel)]="form.partnerBankName" />
                   </label>
-                  <label class="cf-field">Trước thuế (đ)
+                  <label class="cf-field"><span>Trước thuế (đ) <small class="origin" [class]="'origin ' + origin('preTaxAmount')">{{ originLabel[origin('preTaxAmount')] }}</small></span>
                     <input type="number" class="cf-input" [(ngModel)]="form.preTaxAmount" (ngModelChange)="recalcTotal()" />
                   </label>
-                  <label class="cf-field">Thuế GTGT (đ)
+                  <label class="cf-field"><span>Thuế GTGT (đ) <small class="origin" [class]="'origin ' + origin('vatAmount')">{{ originLabel[origin('vatAmount')] }}</small></span>
                     <input type="number" class="cf-input" [(ngModel)]="form.vatAmount" (ngModelChange)="recalcTotal()" />
                   </label>
-                  <label class="cf-field">Tổng thanh toán (đ)
+                  <label class="cf-field"><span>Tổng thanh toán (đ) <small class="origin" [class]="'origin ' + origin('totalAmount')">{{ originLabel[origin('totalAmount')] }}</small></span>
                     <input type="number" class="cf-input" [(ngModel)]="form.totalAmount" />
                   </label>
-                  <label class="cf-field">Giai đoạn / Đợt
+                  <label class="cf-field"><span>Giai đoạn / Đợt <small class="origin" [class]="'origin ' + origin('stageName')">{{ originLabel[origin('stageName')] }}</small></span>
                     <input class="cf-input" [(ngModel)]="form.stageName" />
                   </label>
-                  <label class="cf-field full">Thời gian thanh toán
+                  <label class="cf-field full"><span>Thời gian thanh toán <small class="origin" [class]="'origin ' + origin('paymentTerms')">{{ originLabel[origin('paymentTerms')] }}</small></span>
                     <input class="cf-input" [(ngModel)]="form.paymentTerms" />
                   </label>
                 </div>
 
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:10px;flex-wrap:wrap;">
                   <label style="font-size:12.5px;color:#334155;display:inline-flex;align-items:center;gap:6px;">
+                    @if (isChild()) {
+                      <input type="checkbox" [(ngModel)]="reviewedWarnings" /> Đã đối chiếu bản gốc và các cảnh báo
+                    } @else {
                     <input type="checkbox" [(ngModel)]="form.learnAlias" />
-                    Nhớ địa chỉ cho mã vụ việc
+                    Nhớ địa chỉ cho mã vụ việc }
                   </label>
-                  <button type="button" class="cf-btn cf-btn-primary" [disabled]="saving() || extracting() || reviewErrors().length > 0 || !canWrite()" (click)="approveAndSave()">
+                  <button type="button" class="cf-btn cf-btn-primary" [disabled]="saving() || extracting() || (isChild() && !reviewedWarnings) || reviewErrors().length > 0 || !canWrite()" (click)="approveAndSave()">
                     <i class="fa-solid fa-check" aria-hidden="true"></i>
                     {{ saving() ? 'Đang lưu…' : 'Duyệt & Lưu' }}
                   </button>
@@ -513,10 +531,33 @@ export class CFlowContractsPanelComponent {
     return !!code && !this.projects().some(p => p.projectCode.toUpperCase() === code);
   }
 
+  linkedContractId?: string;
+  linkedMilestoneId?: string;
+  reviewedWarnings = false;
+  initial: Record<string,unknown> = {};
+  sources: Record<string,string> = {};
+  conflicts: string[] = [];
+  originLabel: Record<string,string> = {pdf:'PDF / OCR', contract:'Hợp đồng', acceptance:'Nghiệm thu', rule:'Suy luận', a3:'A3', conflict:'Cần kiểm tra', manual:'Đã sửa', missing:'Chưa có'};
+  origin(key:string): string {
+    const value = (this.form as Record<string,unknown>)[key];
+    if (this.initial[key] !== value) return 'manual';
+    if (this.conflicts.includes(key)) return 'conflict';
+    if (value == null || value === '' || value === 0) return 'missing';
+    return this.sources[key] || 'pdf';
+  }
+  isChild() { return ['BBNT','DNTT','QT'].includes(this.form.docType); }
+
   reviewErrors(): string[] {
     const f = this.form;
     if (this.extracting() || !this.selectedFileName()) return [];
     if (this.draftCompany !== this.taxCode()) return ['Hãy chọn lại PDF cho MST hiện tại.'];
+    if (this.isChild()) {
+      if (!this.linkedContractId || this.initial['contractNo'] !== f.contractNo) return ['Duyệt hợp đồng gốc rồi đọc lại PDF để liên kết.'];
+      if (!f.contractDate || !f.projectCode || !f.partnerTaxCode || !f.partnerName) return ['Thiếu ngày, vụ việc hoặc đối tác.'];
+      if (!(f.preTaxAmount > 0) || f.totalAmount !== f.preTaxAmount + f.vatAmount ||
+          Math.round(f.preTaxAmount * f.vatRate / 100) !== f.vatAmount) return ['Kiểm tra tiền trước thuế, thuế và tổng thanh toán.'];
+      return [];
+    }
     if (f.docType !== 'HDKT') return [];
     const errors: string[] = [];
     if (!f.contractNo.trim() || !f.contractDate) errors.push('Bổ sung số hợp đồng và ngày ký.');
@@ -634,6 +675,11 @@ export class CFlowContractsPanelComponent {
       if (company !== this.taxCode()) return;
       this.draftCompany = company;
       const d = res.draft;
+      this.sources = d.sources ?? {};
+      this.conflicts = d.conflictFields ?? [];
+      this.linkedContractId = d.linkedContractId;
+      this.linkedMilestoneId = d.linkedMilestoneId;
+      this.reviewedWarnings = false;
       this.form = {
         sampleId: res.sampleId,
         fileSha256: res.fileSha256,
@@ -656,12 +702,13 @@ export class CFlowContractsPanelComponent {
         warrantyMonths: d.warrantyMonths,
         stageName: d.stageName || 'Hợp đồng gốc',
         dueDate: d.dueDate || '',
-        costBucket: d.direction === 'SALE' ? 'REV_511' : 'MAT_621',
+        costBucket: d.costBucket || (d.direction === 'SALE' ? 'REV_511' : 'MAT_621'),
         engineUsed: d.engineUsed || 'LOCAL_RULE',
         localOcrText: d.localOcrText || '',
         teacherOutputJson: JSON.stringify(d),
         learnAlias: true
       };
+      this.initial = {...this.form};
       this.warnings.set(d.engineUsed === 'OCR_FAILED' ? ['Không đọc được bản scan. Chọn PDF tối đa 12 trang hoặc kiểm tra và nhập tay.'] : d.docType === 'HDKT' ? [] : d.warnings || []);
     } catch (e: any) {
       this.noticeErr.set(true);
@@ -676,6 +723,7 @@ export class CFlowContractsPanelComponent {
   }
 
   recalcTotal(): void {
+    if (this.isChild()) return;
     this.form.totalAmount = (Number(this.form.preTaxAmount) || 0) + (Number(this.form.vatAmount) || 0);
   }
 
@@ -688,6 +736,9 @@ export class CFlowContractsPanelComponent {
     try {
       await firstValueFrom(this.http.post(`${this.base()}/contracts/approve`, {
         ...this.form,
+        contractId: this.linkedContractId,
+        linkedMilestoneId: this.linkedMilestoneId,
+        reviewedWarnings: this.reviewedWarnings,
         newProjectName: this.isNewProject() ? this.newProjectName.trim() : null,
         fileName: this.selectedFileName(),
         preTaxAmount: Number(this.form.preTaxAmount) || 0,
