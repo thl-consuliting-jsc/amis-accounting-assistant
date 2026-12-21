@@ -41,6 +41,12 @@ importers:
       '@ng-icons/phosphor-icons':
         specifier: ^32.5.0
         version: 32.5.0
+      '@silurus/ooxml':
+        specifier: 0.91.2
+        version: 0.91.2
+      '@silurus/ooxml-legacy-office':
+        specifier: 0.91.2
+        version: 0.91.2(@silurus/ooxml@0.91.2)
       '@tauri-apps/api':
         specifier: ^2
         version: 2.11.0
@@ -1341,6 +1347,14 @@ packages:
   '@sigstore/verify@3.1.0':
     resolution: {integrity: sha512-mNe0Iigql08YupSOGv197YdHpPPr+EzDZmfCgMc7RPNaZTw5aLN01nBl6CHJOh3BGtnMIj83EeN4butBchc8Ag==}
     engines: {node: ^20.17.0 || >=22.9.0}
+
+  '@silurus/ooxml-legacy-office@0.91.2':
+    resolution: {integrity: sha512-FEfrKNI5htbvgYt9rkU3lWk0hbGXrgjqpXxNeeDBLti1sic4Ohh6Kmi9YOv+ti4/TvUYHeZbn1YSrKpEOsijkA==}
+    peerDependencies:
+      '@silurus/ooxml': 0.91.2
+
+  '@silurus/ooxml@0.91.2':
+    resolution: {integrity: sha512-S8CUhBWrWrEcfOOBbmL2SqUbfZkwqiZ8sH4fjgd+TLKp6lAOCFrr0R88lT6RTGf8duwOs7CkdPuTF+8TosrGig==}
 
   '@tauri-apps/api@2.11.0':
     resolution: {integrity: sha512-7CinYODhky9lmO23xHnUFv0Xt43fbtWMyxZcLcRBlFkcgXKuEirBvHpmtJ89YMhyeGcq20Wuc47Fa4XjyniywA==}
@@ -3734,6 +3748,12 @@ snapshots:
       '@sigstore/bundle': 4.0.0
       '@sigstore/core': 3.2.0
       '@sigstore/protobuf-specs': 0.5.1
+
+  '@silurus/ooxml-legacy-office@0.91.2(@silurus/ooxml@0.91.2)':
+    dependencies:
+      '@silurus/ooxml': 0.91.2
+
+  '@silurus/ooxml@0.91.2': {}
 
   '@tauri-apps/api@2.11.0': {}
 

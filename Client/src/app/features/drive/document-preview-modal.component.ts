@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, OnDestroy, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { firstValueFrom } from 'rxjs';
+import { ExcelPreviewComponent } from './excel-preview.component';
 
 export interface PreviewTarget {
   fileName: string;
@@ -31,14 +32,19 @@ interface PreviewApiResult {
 @Component({
   standalone: true,
   selector: 'app-document-preview-modal',
-  imports: [CommonModule],
+  imports: [CommonModule, ExcelPreviewComponent],
   host: {
     '(window:keydown.escape)': 'onEscape()'
   },
   styles: [`
     .pv-backdrop { position: fixed; inset: 0; z-index: 1400; background: rgba(15, 23, 42, .58); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 18px; }
     .pv-modal { width: min(1240px, 100%); height: min(88dvh, 860px); background: #fff; border-radius: 14px; border: 1px solid #cbd5e1; box-shadow: 0 24px 64px rgba(15, 23, 42, .32); display: flex; flex-direction: column; overflow: hidden; }
+    .pv-modal.excel { width: 100%; height: 100%; }
     .pv-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }
+    @media (max-width: 580px) {
+      .pv-backdrop { padding: 4px; }
+      .pv-head { padding: 8px; gap: 6px; }
+    }
     .pv-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .pv-title strong { font-size: 14.5px; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .pv-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #e6f4f1; color: #0f766e; text-transform: uppercase; flex-shrink: 0; }
@@ -72,7 +78,7 @@ interface PreviewApiResult {
   template: `
     @if (target(); as t) {
       <div class="pv-backdrop" role="dialog" aria-modal="true" [attr.aria-label]="'Xem tệp ' + t.fileName" (click)="close()">
-        <div class="pv-modal" (click)="$event.stopPropagation()">
+        <div class="pv-modal" [class.excel]="isExcel()" (click)="$event.stopPropagation()">
           <div class="pv-head">
             <div class="pv-title">
               <span class="pv-badge">{{ fileExt(t.fileName) }}</span>
@@ -107,7 +113,10 @@ interface PreviewApiResult {
           }
 
           <div class="pv-body">
-            @if (loading()) {
+            @if (isExcel() && !basicPreview()) {
+              <app-excel-preview [url]="t.downloadUrl" [legacy]="fileExt(t.fileName) === 'XLS'"
+                (showBasic)="openBasicPreview(t)" />
+            } @else if (loading()) {
               <div class="pv-center">
                 <span class="pv-spin" aria-hidden="true"></span>
                 <span>Đang tải nội dung xem trực tiếp…</span>
@@ -163,6 +172,9 @@ interface PreviewApiResult {
               }
             }
           </div>
+          @if (isExcel() && !basicPreview() && error()) {
+            <div role="alert" style="padding:8px 16px;color:#b91c1c">{{ error() }}</div>
+          }
         </div>
       </div>
     }
@@ -171,6 +183,8 @@ interface PreviewApiResult {
 export class DocumentPreviewModalComponent implements OnDestroy {
   readonly target = input<PreviewTarget | null>(null);
   readonly closed = output<void>();
+  readonly isExcel = computed(() => /\.xls[xm]?$/i.test(this.target()?.fileName ?? ''));
+  readonly basicPreview = signal(false);
 
   private readonly http = inject(HttpClient);
   private readonly sanitizer = inject(DomSanitizer);
@@ -209,16 +223,25 @@ export class DocumentPreviewModalComponent implements OnDestroy {
     effect(() => {
       const t = this.target();
       untracked(() => {
+        ++this.activeRequestId;
+        this.loading.set(false);
+        this.basicPreview.set(false);
         this.revokeBlob();
         this.data.set(null);
         this.error.set('');
         this.activeSheetIdx.set(0);
-        if (t) void this.load(t);
+        if (t && !this.isExcel()) void this.load(t);
       });
     });
   }
 
+  openBasicPreview(t: PreviewTarget): void {
+    this.basicPreview.set(true);
+    void this.load(t);
+  }
+
   ngOnDestroy(): void {
+    ++this.activeRequestId;
     this.revokeBlob();
   }
 
@@ -300,6 +323,7 @@ export class DocumentPreviewModalComponent implements OnDestroy {
   async downloadCurrent(): Promise<void> {
     const t = this.target();
     if (!t) return;
+    if (this.isExcel() && !this.basicPreview()) this.error.set('');
     try {
       const blob = await firstValueFrom(this.http.get(t.downloadUrl, { responseType: 'blob' }));
       const a = document.createElement('a');
@@ -308,7 +332,7 @@ export class DocumentPreviewModalComponent implements OnDestroy {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1500);
     } catch {
-      this.error.set(`Không tải xuống được tệp "${t.fileName}".`);
+      if (this.target() === t) this.error.set(`Không tải xuống được tệp "${t.fileName}".`);
     }
   }
 }
