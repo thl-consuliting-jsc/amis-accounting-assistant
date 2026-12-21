@@ -129,6 +129,181 @@ public class MonthlyInvoiceDriveTests
         Assert.Equal("Bước 4 - Hồ sơ hợp đồng, nghiệm thu, quyết toán / Năm 2026 / 10_0111192875_HDKT_BBHOUSE_202610.pdf", b4.TargetDrivePath);
     }
 
+    [Fact]
+    public async Task MigrateLegacyMonthlyWorkbooksMovesFlatFilesTrashesDuplicatesAndSkipsManualUploads()
+    {
+        var fake = new MigrationDriveFake(
+            baseFolderId: "sold-folder",
+            existingFolders: new() { [("sold-folder", "Năm 2026")] = "year-2026" },
+            files:
+            [
+                // Legacy flat 2023 file (no Năm 2023 folder yet) -> should create Năm 2023 and MOVE
+                new("f-2023-01", "01_0111192875_HDCTBanRa_2023.xlsx", "sold-folder", "0111192875-202301-SOLD-summary"),
+                // Legacy flat 2024 file -> should create Năm 2024 and MOVE
+                new("f-2024-01", "01_0111192875_HDCTBanRa_2024.xlsx", "sold-folder", "0111192875-202401-SOLD-summary"),
+                // Legacy flat 2026 file whose key ALREADY exists inside Năm 2026 -> should TRASH flat duplicate
+                new("f-2026-01-old", "01_0111192875_HDCTBanRa_2026.xlsx", "sold-folder", "0111192875-202601-SOLD-summary"),
+                new("f-2026-01-new", "01_0111192875_HDCTBanRa_2026.xlsx", "year-2026", "0111192875-202601-SOLD-summary"),
+                // Manual user upload without thlMonthly -> MUST BE SKIPPED (never moved or trashed)
+                new("f-manual", "Bao_cao_tu_tai_tay.xlsx", "sold-folder", null),
+                // Duplicate flat files for same key in 2023 -> first moved, second trashed
+                new("f-2023-01-dup", "01_0111192875_HDCTBanRa_2023_dup.xlsx", "sold-folder", "0111192875-202301-SOLD-summary"),
+            ]);
+
+        var client = new GoogleDriveStorageClient(fake, new ConfigurationBuilder().Build());
+        var yearCache = new Dictionary<int, string>();
+        var result = await client.MigrateLegacyMonthlyWorkbooksAsync("test", "sold-folder", yearCache, default);
+
+        Assert.Equal(2, result.Moved);
+        Assert.Equal(2, result.TrashedDuplicates);
+        Assert.Equal(1, result.SkippedManual);
+
+        // Year cache populated for 2023, 2024, 2026
+        Assert.True(yearCache.ContainsKey(2023));
+        Assert.True(yearCache.ContainsKey(2024));
+        Assert.Equal("year-2026", yearCache[2026]);
+
+        // Verify moved files are now inside Năm 2023 / Năm 2024
+        Assert.Equal(yearCache[2023], fake.GetFile("f-2023-01").ParentId);
+        Assert.Equal(yearCache[2024], fake.GetFile("f-2024-01").ParentId);
+
+        // Verify duplicates were trashed, while canonical file in Năm 2026 is untouched
+        Assert.True(fake.GetFile("f-2026-01-old").Trashed);
+        Assert.True(fake.GetFile("f-2023-01-dup").Trashed);
+        Assert.False(fake.GetFile("f-2026-01-new").Trashed);
+        Assert.Equal("year-2026", fake.GetFile("f-2026-01-new").ParentId);
+
+        // Verify manual user upload was completely untouched
+        Assert.Equal("sold-folder", fake.GetFile("f-manual").ParentId);
+        Assert.False(fake.GetFile("f-manual").Trashed);
+
+        // Running a second pass is idempotent (0 moved, 0 trashed, 1 manual skipped)
+        var second = await client.MigrateLegacyMonthlyWorkbooksAsync("test", "sold-folder", yearCache, default);
+        Assert.Equal(0, second.Moved);
+        Assert.Equal(0, second.TrashedDuplicates);
+        Assert.Equal(1, second.SkippedManual);
+    }
+
+    private sealed class MigrationDriveFake : HttpMessageHandler, IHttpClientFactory
+    {
+        public sealed class FakeFile(string id, string name, string parentId, string? monthlyKey)
+        {
+            public string Id { get; } = id;
+            public string Name { get; } = name;
+            public string ParentId { get; set; } = parentId;
+            public string? MonthlyKey { get; } = monthlyKey;
+            public bool Trashed { get; set; }
+        }
+
+        private readonly Dictionary<(string ParentId, string Name), string> _folders;
+        private readonly List<FakeFile> _files;
+        private int _nextFolderSeq = 1;
+
+        public MigrationDriveFake(
+            string baseFolderId,
+            Dictionary<(string ParentId, string Name), string> existingFolders,
+            List<FakeFile> files)
+        {
+            _folders = existingFolders;
+            _files = files;
+            _ = baseFolderId;
+        }
+
+        public FakeFile GetFile(string id) => _files.Single(f => f.Id == id);
+        public HttpClient CreateClient(string name) => new(this, false);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
+        {
+            var uri = req.RequestUri!;
+            var query = Uri.UnescapeDataString(uri.Query);
+
+            if (req.Method == HttpMethod.Get && uri.AbsolutePath.EndsWith("/drive/v3/files", StringComparison.Ordinal))
+            {
+                // Folder lookup: name = 'Năm YYYY' and '<parent>' in parents and mimeType = 'application/vnd.google-apps.folder'
+                if (query.Contains("mimeType = 'application/vnd.google-apps.folder'", StringComparison.Ordinal))
+                {
+                    var nameMatch = System.Text.RegularExpressions.Regex.Match(query, @"name = '([^']+)'");
+                    var parentMatch = System.Text.RegularExpressions.Regex.Match(query, @"'([^']+)' in parents");
+                    if (nameMatch.Success && parentMatch.Success &&
+                        _folders.TryGetValue((parentMatch.Groups[1].Value, nameMatch.Groups[1].Value), out var fid))
+                    {
+                        var foundJson = JsonSerializer.Serialize(new { files = new[] { new { id = fid, name = nameMatch.Groups[1].Value } } });
+                        return Ok(foundJson);
+                    }
+                    return Ok("{\"files\":[]}");
+                }
+
+                // FindManagedFileAsync lookup: '<folderId>' in parents and trashed=false and appProperties has { key='thlMonthly' and value='<key>' }
+                if (query.Contains("appProperties has", StringComparison.Ordinal))
+                {
+                    var parentMatch = System.Text.RegularExpressions.Regex.Match(query, @"'([^']+)' in parents");
+                    var valMatch = System.Text.RegularExpressions.Regex.Match(query, @"value='([^']+)'");
+                    var matches = _files
+                        .Where(f => !f.Trashed &&
+                                    f.ParentId == parentMatch.Groups[1].Value &&
+                                    f.MonthlyKey == valMatch.Groups[1].Value)
+                        .Select(f => new
+                        {
+                            id = f.Id,
+                            name = f.Name,
+                            size = "1024",
+                            appProperties = new Dictionary<string, string> { ["thlMonthly"] = f.MonthlyKey! }
+                        })
+                        .ToArray();
+                    return Ok(JsonSerializer.Serialize(new { files = matches }));
+                }
+
+                // List non-folder files directly inside baseFolderId
+                var listParent = System.Text.RegularExpressions.Regex.Match(query, @"'([^']+)' in parents").Groups[1].Value;
+                var listed = _files
+                    .Where(f => !f.Trashed && f.ParentId == listParent)
+                    .Select(f => new
+                    {
+                        id = f.Id,
+                        name = f.Name,
+                        appProperties = f.MonthlyKey == null
+                            ? null
+                            : new Dictionary<string, string> { ["thlMonthly"] = f.MonthlyKey }
+                    })
+                    .ToArray();
+                return Ok(JsonSerializer.Serialize(new { files = listed }));
+            }
+
+            if (req.Method == HttpMethod.Post && uri.AbsolutePath.EndsWith("/drive/v3/files", StringComparison.Ordinal))
+            {
+                using var body = JsonDocument.Parse(await req.Content!.ReadAsStringAsync(ct));
+                var name = body.RootElement.GetProperty("name").GetString()!;
+                var parent = body.RootElement.GetProperty("parents")[0].GetString()!;
+                var id = $"created-folder-{_nextFolderSeq++}";
+                _folders[(parent, name)] = id;
+                return Ok(JsonSerializer.Serialize(new { id }));
+            }
+
+            if (req.Method == HttpMethod.Patch && uri.AbsolutePath.Contains("/drive/v3/files/", StringComparison.Ordinal))
+            {
+                var fileId = uri.AbsolutePath.Split('/').Last();
+                var target = GetFile(fileId);
+                var bodyStr = await req.Content!.ReadAsStringAsync(ct);
+                if (bodyStr.Contains("\"trashed\":true", StringComparison.Ordinal))
+                {
+                    target.Trashed = true;
+                    return Ok(JsonSerializer.Serialize(new { id = target.Id, trashed = true }));
+                }
+
+                var addParent = System.Text.RegularExpressions.Regex.Match(query, @"addParents=([^&]+)").Groups[1].Value;
+                var removeParent = System.Text.RegularExpressions.Regex.Match(query, @"removeParents=([^&]+)").Groups[1].Value;
+                Assert.Equal(target.ParentId, removeParent);
+                target.ParentId = addParent;
+                return Ok(JsonSerializer.Serialize(new { id = target.Id, parents = new[] { addParent } }));
+            }
+
+            throw new InvalidOperationException($"Unexpected request: {req.Method} {uri}");
+        }
+
+        private static HttpResponseMessage Ok(string json) =>
+            new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+    }
+
     private sealed class DriveFake : HttpMessageHandler, IHttpClientFactory
     {
         public List<string> Folders = [];

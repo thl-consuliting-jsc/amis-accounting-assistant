@@ -13,9 +13,15 @@ public sealed record ManagedDriveFileMeta(
     DateTime? ModifiedTimeUtc,
     IReadOnlyDictionary<string, string> AppProperties);
 
+public sealed record LegacyWorkbookMigrationResult(
+    int Moved,
+    int TrashedDuplicates,
+    int SkippedManual);
+
 public interface IGoogleDriveStorageClient
 {
     Task<(string Sold, string Purchase)> EnsureAccountingFoldersAsync(string token, string root, string mst, CancellationToken ct);
+    Task<LegacyWorkbookMigrationResult> MigrateLegacyMonthlyWorkbooksAsync(string accessToken, string baseFolderId, IDictionary<int, string>? yearFolderCache = null, CancellationToken ct = default);
     Task<string> EnsureBankStatementsBaseFolderAsync(string accessToken, string rootFolderId, string mst, CancellationToken ct = default);
     Task<string> EnsureStepBaseFolderAsync(string accessToken, string rootFolderId, string mst, int stepIndex, CancellationToken ct = default);
     Task<string?> GetFileNameAsync(string accessToken, string fileOrFolderId, CancellationToken ct = default);

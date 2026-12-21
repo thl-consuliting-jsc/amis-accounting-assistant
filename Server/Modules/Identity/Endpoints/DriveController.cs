@@ -273,16 +273,25 @@ public sealed class DriveController(
             renamed = true;
         }
 
-        await storage.EnsureAccountingFoldersAsync(token, key.Root, taxCode, ct);
+        var folders = await storage.EnsureAccountingFoldersAsync(token, key.Root, taxCode, ct);
+        var soldMig = await storage.MigrateLegacyMonthlyWorkbooksAsync(token, folders.Sold, ct: ct);
+        var purchaseMig = await storage.MigrateLegacyMonthlyWorkbooksAsync(token, folders.Purchase, ct: ct);
+        var totalMoved = soldMig.Moved + purchaseMig.Moved;
+        var totalTrashed = soldMig.TrashedDuplicates + purchaseMig.TrashedDuplicates;
+        var migNote = (totalMoved + totalTrashed) > 0
+            ? $" Đã gom {totalMoved} bảng kê cũ vào thư mục Năm YYYY và dọn {totalTrashed} bản phẳng trùng."
+            : "";
         return Ok(new
         {
             renamed,
             rootFolderId = key.Root,
             oldName = currentName,
             newName = desiredName,
-            message = renamed
+            migratedMoved = totalMoved,
+            migratedTrashedDuplicates = totalTrashed,
+            message = (renamed
                 ? $"Đã đổi tên thư mục Drive hiện tại từ \"{currentName}\" sang \"{desiredName}\" (không tạo thư mục mới)."
-                : $"Thư mục Drive hiện tại đã đúng tên chuẩn \"{desiredName}\"."
+                : $"Thư mục Drive hiện tại đã đúng tên chuẩn \"{desiredName}\".") + migNote
         });
     }
 

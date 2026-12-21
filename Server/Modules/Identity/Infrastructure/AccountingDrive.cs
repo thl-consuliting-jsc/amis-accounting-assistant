@@ -82,6 +82,114 @@ public sealed partial class GoogleDriveStorageClient
         string accessToken, string parentFolderId, string folderName, CancellationToken ct = default) =>
         FindOrCreateFolderAsync(accessToken, parentFolderId, folderName, ct);
 
+    public static bool TryExtractYearFromMonthlyKey(string? key, out int year)
+    {
+        year = 0;
+        if (string.IsNullOrWhiteSpace(key)) return false;
+        var parts = key.Split('-');
+        return parts.Length >= 2 && parts[1].Length >= 4 &&
+               int.TryParse(parts[1][..4], out year) && year is >= 2000 and <= 2100;
+    }
+
+    /// <summary>
+    /// Tự động gom/chuyển các tệp bảng kê cũ (nhận diện qua appProperties.thlMonthly) đang nằm phẳng trực tiếp
+    /// trong thư mục 1. Hóa đơn đầu ra / 2. Hóa đơn đầu vào vào đúng thư mục Năm YYYY tương ứng.
+    /// Nếu thư mục Năm YYYY đã có tệp cùng mã thlMonthly thì chuyển bản phẳng trùng vào thùng rác (trashed=true).
+    /// Tuyệt đối bỏ qua tệp người dùng tự tải tay (không có appProperties.thlMonthly).
+    /// </summary>
+    public async Task<LegacyWorkbookMigrationResult> MigrateLegacyMonthlyWorkbooksAsync(
+        string accessToken,
+        string baseFolderId,
+        IDictionary<int, string>? yearFolderCache = null,
+        CancellationToken ct = default)
+    {
+        var cache = yearFolderCache ?? new Dictionary<int, string>();
+        int moved = 0, trashedDuplicates = 0, skippedManual = 0;
+
+        using var client = _httpFactory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+
+        var legacyFiles = new List<(string Id, string Name, string? MonthlyKey)>();
+        string? pageToken = null;
+        var q = Uri.EscapeDataString($"'{baseFolderId}' in parents and trashed=false and mimeType != 'application/vnd.google-apps.folder'");
+        do
+        {
+            var url = $"https://www.googleapis.com/drive/v3/files?q={q}&orderBy=modifiedTime desc&pageSize=100&fields=nextPageToken,files(id,name,appProperties)";
+            if (!string.IsNullOrEmpty(pageToken))
+                url += $"&pageToken={Uri.EscapeDataString(pageToken)}";
+
+            using var listRes = await client.GetAsync(url, ct);
+            listRes.EnsureSuccessStatusCode();
+            using var doc = JsonDocument.Parse(await listRes.Content.ReadAsStringAsync(ct));
+            if (doc.RootElement.TryGetProperty("files", out var filesEl) && filesEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in filesEl.EnumerateArray())
+                {
+                    var id = item.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(id)) continue;
+                    var name = item.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
+                    string? monthlyKey = null;
+                    if (item.TryGetProperty("appProperties", out var apEl) &&
+                        apEl.ValueKind == JsonValueKind.Object &&
+                        apEl.TryGetProperty("thlMonthly", out var kmEl) &&
+                        kmEl.ValueKind == JsonValueKind.String)
+                    {
+                        monthlyKey = kmEl.GetString();
+                    }
+                    legacyFiles.Add((id, name, monthlyKey));
+                }
+            }
+            pageToken = doc.RootElement.TryGetProperty("nextPageToken", out var ntEl) ? ntEl.GetString() : null;
+        }
+        while (!string.IsNullOrWhiteSpace(pageToken));
+
+        if (legacyFiles.Count == 0)
+            return new LegacyWorkbookMigrationResult(0, 0, 0);
+
+        var migratedKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in legacyFiles)
+        {
+            if (string.IsNullOrWhiteSpace(file.MonthlyKey) ||
+                !TryExtractYearFromMonthlyKey(file.MonthlyKey, out int year))
+            {
+                skippedManual++;
+                continue;
+            }
+
+            if (!cache.TryGetValue(year, out var yearFolderId))
+            {
+                yearFolderId = await EnsureChildFolderAsync(accessToken, baseFolderId, $"Năm {year}", ct);
+                cache[year] = yearFolderId;
+            }
+
+            bool alreadyInYearFolder = migratedKeys.Contains(file.MonthlyKey) ||
+                await FindManagedFileAsync(accessToken, yearFolderId, "thlMonthly", file.MonthlyKey, ct) != null;
+
+            if (alreadyInYearFolder)
+            {
+                using var trashBody = new StringContent("{\"trashed\":true}", Encoding.UTF8, "application/json");
+                using var trashRes = await client.PatchAsync(
+                    $"https://www.googleapis.com/drive/v3/files/{Uri.EscapeDataString(file.Id)}?fields=id,trashed",
+                    trashBody,
+                    ct);
+                trashRes.EnsureSuccessStatusCode();
+                trashedDuplicates++;
+            }
+            else
+            {
+                var moveUrl = $"https://www.googleapis.com/drive/v3/files/{Uri.EscapeDataString(file.Id)}" +
+                    $"?addParents={Uri.EscapeDataString(yearFolderId)}&removeParents={Uri.EscapeDataString(baseFolderId)}&fields=id,parents";
+                using var moveBody = new StringContent("{}", Encoding.UTF8, "application/json");
+                using var moveRes = await client.PatchAsync(moveUrl, moveBody, ct);
+                moveRes.EnsureSuccessStatusCode();
+                migratedKeys.Add(file.MonthlyKey);
+                moved++;
+            }
+        }
+
+        return new LegacyWorkbookMigrationResult(moved, trashedDuplicates, skippedManual);
+    }
+
     // Identify generated reports independently of display names. Never overwrite a manual upload.
     public async Task PutWorkbookAsync(string token, string folder, string key, string name, Stream data, CancellationToken ct)
     {

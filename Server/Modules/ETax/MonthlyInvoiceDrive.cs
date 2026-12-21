@@ -30,18 +30,32 @@ public sealed class MonthlyInvoiceDrive(SqlIdentityRepository? identity = null, 
                 if (!check.Meets10GbRequirement) throw new InvalidOperationException("Drive quota");
                 stage = "folders";
                 var folders = await storage.EnsureAccountingFoldersAsync(token, vault.Root, mst, ct);
-                var yearFolders = new Dictionary<(string Direction, int Year), string>();
+                var soldYearFolders = new Dictionary<int, string>();
+                var purchaseYearFolders = new Dictionary<int, string>();
+                stage = "migrate";
+                var soldMig = await storage.MigrateLegacyMonthlyWorkbooksAsync(token, folders.Sold, soldYearFolders, ct);
+                var purchaseMig = await storage.MigrateLegacyMonthlyWorkbooksAsync(token, folders.Purchase, purchaseYearFolders, ct);
+                if (soldMig.Moved + soldMig.TrashedDuplicates + purchaseMig.Moved + purchaseMig.TrashedDuplicates > 0)
+                {
+                    logger?.LogInformation(
+                        "Migrated legacy flat Drive workbooks for {Mst}: moved={Moved}, trashedDuplicates={Trashed}, skippedManual={Skipped}",
+                        mst,
+                        soldMig.Moved + purchaseMig.Moved,
+                        soldMig.TrashedDuplicates + purchaseMig.TrashedDuplicates,
+                        soldMig.SkippedManual + purchaseMig.SkippedManual);
+                }
                 stage = "excel";
                 await WriteMonthsAsync(mst, from, to, read, async (direction, key, name, data) =>
                 {
                     var baseFolder = direction == "SOLD" ? folders.Sold : folders.Purchase;
+                    var yearMap = direction == "SOLD" ? soldYearFolders : purchaseYearFolders;
                     var targetFolder = baseFolder;
                     if (TryExtractYearFromKey(key, out int year))
                     {
-                        if (!yearFolders.TryGetValue((direction, year), out var yf))
+                        if (!yearMap.TryGetValue(year, out var yf))
                         {
                             yf = await storage.EnsureChildFolderAsync(token, baseFolder, $"Năm {year}", ct);
-                            yearFolders[(direction, year)] = yf;
+                            yearMap[year] = yf;
                         }
                         targetFolder = yf;
                     }
@@ -97,14 +111,8 @@ public sealed class MonthlyInvoiceDrive(SqlIdentityRepository? identity = null, 
         }
     }
 
-    public static bool TryExtractYearFromKey(string key, out int year)
-    {
-        year = 0;
-        if (string.IsNullOrWhiteSpace(key)) return false;
-        var parts = key.Split('-');
-        return parts.Length >= 2 && parts[1].Length >= 4 &&
-               int.TryParse(parts[1][..4], out year) && year is >= 2000 and <= 2100;
-    }
+    public static bool TryExtractYearFromKey(string key, out int year) =>
+        GoogleDriveStorageClient.TryExtractYearFromMonthlyKey(key, out year);
 
     public static async Task WriteMonthsAsync(string mst, DateTime from, DateTime to,
         Func<InvoiceFilter,Task<List<FdiInvoiceEntity>>> read,
