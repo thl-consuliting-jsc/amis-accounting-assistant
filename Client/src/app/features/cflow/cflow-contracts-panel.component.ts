@@ -156,16 +156,16 @@ interface ExtractResponse {
     <div class="cf-shell">
       <div class="cf-tabs">
         <button type="button" class="cf-tab" [class.active]="tab() === 'EXTRACT'" (click)="tab.set('EXTRACT')">
-          Đọc &amp; Duyệt hồ sơ AI
+          Đọc &amp; duyệt hồ sơ
         </button>
         <button type="button" class="cf-tab" [class.active]="tab() === 'CONTRACTS'" (click)="tab.set('CONTRACTS'); loadContracts()">
-          Hợp đồng đã duyệt ({{ contracts().length }})
+          Hợp đồng ({{ contracts().length }})
         </button>
         <button type="button" class="cf-tab" [class.active]="tab() === 'PNL'" (click)="tab.set('PNL'); loadPnl()">
-          Doanh thu - Giá vốn công trình ({{ pnlRows().length }})
+          Doanh thu - Giá vốn ({{ pnlRows().length }})
         </button>
         <button type="button" class="cf-tab" [class.active]="tab() === 'AI_DATA'" (click)="tab.set('AI_DATA'); loadStats()">
-          Kho dữ liệu học AI ({{ stats()?.verifiedSamples || 0 }}/{{ stats()?.targetForLocalFineTune || 500 }})
+          Dữ liệu AI ({{ stats()?.verifiedSamples || 0 }}/{{ stats()?.targetForLocalFineTune || 500 }})
         </button>
       </div>
 
@@ -177,12 +177,12 @@ interface ExtractResponse {
       @if (tab() === 'EXTRACT') {
         <section class="cf-card">
           <div class="cf-head">
-            <h3>Trích xuất thông tin Hợp đồng / BBNT / ĐNTT (3 tầng: Rule → Local AI → Gemini)</h3>
+            <h3>Đọc &amp; duyệt hồ sơ hợp đồng</h3>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               @if (canWrite()) {
                 <button type="button" class="cf-btn cf-btn-primary" [disabled]="extracting()" (click)="pdfPick.click()">
                   <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
-                  {{ extracting() ? 'Đang đọc PDF…' : 'Chọn PDF để AI đọc tự động' }}
+                  {{ extracting() ? 'Đang đọc PDF…' : 'Chọn PDF đọc tự động' }}
                 </button>
                 <input #pdfPick type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden (change)="onPickPdf($event)" />
               }
@@ -215,83 +215,83 @@ interface ExtractResponse {
                 <div class="cf-grid">
                   <label class="cf-field">Loại hồ sơ
                     <select class="cf-select" [(ngModel)]="form.docType">
-                      <option value="HDKT">Hợp đồng kinh tế (HDKT)</option>
-                      <option value="PLHD">Phụ lục hợp đồng (PLHD)</option>
-                      <option value="BBNT">Biên bản nghiệm thu (BBNT)</option>
-                      <option value="DNTT">Đề nghị thanh toán (DNTT)</option>
-                      <option value="QT">Hồ sơ quyết toán (QT)</option>
+                      <option value="HDKT">Hợp đồng kinh tế</option>
+                      <option value="PLHD">Phụ lục hợp đồng</option>
+                      <option value="BBNT">Biên bản nghiệm thu</option>
+                      <option value="DNTT">Đề nghị thanh toán</option>
+                      <option value="QT">Quyết toán</option>
                     </select>
                   </label>
                   <label class="cf-field">Chiều giao dịch
                     <select class="cf-select" [(ngModel)]="form.direction" (ngModelChange)="onDirectionChange()">
-                      <option value="PURCHASE">Đầu vào (NCC / Giá vốn)</option>
-                      <option value="SALE">Đầu ra (Khách hàng / Doanh thu)</option>
+                      <option value="PURCHASE">Đầu vào</option>
+                      <option value="SALE">Đầu ra</option>
                     </select>
                   </label>
                   <label class="cf-field">Số hợp đồng
-                    <input class="cf-input" [(ngModel)]="form.contractNo" placeholder="VD: 01102026/HĐKT/BBH-TP" />
+                    <input class="cf-input" [(ngModel)]="form.contractNo" />
                   </label>
-                  <label class="cf-field">Ngày ký / chứng từ
+                  <label class="cf-field">Ngày chứng từ
                     <input type="date" class="cf-input" [(ngModel)]="form.contractDate" />
                   </label>
-                  <label class="cf-field">MST Đối tác
-                    <input class="cf-input" [(ngModel)]="form.partnerTaxCode" placeholder="0109990820" />
+                  <label class="cf-field">MST đối tác
+                    <input class="cf-input" [(ngModel)]="form.partnerTaxCode" />
                   </label>
                   <label class="cf-field">Tên NCC / Khách hàng
                     <input class="cf-input" [(ngModel)]="form.partnerName" />
                   </label>
-                  <label class="cf-field">Mã vụ việc (Công trình A3)
-                    <input class="cf-input" list="cflow-projects-list" [(ngModel)]="form.projectCode" placeholder="VD: ConCung-392LyBon" />
+                  <label class="cf-field">Mã vụ việc
+                    <input class="cf-input" list="cflow-projects-list" [(ngModel)]="form.projectCode" />
                     <datalist id="cflow-projects-list">
                       @for (p of projects(); track p.projectCode) {
                         <option [value]="p.projectCode">{{ p.projectName }}</option>
                       }
                     </datalist>
                   </label>
-                  <label class="cf-field">Nhóm hạch toán (B5)
+                  <label class="cf-field">Tài khoản hạch toán
                     <select class="cf-select" [(ngModel)]="form.costBucket">
-                      <option value="REV_511">Doanh thu (TK 511)</option>
-                      <option value="MAT_621">Vật liệu (TK 621)</option>
-                      <option value="LABOR_622">Nhân công (TK 622)</option>
-                      <option value="CPC_627">Chi phí chung (TK 627)</option>
-                      <option value="SUB_331">Thuê ngoài (TK 331)</option>
+                      <option value="REV_511">Doanh thu (511)</option>
+                      <option value="MAT_621">Vật liệu (621)</option>
+                      <option value="LABOR_622">Nhân công (622)</option>
+                      <option value="CPC_627">Chi phí chung (627)</option>
+                      <option value="SUB_331">Thuê ngoài (331)</option>
                     </select>
                   </label>
-                  <label class="cf-field full">Địa chỉ thi công / Công trình
-                    <input class="cf-input" [(ngModel)]="form.siteAddress" placeholder="VD: Shop con cưng 392 Lý Bôn Thái Bình" />
+                  <label class="cf-field full">Địa chỉ thi công
+                    <input class="cf-input" [(ngModel)]="form.siteAddress" />
                   </label>
-                  <label class="cf-field">Giá trị trước thuế (đ)
+                  <label class="cf-field">Trước thuế (đ)
                     <input type="number" class="cf-input" [(ngModel)]="form.preTaxAmount" (ngModelChange)="recalcTotal()" />
                   </label>
                   <label class="cf-field">Thuế GTGT (đ)
                     <input type="number" class="cf-input" [(ngModel)]="form.vatAmount" (ngModelChange)="recalcTotal()" />
                   </label>
-                  <label class="cf-field">Tổng tiền thanh toán (đ)
+                  <label class="cf-field">Tổng thanh toán (đ)
                     <input type="number" class="cf-input" [(ngModel)]="form.totalAmount" />
                   </label>
-                  <label class="cf-field">Giai đoạn / Đợt NT-TT
-                    <input class="cf-input" [(ngModel)]="form.stageName" placeholder="Hợp đồng gốc / Đợt 1 / Quyết toán" />
+                  <label class="cf-field">Giai đoạn / Đợt
+                    <input class="cf-input" [(ngModel)]="form.stageName" />
                   </label>
-                  <label class="cf-field full">Điều khoản &amp; Thời gian thanh toán
-                    <input class="cf-input" [(ngModel)]="form.paymentTerms" placeholder="VD: Thanh toán ngay sau khi ký BBNT" />
+                  <label class="cf-field full">Thời gian thanh toán
+                    <input class="cf-input" [(ngModel)]="form.paymentTerms" />
                   </label>
                 </div>
 
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:10px;flex-wrap:wrap;">
                   <label style="font-size:12.5px;color:#334155;display:inline-flex;align-items:center;gap:6px;">
                     <input type="checkbox" [(ngModel)]="form.learnAlias" />
-                    Ghi nhớ địa chỉ này cho Mã vụ việc (lần sau tự nhận diện)
+                    Nhớ địa chỉ cho mã vụ việc
                   </label>
                   <button type="button" class="cf-btn cf-btn-primary" [disabled]="saving() || !canWrite()" (click)="approveAndSave()">
                     <i class="fa-solid fa-check" aria-hidden="true"></i>
-                    {{ saving() ? 'Đang lưu & học…' : 'Xác nhận duyệt & Lưu vào DB' }}
+                    {{ saving() ? 'Đang lưu…' : 'Duyệt & Lưu' }}
                   </button>
                 </div>
               </div>
             </div>
           } @else {
             <div style="padding:22px;text-align:center;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
-              Chọn tệp PDF hợp đồng / BBNT / ĐNTT để tự động bóc tách, đối chiếu Mã vụ việc và lưu vào kho dữ liệu học AI.
+              Chưa chọn tệp PDF.
             </div>
           }
         </section>
@@ -423,32 +423,31 @@ interface ExtractResponse {
       @if (tab() === 'AI_DATA') {
         <section class="cf-card">
           <div class="cf-head">
-            <h3>Kho dữ liệu đào tạo AI nội bộ (Teacher → Student)</h3>
+            <h3>Dữ liệu đào tạo AI</h3>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" class="cf-btn" (click)="loadStats()">Làm mới</button>
               <button type="button" class="cf-btn cf-btn-primary" (click)="exportJsonl()">
                 <i class="fa-solid fa-download" aria-hidden="true"></i>
-                Xuất Dataset (.jsonl)
+                Xuất JSONL
               </button>
             </div>
           </div>
 
           @if (stats(); as st) {
             <div class="cf-kpi-row">
-              <div class="cf-kpi"><small>Mẫu đã duyệt (Ground Truth)</small><strong>{{ st.verifiedSamples }} / {{ st.targetForLocalFineTune }}</strong></div>
-              <div class="cf-kpi"><small>Tỷ lệ đúng không cần sửa</small><strong>{{ st.zeroEditAccuracyPct }}%</strong></div>
-              <div class="cf-kpi"><small>Xử lý Local Rule (0đ)</small><strong>{{ st.localRuleCount }}</strong></div>
-              <div class="cf-kpi"><small>Xử lý Local AI (0đ)</small><strong>{{ st.localModelCount }}</strong></div>
-              <div class="cf-kpi"><small>Xử lý Gemini Vision</small><strong>{{ st.cloudApiCount }}</strong></div>
+              <div class="cf-kpi"><small>Mẫu đã duyệt</small><strong>{{ st.verifiedSamples }} / {{ st.targetForLocalFineTune }}</strong></div>
+              <div class="cf-kpi"><small>Tỷ lệ đúng sẵn</small><strong>{{ st.zeroEditAccuracyPct }}%</strong></div>
+              <div class="cf-kpi"><small>Local Rule</small><strong>{{ st.localRuleCount }}</strong></div>
+              <div class="cf-kpi"><small>Local AI</small><strong>{{ st.localModelCount }}</strong></div>
+              <div class="cf-kpi"><small>Gemini Vision</small><strong>{{ st.cloudApiCount }}</strong></div>
             </div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;">
               <span class="cf-pill" [class.ok]="st.cloudApiConfigured" [class.warn]="!st.cloudApiConfigured">
-                Gemini Vision API: {{ st.cloudApiConfigured ? 'Đã cấu hình' : 'Chưa gắn GEMINI_API_KEY' }}
+                Gemini: {{ st.cloudApiConfigured ? 'Đã kết nối' : 'Chưa kết nối' }}
               </span>
               <span class="cf-pill" [class.ok]="st.localModelConfigured">
-                Local AI Model: {{ st.localModelConfigured ? 'Đang kết nối' : 'Chưa bật (chờ đủ dữ liệu train)' }}
+                Local AI: {{ st.localModelConfigured ? 'Đã kết nối' : 'Chưa bật' }}
               </span>
-              <span class="cf-pill">Lưu trữ: {{ st.storageBackend }}</span>
             </div>
           }
         </section>
@@ -634,7 +633,7 @@ export class CFlowContractsPanelComponent {
         vatAmount: Number(this.form.vatAmount) || 0,
         totalAmount: Number(this.form.totalAmount) || 0
       }));
-      this.notice.set('Đã duyệt hồ sơ, cập nhật Bảng Doanh thu - Giá vốn và lưu mẫu Ground Truth vào kho học AI.');
+      this.notice.set('Đã duyệt và lưu hồ sơ.');
       await Promise.all([this.loadProjects(), this.loadContracts(), this.loadPnl(), this.loadStats()]);
     } catch (e: any) {
       this.noticeErr.set(true);
@@ -654,7 +653,7 @@ export class CFlowContractsPanelComponent {
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } catch {
       this.noticeErr.set(true);
-      this.notice.set('Không xuất được dataset .jsonl.');
+      this.notice.set('Không xuất được tệp JSONL.');
     }
   }
 
