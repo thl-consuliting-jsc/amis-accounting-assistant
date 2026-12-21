@@ -39,7 +39,12 @@ interface PreviewApiResult {
   styles: [`
     .pv-backdrop { position: fixed; inset: 0; z-index: 1400; background: rgba(15, 23, 42, .58); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 18px; }
     .pv-modal { width: min(1240px, 100%); height: min(88dvh, 860px); background: #fff; border-radius: 14px; border: 1px solid #cbd5e1; box-shadow: 0 24px 64px rgba(15, 23, 42, .32); display: flex; flex-direction: column; overflow: hidden; }
-    .pv-modal.excel { width: 100%; height: 100%; }
+    .pv-modal.excel { width: 100%; height: 100%; border-radius: 6px; }
+    .excel .pv-head { background: #217346; padding: 7px 12px; border-bottom: 0; }
+    .excel .pv-title strong { color: white; font-size: 13px; }
+    .excel .pv-badge, .excel .pv-close, .excel .pv-btn { background: white; color: #185c37; border-color: transparent; }
+    .excel .pv-body { overflow: hidden; }
+    .pv-readonly { background: #fff4ce; color: #473c16; padding: 5px 14px; font-size: 12px; }
     .pv-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }
     @media (max-width: 580px) {
       .pv-backdrop { padding: 4px; }
@@ -92,6 +97,9 @@ interface PreviewApiResult {
             </div>
           </div>
 
+          @if (isExcel() && !basicPreview()) {
+            <div class="pv-readonly"><strong>Chỉ xem</strong> · Chọn ô để xem giá trị hoặc công thức trên thanh fx.</div>
+          }
           @if (data()?.kind === 'spreadsheet' && sheets().length > 0) {
             <div class="pv-sheets">
               @for (s of sheets(); track $index) {

@@ -54,27 +54,12 @@
                 "output": "assets"
               },
               {
-                "glob": "xlsx-source-worker.mjs",
-                "input": "node_modules/@silurus/ooxml/dist",
-                "output": "/"
-              },
-              {
-                "glob": "xlsx_parser_bg.wasm",
-                "input": "node_modules/@silurus/ooxml/dist",
-                "output": "assets/excel"
-              },
-              {
-                "glob": "{legacy_xls_direct_bg.wasm,legacy-xls-source-module.mjs}",
-                "input": "node_modules/@silurus/ooxml-legacy-office/dist",
-                "output": "assets/excel"
-              },
-              {
                 "glob": "{pglite.wasm,pglite.data,initdb.wasm}",
                 "input": "node_modules/@electric-sql/pglite/dist",
                 "output": "assets/pglite"
               }
             ],
-            "styles": ["src/styles/main.scss"]
+            "styles": ["src/styles/main.scss", "node_modules/@univerjs/preset-sheets-core/lib/index.css"]
           },
           "configurations": {
             "production": {
