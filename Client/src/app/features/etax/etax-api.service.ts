@@ -800,6 +800,13 @@ export class ETaxApiService {
     return this.http.get<FdiRetryQueueItem[]>(`${this.company(taxCode)}/retry-queue`);
   }
 
+  catchUpIfMissing(taxCode: string) {
+    return this.http.post<{ triggered: boolean; run: FdiScheduleRunStatus | null }>(
+      `${this.company(taxCode)}/catch-up-if-missing`,
+      {}
+    );
+  }
+
   runRetryQueueNow(taxCode: string) {
     return this.http.post<{ queuedCount: number }>(`${this.company(taxCode)}/retry-queue/run-now`, {});
   }

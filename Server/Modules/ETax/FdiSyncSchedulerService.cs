@@ -600,6 +600,63 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         return count;
     }
 
+    public async Task<FdiScheduleRunStatus?> TriggerCatchUpIfMissingAsync(string taxCode)
+    {
+        taxCode = FdiSuiteService.TaxCode(taxCode);
+
+        // Nếu MST này đang chạy hoặc đã nằm trong hàng đợi thì trả về tiến trình hiện tại.
+        if (_runningCompanies.ContainsKey(taxCode) || IsCompanyQueued(taxCode))
+        {
+            if (_latestRuns.TryGetValue(taxCode, out var existing) && existing.Status is "RUNNING" or "PENDING")
+                return existing;
+            return null;
+        }
+
+        if (_companyGate.IsBusy(taxCode))
+            return null;
+
+        // Tránh tự kích hoạt lặp lại liên tục khi người dùng vừa F5 hoặc mới chạy gần đây (cooldown 15 phút).
+        if (_latestRuns.TryGetValue(taxCode, out var recent))
+        {
+            DateTime refTime = recent.FinishedAtUtc ?? recent.StartedAtUtc;
+            if ((DateTime.UtcNow - refTime) < TimeSpan.FromMinutes(15) &&
+                recent.Status is "COMPLETED" or "PARTIAL" or "NEED_REAUTH" or "CANCELLED")
+            {
+                return null;
+            }
+        }
+
+        var schedules = await _scheduleRepo.GetSchedulesAsync(taxCode);
+        var schedule = schedules.FirstOrDefault(s => s.Enabled);
+        if (schedule == null)
+            return null;
+
+        if (schedule.ConnectionState.Equals("NEED_REAUTH", StringComparison.OrdinalIgnoreCase))
+        {
+            var company = (await _einvoiceRepo.GetCompaniesAsync())
+                .FirstOrDefault(c => c.TaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase));
+            bool canAutoLogin = schedule.GetEnabledInvoiceStreams().Count > 0 &&
+                                !string.IsNullOrWhiteSpace(company?.GdtPassword);
+            if (!canAutoLogin)
+                return null;
+        }
+
+        var coverage = await _scheduleRepo.GetCoverageAsync(taxCode);
+        DateTime todayLocal = GetLocalToday();
+        DateTime anchor = (schedule.AnchorFromDate ?? new DateTime(todayLocal.Year, todayLocal.Month, 1)).Date;
+        var summaries = BuildStreamSummaries(schedule, anchor, todayLocal, coverage);
+
+        bool hasMissingData = summaries.Any(s => s.Enabled && s.MissingDaysCount > 0);
+        if (!hasMissingData)
+            return null;
+
+        return EnqueueWork(new SchedulerWorkItem(
+            RunId: Guid.NewGuid(),
+            CompanyTaxCode: taxCode,
+            Mode: "LOGIN_CATCHUP",
+            ScheduleId: schedule.Id));
+    }
+
     public async Task<FdiScheduleRunStatus> TriggerScheduleNowAsync(
         string id, string? explicitToken = null, string? explicitTaxSessionId = null)
     {

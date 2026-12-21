@@ -1290,6 +1290,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   private pollTaxCode = '';
   private schedulePollHandle?: ReturnType<typeof setInterval>;
   private schedulePollTaxCode = '';
+  private readonly autoCatchUpChecked = new Set<string>();
   private autoSearchTimer?: ReturnType<typeof setTimeout>;
   private autoTaxFilterTimer?: ReturnType<typeof setTimeout>;
 
@@ -1315,6 +1316,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
           if (!this.can('ETAX:VIEW')) this.taxSubTab.set('GNT');
           this.load();
           if (this.can('EINVOICE:SYNC')) this.loadLatestJob(taxCode);
+          this.checkLoginCatchUp(taxCode);
         });
       }
     });
@@ -1323,6 +1325,26 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       const list = this.companies();
       if (taxCode) {
         untracked(() => this.applyStoredCredentials(taxCode, list));
+      }
+    });
+  }
+
+  private checkLoginCatchUp(taxCode: string) {
+    const key = (taxCode || '').trim().toUpperCase();
+    if (!key || this.autoCatchUpChecked.has(key) || !this.canManageSchedule(key)) return;
+    this.autoCatchUpChecked.add(key);
+
+    this.api.catchUpIfMissing(key).subscribe({
+      next: res => {
+        if (res?.triggered && res.run) {
+          this.activeScheduleRun.set(res.run);
+          this.beginSchedulePolling(key);
+          this.loadSchedules();
+          this.loadCoverage(key);
+        }
+      },
+      error: () => {
+        // Không làm phiền người dùng nếu máy chủ đang bận hoặc MST chưa có lịch tự động
       }
     });
   }

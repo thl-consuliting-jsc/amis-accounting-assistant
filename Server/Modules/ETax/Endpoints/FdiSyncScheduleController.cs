@@ -77,6 +77,14 @@ public sealed class FdiSyncScheduleController : ControllerBase
     public Task<IActionResult> Coverage(string taxCode) =>
         Run(async () => Ok(await _scheduler.GetCompanyCoverageAsync(taxCode)));
 
+    [HttpPost("companies/{taxCode}/catch-up-if-missing")]
+    public Task<IActionResult> CatchUpIfMissing(string taxCode) =>
+        Run(async () =>
+        {
+            var run = await _scheduler.TriggerCatchUpIfMissingAsync(taxCode);
+            return Ok(new { triggered = run != null, run });
+        });
+
     [HttpPost("companies/{taxCode}/onboarding-sync")]
     public Task<IActionResult> StartOnboardingSync(string taxCode, [FromBody] FdiOnboardingSyncRequest request) =>
         Run(async () => Accepted(await _scheduler.StartOnboardingAsync(taxCode, request)));

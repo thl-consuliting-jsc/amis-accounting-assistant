@@ -184,7 +184,7 @@ public sealed class WorkspaceGate(RequestDelegate next)
                     read && InvoiceAccess(w, taxCode, sync: false),
                 "RunRetryQueueNow" or "DismissRetryQueueItem" =>
                     !read && InvoiceAccess(w, taxCode, sync: true),
-                "UpsertSchedule" or "StartOnboardingSync" or "CancelCompanyScheduleRun" =>
+                "UpsertSchedule" or "StartOnboardingSync" or "CancelCompanyScheduleRun" or "CatchUpIfMissing" =>
                     !read && taxCode != null && permitted.Contains(taxCode),
                 "AllSchedules" or "QueueSummary" => read && permitted.Count > 0,
                 // The controller checks every schedule ID and body MST before executing a command.

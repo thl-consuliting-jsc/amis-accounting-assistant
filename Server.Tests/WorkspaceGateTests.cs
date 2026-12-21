@@ -194,7 +194,7 @@ public class WorkspaceGateTests
         Assert.False(WorkspaceGate.Allows(access, req, metaAction));
         Assert.False(WorkspaceGate.Allows(access, req, dlAction));
 
-        // Người quản lý Drive (DRIVE:WRITE hoặc DRIVE:MANAGE) của đúng MST được phép đẩy ngược snapshot lên Drive
+        // Người quản lý Drive (DRIVE:WRITE hoặc DRIVE:MANAGE) của đúng MST được phép đọc/đẩy snapshot (để đồng bộ sao kê & dữ liệu nhóm)
         var driveManager = new Workspace(Guid.NewGuid(), "THL", "DRIVE_MANAGER", new() { "DRIVE:MANAGE" }, new()
         {
             ["1234567890"] = new() { "DRIVE:READ", "DRIVE:WRITE", "DRIVE:MANAGE" }
@@ -202,7 +202,7 @@ public class WorkspaceGateTests
         req.RouteValues["taxCode"] = "1234567890";
         req.Method = "GET";
         Assert.True(WorkspaceGate.Allows(driveManager, req, metaAction));
-        Assert.False(WorkspaceGate.Allows(driveManager, req, dlAction)); // Không có quyền :VIEW thì không tải nội dung thuế
+        Assert.True(WorkspaceGate.Allows(driveManager, req, dlAction));
         req.Method = "PUT";
         Assert.True(WorkspaceGate.Allows(driveManager, req, upAction));
     }
