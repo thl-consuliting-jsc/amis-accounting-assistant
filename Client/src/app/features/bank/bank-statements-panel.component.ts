@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
@@ -222,33 +222,23 @@ interface StagedBankFile {
   `],
   template: `
     <div class="bs-shell">
-      <!-- Thanh trạng thái đồng bộ PostgreSQL & Kho Drive đa máy -->
+      <!-- Thanh trạng thái đồng bộ -->
       <div class="bs-sync-bar">
         <div class="bs-sync-info">
-          <strong style="color:#0f172a;">Bước 2 · Sao kê ngân hàng (MST {{ taxCode() }})</strong>
+          <strong style="color:#0f172a;">Sao kê ngân hàng (MST {{ taxCode() }})</strong>
           @if (overview(); as ov) {
-            <span class="bs-pill ok">DB: {{ ov.storageBackend === 'POSTGRES' ? 'PostgreSQL (bank.*)' : 'Local JSON' }}</span>
-            <span>{{ ov.accountCount }} tài khoản · {{ ov.statementCount }} kỳ sao kê · <strong>{{ ov.transactionCount }}</strong> giao dịch</span>
-          }
-          @if (driveMeta(); as dm) {
-            @if (dm.available) {
-              <span class="bs-pill" [title]="'SHA-256: ' + (dm.sha256 || '')">
-                Drive Sync v{{ (dm.revision || dm.sha256 || '').slice(0, 8) }}
-              </span>
-            } @else if (dm.driveLinked) {
-              <span class="bs-pill warn">Chưa có gói đồng bộ trên Drive</span>
-            }
+            <span>{{ ov.accountCount }} tài khoản · {{ ov.statementCount }} kỳ · <strong>{{ ov.transactionCount }}</strong> giao dịch</span>
           }
         </div>
         <div class="bs-toolbar">
           <button type="button" class="bs-btn" [disabled]="syncingDrive()" (click)="syncFromDrive(true)">
             <i class="fa-solid fa-cloud-arrow-down" aria-hidden="true"></i>
-            {{ syncingDrive() ? 'Đang kiểm tra Drive…' : 'Kiểm tra & Đồng bộ từ Drive' }}
+            {{ syncingDrive() ? 'Đang đồng bộ…' : 'Đồng bộ từ Drive' }}
           </button>
           @if (canWrite()) {
             <button type="button" class="bs-btn" [disabled]="publishingSnapshot()" (click)="publishSnapshotNow()">
               <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
-              {{ publishingSnapshot() ? 'Đang đẩy bản mới…' : 'Đẩy phiên bản lên Drive' }}
+              {{ publishingSnapshot() ? 'Đang đẩy…' : 'Đẩy lên Drive' }}
             </button>
           }
         </div>
@@ -300,29 +290,21 @@ interface StagedBankFile {
       <!-- 3 Tab con của Bước 2 -->
       <div class="bs-subtabs">
         <button type="button" class="bs-subtab" [class.active]="activeTab() === 'IMPORT'" (click)="activeTab.set('IMPORT')">
-          1. Nhập sao kê (Excel → PostgreSQL &amp; Drive)
+          Nhập sao kê
         </button>
         <button type="button" class="bs-subtab" [class.active]="activeTab() === 'LEDGER'" (click)="openLedgerTab()">
-          2. Sổ chi tiết giao dịch ngân hàng ({{ overview()?.transactionCount || 0 }})
+          Sổ chi tiết giao dịch ({{ overview()?.transactionCount || 0 }})
         </button>
         <button type="button" class="bs-subtab" [class.active]="activeTab() === 'FILES'" (click)="activeTab.set('FILES')">
-          3. Tệp sao kê gốc trên Kho Drive ({{ records().length }})
+          Tệp đã lưu ({{ records().length }})
         </button>
       </div>
 
-      <!-- TAB 1: IMPORT EXCEL -> POSTGRESQL + DRIVE FILE + DRIVE SNAPSHOT -->
+      <!-- TAB 1: IMPORT -->
       @if (activeTab() === 'IMPORT') {
         <section class="bs-card">
           <div class="bs-head">
-            <div>
-              <h3>Tải sao kê ngân hàng → Bóc tách vào PostgreSQL → Đẩy phiên bản mới lên Drive</h3>
-              <p class="bs-sub">
-                Tự động nhận diện ngân hàng, bóc tách từng dòng giao dịch (Nợ/Có/Số dư/Phí/VAT), lưu vào DB <code>bank.*</code>, lưu tệp chuẩn vào Kho Drive và cập nhật gói đồng bộ để các máy khác tự nhận bản mới.
-              </p>
-            </div>
-            <span class="bs-rule-pill">
-              Bước 2 - Tải sao kê ngân hàng / Năm YYYY / &lt;MM&gt;_&lt;MST&gt;_SaoKe_&lt;NH&gt;_&lt;STK&gt;_&lt;YYYYMM&gt;.xlsx
-            </span>
+            <h3>Tải sao kê ngân hàng</h3>
           </div>
 
           @if (canWrite()) {
@@ -333,14 +315,11 @@ interface StagedBankFile {
                  (drop)="onDrop($event)"
                  (click)="fileInput.click()">
               <div class="bs-dropzone-title">
-                Kéo &amp; thả 1 hoặc nhiều tệp sao kê ngân hàng vào đây (Excel .xlsx, .xls, .csv, .pdf)
-              </div>
-              <div class="bs-dropzone-hint">
-                Chọn cùng lúc nhiều tháng (VD: T01..T10.2026) để hệ thống tự nhận diện ngân hàng, nạp chi tiết giao dịch vào PostgreSQL và đẩy phiên bản mới lên Drive.
+                Kéo &amp; thả tệp sao kê (.xlsx, .xls, .csv, .pdf)
               </div>
               <button type="button" class="bs-btn bs-btn-primary" [disabled]="inspecting() || uploading()" (click)="$event.stopPropagation(); fileInput.click()">
                 <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
-                {{ inspecting() ? 'Đang phân tích tệp sao kê…' : 'Chọn tệp sao kê ngân hàng' }}
+                {{ inspecting() ? 'Đang phân tích…' : 'Chọn tệp sao kê ngân hàng' }}
               </button>
               <input #fileInput type="file" multiple accept=".xlsx,.xlsm,.xls,.csv,.pdf" hidden (change)="onFilesSelected($event)" />
             </div>
@@ -359,15 +338,12 @@ interface StagedBankFile {
           @if (staged().length > 0) {
             <div style="margin-top:16px;">
               <div class="bs-head" style="margin-bottom:10px;">
-                <div>
-                  <strong style="font-size:14px;">Xem trước &amp; xác nhận phân loại ({{ staged().length }} tệp)</strong>
-                  <div class="bs-stat">Chỉnh Ngân hàng, Số TK hoặc Kỳ nếu cần; bấm Lưu để vừa ghi DB PostgreSQL, vừa lưu tệp chuẩn &amp; đẩy bản đồng bộ lên Drive.</div>
-                </div>
+                <strong style="font-size:14px;">Danh sách chờ tải lên ({{ staged().length }} tệp)</strong>
                 <div class="bs-toolbar">
                   <button type="button" class="bs-btn" [disabled]="uploading()" (click)="clearStaged()">Xóa danh sách chờ</button>
                   <button type="button" class="bs-btn bs-btn-primary" [disabled]="uploading() || !hasPendingStaged()" (click)="uploadAllStaged()">
                     <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
-                    {{ uploading() ? 'Đang xử lý & lưu PostgreSQL + Drive…' : 'Lưu vào PostgreSQL & Đẩy lên Drive' }}
+                    {{ uploading() ? 'Đang tải lên…' : 'Lưu lên Drive & DB' }}
                   </button>
                 </div>
               </div>
@@ -454,10 +430,7 @@ interface StagedBankFile {
       @if (activeTab() === 'LEDGER') {
         <section class="bs-card">
           <div class="bs-head">
-            <div>
-              <h3>Sổ chi tiết giao dịch sao kê ({{ transactions().length }} dòng)</h3>
-              <p class="bs-sub">Dữ liệu đã chuẩn hóa trong bảng <code>bank.bank_transactions</code> (PostgreSQL &amp; đồng bộ PGlite qua Drive)</p>
-            </div>
+            <h3>Sổ chi tiết giao dịch ({{ transactions().length }})</h3>
             <div class="bs-toolbar">
               <select class="bs-select" [ngModel]="txAccount()" (ngModelChange)="txAccount.set($event); loadTransactions()">
                 <option value="">Tất cả STK</option>
@@ -477,10 +450,10 @@ interface StagedBankFile {
           </div>
 
           @if (loadingTx()) {
-            <div style="padding:20px;text-align:center;color:#64748b;">Đang tải chi tiết giao dịch…</div>
+            <div style="padding:20px;text-align:center;color:#64748b;">Đang tải…</div>
           } @else if (transactions().length === 0) {
             <div style="padding:22px;text-align:center;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
-              Chưa có dòng giao dịch nào trong DB cho MST {{ taxCode() }}. Hãy nhập sao kê Excel ở tab 1 hoặc bấm "Kiểm tra &amp; Đồng bộ từ Drive".
+              Chưa có giao dịch nào.
             </div>
           } @else {
             <div class="bs-table-wrap">
@@ -521,10 +494,7 @@ interface StagedBankFile {
       @if (activeTab() === 'FILES') {
         <section class="bs-card">
           <div class="bs-head">
-            <div>
-              <h3>Danh sách tệp sao kê đã lưu trên Google Drive ({{ filteredRecords().length }})</h3>
-              <p class="bs-sub">Tự động phân loại theo Ngân hàng, Số tài khoản và thư mục Năm YYYY</p>
-            </div>
+            <h3>Tệp sao kê đã lưu ({{ filteredRecords().length }})</h3>
             <div class="bs-toolbar">
               <select class="bs-select" [ngModel]="filterYear()" (ngModelChange)="filterYear.set($event)">
                 <option value="ALL">Tất cả năm</option>
@@ -544,10 +514,10 @@ interface StagedBankFile {
           </div>
 
           @if (loadingList()) {
-            <div style="padding:20px;text-align:center;color:#64748b;">Đang tải danh sách tệp…</div>
+            <div style="padding:20px;text-align:center;color:#64748b;">Đang tải…</div>
           } @else if (filteredRecords().length === 0) {
             <div style="padding:22px;text-align:center;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
-              Chưa có tệp sao kê ngân hàng nào trên Kho Drive cho MST {{ taxCode() }}.
+              Chưa có tệp sao kê nào.
             </div>
           } @else {
             <div class="bs-table-wrap">
@@ -660,18 +630,23 @@ export class BankStatementsPanelComponent {
     });
   });
 
+  private lastTaxCode = '';
+
   constructor() {
     void this.loadCatalog();
     effect(() => {
       const code = this.taxCode();
-      if (code) {
-        this.staged.set([]);
-        this.statusMessage.set('');
-        this.statusError.set(false);
-        this.syncNotice.set('');
-        void this.loadOverview();
-        void this.loadRecords();
-        void this.syncFromDrive(false);
+      if (code && code !== this.lastTaxCode) {
+        this.lastTaxCode = code;
+        untracked(() => {
+          this.staged.set([]);
+          this.statusMessage.set('');
+          this.statusError.set(false);
+          this.syncNotice.set('');
+          void this.loadOverview();
+          void this.loadRecords();
+          void this.syncFromDrive(false);
+        });
       }
     });
   }

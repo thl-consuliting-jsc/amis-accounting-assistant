@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
@@ -112,11 +112,7 @@ interface StagedStepFile {
     <div class="sd-shell">
       <section class="sd-card">
         <div class="sd-head">
-          <div>
-            <h3>{{ stepTitle() }} (MST {{ taxCode() }})</h3>
-            <p class="sd-sub">{{ stepSubtitle() }}</p>
-          </div>
-          <span class="sd-rule-pill">{{ rulePattern() }}</span>
+          <h3>{{ stepTitle() }} (MST {{ taxCode() }})</h3>
         </div>
 
         @if (canWrite()) {
@@ -127,20 +123,17 @@ interface StagedStepFile {
                (drop)="onDrop($event)"
                (click)="fileInput.click()">
             <div class="sd-drop-title">
-              Kéo &amp; thả 1 hoặc nhiều tài liệu {{ step() === 'STEP3' ? 'Bảng lương, BHXH' : 'Hợp đồng, BBNT, ĐNTT, Quyết toán' }} vào đây
-            </div>
-            <div class="sd-drop-hint">
-              Hệ thống tự nhận diện loại tài liệu, kỳ (tháng/năm), {{ step() === 'STEP4' ? 'đối tác, ' : '' }}đổi tên đúng chuẩn THL và lưu vào thư mục <strong>Năm YYYY</strong> trên Google Drive.
+              Kéo &amp; thả tài liệu vào đây
             </div>
             <button type="button" class="sd-btn sd-btn-primary" [disabled]="inspecting() || uploading()" (click)="$event.stopPropagation(); fileInput.click()">
               <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
-              {{ inspecting() ? 'Đang phân tích tên tệp…' : 'Chọn tài liệu tải lên' }}
+              {{ inspecting() ? 'Đang xử lý…' : 'Chọn tài liệu tải lên' }}
             </button>
             <input #fileInput type="file" multiple accept=".xlsx,.xlsm,.xls,.csv,.pdf,.doc,.docx,.zip" hidden (change)="onFilesSelected($event)" />
           </div>
         } @else {
           <div class="sd-alert">
-            Tài khoản của bạn đang có quyền <strong>Chỉ xem / tải xuống</strong> tài liệu trên MST {{ taxCode() }}.
+            Chỉ có quyền xem / tải xuống trên MST {{ taxCode() }}.
           </div>
         }
 
@@ -153,15 +146,12 @@ interface StagedStepFile {
         @if (staged().length > 0) {
           <div style="margin-top:16px;">
             <div class="sd-head" style="margin-bottom:10px;">
-              <div>
-                <strong style="font-size:14px;">Xem trước quy tắc đổi tên &amp; thư mục Drive ({{ staged().length }} tệp)</strong>
-                <div class="sd-stat">Chỉnh loại tài liệu, kỳ{{ step() === 'STEP4' ? ', tên đối tác' : '' }} nếu cần rồi bấm lưu. Tải lại cùng kỳ/loại sẽ cập nhật đè tại chỗ, không tạo tệp trùng.</div>
-              </div>
+              <strong style="font-size:14px;">Danh sách chờ tải lên ({{ staged().length }} tệp)</strong>
               <div class="sd-toolbar">
                 <button type="button" class="sd-btn" [disabled]="uploading()" (click)="clearStaged()">Xóa danh sách chờ</button>
                 <button type="button" class="sd-btn sd-btn-primary" [disabled]="uploading() || !hasPending()" (click)="uploadAll()">
                   <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
-                  {{ uploading() ? 'Đang chuẩn hóa & đẩy lên Drive…' : 'Lưu chuẩn lên Google Drive' }}
+                  {{ uploading() ? 'Đang tải lên Drive…' : 'Tải lên Google Drive' }}
                 </button>
               </div>
             </div>
@@ -235,10 +225,7 @@ interface StagedStepFile {
 
       <section class="sd-card">
         <div class="sd-head">
-          <div>
-            <h3>Tài liệu đã lưu trên Google Drive ({{ filteredRecords().length }})</h3>
-            <p class="sd-sub">Thư mục: {{ folderName() }}</p>
-          </div>
+          <h3>Tài liệu đã lưu ({{ filteredRecords().length }})</h3>
           <div class="sd-toolbar">
             <input type="text" class="sd-input" placeholder="Tìm tên tệp..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" />
             <button type="button" class="sd-btn" [disabled]="loadingList()" (click)="loadRecords()">Làm mới</button>
@@ -246,10 +233,10 @@ interface StagedStepFile {
         </div>
 
         @if (loadingList()) {
-          <div style="padding:18px;text-align:center;color:#64748b;">Đang tải danh sách tài liệu…</div>
+          <div style="padding:18px;text-align:center;color:#64748b;">Đang tải…</div>
         } @else if (filteredRecords().length === 0) {
           <div style="padding:20px;text-align:center;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
-            Chưa có tài liệu nào được tải lên ở {{ step() === 'STEP3' ? 'Bước 3' : 'Bước 4' }} cho MST {{ taxCode() }}.
+            Chưa có tài liệu nào.
           </div>
         } @else {
           <div class="sd-table-wrap">
@@ -306,7 +293,7 @@ export class StepDocumentsPanelComponent {
   readonly searchQuery = signal('');
 
   readonly stepTitle = computed(() =>
-    this.step() === 'STEP3' ? 'Bước 3 · Bảng lương, BHXH' : 'Bước 4 · Hồ sơ hợp đồng, nghiệm thu, quyết toán'
+    this.step() === 'STEP3' ? 'Bảng lương, BHXH' : 'Hồ sơ hợp đồng, nghiệm thu, quyết toán'
   );
   readonly stepSubtitle = computed(() =>
     this.step() === 'STEP3'
@@ -326,20 +313,26 @@ export class StepDocumentsPanelComponent {
 
   readonly hasPending = computed(() => this.staged().some(s => s.uploadStatus === 'PENDING' || s.uploadStatus === 'ERROR'));
 
+  private lastKey = '';
+
   constructor() {
     effect(() => {
       const s = this.step();
       const code = this.taxCode();
-      if (s && code) {
-        this.staged.set([]);
-        this.statusMessage.set('');
-        this.statusError.set(false);
-        this.category.set(s === 'STEP3' ? '03_BangLuong_BHXH' : '04_HoSoHopDong');
-        this.folderName.set(s === 'STEP3'
-          ? 'Bước 3 - Bảng lương, BHXH'
-          : 'Bước 4 - Hồ sơ hợp đồng, nghiệm thu, quyết toán');
-        void this.loadCatalog(s);
-        void this.loadRecords();
+      const key = `${s}|${code}`;
+      if (s && code && key !== this.lastKey) {
+        this.lastKey = key;
+        untracked(() => {
+          this.staged.set([]);
+          this.statusMessage.set('');
+          this.statusError.set(false);
+          this.category.set(s === 'STEP3' ? '03_BangLuong_BHXH' : '04_HoSoHopDong');
+          this.folderName.set(s === 'STEP3'
+            ? 'Bước 3 - Bảng lương, BHXH'
+            : 'Bước 4 - Hồ sơ hợp đồng, nghiệm thu, quyết toán');
+          void this.loadCatalog(s);
+          void this.loadRecords();
+        });
       }
     });
   }
