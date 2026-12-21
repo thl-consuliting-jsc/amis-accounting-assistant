@@ -1259,20 +1259,53 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
 
         var invStreams = schedule.GetEnabledInvoiceStreams();
         var taxStreams = schedule.GetEnabledTaxStreams();
+        int effectiveOverlapDays = schedule.OverlapDays;
+
+        // Khi đăng nhập & tự đồng bộ bù (LOGIN_CATCHUP), chỉ chạy ĐÚNG các luồng đang báo thiếu ngày
+        // để không quét lại những luồng đã đồng bộ đủ.
+        if (string.Equals(item.Mode, "LOGIN_CATCHUP", StringComparison.OrdinalIgnoreCase))
+        {
+            var summaries = BuildStreamSummaries(schedule, anchor, todayLocal, coverage);
+            var missingSet = summaries
+                .Where(s => s.Enabled && s.MissingDaysCount > 0)
+                .Select(s => s.Stream)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            invStreams = invStreams.Where(s => missingSet.Contains(s)).ToList();
+            taxStreams = taxStreams.Where(s => missingSet.Contains(s)).ToList();
+            effectiveOverlapDays = Math.Min(schedule.OverlapDays, 2);
+
+            if (invStreams.Count == 0 && taxStreams.Count == 0)
+            {
+                UpdateRun(taxCode, r => r with
+                {
+                    Status = "COMPLETED",
+                    Phase = "DONE",
+                    TotalChunks = 0,
+                    CompletedChunks = 0,
+                    FinishedAtUtc = DateTime.UtcNow,
+                    ProgressMessage = $"[{taxCode}] Tất cả luồng dữ liệu đã đồng bộ đủ, không cần chạy bù."
+                });
+                return;
+            }
+        }
 
         var invChunks = FdiSyncPlanner.PlanIncrementalRun(
-            invStreams, anchor, todayLocal, schedule.OverlapDays, schedule.ChunkDays, schedule.SyncDepth, coverage);
+            invStreams, anchor, todayLocal, effectiveOverlapDays, schedule.ChunkDays, schedule.SyncDepth, coverage);
         var taxChunks = FdiSyncPlanner.PlanIncrementalRun(
-            taxStreams, anchor, todayLocal, schedule.OverlapDays, 30, FdiSyncDepthConstants.Full, coverage);
+            taxStreams, anchor, todayLocal, effectiveOverlapDays, 30, FdiSyncDepthConstants.Full, coverage);
 
         int totalSlices = invChunks.Count + taxChunks.Count;
+        string modeLabel = string.Equals(item.Mode, "LOGIN_CATCHUP", StringComparison.OrdinalIgnoreCase)
+            ? $"bù {invStreams.Count + taxStreams.Count} luồng còn thiếu"
+            : $"gối đầu {effectiveOverlapDays} ngày";
         UpdateRun(taxCode, r => r with
         {
             Status = "RUNNING",
             Phase = "INCREMENTAL",
             TotalChunks = totalSlices,
             CompletedChunks = 0,
-            ProgressMessage = $"[Luồng #{workerIndex}] Đang đồng bộ {totalSlices} lát dữ liệu của MST {taxCode} (gối đầu {schedule.OverlapDays} ngày)..."
+            ProgressMessage = $"[Luồng #{workerIndex}] Đang đồng bộ {totalSlices} lát dữ liệu của MST {taxCode} ({modeLabel})..."
         });
 
         schedule.LastRunStatus = "RUNNING";

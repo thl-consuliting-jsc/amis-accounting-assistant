@@ -8,6 +8,7 @@ import { apiBaseUrl } from '../../core/api-base-url';
 import { CompanyDriveStatusDto, DriveVaultSummaryDto, IamAdminService } from '../../core/auth/iam-admin.service';
 import { Workspace } from '../../core/auth/workspace';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
+import { PaginationBarComponent } from '../../shared/pagination-bar.component';
 
 export interface StoredDriveDoc {
   id: string;
@@ -32,7 +33,7 @@ const DRIVE_FOLDERS = [
 @Component({
   standalone: true,
   selector: 'app-drive-panel',
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, PaginationBarComponent],
   styles: [`
     :host { display: block; width: 100%; }
     .dp-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; margin-bottom: 16px; }
@@ -237,7 +238,7 @@ const DRIVE_FOLDERS = [
             <small style="color:#64748b;font-size:12px;">Phân loại theo 4 thư mục chuẩn lưu trữ kế toán THL</small>
           </div>
           <div class="dp-row" style="margin:0;">
-            <input type="text" class="dp-input" placeholder="Tìm nhanh tên chứng từ..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" />
+            <input type="text" class="dp-input" placeholder="Tìm nhanh tên chứng từ..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event); page.set(1)" />
             @if (can('READ')) {
               <button type="button" class="dp-btn dp-btn-primary" [disabled]="busy()" (click)="load()">Xem chứng từ</button>
             }
@@ -249,7 +250,7 @@ const DRIVE_FOLDERS = [
             <button type="button"
                     class="dp-folder-tab"
                     [class.active]="activeFolder() === f.code"
-                    (click)="activeFolder.set(f.code)">
+                    (click)="activeFolder.set(f.code); page.set(1)">
               {{ f.short }} ({{ countByFolder(f.code) }})
             </button>
           }
@@ -281,7 +282,7 @@ const DRIVE_FOLDERS = [
                 </tr>
               </thead>
               <tbody>
-                @for (doc of filteredFiles(); track doc.id) {
+                @for (doc of pagedFiles(); track doc.id) {
                   <tr>
                     <td style="font-weight:600;color:#0f172a;overflow-wrap:anywhere;">{{ doc.name }}</td>
                     <td><span class="dp-cat-tag">{{ folderShortName(doc.category) }}</span></td>
@@ -296,6 +297,13 @@ const DRIVE_FOLDERS = [
               </tbody>
             </table>
           </div>
+          <app-pagination-bar
+            [total]="filteredFiles().length"
+            [page]="page()"
+            [pageSize]="pageSize()"
+            unit="chứng từ"
+            (pageChange)="page.set($event)"
+            (pageSizeChange)="pageSize.set($event); page.set(1)" />
         }
       </section>
     }
@@ -320,6 +328,13 @@ export class DrivePanelComponent implements OnInit {
   readonly driveStatus = signal<CompanyDriveStatusDto | null>(null);
   readonly activeFolder = signal<string>('ALL');
   readonly searchQuery = signal<string>('');
+  readonly page = signal(1);
+  readonly pageSize = signal(20);
+
+  readonly pagedFiles = computed(() => {
+    const start = (this.page() - 1) * this.pageSize();
+    return this.filteredFiles().slice(start, start + this.pageSize());
+  });
   readonly message = signal('');
   readonly isError = signal(false);
   readonly busy = signal(false);

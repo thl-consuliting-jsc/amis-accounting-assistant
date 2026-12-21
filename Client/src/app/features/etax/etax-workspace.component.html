@@ -102,6 +102,9 @@
       step="STEP4"
       [taxCode]="currentTaxCode()"
       [canWrite]="can('DRIVE:WRITE') || can('DRIVE:MANAGE')" />
+    <app-cflow-contracts-panel
+      [taxCode]="currentTaxCode()"
+      [canWrite]="can('DRIVE:WRITE') || can('DRIVE:MANAGE')" />
   }
 
   @if (section() === 'INVOICES') {
@@ -444,6 +447,12 @@
             <h4 class="sched-section-title">
               <span>Tiến độ đồng bộ 7 luồng</span>
               <span class="sched-comp-badge">{{currentCompanyObj()?.companyName || currentTaxCode()}}</span>
+              @if (syncLeaseHolder(); as holder) {
+                <span class="slot-pill" [title]="holder.isMine ? 'Tài khoản này đang giữ phiên đồng bộ cho nhóm' : 'Tài khoản khác trong nhóm đang đồng bộ, tự nhận phiên nếu hết timeout'">
+                  <i class="fa-solid fa-user-clock" aria-hidden="true"></i>
+                  {{ holder.isMine ? 'Bạn đang giữ phiên đồng bộ' : 'Đang đồng bộ bởi: ' + holder.email }}
+                </span>
+              }
             </h4>
             <div class="table-scroll" style="margin:0;max-height:none;">
               <table style="min-width:580px;">

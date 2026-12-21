@@ -41,6 +41,7 @@ public static class FdiEInvoiceModule
         services.AddSingleton<TaxPortalSessionStore>();
         services.AddSingleton<GdtCaptchaOcrService>();
         services.AddSingleton<FdiCompanySyncGate>();
+        services.AddSingleton<FdiSyncLeaseService>();
         services.AddSingleton<DichVuCongPortalClient>();
         services.AddSingleton<ThueDienTuPortalClient>();
         services.AddSingleton<FdiSyncSchedulerService>();

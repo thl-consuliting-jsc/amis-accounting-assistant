@@ -801,10 +801,35 @@ export class ETaxApiService {
   }
 
   catchUpIfMissing(taxCode: string) {
-    return this.http.post<{ triggered: boolean; run: FdiScheduleRunStatus | null }>(
+    return this.http.post<{
+      triggered: boolean;
+      tookOver?: boolean;
+      skippedReason?: string | null;
+      holderEmail?: string | null;
+      holderName?: string | null;
+      lease?: {
+        companyTaxCode: string;
+        holderSub: string;
+        holderEmail: string;
+        holderName: string;
+        expiresAtUtc: string;
+      } | null;
+      run: FdiScheduleRunStatus | null;
+    }>(
       `${this.company(taxCode)}/catch-up-if-missing`,
       {}
     );
+  }
+
+  syncLeaseHeartbeat(taxCode: string) {
+    return this.http.post<{ active: boolean; isMine: boolean; lease: { holderEmail: string; holderName: string; expiresAtUtc: string } | null }>(
+      `${this.company(taxCode)}/sync-lease/heartbeat`,
+      {}
+    );
+  }
+
+  syncLeaseRelease(taxCode: string) {
+    return this.http.post<{ released: boolean }>(`${this.company(taxCode)}/sync-lease/release`, {});
   }
 
   runRetryQueueNow(taxCode: string) {

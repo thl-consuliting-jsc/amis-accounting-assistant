@@ -113,6 +113,18 @@ public sealed class WorkspaceGate(RequestDelegate next)
     public static bool Allows(Workspace w,HttpRequest req,ControllerActionDescriptor action)
     {
         var read = HttpMethods.IsGet(req.Method);
+        if(action.ControllerName=="CFlow")
+        {
+            if(!w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "", out var cp)) return false;
+            bool canReadCflow = cp.Contains("DRIVE:READ") || cp.Contains("DRIVE:WRITE") || cp.Contains("DRIVE:MANAGE") || HasBusinessView(cp);
+            bool canWriteCflow = cp.Contains("DRIVE:WRITE") || cp.Contains("DRIVE:MANAGE");
+            return action.ActionName switch
+            {
+                "ListProjects" or "ProjectPnL" or "ListContracts" or "ListMilestones" or "TrainingStats" or "ExportTrainingJsonl" => read && canReadCflow,
+                "UpsertProject" or "ExtractContract" or "ApproveContract" => !read && canWriteCflow,
+                _ => false
+            };
+        }
         if(action.ControllerName=="BankStatements")
         {
             if(action.ActionName=="Catalog") return read;

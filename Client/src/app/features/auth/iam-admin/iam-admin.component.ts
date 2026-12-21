@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -21,13 +21,14 @@ import {
 } from '../../../core/auth/iam-admin.service';
 import { Access } from '../../../core/auth/workspace';
 import { describeDriveCallbackResult } from '../drive-callback.util';
+import { PaginationBarComponent } from '../../../shared/pagination-bar.component';
 
 export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'audit';
 
 @Component({
   selector: 'app-iam-admin',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, PaginationBarComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [`
     .iam-shell { min-height: 100vh; background: #f4f7fa; color: #0f172a; font-family: system-ui, -apple-system, sans-serif; }
@@ -330,7 +331,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                   <tr><th>Họ tên &amp; Email</th><th>Vai trò</th><th>Nhóm</th><th>MST riêng</th><th>Trạng thái</th><th>Thao tác</th></tr>
                 </thead>
                 <tbody>
-                  @for (m of members(); track m.memberId) {
+                  @for (m of pagedMembers(); track m.memberId) {
                     <tr>
                       <td>
                         <div style="font-weight:600;">{{ m.displayName }}</div>
@@ -368,6 +369,13 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                   }
                 </tbody>
               </table>
+              <app-pagination-bar
+                [total]="members().length"
+                [page]="membersPage()"
+                [pageSize]="membersPageSize()"
+                unit="thành viên"
+                (pageChange)="membersPage.set($event)"
+                (pageSizeChange)="membersPageSize.set($event); membersPage.set(1)" />
             </div>
           }
 
@@ -660,7 +668,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
               <table>
                 <thead><tr><th>Thời gian</th><th>Bảng</th><th>Người thực hiện</th><th>Hành động</th><th>Chi tiết</th></tr></thead>
                 <tbody>
-                  @for (a of auditLogs(); track a.logId) {
+                  @for (a of pagedAuditLogs(); track a.logId) {
                     <tr>
                       <td>{{ a.createdAtUtc | date:'dd/MM HH:mm' }}</td>
                       <td>{{ a.sourceTable }}</td>
@@ -671,6 +679,13 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                   }
                 </tbody>
               </table>
+              <app-pagination-bar
+                [total]="auditLogs().length"
+                [page]="auditPage()"
+                [pageSize]="auditPageSize()"
+                unit="nhật ký"
+                (pageChange)="auditPage.set($event)"
+                (pageSizeChange)="auditPageSize.set($event); auditPage.set(1)" />
             </div>
           }
         </main>
@@ -856,6 +871,18 @@ export class IamAdminComponent implements OnInit {
   readonly etaxCompanies = signal<AvailableEtaxCompanyDto[]>([]);
   readonly periodLocks = signal<CompanyPeriodLockDto[]>([]);
   readonly auditLogs = signal<IdentityAuditLogDto[]>([]);
+  readonly membersPage = signal(1);
+  readonly membersPageSize = signal(20);
+  readonly auditPage = signal(1);
+  readonly auditPageSize = signal(20);
+  readonly pagedMembers = computed(() => {
+    const start = (this.membersPage() - 1) * this.membersPageSize();
+    return this.members().slice(start, start + this.membersPageSize());
+  });
+  readonly pagedAuditLogs = computed(() => {
+    const start = (this.auditPage() - 1) * this.auditPageSize();
+    return this.auditLogs().slice(start, start + this.auditPageSize());
+  });
   readonly notice = signal<string | null>(null);
   readonly error = signal<string | null>(null);
 

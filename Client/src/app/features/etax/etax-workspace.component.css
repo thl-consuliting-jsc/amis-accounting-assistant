@@ -1,5 +1,5 @@
 :host { display: block; color: #0f172a; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #f4f7fa; min-height: 100%; }
-.suite { background: #f4f7fa; border: 0; border-radius: 0; margin: 0; overflow: visible; box-shadow: none; min-height: 100%; }
+.suite { background: #f4f7fa; border: 0; border-radius: 0; margin: 0; overflow: visible; box-shadow: none; min-height: 100%; padding-bottom: 88px; }
 .inv-chk-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; border: 1px solid transparent; cursor: pointer; white-space: nowrap; }
 .inv-chk-pill.ok { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
 .inv-chk-pill.warn { background: #fffbeb; color: #b45309; border-color: #fde68a; }
@@ -447,7 +447,7 @@ label.check { display: flex; gap: 8px; align-items: flex-start; min-height: 26px
 
 .table-scroll { max-height: 540px; overflow: auto; margin: 0 20px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
 .modal .table-scroll, .sched-panel-card .table-scroll { margin: 0; border-radius: 8px; box-shadow: none; }
-.pager { justify-content: flex-end; padding: 10px 20px 16px; border-top: 0; background: transparent; }
+.pager { justify-content: flex-end; padding: 12px 160px 20px 20px; border-top: 0; background: transparent; gap: 8px; }
 table { border-collapse: collapse; width: 100%; min-width: 720px; font-size: 12px; }
 th, td { border-bottom: 1px solid #edf2f7; padding: 7px 8px; text-align: left; white-space: nowrap; vertical-align: middle; }
 th:last-child, td:last-child { padding-right: 14px; }

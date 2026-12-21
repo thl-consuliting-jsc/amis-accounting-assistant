@@ -1,0 +1,664 @@
+import { CommonModule } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { firstValueFrom } from 'rxjs';
+import { apiBaseUrl } from '../../core/api-base-url';
+import { PaginationBarComponent } from '../../shared/pagination-bar.component';
+
+interface ProjectRow {
+  projectCode: string;
+  projectName: string;
+  customerTaxCode: string;
+  customerName: string;
+  siteAddress: string;
+  year: number;
+  status: string;
+  openingWip154: number;
+}
+
+interface ContractRow {
+  id: string;
+  projectCode: string;
+  direction: string;
+  docType: string;
+  contractNo: string;
+  contractType: string;
+  contractDate: string | null;
+  partnerTaxCode: string;
+  partnerName: string;
+  siteAddress: string;
+  preTaxAmount: number;
+  vatRate: number;
+  vatAmount: number;
+  totalAmount: number;
+  paymentTerms: string;
+  status: string;
+  fileName: string;
+  engineUsed: string;
+  approvedBy: string | null;
+}
+
+interface ProjectPnLRow {
+  projectCode: string;
+  year: number;
+  projectName: string;
+  contractType: string;
+  customerName: string;
+  customerTaxCode: string;
+  contractNo: string;
+  netRevenue: number;
+  outputVat: number;
+  totalRevenueWithVat: number;
+  openingWip154: number;
+  material621: number;
+  labor622: number;
+  overhead627: number;
+  subcontract331: number;
+  totalWip154Period: number;
+  costOfGoodsSold: number;
+  endingWip154: number;
+  grossProfit: number;
+  costToRevenueRatioPct: number;
+  status: string;
+  contractCount: number;
+  milestoneCount: number;
+}
+
+interface TrainingStats {
+  storageBackend: string;
+  totalSamples: number;
+  verifiedSamples: number;
+  targetForLocalFineTune: number;
+  localRuleCount: number;
+  localModelCount: number;
+  cloudApiCount: number;
+  zeroEditAccuracyPct: number;
+  cloudApiConfigured: boolean;
+  localModelConfigured: boolean;
+}
+
+interface ExtractResponse {
+  sampleId: string;
+  fileSha256: string;
+  draft: {
+    docType: string;
+    direction: string;
+    contractNo: string;
+    contractType: string;
+    contractDate: string | null;
+    partnerTaxCode: string;
+    partnerName: string;
+    partnerBankAccount: string;
+    partnerBankName: string;
+    siteAddress: string;
+    suggestedProjectCode: string;
+    preTaxAmount: number;
+    vatRate: number;
+    vatAmount: number;
+    totalAmount: number;
+    paymentTerms: string;
+    warrantyMonths: number | null;
+    stageName: string;
+    dueDate: string | null;
+    engineUsed: string;
+    confidence: string;
+    localOcrText: string;
+    warnings: string[];
+  };
+}
+
+@Component({
+  standalone: true,
+  selector: 'app-cflow-contracts-panel',
+  imports: [CommonModule, FormsModule, PaginationBarComponent],
+  styles: [`
+    :host { display: block; margin-top: 14px; }
+    .cf-shell { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .cf-tabs { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .cf-tab { padding: 8px 14px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .cf-tab.active { background: #0f766e; border-color: #0f766e; color: #fff; }
+    .cf-card { background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    .cf-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .cf-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: #0f172a; }
+    .cf-btn { padding: 7px 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .cf-btn:hover:not(:disabled) { background: #f1f5f9; }
+    .cf-btn:disabled { opacity: .55; cursor: not-allowed; }
+    .cf-btn-primary { background: #0f766e; border-color: #0f766e; color: #fff; }
+    .cf-btn-primary:hover:not(:disabled) { background: #0d5f59; }
+    .cf-split { display: grid; grid-template-columns: 1fr 1.15fr; gap: 14px; align-items: start; }
+    .cf-pdf-box { border: 1px solid #dbe5ee; border-radius: 10px; overflow: hidden; background: #f8fafc; height: 560px; display: flex; flex-direction: column; }
+    .cf-pdf-box iframe { width: 100%; flex: 1; border: 0; }
+    .cf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .cf-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #334155; }
+    .cf-field.full { grid-column: 1 / -1; }
+    .cf-input, .cf-select { padding: 7px 9px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; width: 100%; box-sizing: border-box; }
+    .cf-alert { padding: 10px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 500; border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; margin-bottom: 10px; }
+    .cf-alert.warn { border-color: #fde68a; background: #fffbeb; color: #92400e; }
+    .cf-alert.err { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+    .cf-table-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: middle; }
+    th { background: #f8fafc; color: #475569; font-weight: 600; white-space: nowrap; font-size: 11.5px; }
+    tr:last-child td { border-bottom: 0; }
+    .cf-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .cf-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #e0f2fe; color: #0369a1; }
+    .cf-pill.ok { background: #dcfce7; color: #166534; }
+    .cf-pill.warn { background: #fef3c7; color: #92400e; }
+    .cf-kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px; }
+    .cf-kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; background: #f8fafc; }
+    .cf-kpi small { display: block; font-size: 11.5px; color: #64748b; }
+    .cf-kpi strong { font-size: 18px; color: #0f172a; }
+    @media (max-width: 960px) { .cf-split { grid-template-columns: 1fr; } .cf-grid { grid-template-columns: 1fr; } }
+  `],
+  template: `
+    <div class="cf-shell">
+      <div class="cf-tabs">
+        <button type="button" class="cf-tab" [class.active]="tab() === 'EXTRACT'" (click)="tab.set('EXTRACT')">
+          Đọc &amp; Duyệt hồ sơ AI
+        </button>
+        <button type="button" class="cf-tab" [class.active]="tab() === 'CONTRACTS'" (click)="tab.set('CONTRACTS'); loadContracts()">
+          Hợp đồng đã duyệt ({{ contracts().length }})
+        </button>
+        <button type="button" class="cf-tab" [class.active]="tab() === 'PNL'" (click)="tab.set('PNL'); loadPnl()">
+          Doanh thu - Giá vốn công trình ({{ pnlRows().length }})
+        </button>
+        <button type="button" class="cf-tab" [class.active]="tab() === 'AI_DATA'" (click)="tab.set('AI_DATA'); loadStats()">
+          Kho dữ liệu học AI ({{ stats()?.verifiedSamples || 0 }}/{{ stats()?.targetForLocalFineTune || 500 }})
+        </button>
+      </div>
+
+      @if (notice()) {
+        <div role="status" class="cf-alert" [class.err]="noticeErr()">{{ notice() }}</div>
+      }
+
+      <!-- TAB 1: SPLIT-VIEW ĐỌC PDF & DUYỆT NHANH -->
+      @if (tab() === 'EXTRACT') {
+        <section class="cf-card">
+          <div class="cf-head">
+            <h3>Trích xuất thông tin Hợp đồng / BBNT / ĐNTT (3 tầng: Rule → Local AI → Gemini)</h3>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              @if (canWrite()) {
+                <button type="button" class="cf-btn cf-btn-primary" [disabled]="extracting()" (click)="pdfPick.click()">
+                  <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+                  {{ extracting() ? 'Đang đọc PDF…' : 'Chọn PDF để AI đọc tự động' }}
+                </button>
+                <input #pdfPick type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden (change)="onPickPdf($event)" />
+              }
+            </div>
+          </div>
+
+          @if (warnings().length > 0) {
+            <div class="cf-alert warn">
+              @for (w of warnings(); track w) {
+                <div>• {{ w }}</div>
+              }
+            </div>
+          }
+
+          @if (selectedFileName()) {
+            <div class="cf-split">
+              <div class="cf-pdf-box">
+                <div style="padding:8px 12px;border-bottom:1px solid #dbe5ee;font-size:12px;font-weight:600;display:flex;justify-content:space-between;">
+                  <span>{{ selectedFileName() }}</span>
+                  <span class="cf-pill">{{ form.engineUsed }}</span>
+                </div>
+                @if (previewUrl()) {
+                  <iframe [src]="previewUrl()" title="Xem trước hồ sơ"></iframe>
+                } @else {
+                  <div style="padding:24px;text-align:center;color:#64748b;">Không có bản xem trước.</div>
+                }
+              </div>
+
+              <div>
+                <div class="cf-grid">
+                  <label class="cf-field">Loại hồ sơ
+                    <select class="cf-select" [(ngModel)]="form.docType">
+                      <option value="HDKT">Hợp đồng kinh tế (HDKT)</option>
+                      <option value="PLHD">Phụ lục hợp đồng (PLHD)</option>
+                      <option value="BBNT">Biên bản nghiệm thu (BBNT)</option>
+                      <option value="DNTT">Đề nghị thanh toán (DNTT)</option>
+                      <option value="QT">Hồ sơ quyết toán (QT)</option>
+                    </select>
+                  </label>
+                  <label class="cf-field">Chiều giao dịch
+                    <select class="cf-select" [(ngModel)]="form.direction" (ngModelChange)="onDirectionChange()">
+                      <option value="PURCHASE">Đầu vào (NCC / Giá vốn)</option>
+                      <option value="SALE">Đầu ra (Khách hàng / Doanh thu)</option>
+                    </select>
+                  </label>
+                  <label class="cf-field">Số hợp đồng
+                    <input class="cf-input" [(ngModel)]="form.contractNo" placeholder="VD: 01102026/HĐKT/BBH-TP" />
+                  </label>
+                  <label class="cf-field">Ngày ký / chứng từ
+                    <input type="date" class="cf-input" [(ngModel)]="form.contractDate" />
+                  </label>
+                  <label class="cf-field">MST Đối tác
+                    <input class="cf-input" [(ngModel)]="form.partnerTaxCode" placeholder="0109990820" />
+                  </label>
+                  <label class="cf-field">Tên NCC / Khách hàng
+                    <input class="cf-input" [(ngModel)]="form.partnerName" />
+                  </label>
+                  <label class="cf-field">Mã vụ việc (Công trình A3)
+                    <input class="cf-input" list="cflow-projects-list" [(ngModel)]="form.projectCode" placeholder="VD: ConCung-392LyBon" />
+                    <datalist id="cflow-projects-list">
+                      @for (p of projects(); track p.projectCode) {
+                        <option [value]="p.projectCode">{{ p.projectName }}</option>
+                      }
+                    </datalist>
+                  </label>
+                  <label class="cf-field">Nhóm hạch toán (B5)
+                    <select class="cf-select" [(ngModel)]="form.costBucket">
+                      <option value="REV_511">Doanh thu (TK 511)</option>
+                      <option value="MAT_621">Vật liệu (TK 621)</option>
+                      <option value="LABOR_622">Nhân công (TK 622)</option>
+                      <option value="CPC_627">Chi phí chung (TK 627)</option>
+                      <option value="SUB_331">Thuê ngoài (TK 331)</option>
+                    </select>
+                  </label>
+                  <label class="cf-field full">Địa chỉ thi công / Công trình
+                    <input class="cf-input" [(ngModel)]="form.siteAddress" placeholder="VD: Shop con cưng 392 Lý Bôn Thái Bình" />
+                  </label>
+                  <label class="cf-field">Giá trị trước thuế (đ)
+                    <input type="number" class="cf-input" [(ngModel)]="form.preTaxAmount" (ngModelChange)="recalcTotal()" />
+                  </label>
+                  <label class="cf-field">Thuế GTGT (đ)
+                    <input type="number" class="cf-input" [(ngModel)]="form.vatAmount" (ngModelChange)="recalcTotal()" />
+                  </label>
+                  <label class="cf-field">Tổng tiền thanh toán (đ)
+                    <input type="number" class="cf-input" [(ngModel)]="form.totalAmount" />
+                  </label>
+                  <label class="cf-field">Giai đoạn / Đợt NT-TT
+                    <input class="cf-input" [(ngModel)]="form.stageName" placeholder="Hợp đồng gốc / Đợt 1 / Quyết toán" />
+                  </label>
+                  <label class="cf-field full">Điều khoản &amp; Thời gian thanh toán
+                    <input class="cf-input" [(ngModel)]="form.paymentTerms" placeholder="VD: Thanh toán ngay sau khi ký BBNT" />
+                  </label>
+                </div>
+
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:10px;flex-wrap:wrap;">
+                  <label style="font-size:12.5px;color:#334155;display:inline-flex;align-items:center;gap:6px;">
+                    <input type="checkbox" [(ngModel)]="form.learnAlias" />
+                    Ghi nhớ địa chỉ này cho Mã vụ việc (lần sau tự nhận diện)
+                  </label>
+                  <button type="button" class="cf-btn cf-btn-primary" [disabled]="saving() || !canWrite()" (click)="approveAndSave()">
+                    <i class="fa-solid fa-check" aria-hidden="true"></i>
+                    {{ saving() ? 'Đang lưu & học…' : 'Xác nhận duyệt & Lưu vào DB' }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          } @else {
+            <div style="padding:22px;text-align:center;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
+              Chọn tệp PDF hợp đồng / BBNT / ĐNTT để tự động bóc tách, đối chiếu Mã vụ việc và lưu vào kho dữ liệu học AI.
+            </div>
+          }
+        </section>
+      }
+
+      <!-- TAB 2: DANH SÁCH HỢP ĐỒNG ĐÃ DUYỆT -->
+      @if (tab() === 'CONTRACTS') {
+        <section class="cf-card">
+          <div class="cf-head">
+            <h3>Hợp đồng đã duyệt ({{ contracts().length }})</h3>
+            <button type="button" class="cf-btn" (click)="loadContracts()">Làm mới</button>
+          </div>
+          @if (contracts().length === 0) {
+            <div style="padding:20px;text-align:center;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
+              Chưa có hợp đồng nào được duyệt.
+            </div>
+          } @else {
+            <div class="cf-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Mã vụ việc</th>
+                    <th>Số HĐ</th>
+                    <th>Chiều</th>
+                    <th>MST Đối tác</th>
+                    <th>Đối tác</th>
+                    <th class="cf-num">Trước thuế</th>
+                    <th class="cf-num">VAT</th>
+                    <th class="cf-num">Tổng TT</th>
+                    <th>Nguồn đọc</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (c of pagedContracts(); track c.id) {
+                    <tr>
+                      <td><strong>{{ c.projectCode || '—' }}</strong></td>
+                      <td>{{ c.contractNo || '—' }}</td>
+                      <td><span class="cf-pill" [class.ok]="c.direction === 'SALE'">{{ c.direction === 'SALE' ? 'Đầu ra' : 'Đầu vào' }}</span></td>
+                      <td style="font-family:ui-monospace,monospace;">{{ c.partnerTaxCode || '—' }}</td>
+                      <td>{{ c.partnerName || '—' }}</td>
+                      <td class="cf-num">{{ fmt(c.preTaxAmount) }}</td>
+                      <td class="cf-num">{{ fmt(c.vatAmount) }}</td>
+                      <td class="cf-num"><strong>{{ fmt(c.totalAmount) }}</strong></td>
+                      <td><span class="cf-pill">{{ c.engineUsed }}</span></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <app-pagination-bar
+              [total]="contracts().length"
+              [page]="cPage()"
+              [pageSize]="cPageSize()"
+              unit="hợp đồng"
+              (pageChange)="cPage.set($event)"
+              (pageSizeChange)="cPageSize.set($event); cPage.set(1)" />
+          }
+        </section>
+      }
+
+      <!-- TAB 3: BẢNG DOANH THU - GIÁ VỐN CÔNG TRÌNH -->
+      @if (tab() === 'PNL') {
+        <section class="cf-card">
+          <div class="cf-head">
+            <h3>Bảng theo dõi Doanh thu - Giá vốn công trình</h3>
+            <button type="button" class="cf-btn" (click)="loadPnl()">Làm mới</button>
+          </div>
+          @if (pnlRows().length === 0) {
+            <div style="padding:20px;text-align:center;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
+              Chưa có công trình nào.
+            </div>
+          } @else {
+            <div class="cf-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Năm</th>
+                    <th>Mã vụ việc</th>
+                    <th>Tên công trình</th>
+                    <th>Khách hàng</th>
+                    <th class="cf-num">Doanh thu thuần</th>
+                    <th class="cf-num">VAT ra</th>
+                    <th class="cf-num">VL (621)</th>
+                    <th class="cf-num">NC (622)</th>
+                    <th class="cf-num">CPC (627)</th>
+                    <th class="cf-num">Thuê ngoài (331)</th>
+                    <th class="cf-num">Tổng 154 P/S</th>
+                    <th class="cf-num">Giá vốn</th>
+                    <th class="cf-num">Dư 154 CK</th>
+                    <th class="cf-num">Lợi nhuận</th>
+                    <th>Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (r of pagedPnl(); track r.projectCode) {
+                    <tr>
+                      <td>{{ r.year }}</td>
+                      <td><strong>{{ r.projectCode }}</strong></td>
+                      <td>{{ r.projectName }}</td>
+                      <td>{{ r.customerName || '—' }}</td>
+                      <td class="cf-num">{{ fmt(r.netRevenue) }}</td>
+                      <td class="cf-num">{{ fmt(r.outputVat) }}</td>
+                      <td class="cf-num">{{ fmt(r.material621) }}</td>
+                      <td class="cf-num">{{ fmt(r.labor622) }}</td>
+                      <td class="cf-num">{{ fmt(r.overhead627) }}</td>
+                      <td class="cf-num">{{ fmt(r.subcontract331) }}</td>
+                      <td class="cf-num"><strong>{{ fmt(r.totalWip154Period) }}</strong></td>
+                      <td class="cf-num">{{ fmt(r.costOfGoodsSold) }}</td>
+                      <td class="cf-num">{{ fmt(r.endingWip154) }}</td>
+                      <td class="cf-num"><strong>{{ fmt(r.grossProfit) }}</strong></td>
+                      <td><span class="cf-pill" [class.ok]="r.status === 'da xong'">{{ r.status }}</span></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <app-pagination-bar
+              [total]="pnlRows().length"
+              [page]="pPage()"
+              [pageSize]="pPageSize()"
+              unit="công trình"
+              (pageChange)="pPage.set($event)"
+              (pageSizeChange)="pPageSize.set($event); pPage.set(1)" />
+          }
+        </section>
+      }
+
+      <!-- TAB 4: KHO DATASET TỰ HỌC AI -->
+      @if (tab() === 'AI_DATA') {
+        <section class="cf-card">
+          <div class="cf-head">
+            <h3>Kho dữ liệu đào tạo AI nội bộ (Teacher → Student)</h3>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="cf-btn" (click)="loadStats()">Làm mới</button>
+              <button type="button" class="cf-btn cf-btn-primary" (click)="exportJsonl()">
+                <i class="fa-solid fa-download" aria-hidden="true"></i>
+                Xuất Dataset (.jsonl)
+              </button>
+            </div>
+          </div>
+
+          @if (stats(); as st) {
+            <div class="cf-kpi-row">
+              <div class="cf-kpi"><small>Mẫu đã duyệt (Ground Truth)</small><strong>{{ st.verifiedSamples }} / {{ st.targetForLocalFineTune }}</strong></div>
+              <div class="cf-kpi"><small>Tỷ lệ đúng không cần sửa</small><strong>{{ st.zeroEditAccuracyPct }}%</strong></div>
+              <div class="cf-kpi"><small>Xử lý Local Rule (0đ)</small><strong>{{ st.localRuleCount }}</strong></div>
+              <div class="cf-kpi"><small>Xử lý Local AI (0đ)</small><strong>{{ st.localModelCount }}</strong></div>
+              <div class="cf-kpi"><small>Xử lý Gemini Vision</small><strong>{{ st.cloudApiCount }}</strong></div>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;">
+              <span class="cf-pill" [class.ok]="st.cloudApiConfigured" [class.warn]="!st.cloudApiConfigured">
+                Gemini Vision API: {{ st.cloudApiConfigured ? 'Đã cấu hình' : 'Chưa gắn GEMINI_API_KEY' }}
+              </span>
+              <span class="cf-pill" [class.ok]="st.localModelConfigured">
+                Local AI Model: {{ st.localModelConfigured ? 'Đang kết nối' : 'Chưa bật (chờ đủ dữ liệu train)' }}
+              </span>
+              <span class="cf-pill">Lưu trữ: {{ st.storageBackend }}</span>
+            </div>
+          }
+        </section>
+      }
+    </div>
+  `
+})
+export class CFlowContractsPanelComponent {
+  readonly taxCode = input.required<string>();
+  readonly canWrite = input<boolean>(false);
+
+  private readonly http = inject(HttpClient);
+  private readonly sanitizer = inject(DomSanitizer);
+
+  readonly tab = signal<'EXTRACT' | 'CONTRACTS' | 'PNL' | 'AI_DATA'>('EXTRACT');
+  readonly projects = signal<ProjectRow[]>([]);
+  readonly contracts = signal<ContractRow[]>([]);
+  readonly pnlRows = signal<ProjectPnLRow[]>([]);
+  readonly stats = signal<TrainingStats | null>(null);
+
+  readonly extracting = signal(false);
+  readonly saving = signal(false);
+  readonly notice = signal('');
+  readonly noticeErr = signal(false);
+  readonly warnings = signal<string[]>([]);
+  readonly selectedFileName = signal('');
+  readonly previewUrl = signal<SafeResourceUrl | null>(null);
+  private rawObjectUrl: string | null = null;
+
+  readonly cPage = signal(1);
+  readonly cPageSize = signal(20);
+  readonly pPage = signal(1);
+  readonly pPageSize = signal(20);
+  readonly pagedContracts = computed(() => this.contracts().slice((this.cPage() - 1) * this.cPageSize(), this.cPage() * this.cPageSize()));
+  readonly pagedPnl = computed(() => this.pnlRows().slice((this.pPage() - 1) * this.pPageSize(), this.pPage() * this.pPageSize()));
+
+  form = {
+    sampleId: '',
+    fileSha256: '',
+    docType: 'HDKT',
+    direction: 'PURCHASE',
+    contractNo: '',
+    contractType: 'Thi công',
+    contractDate: '',
+    partnerTaxCode: '',
+    partnerName: '',
+    partnerBankAccount: '',
+    partnerBankName: '',
+    siteAddress: '',
+    projectCode: '',
+    preTaxAmount: 0,
+    vatRate: 8,
+    vatAmount: 0,
+    totalAmount: 0,
+    paymentTerms: '',
+    warrantyMonths: null as number | null,
+    stageName: 'Hợp đồng gốc',
+    dueDate: '',
+    costBucket: 'MAT_621',
+    engineUsed: 'LOCAL_RULE',
+    localOcrText: '',
+    teacherOutputJson: '',
+    learnAlias: true
+  };
+
+  private lastCode = '';
+
+  constructor() {
+    effect(() => {
+      const code = this.taxCode();
+      if (code && code !== this.lastCode) {
+        this.lastCode = code;
+        untracked(() => {
+          void this.loadProjects();
+          void this.loadContracts();
+          void this.loadPnl();
+          void this.loadStats();
+        });
+      }
+    });
+  }
+
+  private base(): string {
+    return `${apiBaseUrl()}/cflow/${encodeURIComponent(this.taxCode())}`;
+  }
+
+  async loadProjects(): Promise<void> {
+    try { this.projects.set(await firstValueFrom(this.http.get<ProjectRow[]>(`${this.base()}/projects`))); }
+    catch { this.projects.set([]); }
+  }
+
+  async loadContracts(): Promise<void> {
+    try { this.contracts.set(await firstValueFrom(this.http.get<ContractRow[]>(`${this.base()}/contracts`))); }
+    catch { this.contracts.set([]); }
+  }
+
+  async loadPnl(): Promise<void> {
+    try { this.pnlRows.set(await firstValueFrom(this.http.get<ProjectPnLRow[]>(`${this.base()}/projects/pnl`))); }
+    catch { this.pnlRows.set([]); }
+  }
+
+  async loadStats(): Promise<void> {
+    try { this.stats.set(await firstValueFrom(this.http.get<TrainingStats>(`${this.base()}/training/stats`))); }
+    catch { this.stats.set(null); }
+  }
+
+  async onPickPdf(ev: Event): Promise<void> {
+    const inputEl = ev.target as HTMLInputElement | null;
+    const file = inputEl?.files?.[0];
+    if (inputEl) inputEl.value = '';
+    if (!file) return;
+
+    if (this.rawObjectUrl) URL.revokeObjectURL(this.rawObjectUrl);
+    this.rawObjectUrl = URL.createObjectURL(file);
+    this.previewUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.rawObjectUrl));
+    this.selectedFileName.set(file.name);
+    this.extracting.set(true);
+    this.notice.set('');
+    this.noticeErr.set(false);
+    this.warnings.set([]);
+
+    try {
+      const fd = new FormData();
+      fd.append('file', file, file.name);
+      const res = await firstValueFrom(this.http.post<ExtractResponse>(`${this.base()}/contracts/extract`, fd));
+      const d = res.draft;
+      this.form = {
+        sampleId: res.sampleId,
+        fileSha256: res.fileSha256,
+        docType: d.docType || 'HDKT',
+        direction: d.direction || 'PURCHASE',
+        contractNo: d.contractNo || '',
+        contractType: d.contractType || 'Thi công',
+        contractDate: d.contractDate || '',
+        partnerTaxCode: d.partnerTaxCode || '',
+        partnerName: d.partnerName || '',
+        partnerBankAccount: d.partnerBankAccount || '',
+        partnerBankName: d.partnerBankName || '',
+        siteAddress: d.siteAddress || '',
+        projectCode: d.suggestedProjectCode || '',
+        preTaxAmount: d.preTaxAmount || 0,
+        vatRate: d.vatRate || 8,
+        vatAmount: d.vatAmount || 0,
+        totalAmount: d.totalAmount || 0,
+        paymentTerms: d.paymentTerms || '',
+        warrantyMonths: d.warrantyMonths,
+        stageName: d.stageName || 'Hợp đồng gốc',
+        dueDate: d.dueDate || '',
+        costBucket: d.direction === 'SALE' ? 'REV_511' : 'MAT_621',
+        engineUsed: d.engineUsed || 'LOCAL_RULE',
+        localOcrText: d.localOcrText || '',
+        teacherOutputJson: JSON.stringify(d),
+        learnAlias: true
+      };
+      this.warnings.set(d.warnings || []);
+    } catch (e: any) {
+      this.noticeErr.set(true);
+      this.notice.set(e?.error?.message || 'Không trích xuất được thông tin hồ sơ.');
+    } finally {
+      this.extracting.set(false);
+    }
+  }
+
+  onDirectionChange(): void {
+    this.form.costBucket = this.form.direction === 'SALE' ? 'REV_511' : 'MAT_621';
+  }
+
+  recalcTotal(): void {
+    this.form.totalAmount = (Number(this.form.preTaxAmount) || 0) + (Number(this.form.vatAmount) || 0);
+  }
+
+  async approveAndSave(): Promise<void> {
+    if (this.saving()) return;
+    this.saving.set(true);
+    this.notice.set('');
+    this.noticeErr.set(false);
+    try {
+      await firstValueFrom(this.http.post(`${this.base()}/contracts/approve`, {
+        ...this.form,
+        fileName: this.selectedFileName(),
+        preTaxAmount: Number(this.form.preTaxAmount) || 0,
+        vatRate: Number(this.form.vatRate) || 0,
+        vatAmount: Number(this.form.vatAmount) || 0,
+        totalAmount: Number(this.form.totalAmount) || 0
+      }));
+      this.notice.set('Đã duyệt hồ sơ, cập nhật Bảng Doanh thu - Giá vốn và lưu mẫu Ground Truth vào kho học AI.');
+      await Promise.all([this.loadProjects(), this.loadContracts(), this.loadPnl(), this.loadStats()]);
+    } catch (e: any) {
+      this.noticeErr.set(true);
+      this.notice.set(e?.error?.message || 'Không lưu được hồ sơ hợp đồng.');
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  async exportJsonl(): Promise<void> {
+    try {
+      const blob = await firstValueFrom(this.http.get(`${this.base()}/training/export.jsonl`, { responseType: 'blob' }));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `THL_TrainingDataset_${this.taxCode()}.jsonl`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch {
+      this.noticeErr.set(true);
+      this.notice.set('Không xuất được dataset .jsonl.');
+    }
+  }
+
+  fmt(n: number): string {
+    return new Intl.NumberFormat('vi-VN').format(Math.round(n || 0));
+  }
+}

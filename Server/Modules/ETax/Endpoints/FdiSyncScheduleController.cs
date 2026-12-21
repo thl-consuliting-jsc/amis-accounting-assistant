@@ -11,13 +11,21 @@ public sealed class FdiSyncScheduleController : ControllerBase
 {
     private readonly FdiSyncSchedulerService _scheduler;
     private readonly FdiSyncRetryQueueService? _retryQueue;
+    private readonly FdiSyncLeaseService? _leaseService;
     private HashSet<string> Permitted(bool sync) =>
         WorkspaceGate.CombinedCompanies((Workspace)HttpContext.Items[typeof(Workspace)]!, sync);
+    private string ActorSub => (HttpContext.Items["actor"] as string) ?? "";
+    private string ActorEmail => (HttpContext.Items["actorEmail"] as string) ?? ActorSub;
+    private string ActorName => (HttpContext.Items["actorName"] as string) ?? ActorEmail;
 
-    public FdiSyncScheduleController(FdiSyncSchedulerService scheduler, FdiSyncRetryQueueService? retryQueue = null)
+    public FdiSyncScheduleController(
+        FdiSyncSchedulerService scheduler,
+        FdiSyncRetryQueueService? retryQueue = null,
+        FdiSyncLeaseService? leaseService = null)
     {
         _scheduler = scheduler;
         _retryQueue = retryQueue;
+        _leaseService = leaseService;
     }
 
     [HttpGet("schedules")]
@@ -81,9 +89,76 @@ public sealed class FdiSyncScheduleController : ControllerBase
     public Task<IActionResult> CatchUpIfMissing(string taxCode) =>
         Run(async () =>
         {
-            var run = await _scheduler.TriggerCatchUpIfMissingAsync(taxCode);
-            return Ok(new { triggered = run != null, run });
+            if (_leaseService != null && !string.IsNullOrWhiteSpace(ActorSub))
+            {
+                var leaseResult = _leaseService.TryAcquire(taxCode, ActorSub, ActorEmail, ActorName);
+                if (!leaseResult.Acquired)
+                {
+                    var currentRun = _scheduler.GetLatestRun(taxCode);
+                    return Ok(new
+                    {
+                        triggered = false,
+                        skippedReason = "LEASE_HELD_BY_OTHER",
+                        tookOver = false,
+                        holderEmail = leaseResult.Lease?.HolderEmail,
+                        holderName = leaseResult.Lease?.HolderName,
+                        lease = leaseResult.Lease,
+                        run = currentRun
+                    });
+                }
+
+                var run = await _scheduler.TriggerCatchUpIfMissingAsync(taxCode);
+                if (run != null)
+                {
+                    _leaseService.AttachRunId(taxCode, run.RunId);
+                }
+                else
+                {
+                    _leaseService.Release(taxCode, ActorSub);
+                }
+
+                return Ok(new
+                {
+                    triggered = run != null,
+                    tookOver = leaseResult.TookOver,
+                    skippedReason = run == null ? "NO_MISSING_DATA" : (string?)null,
+                    holderEmail = run != null ? ActorEmail : null,
+                    holderName = run != null ? ActorName : null,
+                    lease = run != null ? _leaseService.GetActiveLease(taxCode) : null,
+                    run
+                });
+            }
+
+            var fallbackRun = await _scheduler.TriggerCatchUpIfMissingAsync(taxCode);
+            return Ok(new { triggered = fallbackRun != null, tookOver = false, run = fallbackRun });
         });
+
+    [HttpGet("companies/{taxCode}/sync-lease")]
+    public IActionResult SyncLeaseStatus(string taxCode)
+    {
+        var lease = _leaseService?.GetActiveLease(taxCode);
+        return Ok(new
+        {
+            active = lease != null,
+            isMine = lease != null && string.Equals(lease.HolderSub, ActorSub, StringComparison.OrdinalIgnoreCase),
+            lease
+        });
+    }
+
+    [HttpPost("companies/{taxCode}/sync-lease/heartbeat")]
+    public IActionResult SyncLeaseHeartbeat(string taxCode)
+    {
+        if (_leaseService == null) return Ok(new { active = false, isMine = false, lease = (FdiSyncLeaseInfo?)null });
+        var res = _leaseService.Heartbeat(taxCode, ActorSub, ActorEmail, ActorName);
+        return Ok(new { active = res.Lease != null, isMine = res.Acquired, lease = res.Lease });
+    }
+
+    [HttpPost("companies/{taxCode}/sync-lease/release")]
+    public IActionResult SyncLeaseRelease(string taxCode)
+    {
+        bool released = _leaseService?.Release(taxCode, ActorSub) ?? false;
+        return Ok(new { released });
+    }
 
     [HttpPost("companies/{taxCode}/onboarding-sync")]
     public Task<IActionResult> StartOnboardingSync(string taxCode, [FromBody] FdiOnboardingSyncRequest request) =>

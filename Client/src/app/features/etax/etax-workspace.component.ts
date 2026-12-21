@@ -16,13 +16,14 @@ import {
 } from './etax-api.service';
 import { extractZipBlobToDirectory, pickExportDirectory, supportsDirectoryExport } from './zip-folder-export';
 import { BankStatementsPanelComponent } from '../bank/bank-statements-panel.component';
+import { CFlowContractsPanelComponent } from '../cflow/cflow-contracts-panel.component';
 import { StepDocumentsPanelComponent } from '../drive/step-documents-panel.component';
 import { InvoiceValidationResult, validateInvoice } from './invoice-validation';
 
 @Component({
   selector: 'app-etax-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule, BankStatementsPanelComponent, StepDocumentsPanelComponent],
+  imports: [CommonModule, FormsModule, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent],
   templateUrl: './etax-workspace.component.html',
   styleUrl: './etax-workspace.component.css'
 })
@@ -1312,6 +1313,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   private schedulePollHandle?: ReturnType<typeof setInterval>;
   private schedulePollTaxCode = '';
   private readonly autoCatchUpChecked = new Set<string>();
+  private syncLeaseHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private syncLeaseTaxCode: string | null = null;
+  readonly syncLeaseHolder = signal<{ email: string; name: string; isMine: boolean } | null>(null);
   private autoSearchTimer?: ReturnType<typeof setTimeout>;
   private autoTaxFilterTimer?: ReturnType<typeof setTimeout>;
 
@@ -1357,7 +1361,25 @@ export class ETaxWorkspaceComponent implements OnDestroy {
 
     this.api.catchUpIfMissing(key).subscribe({
       next: res => {
+        if (res?.skippedReason === 'LEASE_HELD_BY_OTHER' && res.holderEmail) {
+          this.syncLeaseHolder.set({
+            email: res.holderEmail,
+            name: res.holderName || res.holderEmail,
+            isMine: false
+          });
+          if (res.run) {
+            this.activeScheduleRun.set(res.run);
+            this.beginSchedulePolling(key);
+          }
+          return;
+        }
         if (res?.triggered && res.run) {
+          this.syncLeaseHolder.set({
+            email: res.holderEmail || this.access.email || 'Bạn',
+            name: res.holderName || this.access.email || 'Bạn',
+            isMine: true
+          });
+          this.startSyncLeaseHeartbeat(key);
           this.activeScheduleRun.set(res.run);
           this.beginSchedulePolling(key);
           this.loadSchedules();
@@ -1368,6 +1390,39 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         // Không làm phiền người dùng nếu máy chủ đang bận hoặc MST chưa có lịch tự động
       }
     });
+  }
+
+  private startSyncLeaseHeartbeat(taxCode: string) {
+    this.stopSyncLeaseHeartbeat(false);
+    this.syncLeaseTaxCode = taxCode;
+    this.syncLeaseHeartbeatTimer = setInterval(() => {
+      const cur = this.activeScheduleRun();
+      if (!cur || (cur.status !== 'RUNNING' && cur.status !== 'PENDING')) {
+        this.stopSyncLeaseHeartbeat(true);
+        return;
+      }
+      this.api.syncLeaseHeartbeat(taxCode).subscribe({
+        next: res => {
+          if (!res?.isMine) this.stopSyncLeaseHeartbeat(false);
+        },
+        error: () => {}
+      });
+    }, 25_000);
+  }
+
+  private stopSyncLeaseHeartbeat(releaseOnServer: boolean) {
+    if (this.syncLeaseHeartbeatTimer) {
+      clearInterval(this.syncLeaseHeartbeatTimer);
+      this.syncLeaseHeartbeatTimer = null;
+    }
+    const code = this.syncLeaseTaxCode;
+    this.syncLeaseTaxCode = null;
+    if (releaseOnServer && code) {
+      this.api.syncLeaseRelease(code).subscribe({ error: () => {} });
+      if (this.syncLeaseHolder()?.isMine) {
+        this.syncLeaseHolder.set(null);
+      }
+    }
   }
 
   private applyStoredCredentials(taxCode: string, list: FdiSuiteCompany[] = this.companies()) {
@@ -2894,6 +2949,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     this.stopTaxCaptchaRetries();
     this.stopPolling();
     this.stopSchedulePolling();
+    this.stopSyncLeaseHeartbeat(true);
     if (this.taxPollHandle) clearInterval(this.taxPollHandle);
     if (this.noticeTimer) clearTimeout(this.noticeTimer);
     if (this.doneToastTimer) clearTimeout(this.doneToastTimer);

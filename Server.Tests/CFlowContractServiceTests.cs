@@ -1,0 +1,116 @@
+using AmisAssistant.Server.Modules.CFlow.Application;
+using AmisAssistant.Server.Modules.CFlow.Contracts;
+using AmisAssistant.Server.Modules.CFlow.Infrastructure;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+
+namespace Server.Tests;
+
+public class CFlowContractServiceTests
+{
+    [Fact]
+    public async Task EndToEndExtractApproveLearnsAliasBuildsPnLAndExportsVerifiedJsonl()
+    {
+        var tempFile = Path.Combine(Path.GetTempPath(), $"cflow_test_{Guid.NewGuid():N}.json");
+        try
+        {
+            var repo = new LocalJsonCFlowRepository(tempFile);
+            var cfg = new ConfigurationBuilder().Build();
+            var fakeFactory = new DummyHttpClientFactory();
+            var svc = new CFlowContractService(
+                repo,
+                new LocalRuleContractExtractor(),
+                new LocalModelContractExtractor(fakeFactory, cfg),
+                new GeminiVisionContractExtractor(fakeFactory, cfg));
+
+            const string mst = "0111192875";
+            var ocrText = """
+                HỢP ĐỒNG KINH TẾ
+                Số: 01102026/HĐKT/BBH-TP
+                BÊN MUA: CÔNG TY CP THIẾT KẾ VÀ THI CÔNG XÂY DỰNG TP
+                Mã số thuế: 0111192875
+                BÊN BÁN: CÔNG TY TNHH THƯƠNG MẠI VÀ DỊCH VỤ TỔNG HỢP BBHOUSE
+                Mã số thuế: 0109990820
+                Địa chỉ thi công: Shop con cưng 392 Lý Bôn Thái Bình
+                Giá trị trước thuế: 73,657,000
+                Thuế GTGT 8%: 5,892,560
+                Tổng giá trị thanh toán: 79,549,560
+                """;
+
+            var (sampleId, sha, draft) = await svc.ExtractDocumentAsync(
+                mst, "2026-10-01_HĐKT_BBHOUSE.pdf", "application/pdf", [1, 2, 3], ocrText);
+
+            Assert.Equal("LOCAL_RULE", draft.EngineUsed);
+            Assert.Equal("01102026/HĐKT/BBH-TP", draft.ContractNo);
+            Assert.Equal("0109990820", draft.PartnerTaxCode);
+            Assert.Equal(73_657_000m, draft.PreTaxAmount);
+            Assert.Equal(5_892_560m, draft.VatAmount);
+            Assert.Equal(79_549_560m, draft.TotalAmount);
+
+            // Accountant approves & maps to project code "ConCung-392LyBon"
+            var (contract, _, sample) = await svc.ApproveAndSaveAsync(mst, "ketoan@thl.vn", new ApproveContractRequest(
+                SampleId: sampleId,
+                ContractId: null,
+                DocType: "HDKT",
+                Direction: "PURCHASE",
+                ContractNo: draft.ContractNo,
+                ContractType: "Thi công",
+                ContractDate: "2026-10-01",
+                PartnerTaxCode: draft.PartnerTaxCode,
+                PartnerName: "CÔNG TY TNHH TM VÀ DV TỔNG HỢP BBHOUSE",
+                PartnerBankAccount: "656868686",
+                PartnerBankName: "MB Bank",
+                SiteAddress: "Shop con cưng 392 Lý Bôn Thái Bình",
+                ProjectCode: "ConCung-392LyBon",
+                NewProjectName: "Shop Con Cưng 392 Lý Bôn Thái Bình",
+                PreTaxAmount: 73_657_000m,
+                VatRate: 8m,
+                VatAmount: 5_892_560m,
+                TotalAmount: 79_549_560m,
+                PaymentTerms: "Thanh toán ngay sau khi ký BBNT",
+                WarrantyMonths: 12,
+                StageName: "Hợp đồng gốc",
+                DueDate: null,
+                CostBucket: "MAT_621",
+                DriveFileId: "drive-file-1",
+                FileName: "10_0111192875_HDKT_BBHOUSE_202610.pdf",
+                FileSha256: sha,
+                EngineUsed: draft.EngineUsed,
+                LocalOcrText: ocrText,
+                TeacherOutputJson: null,
+                LearnAlias: true));
+
+            Assert.Equal("APPROVED", contract.Status);
+            Assert.True(sample.IsVerified);
+
+            // Second document for the SAME site -> auto-suggests learned project code!
+            var (_, _, draft2) = await svc.ExtractDocumentAsync(
+                mst, "2026-10-22_BBNT_BBHOUSE.pdf", "application/pdf", [4, 5, 6],
+                "Địa chỉ thi công: Shop con cưng 392 Lý Bôn Thái Bình\nSố: 01102026/HĐKT/BBH-TP");
+            Assert.Equal("ConCung-392LyBon", draft2.SuggestedProjectCode);
+
+            // Verify Project P&L aggregation
+            var pnl = await svc.BuildProjectPnLAsync(mst, 2026);
+            Assert.Single(pnl);
+            Assert.Equal("ConCung-392LyBon", pnl[0].ProjectCode);
+            Assert.Equal(73_657_000m, pnl[0].Material621);
+            Assert.Equal(73_657_000m, pnl[0].EndingWip154);
+
+            // Verify training stats & JSONL export
+            var stats = await svc.GetTrainingStatsAsync(mst);
+            Assert.Equal(1, stats.VerifiedSamples);
+            var jsonl = await svc.ExportTrainingJsonlAsync(mst);
+            Assert.Contains("ConCung-392LyBon", jsonl);
+            Assert.Contains("79549560", jsonl);
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
+    }
+
+    private sealed class DummyHttpClientFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new();
+    }
+}

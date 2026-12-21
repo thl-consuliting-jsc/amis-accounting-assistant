@@ -4,6 +4,7 @@ using System.Linq;
 using AmisAssistant.Server.BuildingBlocks.Architecture;
 using AmisAssistant.Server.Modules.Accounting;
 using AmisAssistant.Server.Modules.Bank;
+using AmisAssistant.Server.Modules.CFlow;
 using AmisAssistant.Server.Modules.FdiEInvoice;
 using AmisAssistant.Server.Modules.Identity;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -47,6 +48,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 builder.Services.AddSystemArchitectureBuildingBlocks();
 builder.Services.AddIdentityModule();
 builder.Services.AddBankModule(builder.Configuration);
+builder.Services.AddCFlowModule(builder.Configuration);
 builder.Services.AddAccountingModule();
 builder.Services.AddETaxModule(builder.Configuration);
 
