@@ -9,62 +9,17 @@ import { DriveVaultSummaryDto, IamAdminService } from '../../core/auth/iam-admin
 import { Access } from '../../core/auth/workspace';
 import { ETaxWorkspaceComponent } from '../etax/etax-workspace.component';
 import { AssistantWidgetComponent } from './assistant-widget.component';
+import { describeDriveCallbackResult } from './drive-callback.util';
 import { DrivePanelComponent } from './drive-panel.component';
 import { FeedbackModalComponent } from './feedback-widget.component';
+import { AdminTab, IamAdminComponent } from './iam-admin/iam-admin.component';
 import { OnboardingTourComponent } from './onboarding-tour.component';
 
-export function describeDriveCallbackResult(outcome: string | null, detail: string | null): { text: string; isSuccess: boolean; helpUrl?: string } | null {
-  if (!outcome) return null;
-  if (outcome === 'linked') {
-    return { text: 'Đã liên kết kho Google Drive thành công! Hệ thống đã tạo thư mục gốc lưu trữ trên Drive.', isSuccess: true };
-  }
-  if (outcome === 'consent' || detail === 'no_refresh_token' || detail === 'missing_drive_scope') {
-    return {
-      text: 'Chưa nhận được quyền truy cập Google Drive. Khi màn hình Google hiện ra, vui lòng tick chọn đủ ô cấp quyền Google Drive rồi bấm Tiếp tục.',
-      isSuccess: false
-    };
-  }
-  if (outcome === 'quota') {
-    if (detail === 'workspace_unverified') {
-      return {
-        text: 'Gmail doanh nghiệp (Google Workspace) này dùng bộ nhớ gộp tổ chức nên Google không trả hạn mức riêng để xác minh 10 GB trống. Vui lòng dùng tài khoản Google có hạn mức rõ ràng còn trống từ 10 GB trở lên (VD: Gmail 15 GB / Google One 100 GB).',
-        isSuccess: false
-      };
-    }
-    if (detail?.startsWith('under_10gb:')) {
-      const gb = detail.split(':')[1] || '0';
-      return {
-        text: `Gmail vừa chọn chỉ còn trống ${gb} GB (chưa đủ tối thiểu 10 GB trống theo quy định kho lưu trữ). Hãy chọn Gmail khác hoặc giải phóng dung lượng Drive.`,
-        isSuccess: false
-      };
-    }
-    return {
-      text: 'Kho chưa đủ 10 GB trống hoặc chưa xác minh được dung lượng.',
-      isSuccess: false
-    };
-  }
-  if (detail === 'drive_api_disabled') {
-    return {
-      text: 'Google Cloud Project của hệ thống chưa bật "Google Drive API". Hãy mở Google Cloud Console → bật Google Drive API cho project rồi bấm Liên kết lại.',
-      isSuccess: false,
-      helpUrl: 'https://console.cloud.google.com/apis/library/drive.googleapis.com'
-    };
-  }
-  if (outcome === 'denied') {
-    return {
-      text: 'Chỉ Chủ công ty có quyền quản lý kho trên MST này mới được liên kết hoặc đổi Gmail kho.',
-      isSuccess: false
-    };
-  }
-  return {
-    text: 'Không thể liên kết kho Google Drive. Vui lòng kiểm tra tài khoản Gmail kho và xác nhận đã cấp đủ quyền truy cập Google Drive.',
-    isSuccess: false
-  };
-}
+export { describeDriveCallbackResult } from './drive-callback.util';
 
 @Component({
   standalone: true,
-  imports: [CommonModule, RouterLink, ETaxWorkspaceComponent, DrivePanelComponent, OnboardingTourComponent, AssistantWidgetComponent, FeedbackModalComponent],
+  imports: [CommonModule, RouterLink, ETaxWorkspaceComponent, DrivePanelComponent, IamAdminComponent, OnboardingTourComponent, AssistantWidgetComponent, FeedbackModalComponent],
   styles: [`
     :host { display: flex; flex-direction: column; height: 100dvh; background: #f4f7fa; color: #153249; font: 14px system-ui, -apple-system, sans-serif; overflow: hidden; }
     header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff; border-bottom: 1px solid #d8e3eb; padding: 9px 16px; position: sticky; top: 0; z-index: 25; flex-shrink: 0; }
@@ -184,7 +139,7 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
       }
       @if (w) {
         @if (codes().length) {
-          <select class="top-sel" data-tour="mst-selector" aria-label="Mã số thuế" [value]="mst()" (change)="chosen.set($any($event.target).value); drive.set(false)">
+          <select class="top-sel" data-tour="mst-selector" aria-label="Mã số thuế" [value]="mst()" (change)="chosen.set($any($event.target).value); drive.set(false); iamOpen.set(false)">
             @for (code of codes(); track code) {
               <option [value]="code">MST: {{ code }}</option>
             }
@@ -337,7 +292,7 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
                       class="sb-item"
                       data-tour="tab-invoices"
                       title="Bước 1: Hóa đơn điện tử"
-                      [class.active]="!drive() && (activeSection() === 'INVOICES' || activeSection() === 'SUPPLIERS')"
+                      [class.active]="!drive() && !iamOpen() && (activeSection() === 'INVOICES' || activeSection() === 'SUPPLIERS')"
                       (click)="openSection('INVOICES')">
                       <i class="sb-ico fa-regular fa-file-lines" aria-hidden="true"></i>
                       <span class="sb-label">Hóa đơn điện tử</span>
@@ -349,7 +304,7 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
                       class="sb-item"
                       data-tour="tab-tax"
                       title="Tờ khai, giấy nộp tiền"
-                      [class.active]="!drive() && activeSection() === 'TAX'"
+                      [class.active]="!drive() && !iamOpen() && activeSection() === 'TAX'"
                       (click)="openSection('TAX')">
                       <i class="sb-ico fa-solid fa-landmark" aria-hidden="true"></i>
                       <span class="sb-label">Tờ khai, giấy nộp tiền</span>
@@ -361,7 +316,7 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
                       class="sb-item"
                       data-tour="tab-bank"
                       title="Bước 2: Sao kê ngân hàng"
-                      [class.active]="!drive() && activeSection() === 'BANK'"
+                      [class.active]="!drive() && !iamOpen() && activeSection() === 'BANK'"
                       (click)="openSection('BANK')">
                       <i class="sb-ico fa-solid fa-building-columns" aria-hidden="true"></i>
                       <span class="sb-label">Sao kê ngân hàng</span>
@@ -370,7 +325,7 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
                       type="button"
                       class="sb-item"
                       title="Bước 3: Bảng lương, BHXH"
-                      [class.active]="!drive() && activeSection() === 'STEP3'"
+                      [class.active]="!drive() && !iamOpen() && activeSection() === 'STEP3'"
                       (click)="openSection('STEP3')">
                       <i class="sb-ico fa-solid fa-money-check-dollar" aria-hidden="true"></i>
                       <span class="sb-label">Bảng lương, BHXH</span>
@@ -379,7 +334,7 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
                       type="button"
                       class="sb-item"
                       title="Bước 4: Hồ sơ hợp đồng, nghiệm thu, quyết toán"
-                      [class.active]="!drive() && activeSection() === 'STEP4'"
+                      [class.active]="!drive() && !iamOpen() && activeSection() === 'STEP4'"
                       (click)="openSection('STEP4')">
                       <i class="sb-ico fa-solid fa-file-signature" aria-hidden="true"></i>
                       <span class="sb-label">Hợp đồng, NT, QT</span>
@@ -405,7 +360,7 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
                       type="button"
                       class="sb-item"
                       title="Lịch đồng bộ"
-                      [class.active]="!drive() && (activeSection() === 'SCHEDULES' || activeSection() === 'HISTORY')"
+                      [class.active]="!drive() && !iamOpen() && (activeSection() === 'SCHEDULES' || activeSection() === 'HISTORY')"
                       (click)="openSection('SCHEDULES')">
                       <i class="sb-ico fa-regular fa-calendar" aria-hidden="true"></i>
                       <span class="sb-label">Lịch đồng bộ</span>
@@ -414,7 +369,7 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
                       type="button"
                       class="sb-item"
                       title="Tổng quan"
-                      [class.active]="!drive() && activeSection() === 'OVERVIEW'"
+                      [class.active]="!drive() && !iamOpen() && activeSection() === 'OVERVIEW'"
                       (click)="openSection('OVERVIEW')">
                       <i class="sb-ico fa-solid fa-chart-column" aria-hidden="true"></i>
                       <span class="sb-label">Tổng quan</span>
@@ -450,10 +405,16 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
                     </button>
                   }
                   @if (w.permissions.includes('IAM:MANAGE')) {
-                    <a class="sb-item" data-tour="btn-iam" title="Quản trị tài khoản" routerLink="/admin/iam">
+                    <button
+                      type="button"
+                      class="sb-item"
+                      data-tour="btn-iam"
+                      title="Quản trị tài khoản"
+                      [class.active]="iamOpen()"
+                      (click)="openIam('dashboard')">
                       <i class="sb-ico fa-solid fa-users-gear" aria-hidden="true"></i>
                       <span class="sb-label">Quản trị tài khoản</span>
-                    </a>
+                    </button>
                   }
                 </div>
               }
@@ -462,7 +423,9 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
         </aside>
 
         <div class="ws-main">
-          @if (drive()) {
+          @if (iamOpen() && w.permissions.includes('IAM:MANAGE')) {
+            <app-iam-admin [embedded]="true" [initialTab]="iamInitialTab()" />
+          } @else if (drive()) {
             <div class="drive-hub">
               <div class="drive-hub-head">
                 <div>
@@ -472,7 +435,7 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
                   </div>
                 </div>
                 @if (w.permissions.includes('IAM:MANAGE')) {
-                  <a class="top-btn" routerLink="/admin/iam" [queryParams]="{tab: 'drives'}">Quản lý tất cả Kho &amp; Phân quyền →</a>
+                  <button type="button" class="top-btn" (click)="openIam('drives')">Quản lý tất cả Kho &amp; Phân quyền →</button>
                 }
               </div>
 
@@ -616,6 +579,8 @@ export class WorkspaceComponent implements OnInit {
       Object.values(this.access.current()?.companies ?? {}).some(p => p.some(x => x.startsWith('DRIVE:')))
   );
   readonly drive = signal(false);
+  readonly iamOpen = signal(false);
+  readonly iamInitialTab = signal<AdminTab>('dashboard');
   readonly drives = signal<DriveVaultSummaryDto[]>([]);
   readonly message = signal('');
   readonly tourOpen = signal(false);
@@ -686,7 +651,15 @@ export class WorkspaceComponent implements OnInit {
 
   ngOnInit(): void {
     const w = this.access.current();
-    if (this.outcome && w && this.hasDrive()) {
+    if (w && this.router.url.startsWith('/admin/iam') && w.permissions.includes('IAM:MANAGE')) {
+      const requestedTab = this.searchParams.get('tab') as AdminTab | null;
+      this.iamInitialTab.set(
+        requestedTab && ['dashboard', 'members', 'companies', 'teams', 'drives', 'audit'].includes(requestedTab)
+          ? requestedTab
+          : (this.outcome ? 'drives' : 'dashboard')
+      );
+      this.iamOpen.set(true);
+    } else if (this.outcome && w && this.hasDrive()) {
       void this.toggleDrive(w.orgId);
     }
     if (w) {
@@ -702,6 +675,7 @@ export class WorkspaceComponent implements OnInit {
 
   change(): void {
     this.drive.set(false);
+    this.iamOpen.set(false);
     this.drives.set([]);
     this.chosen.set('');
     this.access.select(null);
@@ -777,17 +751,25 @@ export class WorkspaceComponent implements OnInit {
   }
 
   openSection(target: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'SCHEDULES' | 'OVERVIEW'): void {
-    const wasDrive = this.drive();
+    const wasOther = this.drive() || this.iamOpen();
     this.drive.set(false);
+    this.iamOpen.set(false);
     this.activeSection.set(target);
-    if (wasDrive) {
+    if (wasOther) {
       window.setTimeout(() => this.etaxView()?.navigateFromSidebar(target), 0);
     } else {
       this.etaxView()?.navigateFromSidebar(target);
     }
   }
 
+  openIam(tab: AdminTab = 'dashboard'): void {
+    this.drive.set(false);
+    this.iamInitialTab.set(tab);
+    this.iamOpen.set(true);
+  }
+
   async openDrive(id: string): Promise<void> {
+    this.iamOpen.set(false);
     if (this.drive()) return;
     await this.toggleDrive(id);
   }

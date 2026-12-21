@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -20,9 +20,9 @@ import {
   TeamSummaryDto
 } from '../../../core/auth/iam-admin.service';
 import { Access } from '../../../core/auth/workspace';
-import { describeDriveCallbackResult } from '../workspace.component';
+import { describeDriveCallbackResult } from '../drive-callback.util';
 
-type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'audit';
+export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'audit';
 
 @Component({
   selector: 'app-iam-admin',
@@ -31,14 +31,22 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [`
     .iam-shell { min-height: 100vh; background: #f4f7fa; color: #0f172a; font-family: system-ui, -apple-system, sans-serif; }
+    .iam-shell.embedded { min-height: auto; background: transparent; }
     .iam-shell * { box-sizing: border-box; }
     .iam-header { background: #fff; border-bottom: 1px solid #dbe5ee; padding: 12px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; position: sticky; top: 0; z-index: 20; }
     .iam-body { display: grid; grid-template-columns: 235px 1fr; min-height: calc(100vh - 58px); }
+    .iam-shell.embedded .iam-body { display: block; min-height: 0; }
     .iam-sidebar { background: #fff; border-right: 1px solid #dbe5ee; padding: 16px 12px; display: flex; flex-direction: column; gap: 5px; }
     .iam-nav-btn { text-align: left; padding: 10px 12px; border-radius: 8px; border: 0; background: transparent; cursor: pointer; font-size: 13.5px; color: #475569; font-weight: 500; display: flex; align-items: center; justify-content: space-between; }
     .iam-nav-btn:hover:not(.active) { background: #f1f5f9; color: #0f172a; }
     .iam-nav-btn.active { background: #0f766e; color: #fff; font-weight: 600; }
+    .iam-embedded-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; }
+    .iam-embedded-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .iam-subtab { padding: 7px 12px; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .iam-subtab:hover:not(.active) { background: #f1f5f9; color: #0f172a; }
+    .iam-subtab.active { background: #0f766e; border-color: #0f766e; color: #fff; }
     .iam-main { padding: 22px; max-width: 1220px; min-width: 0; }
+    .iam-shell.embedded .iam-main { max-width: 100%; padding: 14px 20px 28px; }
     .card { background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 16px 18px; overflow-x: auto; box-shadow: 0 1px 2px rgba(15,23,42,.03); }
     .card + .card { margin-top: 14px; }
     .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
@@ -107,7 +115,8 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
     }
   `],
   template: `
-    <div class="iam-shell">
+    <div class="iam-shell" [class.embedded]="embedded()">
+      @if (!embedded()) {
       <header class="iam-header">
         <div>
           <a routerLink="/" title="Quay về trang chủ" style="font-weight:700;font-size:15.5px;color:#075e61;text-decoration:none;display:inline-flex;align-items:center;gap:8px;">
@@ -133,8 +142,10 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
           <a routerLink="/etax" class="btn">← Về eTax Pro</a>
         </div>
       </header>
+      }
 
       <div class="iam-body">
+        @if (!embedded()) {
         <aside class="iam-sidebar">
           <button type="button" class="iam-nav-btn" [class.active]="activeTab() === 'dashboard'" (click)="activeTab.set('dashboard')">
             <span>Tổng quan</span>
@@ -161,8 +172,49 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
             <span>Khóa kỳ &amp; Nhật ký</span>
           </button>
         </aside>
+        }
 
         <main class="iam-main">
+          @if (embedded()) {
+            <div class="iam-embedded-bar">
+              <div class="iam-embedded-tabs">
+                <button type="button" class="iam-subtab" [class.active]="activeTab() === 'dashboard'" (click)="activeTab.set('dashboard')">
+                  Tổng quan
+                </button>
+                <button type="button" class="iam-subtab" [class.active]="activeTab() === 'members'" (click)="activeTab.set('members')">
+                  Thành viên &amp; Phân quyền
+                  @if ((dashboard()?.pendingMembersCount ?? 0) > 0) {
+                    <span class="badge b-pending" style="padding:1px 7px;font-size:11px;">{{ dashboard()!.pendingMembersCount }} chờ</span>
+                  }
+                </button>
+                <button type="button" class="iam-subtab" [class.active]="activeTab() === 'companies'" (click)="activeTab.set('companies')">
+                  Doanh nghiệp ({{ orgCompanies().length }})
+                </button>
+                <button type="button" class="iam-subtab" [class.active]="activeTab() === 'teams'" (click)="activeTab.set('teams')">
+                  Nhóm nhân sự ({{ teams().length }})
+                </button>
+                <button type="button" class="iam-subtab" [class.active]="activeTab() === 'drives'" (click)="activeTab.set('drives')">
+                  Kho Google Drive ({{ drives().length }})
+                </button>
+                <button type="button" class="iam-subtab" [class.active]="activeTab() === 'audit'" (click)="activeTab.set('audit')">
+                  Khóa kỳ &amp; Nhật ký
+                </button>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                @if (access.current()?.role === 'OWNER') {
+                  <input type="text" #mstQuickEmb placeholder="Nhập nhanh MST..." style="width:150px;" />
+                  <button type="button" class="btn btn-primary btn-sm" (click)="register(mstQuickEmb.value); mstQuickEmb.value = ''">Gắn MST vào THL</button>
+                }
+                @if (organizations().length > 1) {
+                  <select [ngModel]="selectedOrgId()" (ngModelChange)="onSelectOrg($event)">
+                    @for (org of organizations(); track org.orgId) {
+                      <option [value]="org.orgId">{{ org.orgName }}</option>
+                    }
+                  </select>
+                }
+              </div>
+            </div>
+          }
           @if (driveCallbackBanner; as banner) {
             <div class="card" [style.border-color]="banner.isSuccess ? '#16a34a' : '#ef4444'"
                  [style.background]="banner.isSuccess ? '#f0fdf4' : '#fef2f2'"
@@ -784,7 +836,16 @@ export class IamAdminComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   readonly access = inject(Access);
 
+  readonly embedded = input<boolean>(false);
+  readonly initialTab = input<AdminTab | null>(null);
   readonly activeTab = signal<AdminTab>('dashboard');
+
+  constructor() {
+    effect(() => {
+      const t = this.initialTab();
+      if (t) this.activeTab.set(t);
+    });
+  }
   readonly organizations = signal<OrganizationDto[]>([]);
   readonly selectedOrgId = signal<string>('');
   readonly dashboard = signal<IamDashboardDto | null>(null);

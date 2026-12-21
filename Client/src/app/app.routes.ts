@@ -11,9 +11,9 @@ export const routes: Routes = [
     title: 'Đăng nhập — Trợ lý kế toán THL'
   },
   {
-    path: 'admin/iam', canActivate:[workspaceGuard],
-    loadComponent: () =>
-      import('./features/auth/iam-admin/iam-admin.component').then((m) => m.IamAdminComponent),
+    path: 'admin/iam',
+    component: WorkspaceComponent,
+    canActivate: [workspaceGuard],
     title: 'Quản trị phân quyền & Kho Drive — Trợ lý kế toán THL'
   },
   { path: 'etax', component: WorkspaceComponent, canActivate:[workspaceGuard] },
