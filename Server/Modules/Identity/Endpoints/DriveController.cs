@@ -116,12 +116,28 @@ public sealed class DriveController(
         storage.RefreshAccessTokenAsync(dp.CreateProtector("THL.Drive.v1", Scope.OrgId.ToString()).Unprotect(vault.Cipher), ct);
 
     [HttpGet("files/{document:guid}")]
-    public async Task<IActionResult> Download(string taxCode, Guid document, CancellationToken ct)
+    public async Task<IActionResult> Download(string taxCode, Guid document, [FromQuery] bool inline = false, CancellationToken ct = default)
     {
         var target = await repo.ResolveDrive(Scope.OrgId, taxCode, document, ct);
         if (target == null) return NotFound();
         var file = await storage.DownloadFileAsync(await Token(target.Value.Key, ct), target.Value.FileId, ct);
-        return File(file.Content, "application/octet-stream", Path.GetFileName(file.FileName));
+        var cleanName = Path.GetFileName(file.FileName);
+        if (inline)
+        {
+            var mime = DocumentPreviewRenderer.ResolveMimeType(cleanName);
+            Response.Headers.ContentDisposition = $"inline; filename=\"{cleanName}\"";
+            return File(file.Content, mime);
+        }
+        return File(file.Content, "application/octet-stream", cleanName);
+    }
+
+    [HttpGet("files/{document:guid}/preview")]
+    public async Task<IActionResult> Preview(string taxCode, Guid document, CancellationToken ct = default)
+    {
+        var target = await repo.ResolveDrive(Scope.OrgId, taxCode, document, ct);
+        if (target == null) return NotFound();
+        var file = await storage.DownloadFileAsync(await Token(target.Value.Key, ct), target.Value.FileId, ct);
+        return Ok(await DocumentPreviewRenderer.BuildPreviewAsync(Path.GetFileName(file.FileName), file.Content, ct));
     }
 
     [HttpPost("files"), RequestSizeLimit(26 * 1024 * 1024)]

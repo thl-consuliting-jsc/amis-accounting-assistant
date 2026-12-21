@@ -121,7 +121,7 @@ public sealed class WorkspaceGate(RequestDelegate next)
             bool canWriteBank = bp.Contains("DRIVE:WRITE") || bp.Contains("DRIVE:MANAGE");
             return action.ActionName switch
             {
-                "List" or "Download" or "Overview" or "Transactions" => read && canReadBank,
+                "List" or "Download" or "Preview" or "Overview" or "Transactions" => read && canReadBank,
                 "Inspect" or "Upload" or "PublishSnapshot" => !read && canWriteBank,
                 _ => false
             };
@@ -138,7 +138,7 @@ public sealed class WorkspaceGate(RequestDelegate next)
                 "Status" => hasAnyDrive,
                 "Unlink" => w.Role=="OWNER" && p.Contains("DRIVE:MANAGE"),
                 "NormalizeFolderName" => (w.Role is "OWNER" or "DRIVE_MANAGER") && p.Contains("DRIVE:MANAGE"),
-                "List" or "Download" => p.Contains("DRIVE:READ"),
+                "List" or "Download" or "Preview" => p.Contains("DRIVE:READ"),
                 "Upload" => p.Contains("DRIVE:WRITE"),
                 "InspectStepDocuments" or "UploadStepDocuments" => p.Contains("DRIVE:WRITE") || p.Contains("DRIVE:MANAGE"),
                 "SnapshotMeta" => hasAnyDrive || hasAnyView,

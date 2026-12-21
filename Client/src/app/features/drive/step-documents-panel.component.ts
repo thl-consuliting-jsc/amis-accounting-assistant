@@ -4,6 +4,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
+import { DocumentPreviewModalComponent, PreviewTarget } from './document-preview-modal.component';
 
 export type StepDocKind = 'STEP3' | 'STEP4';
 
@@ -70,7 +71,7 @@ interface StagedStepFile {
 @Component({
   standalone: true,
   selector: 'app-step-documents-panel',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, DocumentPreviewModalComponent],
   styles: [`
     :host { display: block; padding: 14px 20px 28px; box-sizing: border-box; color: #0f172a; }
     .sd-shell { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
@@ -258,6 +259,7 @@ interface StagedStepFile {
                     <td style="color:#64748b;">{{ rec.uploadedBy || '—' }}</td>
                     <td style="white-space:nowrap;color:#64748b;">{{ rec.created ? (rec.created | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
                     <td style="text-align:right;white-space:nowrap;">
+                      <button type="button" class="sd-btn sd-btn-sm sd-btn-primary" style="margin-right:6px;" (click)="preview(rec)">Xem</button>
                       <button type="button" class="sd-btn sd-btn-sm" (click)="download(rec)">Tải xuống</button>
                     </td>
                   </tr>
@@ -268,6 +270,8 @@ interface StagedStepFile {
         }
       </section>
     </div>
+
+    <app-document-preview-modal [target]="previewTarget()" (closed)="previewTarget.set(null)" />
   `
 })
 export class StepDocumentsPanelComponent {
@@ -291,6 +295,7 @@ export class StepDocumentsPanelComponent {
   readonly statusMessage = signal('');
   readonly statusError = signal(false);
   readonly searchQuery = signal('');
+  readonly previewTarget = signal<PreviewTarget | null>(null);
 
   readonly stepTitle = computed(() =>
     this.step() === 'STEP3' ? 'Bảng lương, BHXH' : 'Hồ sơ hợp đồng, nghiệm thu, quyết toán'
@@ -523,6 +528,16 @@ export class StepDocumentsPanelComponent {
       case 'ERROR': return item.uploadMessage || 'Lỗi';
       default: return 'Chờ lưu';
     }
+  }
+
+  preview(rec: StoredStepDoc): void {
+    const base = `${apiBaseUrl()}/identity/drive/${encodeURIComponent(this.taxCode())}/files/${rec.id}`;
+    this.previewTarget.set({
+      fileName: rec.name,
+      previewUrl: `${base}/preview`,
+      inlineUrl: `${base}?inline=true`,
+      downloadUrl: base
+    });
   }
 
   async download(rec: StoredStepDoc): Promise<void> {

@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { DrivePgliteSnapshotMeta, PgliteVaultService } from '../../core/storage/pglite-vault.service';
+import { DocumentPreviewModalComponent, PreviewTarget } from '../drive/document-preview-modal.component';
 
 export interface BankCatalogItem {
   code: string;
@@ -153,7 +154,7 @@ interface StagedBankFile {
 @Component({
   standalone: true,
   selector: 'app-bank-statements-panel',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, DocumentPreviewModalComponent],
   styles: [`
     :host { display: block; padding: 14px 20px 28px; box-sizing: border-box; color: #0f172a; }
     .bs-shell { max-width: 1360px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
@@ -553,6 +554,7 @@ interface StagedBankFile {
                       <td style="color:#64748b;">{{ rec.uploadedBy || '—' }}</td>
                       <td style="white-space:nowrap;color:#64748b;">{{ rec.created | date:'dd/MM/yyyy HH:mm' }}</td>
                       <td style="text-align:right;white-space:nowrap;">
+                        <button type="button" class="bs-btn bs-btn-sm bs-btn-primary" style="margin-right:6px;" (click)="preview(rec)">Xem</button>
                         <button type="button" class="bs-btn bs-btn-sm" (click)="download(rec)">Tải xuống</button>
                       </td>
                     </tr>
@@ -564,6 +566,8 @@ interface StagedBankFile {
         </section>
       }
     </div>
+
+    <app-document-preview-modal [target]="previewTarget()" (closed)="previewTarget.set(null)" />
   `
 })
 export class BankStatementsPanelComponent {
@@ -597,6 +601,7 @@ export class BankStatementsPanelComponent {
   readonly filterYear = signal<string>('ALL');
   readonly filterBank = signal<string>('ALL');
   readonly searchQuery = signal<string>('');
+  readonly previewTarget = signal<PreviewTarget | null>(null);
 
   readonly txAccount = signal<string>('');
   readonly txMonth = signal<string>('');
@@ -922,6 +927,16 @@ export class BankStatementsPanelComponent {
     } finally {
       this.uploading.set(false);
     }
+  }
+
+  preview(rec: BankStatementRecord): void {
+    const base = `${this.baseUrl()}/${rec.id}`;
+    this.previewTarget.set({
+      fileName: rec.fileName,
+      previewUrl: `${base}/preview`,
+      inlineUrl: `${base}/download?inline=true`,
+      downloadUrl: `${base}/download`
+    });
   }
 
   async download(rec: BankStatementRecord): Promise<void> {

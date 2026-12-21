@@ -67,11 +67,26 @@ public sealed class BankStatementsController(BankStatementDriveService driveServ
     }
 
     [HttpGet("{manifestId:guid}/download")]
-    public async Task<IActionResult> Download(string taxCode, Guid manifestId, CancellationToken ct = default)
+    public async Task<IActionResult> Download(string taxCode, Guid manifestId, [FromQuery] bool inline = false, CancellationToken ct = default)
     {
         var file = await driveService.DownloadAsync(Scope.OrgId, taxCode, manifestId, ct);
         if (file == null) return NotFound();
-        return File(file.Value.Content, file.Value.ContentType, Path.GetFileName(file.Value.FileName));
+        var cleanName = Path.GetFileName(file.Value.FileName);
+        if (inline)
+        {
+            var mime = Modules.Identity.Application.DocumentPreviewRenderer.ResolveMimeType(cleanName, file.Value.ContentType);
+            Response.Headers.ContentDisposition = $"inline; filename=\"{cleanName}\"";
+            return File(file.Value.Content, mime);
+        }
+        return File(file.Value.Content, file.Value.ContentType, cleanName);
+    }
+
+    [HttpGet("{manifestId:guid}/preview")]
+    public async Task<IActionResult> Preview(string taxCode, Guid manifestId, CancellationToken ct = default)
+    {
+        var file = await driveService.DownloadAsync(Scope.OrgId, taxCode, manifestId, ct);
+        if (file == null) return NotFound();
+        return Ok(await Modules.Identity.Application.DocumentPreviewRenderer.BuildPreviewAsync(Path.GetFileName(file.Value.FileName), file.Value.Content, ct));
     }
 
     [HttpPost("inspect")]
