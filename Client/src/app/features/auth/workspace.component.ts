@@ -1,12 +1,13 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { AuthService } from '../../core/auth/auth.service';
 import { DriveVaultSummaryDto, IamAdminService } from '../../core/auth/iam-admin.service';
 import { Access } from '../../core/auth/workspace';
+import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { ETaxWorkspaceComponent } from '../etax/etax-workspace.component';
 import { AssistantWidgetComponent } from './assistant-widget.component';
 import { describeDriveCallbackResult } from './drive-callback.util';
@@ -48,10 +49,12 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     .sb-item .sb-ico { width: 18px; text-align: center; font-size: 13.5px; flex-shrink: 0; color: #64748b; }
     .sb-item.active .sb-ico { color: #0f766e; }
     .sb-item .sb-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sb-item .sb-badge { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: #e2e8f0; color: #475569; flex-shrink: 0; }
+    .sb-item.active .sb-badge { background: #0f766e; color: #fff; }
     .ws-sidebar.collapsed .sb-item { justify-content: center; padding: 10px 0; }
-    .ws-sidebar.collapsed .sb-label { display: none; }
+    .ws-sidebar.collapsed .sb-label, .ws-sidebar.collapsed .sb-badge { display: none; }
     .sb-divider { height: 1px; background: #e2e8f0; margin: 4px 8px; }
-    .ws-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+    .ws-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding-bottom: 88px; }
     @media (max-width: 900px) {
       .ws-body { flex-direction: column; }
       .ws-sidebar, .ws-sidebar.collapsed { width: 100%; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid #d8e3eb; padding: 8px 10px; gap: 6px; overflow-x: auto; overflow-y: hidden; }
@@ -113,6 +116,26 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     .panel-foot { border-top: 1px solid #e2e8f0; padding-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .panel-foot-actions { display: flex; align-items: center; gap: 10px; }
     .empty-note { font-size: 13px; color: #64748b; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; line-height: 1.5; }
+    .upl-dock { position: fixed; right: 20px; bottom: 72px; z-index: 1090; width: min(360px, calc(100vw - 28px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+    .upl-card { pointer-events: auto; background: #fff; border: 1px solid #cbd5e1; border-left: 4px solid #0f766e; border-radius: 12px; padding: 10px 12px; box-shadow: 0 10px 28px rgba(15, 23, 42, .14); font-size: 12.5px; color: #1e293b; display: flex; flex-direction: column; gap: 4px; }
+    .upl-card.err { border-left-color: #dc2626; background: #fef2f2; }
+    .upl-card.ok { border-left-color: #16a34a; background: #f0fdf4; }
+    .upl-card.warn { border-left-color: #d97706; background: #fffbeb; }
+    .upl-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .upl-title { font-weight: 700; color: #0f172a; display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .upl-close { border: 0; background: transparent; color: #64748b; cursor: pointer; padding: 2px 5px; font-size: 14px; line-height: 1; }
+    .upl-close:hover { color: #0f172a; }
+    .upl-meta { color: #475569; font-size: 12px; line-height: 1.4; }
+    .upl-spin { width: 12px; height: 12px; border: 2px solid #99f6e4; border-top-color: #0f766e; border-radius: 50%; display: inline-block; animation: uplSpin .75s linear infinite; flex-shrink: 0; }
+    @keyframes uplSpin { to { transform: rotate(360deg); } }
+    .nav-confirm-backdrop { position: fixed; inset: 0; z-index: 1300; background: rgba(15, 23, 42, .46); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .nav-confirm-modal { width: min(460px, 100%); background: #fff; border: 1px solid #dbe5ee; border-radius: 14px; box-shadow: 0 24px 60px rgba(15, 23, 42, .24); overflow: hidden; }
+    .nav-confirm-head { display: flex; align-items: center; gap: 10px; padding: 14px 18px; background: #fffbeb; border-bottom: 1px solid #fde68a; color: #92400e; font-size: 15px; font-weight: 700; }
+    .nav-confirm-body { padding: 16px 18px; font-size: 13.5px; color: #334155; line-height: 1.55; display: flex; flex-direction: column; gap: 10px; }
+    .nav-confirm-list { margin: 0; padding-left: 18px; font-size: 12.5px; color: #0f172a; }
+    .nav-confirm-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; padding: 12px 18px; background: #f8fafc; border-top: 1px solid #e2e8f0; }
+    .btn-danger-soft { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .btn-danger-soft:hover { background: #fee2e2; }
     @media (max-width: 840px) { .pending-wrap { align-items: flex-start; padding-top: 24px; } .onboard-shell { grid-template-columns: 1fr; gap: 28px; } }
   `],
   template: `
@@ -139,7 +162,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
       }
       @if (w) {
         @if (codes().length) {
-          <select class="top-sel" data-tour="mst-selector" aria-label="Mã số thuế" [value]="mst()" (change)="chosen.set($any($event.target).value); drive.set(false); iamOpen.set(false)">
+          <select class="top-sel" data-tour="mst-selector" aria-label="Mã số thuế" [value]="mst()" (change)="onTaxCodeChange($any($event.target).value)">
             @for (code of codes(); track code) {
               <option [value]="code">MST: {{ code }}</option>
             }
@@ -296,6 +319,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       (click)="openSection('INVOICES')">
                       <i class="sb-ico fa-regular fa-file-lines" aria-hidden="true"></i>
                       <span class="sb-label">Hóa đơn điện tử</span>
+                      <span class="sb-badge">B1</span>
                     </button>
                   }
                   @if (canMst('ETAX:VIEW') || canMst('GNT:VIEW')) {
@@ -320,6 +344,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       (click)="openSection('BANK')">
                       <i class="sb-ico fa-solid fa-building-columns" aria-hidden="true"></i>
                       <span class="sb-label">Sao kê ngân hàng</span>
+                      <span class="sb-badge">B2</span>
                     </button>
                     <button
                       type="button"
@@ -329,6 +354,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       (click)="openSection('STEP3')">
                       <i class="sb-ico fa-solid fa-money-check-dollar" aria-hidden="true"></i>
                       <span class="sb-label">Bảng lương, BHXH</span>
+                      <span class="sb-badge">B3</span>
                     </button>
                     <button
                       type="button"
@@ -338,6 +364,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       (click)="openSection('STEP4')">
                       <i class="sb-ico fa-solid fa-file-signature" aria-hidden="true"></i>
                       <span class="sb-label">Hợp đồng, NT, QT</span>
+                      <span class="sb-badge">B4</span>
                     </button>
                   }
                 </div>
@@ -515,6 +542,73 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     }
 
     @if (w) {
+      @if (uploadManager.tasks().length > 0) {
+        <aside class="upl-dock" aria-live="polite" aria-label="Tiến trình tải tệp lên Google Drive">
+          @for (task of uploadManager.tasks(); track task.id) {
+            <div
+              class="upl-card"
+              [class.ok]="task.status === 'SUCCESS'"
+              [class.warn]="task.status === 'PARTIAL' || task.status === 'CANCELLED'"
+              [class.err]="task.status === 'ERROR'">
+              <div class="upl-row">
+                <span class="upl-title">
+                  @if (task.status === 'UPLOADING') {
+                    <span class="upl-spin" aria-hidden="true"></span>
+                  } @else if (task.status === 'SUCCESS') {
+                    <i class="fa-solid fa-circle-check" style="color:#16a34a;" aria-hidden="true"></i>
+                  } @else if (task.status === 'ERROR') {
+                    <i class="fa-solid fa-circle-exclamation" style="color:#dc2626;" aria-hidden="true"></i>
+                  } @else {
+                    <i class="fa-solid fa-triangle-exclamation" style="color:#d97706;" aria-hidden="true"></i>
+                  }
+                  <span>{{ task.label }}</span>
+                </span>
+                @if (task.status === 'UPLOADING') {
+                  <button type="button" class="upl-close" title="Hủy tải lên" (click)="uploadManager.cancelTask(task.id)">Hủy</button>
+                } @else {
+                  <button type="button" class="upl-close" aria-label="Đóng thông báo" (click)="uploadManager.dismissTask(task.id)">×</button>
+                }
+              </div>
+              <div class="upl-meta">
+                MST {{ task.taxCode }} · {{ task.message }}
+                @if (task.status === 'UPLOADING' && task.runInBackground) {
+                  <span> (đang chạy nền — xong sẽ tự động tải lại)</span>
+                }
+              </div>
+            </div>
+          }
+        </aside>
+      }
+
+      @if (navConfirmOpen()) {
+        <div class="nav-confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="navConfirmTitle">
+          <div class="nav-confirm-modal">
+            <div class="nav-confirm-head" id="navConfirmTitle">
+              <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+              <span>Đang tải tệp lên Google Drive</span>
+            </div>
+            <div class="nav-confirm-body">
+              <div>
+                Hệ thống đang tải dở các tệp sau lên Kho Google Drive. Bạn muốn tiếp tục tải ở nền để chuyển tab, hay ở lại chờ hoàn tất?
+              </div>
+              <ul class="nav-confirm-list">
+                @for (t of uploadManager.activeTasks(); track t.id) {
+                  <li><strong>{{ t.label }}</strong> (MST: {{ t.taxCode }})</li>
+                }
+              </ul>
+              <div style="font-size:12.5px;color:#0f766e;">
+                Khi chọn <strong>Chạy nền &amp; chuyển tab</strong>, tệp vẫn tiếp tục tải lên an toàn và danh sách sẽ <strong>tự động tải lại</strong> ngay khi hoàn tất.
+              </div>
+            </div>
+            <div class="nav-confirm-foot">
+              <button type="button" class="btn-danger-soft" (click)="cancelUploadAndNavigate()">Hủy tải lên &amp; chuyển</button>
+              <button type="button" class="btn-subtle" (click)="stayOnCurrentTab()">Ở lại trang này</button>
+              <button type="button" class="btn-primary-teal" (click)="runUploadInBackgroundAndNavigate()">Chạy nền &amp; chuyển tab</button>
+            </div>
+          </div>
+        </div>
+      }
+
       <app-onboarding-tour
         [open]="tourOpen()"
         [canManageIam]="w.permissions.includes('IAM:MANAGE')"
@@ -530,13 +624,23 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     }
   `
 })
-export class WorkspaceComponent implements OnInit {
+export class WorkspaceComponent implements OnInit, OnDestroy {
   readonly access = inject(Access);
+  readonly uploadManager = inject(DriveUploadManagerService);
   private readonly auth = inject(AuthService);
   private readonly iam = inject(IamAdminService);
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
   private readonly etaxView = viewChild(ETaxWorkspaceComponent);
+
+  readonly navConfirmOpen = signal(false);
+  private pendingNavigation: (() => void) | null = null;
+  private readonly onBeforeUnload = (ev: BeforeUnloadEvent): void => {
+    if (this.uploadManager.hasActiveUploads()) {
+      ev.preventDefault();
+      ev.returnValue = '';
+    }
+  };
 
   readonly sidebarCollapsed = signal(this.readSidebarPref());
   readonly groupOpen = signal<{ monthly: boolean; ops: boolean; system: boolean }>({
@@ -650,6 +754,7 @@ export class WorkspaceComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    window.addEventListener('beforeunload', this.onBeforeUnload);
     const w = this.access.current();
     if (w && this.router.url.startsWith('/admin/iam') && w.permissions.includes('IAM:MANAGE')) {
       const requestedTab = this.searchParams.get('tab') as AdminTab | null;
@@ -673,12 +778,57 @@ export class WorkspaceComponent implements OnInit {
     }
   }
 
+  ngOnDestroy(): void {
+    window.removeEventListener('beforeunload', this.onBeforeUnload);
+  }
+
+  private guardNavigation(action: () => void): void {
+    if (this.uploadManager.hasActiveUploads()) {
+      this.pendingNavigation = action;
+      this.navConfirmOpen.set(true);
+      return;
+    }
+    action();
+  }
+
+  stayOnCurrentTab(): void {
+    this.navConfirmOpen.set(false);
+    this.pendingNavigation = null;
+  }
+
+  runUploadInBackgroundAndNavigate(): void {
+    this.uploadManager.markActiveAsBackground();
+    const action = this.pendingNavigation;
+    this.navConfirmOpen.set(false);
+    this.pendingNavigation = null;
+    if (action) action();
+  }
+
+  cancelUploadAndNavigate(): void {
+    this.uploadManager.cancelAllActive();
+    const action = this.pendingNavigation;
+    this.navConfirmOpen.set(false);
+    this.pendingNavigation = null;
+    if (action) action();
+  }
+
+  onTaxCodeChange(code: string): void {
+    if (code === this.mst()) return;
+    this.guardNavigation(() => {
+      this.chosen.set(code);
+      this.drive.set(false);
+      this.iamOpen.set(false);
+    });
+  }
+
   change(): void {
-    this.drive.set(false);
-    this.iamOpen.set(false);
-    this.drives.set([]);
-    this.chosen.set('');
-    this.access.select(null);
+    this.guardNavigation(() => {
+      this.drive.set(false);
+      this.iamOpen.set(false);
+      this.drives.set([]);
+      this.chosen.set('');
+      this.access.select(null);
+    });
   }
 
   async reloadDrives(orgId: string): Promise<void> {
@@ -751,27 +901,35 @@ export class WorkspaceComponent implements OnInit {
   }
 
   openSection(target: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'SCHEDULES' | 'OVERVIEW'): void {
-    const wasOther = this.drive() || this.iamOpen();
-    this.drive.set(false);
-    this.iamOpen.set(false);
-    this.activeSection.set(target);
-    if (wasOther) {
-      window.setTimeout(() => this.etaxView()?.navigateFromSidebar(target), 0);
-    } else {
-      this.etaxView()?.navigateFromSidebar(target);
-    }
+    if (!this.drive() && !this.iamOpen() && this.activeSection() === target) return;
+    this.guardNavigation(() => {
+      const wasOther = this.drive() || this.iamOpen();
+      this.drive.set(false);
+      this.iamOpen.set(false);
+      this.activeSection.set(target);
+      if (wasOther) {
+        window.setTimeout(() => this.etaxView()?.navigateFromSidebar(target), 0);
+      } else {
+        this.etaxView()?.navigateFromSidebar(target);
+      }
+    });
   }
 
   openIam(tab: AdminTab = 'dashboard'): void {
-    this.drive.set(false);
-    this.iamInitialTab.set(tab);
-    this.iamOpen.set(true);
+    if (this.iamOpen() && this.iamInitialTab() === tab) return;
+    this.guardNavigation(() => {
+      this.drive.set(false);
+      this.iamInitialTab.set(tab);
+      this.iamOpen.set(true);
+    });
   }
 
   async openDrive(id: string): Promise<void> {
-    this.iamOpen.set(false);
     if (this.drive()) return;
-    await this.toggleDrive(id);
+    this.guardNavigation(() => {
+      this.iamOpen.set(false);
+      void this.toggleDrive(id);
+    });
   }
 
   goHome(): void {
@@ -780,16 +938,26 @@ export class WorkspaceComponent implements OnInit {
       void this.router.navigateByUrl('/');
       return;
     }
-    if (this.mst()) {
-      const homeTarget: 'INVOICES' | 'TAX' = this.canMst('EINVOICE:VIEW') ? 'INVOICES' : 'TAX';
-      this.openSection(homeTarget);
-    } else {
-      this.drive.set(false);
-    }
-    if (this.router.url !== '/' && !this.router.url.startsWith('/?')) {
-      void this.router.navigateByUrl('/');
-    }
-    document.querySelector('.ws-main')?.scrollTo({ top: 0, behavior: 'smooth' });
+    this.guardNavigation(() => {
+      if (this.mst()) {
+        const homeTarget: 'INVOICES' | 'TAX' = this.canMst('EINVOICE:VIEW') ? 'INVOICES' : 'TAX';
+        const wasOther = this.drive() || this.iamOpen();
+        this.drive.set(false);
+        this.iamOpen.set(false);
+        this.activeSection.set(homeTarget);
+        if (wasOther) {
+          window.setTimeout(() => this.etaxView()?.navigateFromSidebar(homeTarget), 0);
+        } else {
+          this.etaxView()?.navigateFromSidebar(homeTarget);
+        }
+      } else {
+        this.drive.set(false);
+      }
+      if (this.router.url !== '/' && !this.router.url.startsWith('/?')) {
+        void this.router.navigateByUrl('/');
+      }
+      document.querySelector('.ws-main')?.scrollTo({ top: 0, behavior: 'smooth' });
+    });
   }
 
   async logout(): Promise<void> {

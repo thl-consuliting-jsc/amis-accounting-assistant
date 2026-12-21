@@ -111,15 +111,15 @@ export class AssistantWidgetComponent {
   readonly busy = signal(false);
   readonly draft = signal('');
   readonly suggestions = signal<string[]>([
-    'Cách đồng bộ hóa đơn điện tử?',
-    'Lỗi HTTP 429 hoặc phiên hết hạn xử lý sao?',
+    'Cách tải sao kê ngân hàng & xem trước tệp?',
+    'Tải tệp lên Drive chạy nền hoạt động sao?',
     'Cấu trúc thư mục Google Drive theo năm?',
-    'Cách phân quyền & duyệt thành viên mới?'
+    'Cách đồng bộ hóa đơn điện tử?'
   ]);
   readonly messages = signal<ChatMsg[]>([
     {
       role: 'assistant',
-      text: 'Xin chào! Bạn muốn hỏi gì về cách sử dụng website (Hóa đơn, Tờ khai, Lỗi 429/401, Kho Google Drive, Phân quyền…)? Cứ gõ tự nhiên, mình sẵn sàng hỗ trợ.'
+      text: 'Xin chào! Bạn muốn hỏi gì về cách sử dụng website (Hóa đơn, Tờ khai, Sao kê ngân hàng, Bảng lương/BHXH, Hợp đồng, Xem trước tệp, Kho Google Drive, Tải chạy nền, Phân quyền…)? Cứ gõ tự nhiên, mình sẵn sàng hỗ trợ.'
     }
   ]);
 

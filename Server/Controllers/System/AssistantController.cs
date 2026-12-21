@@ -30,10 +30,10 @@ public sealed class AssistantController : ControllerBase
 
     private static readonly string[] DefaultSuggestions =
     [
-        "Cách đồng bộ hóa đơn điện tử?",
-        "Lỗi HTTP 429 hoặc phiên hết hạn xử lý sao?",
+        "Cách tải sao kê ngân hàng & xem trước tệp?",
+        "Tải tệp lên Drive chạy nền hoạt động sao?",
         "Cấu trúc thư mục Google Drive theo năm?",
-        "Cách phân quyền & duyệt thành viên mới?"
+        "Cách đồng bộ hóa đơn điện tử?"
     ];
 
     private sealed record KnowledgeEntry(
@@ -114,8 +114,47 @@ public sealed class AssistantController : ControllerBase
               - `Bước 1 - Tải bảng kê hóa đơn từ Tổng cục Thuế / 2. Hóa đơn đầu vào / Năm YYYY / <MM>_...xlsx`
             - Tên file bảng kê bắt đầu bằng **2 chữ số tháng `<MM>_`** (`01_` → `12_`), tự cập nhật tại chỗ không tạo bản trùng và không ghi đè file bạn tự tải tay.
             - Thư mục `04_GoiDongBo_PGlite` giữ duy nhất 1 file gói đồng bộ `ETax_PGlite_Latest_<MST>.json.gz` cho cả nhóm dùng chung.
+            - **Tự động gom bảng kê cũ:** Khi đồng bộ hoặc bấm **Đổi tên thư mục Drive theo chuẩn**, hệ thống tự chuyển các bảng kê cũ nằm phẳng ngoài `1. Hóa đơn đầu ra` / `2. Hóa đơn đầu vào` vào đúng thư mục `Năm YYYY` và dọn bản phẳng trùng (tuyệt đối không đụng file bạn tự tải tay).
             """,
-            ["Gói đồng bộ PGlite trên Drive hoạt động thế nào?", "Cách liên kết kho Google Drive?", "Kiểm tra dung lượng Drive ở đâu?"]),
+            ["Tải tệp lên Drive chạy nền hoạt động sao?", "Cách tải sao kê ngân hàng & xem trước tệp?", "Kiểm tra dung lượng Drive ở đâu?"]),
+
+        new(
+            "background-upload",
+            ["chay nen", "dang tai do", "chuyen tab", "huy tai", "tu dong load lai", "tu dong tai lai", "tai tep len drive", "upload nen"],
+            ["upload", "nen", "background", "xac nhan", "chuyen trang", "dang tai"],
+            """
+            **Tải tệp lên Google Drive chạy nền & xác nhận khi chuyển tab:**
+            - Khi bạn đang tải dở **Sao kê ngân hàng (B2)**, **Bảng lương/BHXH (B3)**, **Hợp đồng/NT/QT (B4)** hoặc tệp trong **Kho Google Drive**, nếu bấm chuyển sang tab khác (hoặc đổi MST / đóng trình duyệt), hệ thống sẽ hiện **hộp thoại xác nhận** với 3 lựa chọn:
+              1. **Chạy nền & chuyển tab:** tệp vẫn tiếp tục tải lên an toàn ở nền, tiến trình hiển thị ở góc dưới bên phải màn hình.
+              2. **Ở lại trang này:** giữ nguyên màn hình hiện tại để chờ hoàn tất.
+              3. **Hủy tải lên & chuyển:** chủ động hủy phiên tải hiện tại rồi chuyển tab.
+            - Ngay khi tải lên hoàn tất (kể cả khi đang chạy nền), hệ thống **tự động tải lại danh sách tệp & số liệu** mới nhất.
+            """,
+            ["Cách tải sao kê ngân hàng & xem trước tệp?", "Cấu trúc thư mục Google Drive theo năm?", "Cách quản lý Bảng lương & Hợp đồng?"]),
+
+        new(
+            "file-preview",
+            ["xem truoc", "preview", "mo file", "xem file", "xem pdf", "xem excel", "khong can tai ve"],
+            ["xem", "pdf", "excel", "csv", "anh", "inline"],
+            """
+            **Xem trước tệp trực tiếp ngay trên trình duyệt:**
+            - Tại các màn **Sao kê ngân hàng (B2)**, **Bảng lương, BHXH (B3)** và **Hợp đồng, NT, QT (B4)**, bạn có thể bấm nút **Xem** trên từng dòng tệp để mở xem trực tiếp mà không cần tải về máy.
+            - Hỗ trợ xem trước: **PDF**, **Excel (`.xlsx` / `.xls`)**, **CSV**, **hình ảnh** và **tệp văn bản**.
+            - Trong khung xem trước luôn có sẵn nút **Tải về máy** khi bạn cần lưu bản gốc.
+            """,
+            ["Cách tải sao kê ngân hàng & xem trước tệp?", "Cách quản lý Bảng lương & Hợp đồng?", "Tải tệp lên Drive chạy nền hoạt động sao?"]),
+
+        new(
+            "step3-step4",
+            ["bang luong", "bhxh", "cham cong", "c12", "tncn", "hop dong", "nghiem thu", "quyet toan", "buoc 3", "buoc 4", "hdkt", "bbnt"],
+            ["luong", "bao hiem", "plhd", "dntt", "b3", "b4"],
+            """
+            **Quản lý Bảng lương, BHXH (B3) & Hợp đồng, NT, QT (B4):**
+            - Chọn **Bảng lương, BHXH (B3)** hoặc **Hợp đồng, NT, QT (B4)** ở thanh điều hướng bên trái.
+            - Khi kéo thả hoặc chọn tệp tải lên, hệ thống tự động nhận diện loại chứng từ (`BangLuong_BHXH`, `ChamCong`, `C12`, `HDKT`, `PLHD`, `BBNT`, `DNTT`, `QT`…), đối tác, kỳ tháng/năm và đổi tên chuẩn `<MM>_<MST>_...` vào đúng thư mục **`Năm YYYY`**.
+            - Hỗ trợ **xem trước trực tiếp**, **tải chạy nền** khi chuyển tab và tự động tải lại danh sách khi lưu xong.
+            """,
+            ["Cách tải sao kê ngân hàng & xem trước tệp?", "Tải tệp lên Drive chạy nền hoạt động sao?", "Cấu trúc thư mục Google Drive theo năm?"]),
 
         new(
             "drive-quota",
@@ -293,18 +332,16 @@ public sealed class AssistantController : ControllerBase
 
         new(
             "bank-statement",
-            ["sao ke", "ngan hang", "amis", "misa", "hach toan", "bang luong", "bhxh"],
-            ["sao ke ngan hang", "chung tu", "so sach", "buoc 2", "buoc 6"],
+            ["sao ke", "ngan hang", "amis", "misa", "hach toan", "buoc 2", "b2", "khop so du", "giao dich ngan hang"],
+            ["sao ke ngan hang", "chung tu", "so sach", "buoc 6", "stk", "mb", "vcb", "tcb", "bidv"],
             """
-            **Sao kê ngân hàng, Bảng lương & File nhập MISA AMIS:**
-            - Trên Kho Google Drive của mỗi MST đã tạo sẵn quy trình thư mục chuẩn 9 bước kế toán (chia theo `Năm YYYY` và tiền tố tháng `<MM>_`):
-              - **Bước 2:** Sao kê ngân hàng (`Năm YYYY / <MM>_...`).
-              - **Bước 3:** Bảng lương, BHXH.
-              - **Bước 6:** File nhập MISA AMIS.
-              - **Bước 9:** Báo cáo tháng & bàn giao.
-            - Hiện phân hệ web đang tập trung tự động hóa hoàn chỉnh **Hóa đơn điện tử, Tờ khai thuế, Giấy nộp tiền, Rủi ro NCC & Kho Drive**; các phân hệ sao kê/hạch toán AMIS dùng chung cấu trúc kho này để đồng bộ xuyên suốt.
+            **Sao kê ngân hàng (Bước 2) & Bóc tách giao dịch:**
+            1. Mở mục **Sao kê ngân hàng (B2)** ở thanh bên trái → chuyển sang tab **Tải sao kê lên** hoặc bấm **Nhập sao kê**.
+            2. Kéo thả tệp `.xlsx`, `.xls`, `.csv` hoặc `.pdf` — hệ thống **tự nhận diện ngân hàng, số tài khoản, kỳ tháng/năm**, đổi tên chuẩn `<MM>_<MST>_SaoKe_...` và lưu vào **`Bước 2 - Tải sao kê ngân hàng / Năm YYYY`**.
+            3. Dữ liệu giao dịch được bóc tách tự động sang tab **Sổ chi tiết giao dịch**, hiển thị tổng Thu/Chi và đối chiếu **Khớp số dư**.
+            4. Hỗ trợ **Xem trước tệp** trực tiếp, **Đồng bộ từ Drive / Đẩy lên Drive** và **chạy nền** nếu bạn chuyển tab khi đang tải dở.
             """,
-            ["Cấu trúc thư mục Google Drive theo năm?", "Cách xuất Excel / XML / PDF hóa đơn?", "Cách gửi phản hồi / báo lỗi?"]),
+            ["Tải tệp lên Drive chạy nền hoạt động sao?", "Cách quản lý Bảng lương & Hợp đồng?", "Cấu trúc thư mục Google Drive theo năm?"]),
 
         new(
             "troubleshoot-cache",

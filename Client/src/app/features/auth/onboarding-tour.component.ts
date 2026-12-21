@@ -239,15 +239,35 @@ export class OnboardingTourComponent implements OnDestroy {
     ];
 
     if (this.canUseDrive()) {
-      list.push({
-        icon: 'fa-brands fa-google-drive',
-        badge: 'Lưu trữ',
-        title: 'Kho chứng từ Google Drive',
-        targetHint: 'Nút “Kho Drive” trên thanh công cụ',
-        targetSelector: '[data-tour="btn-drive"]',
-        description: 'Mỗi công ty lưu chứng từ gốc và bảng kê tháng theo từng Năm trên Google Drive riêng (thư mục gốc dạng MST-Tên công ty), tự động kiểm tra dung lượng trống tối thiểu 10 GB.',
-        tip: 'Bạn có thể tải lên, tải về và phân loại chứng từ ngay trong ứng dụng mà không cần mở Drive.'
-      });
+      list.push(
+        {
+          icon: 'fa-solid fa-building-columns',
+          badge: 'Bước 2',
+          title: 'Sao kê ngân hàng & Bóc tách giao dịch',
+          targetHint: 'Mục “Sao kê ngân hàng (B2)” ở thanh bên trái',
+          targetSelector: '[data-tour="tab-bank"]',
+          description: 'Kéo thả sao kê (.xlsx, .xls, .csv, .pdf) — hệ thống tự nhận diện ngân hàng, số tài khoản, kỳ và đổi tên chuẩn vào thư mục Năm YYYY, đồng thời bóc tách sổ chi tiết giao dịch và đối chiếu số dư.',
+          tip: 'Nếu đang tải tệp dở mà chuyển sang tab khác, hệ thống sẽ hỏi xác nhận cho phép chạy nền và tự động tải lại khi hoàn tất.'
+        },
+        {
+          icon: 'fa-solid fa-money-check-dollar',
+          badge: 'Bước 3 & 4',
+          title: 'Bảng lương, BHXH & Hợp đồng, NT, QT',
+          targetHint: 'Mục “Bảng lương, BHXH (B3)” & “Hợp đồng, NT, QT (B4)”',
+          targetSelector: '[title="Bước 3: Bảng lương, BHXH"]',
+          description: 'Quản lý tập trung hồ sơ lương, bảo hiểm, hợp đồng kinh tế, biên bản nghiệm thu và quyết toán. Mỗi tệp tải lên được tự phân loại, đổi tên theo chuẩn <MM>_<MST>_... và xem trước trực tiếp (PDF, Excel, ảnh, CSV).',
+          tip: 'Bấm “Xem” trên từng dòng tệp để mở bản xem trước ngay trên trình duyệt mà không cần tải về máy.'
+        },
+        {
+          icon: 'fa-brands fa-google-drive',
+          badge: 'Lưu trữ',
+          title: 'Kho chứng từ Google Drive theo Năm',
+          targetHint: 'Mục “Kho Google Drive” ở thanh bên trái',
+          targetSelector: '[data-tour="btn-drive"]',
+          description: 'Mỗi công ty lưu chứng từ gốc và bảng kê tháng theo từng thư mục Năm YYYY trên Google Drive riêng (thư mục gốc chuẩn MST-Tên công ty), kiểm tra dung lượng trống ≥ 10 GB.',
+          tip: 'Bấm “Đổi tên thư mục Drive theo chuẩn” để chuẩn hóa tên thư mục gốc và tự động gom các bảng kê cũ nằm phẳng vào đúng thư mục Năm YYYY.'
+        }
+      );
     }
 
     if (this.canManageIam()) {

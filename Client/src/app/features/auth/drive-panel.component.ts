@@ -1,12 +1,13 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { CompanyDriveStatusDto, DriveVaultSummaryDto, IamAdminService } from '../../core/auth/iam-admin.service';
 import { Workspace } from '../../core/auth/workspace';
+import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 
 export interface StoredDriveDoc {
   id: string;
@@ -339,6 +340,21 @@ export class DrivePanelComponent implements OnInit {
   });
 
   private readonly http = inject(HttpClient);
+  private readonly uploadManager = inject(DriveUploadManagerService);
+
+  private lastReloadTick = 0;
+  constructor() {
+    effect(() => {
+      const done = this.uploadManager.lastCompleted();
+      if (!done || done.tick === this.lastReloadTick) return;
+      if (done.taxCode === this.mst() && this.can('READ')) {
+        this.lastReloadTick = done.tick;
+        untracked(() => {
+          void this.refreshFilesQuietly();
+        });
+      }
+    });
+  }
   private readonly iam = inject(IamAdminService);
 
   ngOnInit(): void {
@@ -502,27 +518,42 @@ export class DrivePanelComponent implements OnInit {
     return this.uploadSingleFile(file);
   }
 
+  private async refreshFilesQuietly(): Promise<void> {
+    if (!this.can('READ')) return;
+    try {
+      const docs = await firstValueFrom(this.http.get<StoredDriveDoc[]>(this.url() + '/files'));
+      this.files.set(docs);
+      const st = await firstValueFrom(this.http.get<CompanyDriveStatusDto>(this.url() + '/status'));
+      this.driveStatus.set(st);
+    } catch {}
+  }
+
   private uploadSingleFile(file: File): Promise<void> {
     const form = new FormData();
     form.append('file', file);
     form.append('category', this.uploadCategory);
     return this.run(async () => {
-      const result = await firstValueFrom(
-        this.http.post<{ duplicate: boolean; category?: string }>(this.url() + '/files', form)
+      const handle = this.uploadManager.enqueuePost<{ duplicate: boolean; category?: string }>(
+        'DRIVE',
+        this.mst(),
+        `Kho Drive · ${file.name}`,
+        1,
+        this.url() + '/files',
+        form,
+        out => ({
+          status: 'SUCCESS',
+          message: out.duplicate
+            ? `Tệp "${file.name}" đã tồn tại trên kho Drive.`
+            : `Đã tải xong "${file.name}" lên Kho Google Drive.`
+        })
       );
+      const result = await handle.promise;
       if (result.duplicate) {
         this.message.set(`Tệp "${file.name}" đã tồn tại trong kho của MST này.`);
       } else {
         this.message.set(`Đã tải lên "${file.name}" vào thư mục ${this.folderShortName(this.uploadCategory)}.`);
       }
-      if (this.can('READ')) {
-        try {
-          const docs = await firstValueFrom(this.http.get<StoredDriveDoc[]>(this.url() + '/files'));
-          this.files.set(docs);
-          const st = await firstValueFrom(this.http.get<CompanyDriveStatusDto>(this.url() + '/status'));
-          this.driveStatus.set(st);
-        } catch {}
-      }
+      await this.refreshFilesQuietly();
     });
   }
 

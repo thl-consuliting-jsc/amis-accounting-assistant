@@ -4,6 +4,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
+import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { DocumentPreviewModalComponent, PreviewTarget } from './document-preview-modal.component';
 
 export type StepDocKind = 'STEP3' | 'STEP4';
@@ -394,6 +395,7 @@ export class StepDocumentsPanelComponent {
   readonly canWrite = input<boolean>(false);
 
   private readonly http = inject(HttpClient);
+  private readonly uploadManager = inject(DriveUploadManagerService);
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
   readonly activeTab = signal<'FILES' | 'UPLOAD'>('FILES');
@@ -477,6 +479,15 @@ export class StepDocumentsPanelComponent {
           void this.loadCatalog(s);
           void this.loadRecords();
         });
+      }
+    });
+    let lastReloadTick = 0;
+    effect(() => {
+      const done = this.uploadManager.lastCompleted();
+      if (!done || done.tick === lastReloadTick) return;
+      if (done.scope === this.step() && done.taxCode === this.taxCode()) {
+        lastReloadTick = done.tick;
+        untracked(() => void this.loadRecords());
       }
     });
   }
@@ -622,12 +633,20 @@ export class StepDocumentsPanelComponent {
       for (const x of list) form.append('files', x.file, x.file.name);
       form.append('overridesJson', JSON.stringify(overrides));
 
-      const res = await firstValueFrom(
-        this.http.post<StepDocBatchUploadResult>(
-          `${apiBaseUrl()}/identity/drive/${encodeURIComponent(this.taxCode())}/step-documents/${this.step()}/upload`,
-          form
-        )
+      const labelPrefix = this.step() === 'STEP3' ? 'Bảng lương, BHXH' : 'Hợp đồng, NT, QT';
+      const handle = this.uploadManager.enqueuePost<StepDocBatchUploadResult>(
+        this.step(),
+        this.taxCode(),
+        `${labelPrefix} (${list.length} tệp)`,
+        list.length,
+        `${apiBaseUrl()}/identity/drive/${encodeURIComponent(this.taxCode())}/step-documents/${this.step()}/upload`,
+        form,
+        out => ({
+          status: out.failed > 0 && out.succeeded === 0 ? 'ERROR' : (out.failed > 0 ? 'PARTIAL' : 'SUCCESS'),
+          message: `Đã lưu ${out.succeeded}/${out.total} tệp (${labelPrefix}).`
+        })
       );
+      const res = await handle.promise;
       this.staged.update(arr =>
         arr.map((x, idx) => {
           const r = res.items[idx];

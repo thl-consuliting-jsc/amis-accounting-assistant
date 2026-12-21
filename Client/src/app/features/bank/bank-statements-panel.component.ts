@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { DrivePgliteSnapshotMeta, PgliteVaultService } from '../../core/storage/pglite-vault.service';
+import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { DocumentPreviewModalComponent, PreviewTarget } from '../drive/document-preview-modal.component';
 
 export interface BankCatalogItem {
@@ -665,6 +666,7 @@ export class BankStatementsPanelComponent {
   readonly canWrite = input<boolean>(false);
 
   private readonly http = inject(HttpClient);
+  private readonly uploadManager = inject(DriveUploadManagerService);
   private readonly pgliteVault = inject(PgliteVaultService);
 
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -751,6 +753,7 @@ export class BankStatementsPanelComponent {
   readonly txPageNumbers = computed(() => this.buildPageWindow(Math.min(this.txPage(), this.txTotalPages()), this.txTotalPages()));
 
   private lastTaxCode = '';
+  private lastReloadTick = 0;
 
   constructor() {
     void this.loadCatalog();
@@ -768,6 +771,17 @@ export class BankStatementsPanelComponent {
           void this.loadOverview();
           void this.loadRecords();
           void this.syncFromDrive(false);
+        });
+      }
+    });
+    effect(() => {
+      const done = this.uploadManager.lastCompleted();
+      if (!done || done.tick === this.lastReloadTick) return;
+      if (done.scope === 'BANK' && done.taxCode === this.taxCode()) {
+        this.lastReloadTick = done.tick;
+        untracked(() => {
+          void Promise.all([this.loadOverview(), this.loadRecords()]);
+          if (this.activeTab() === 'LEDGER') void this.loadTransactions();
         });
       }
     });
@@ -1001,9 +1015,22 @@ export class BankStatementsPanelComponent {
     form.append('overridesJson', JSON.stringify(overrides));
 
     try {
-      const res = await firstValueFrom(
-        this.http.post<BankStatementBatchUploadResult>(`${this.baseUrl()}/upload`, form)
+      const handle = this.uploadManager.enqueuePost<BankStatementBatchUploadResult>(
+        'BANK',
+        this.taxCode(),
+        `Sao kê ngân hàng (${pending.length} tệp)`,
+        pending.length,
+        `${this.baseUrl()}/upload`,
+        form,
+        out => {
+          const nc = out.succeeded - out.updated;
+          return {
+            status: out.failed > 0 && out.succeeded === 0 ? 'ERROR' : (out.failed > 0 ? 'PARTIAL' : 'SUCCESS'),
+            message: `Đã lưu ${out.succeeded}/${out.total} sao kê (${nc} mới, ${out.updated} cập nhật, ${out.totalTransactionsSaved} GD).`
+          };
+        }
       );
+      const res = await handle.promise;
 
       this.staged.update(list =>
         list.map(item => {
