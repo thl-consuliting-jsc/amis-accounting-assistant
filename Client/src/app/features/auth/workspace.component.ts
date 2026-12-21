@@ -93,10 +93,8 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
     .sb-item .sb-ico { width: 18px; text-align: center; font-size: 13.5px; flex-shrink: 0; color: #64748b; }
     .sb-item.active .sb-ico { color: #0f766e; }
     .sb-item .sb-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .sb-item .sb-badge { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: #e2e8f0; color: #475569; flex-shrink: 0; }
-    .sb-item.active .sb-badge { background: #0f766e; color: #fff; }
     .ws-sidebar.collapsed .sb-item { justify-content: center; padding: 10px 0; }
-    .ws-sidebar.collapsed .sb-label, .ws-sidebar.collapsed .sb-badge { display: none; }
+    .ws-sidebar.collapsed .sb-label { display: none; }
     .sb-divider { height: 1px; background: #e2e8f0; margin: 4px 8px; }
     .ws-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
     @media (max-width: 900px) {
@@ -343,7 +341,6 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
                       (click)="openSection('INVOICES')">
                       <i class="sb-ico fa-regular fa-file-lines" aria-hidden="true"></i>
                       <span class="sb-label">Hóa đơn điện tử</span>
-                      <span class="sb-badge">B1</span>
                     </button>
                   }
                   @if (canMst('ETAX:VIEW') || canMst('GNT:VIEW')) {
@@ -368,7 +365,6 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
                       (click)="openSection('BANK')">
                       <i class="sb-ico fa-solid fa-building-columns" aria-hidden="true"></i>
                       <span class="sb-label">Sao kê ngân hàng</span>
-                      <span class="sb-badge">B2</span>
                     </button>
                     <button
                       type="button"
@@ -378,7 +374,6 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
                       (click)="openSection('STEP3')">
                       <i class="sb-ico fa-solid fa-money-check-dollar" aria-hidden="true"></i>
                       <span class="sb-label">Bảng lương, BHXH</span>
-                      <span class="sb-badge">B3</span>
                     </button>
                     <button
                       type="button"
@@ -388,7 +383,6 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
                       (click)="openSection('STEP4')">
                       <i class="sb-ico fa-solid fa-file-signature" aria-hidden="true"></i>
                       <span class="sb-label">Hợp đồng, NT, QT</span>
-                      <span class="sb-badge">B4</span>
                     </button>
                   }
                 </div>
