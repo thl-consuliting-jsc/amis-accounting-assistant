@@ -19,8 +19,10 @@ export interface StoredDriveDoc {
 
 const DRIVE_FOLDERS = [
   { code: 'ALL', short: 'Tất cả', label: 'Tất cả thư mục' },
-  { code: '01_DuLieuRaw', short: '01 · Dữ liệu thô', label: '01 · Dữ liệu thô — Chứng từ đầu vào & Sao kê' },
+  { code: '01_DuLieuRaw', short: '01 · Dữ liệu thô', label: '01 · Dữ liệu thô — Chứng từ đầu vào' },
   { code: '02_SaoKeNganHang', short: 'Bước 2 · Sao kê NH', label: 'Bước 2 · Sao kê ngân hàng (Năm YYYY)' },
+  { code: '03_BangLuong_BHXH', short: 'Bước 3 · Lương & BHXH', label: 'Bước 3 · Bảng lương, BHXH (Năm YYYY)' },
+  { code: '04_HoSoHopDong', short: 'Bước 4 · HĐ, NT, QT', label: 'Bước 4 · Hợp đồng, nghiệm thu, quyết toán (Năm YYYY)' },
   { code: '02_ChungTuGoc_ETax', short: '02 · Hóa đơn & Thuế', label: '02 · Hóa đơn & Thuế — Hóa đơn XML/PDF & Tờ khai' },
   { code: '03_FileTongHop', short: '03 · Báo cáo tổng hợp', label: '03 · Báo cáo tổng hợp — Sổ sách & Báo cáo Excel' },
   { code: '04_GoiDongBo_PGlite', short: '04 · Gói đồng bộ', label: '04 · Gói đồng bộ — Gói sao lưu dữ liệu' }
@@ -170,6 +172,9 @@ const DRIVE_FOLDERS = [
               @if (driveStatus()?.isLinked) {
                 <button type="button" class="dp-btn" [disabled]="busy()" (click)="refreshQuotaNow()">
                   Làm mới dung lượng
+                </button>
+                <button type="button" class="dp-btn" [disabled]="busy()" (click)="normalizeFolderNameNow()" title="Đổi tên thư mục gốc hiện tại (VD: THL_...) sang tên chuẩn theo rule, không tạo thư mục mới">
+                  Đổi tên thư mục Drive theo chuẩn
                 </button>
               }
               @if (workspace().role === 'OWNER') {
@@ -462,6 +467,19 @@ export class DrivePanelComponent implements OnInit {
         }
         throw e;
       }
+    });
+  }
+
+  normalizeFolderNameNow(): Promise<void> {
+    return this.run(async () => {
+      const res = await firstValueFrom(
+        this.http.post<{ renamed: boolean; oldName: string; newName: string; message: string }>(
+          this.url() + '/normalize-folder-name',
+          {}
+        )
+      );
+      this.message.set(res.message);
+      this.vaultChanged.emit();
     });
   }
 

@@ -1,9 +1,12 @@
 using AmisAssistant.Server.Modules.FdiEInvoice;
+using AmisAssistant.Server.Modules.Identity.Application;
 using AmisAssistant.Server.Modules.Identity.Contracts;
+using AmisAssistant.Server.Modules.Identity.Domain;
 using AmisAssistant.Server.Modules.Identity.Infrastructure;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace AmisAssistant.Server.Modules.Identity.Endpoints;
 
@@ -223,5 +226,205 @@ public sealed class DriveController(
         {
             return Conflict(new { message = ex.Message });
         }
+    }
+
+    /// <summary>
+    /// Đổi tên thư mục gốc hiện tại trên Google Drive (VD: THL_&lt;orgId&gt;) sang tên chuẩn theo rule
+    /// mà KHÔNG tạo thư mục mới, sau đó đảm bảo đủ 10 thư mục bước chuẩn bên trong MST.
+    /// </summary>
+    [HttpPost("normalize-folder-name")]
+    public async Task<IActionResult> NormalizeFolderName(string taxCode, CancellationToken ct = default)
+    {
+        var org = Scope.OrgId;
+        var target = await repo.ResolveDrive(org, taxCode, null, ct);
+        if (target == null)
+            return NotFound(new { message = "Chưa liên kết kho Google Drive cho MST này." });
+
+        var key = target.Value.Key;
+        var token = await Token(key, ct);
+        var currentName = await storage.GetFileNameAsync(token, key.Root, ct) ?? "";
+        var orgName = await repo.GetOrganizationNameAsync(org, ct);
+        var companyName = await repo.GetCompanyNameAsync(org, taxCode, ct);
+        var desiredName = !string.IsNullOrWhiteSpace(orgName)
+            ? GoogleAuthService.BuildDriveRootFolderName(null, orgName, org)
+            : GoogleAuthService.BuildDriveRootFolderName(taxCode, companyName, org);
+
+        bool renamed = false;
+        if (!string.IsNullOrWhiteSpace(desiredName) &&
+            !string.Equals(currentName, desiredName, StringComparison.Ordinal))
+        {
+            await storage.RenameFolderAsync(token, key.Root, desiredName, ct);
+            renamed = true;
+        }
+
+        await storage.EnsureAccountingFoldersAsync(token, key.Root, taxCode, ct);
+        return Ok(new
+        {
+            renamed,
+            rootFolderId = key.Root,
+            oldName = currentName,
+            newName = desiredName,
+            message = renamed
+                ? $"Đã đổi tên thư mục Drive hiện tại từ \"{currentName}\" sang \"{desiredName}\" (không tạo thư mục mới)."
+                : $"Thư mục Drive hiện tại đã đúng tên chuẩn \"{desiredName}\"."
+        });
+    }
+
+    [HttpGet("~/api/identity/drive/step-documents/{step}/catalog")]
+    public IActionResult StepDocumentCatalog(string step)
+    {
+        try
+        {
+            var norm = AccountingDocumentNaming.NormalizeStep(step);
+            return Ok(new
+            {
+                step = norm,
+                category = AccountingDocumentNaming.GetDriveCategory(norm),
+                folderName = AccountingDocumentNaming.GetFolderName(norm),
+                items = AccountingDocumentNaming.GetCatalog(norm)
+            });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("step-documents/{step}/inspect"), RequestSizeLimit(100 * 1024 * 1024)]
+    public IActionResult InspectStepDocuments(string taxCode, string step, [FromForm] List<IFormFile> files)
+    {
+        if (files == null || files.Count == 0)
+            return BadRequest(new { message = "Vui lòng chọn ít nhất một tệp tài liệu." });
+
+        string normStep;
+        try { normStep = AccountingDocumentNaming.NormalizeStep(step); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+
+        var results = new List<StepDocumentInspectResult>(files.Count);
+        foreach (var file in files)
+        {
+            if (file.Length is <= 0 or > 25 * 1024 * 1024)
+                return BadRequest(new { message = $"Tệp \"{file.FileName}\" vượt quá giới hạn 25 MB hoặc bị rỗng." });
+            results.Add(AccountingDocumentNaming.Inspect(normStep, taxCode, file.FileName, file.Length));
+        }
+        return Ok(results);
+    }
+
+    [HttpPost("step-documents/{step}/upload"), RequestSizeLimit(100 * 1024 * 1024)]
+    public async Task<IActionResult> UploadStepDocuments(
+        string taxCode,
+        string step,
+        [FromForm] List<IFormFile> files,
+        [FromForm] string? overridesJson = null,
+        CancellationToken ct = default)
+    {
+        if (files == null || files.Count == 0)
+            return BadRequest(new { message = "Vui lòng chọn ít nhất một tệp tài liệu." });
+
+        string normStep;
+        try { normStep = AccountingDocumentNaming.NormalizeStep(step); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+
+        List<StepDocumentOverrideDto>? overrides = null;
+        if (!string.IsNullOrWhiteSpace(overridesJson))
+        {
+            try
+            {
+                overrides = JsonSerializer.Deserialize<List<StepDocumentOverrideDto>>(
+                    overridesJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            }
+            catch
+            {
+                return BadRequest(new { message = "Tham số overridesJson không hợp lệ." });
+            }
+        }
+
+        var org = Scope.OrgId;
+        var target = await repo.ResolveDrive(org, taxCode, null, ct);
+        if (target == null)
+            return NotFound(new { message = "Chưa liên kết kho Google Drive cho MST này." });
+
+        var key = target.Value.Key;
+        var token = await Token(key, ct);
+        var check = await quota.EvaluateQuotaAsync(token, null, null, ct);
+        await repo.SaveQuota(org, key.Id, check, ct);
+        if (!check.Meets10GbRequirement)
+            return Conflict(new { message = check.Message });
+
+        var stepBaseFolder = await storage.EnsureStepBaseFolderAsync(
+            token, key.Root, taxCode, AccountingDocumentNaming.GetStepIndex(normStep), ct);
+        var yearFolderCache = new Dictionary<int, string>();
+        var category = AccountingDocumentNaming.GetDriveCategory(normStep);
+        var results = new List<StepDocumentUploadItemResult>(files.Count);
+        int succeeded = 0, updated = 0, failed = 0;
+
+        for (int i = 0; i < files.Count; i++)
+        {
+            var file = files[i];
+            var ov = overrides != null && i < overrides.Count ? overrides[i] : null;
+            try
+            {
+                if (file.Length is <= 0 or > 25 * 1024 * 1024)
+                {
+                    failed++;
+                    results.Add(new StepDocumentUploadItemResult(
+                        file.FileName, false, "Kích thước tệp không hợp lệ (tối đa 25 MB).",
+                        null, null, null, null, null, null, null, file.Length, false, null));
+                    continue;
+                }
+
+                await using var ms = new MemoryStream();
+                await file.CopyToAsync(ms, ct);
+                var bytes = ms.ToArray();
+                var inspected = AccountingDocumentNaming.Inspect(normStep, taxCode, file.FileName, bytes.Length, ov);
+
+                if (!yearFolderCache.TryGetValue(inspected.Year, out var yearFolderId))
+                {
+                    yearFolderId = await storage.EnsureChildFolderAsync(token, stepBaseFolder, $"Năm {inspected.Year}", ct);
+                    yearFolderCache[inspected.Year] = yearFolderId;
+                }
+
+                var sha256 = Convert.ToHexString(SHA256.HashData(bytes));
+                var existing = await storage.FindManagedFileAsync(token, yearFolderId, "thlStepDoc", inspected.ManagedKey, ct);
+                bool isUpdate = existing != null;
+
+                var extraProps = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["thlStep"] = normStep,
+                    ["thlDocType"] = inspected.DocType,
+                    ["thlYear"] = inspected.Year.ToString(),
+                    ["thlMonth"] = inspected.Month.ToString("00"),
+                    ["thlSha256"] = sha256
+                };
+                if (!string.IsNullOrWhiteSpace(inspected.Partner))
+                    extraProps["thlPartner"] = inspected.Partner;
+
+                await using var uploadStream = new MemoryStream(bytes, writable: false);
+                var mime = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType;
+                var uploaded = await storage.UpsertManagedFileAsync(
+                    token, yearFolderId, category, "thlStepDoc", inspected.ManagedKey,
+                    inspected.SuggestedFileName, mime, uploadStream, extraProps, ct);
+
+                var auditDetail = $"Lưu hồ sơ {normStep} ({inspected.DocType}) T{inspected.Month:00}/{inspected.Year} -> {inspected.TargetDrivePath}";
+                await repo.UpsertManagedDocumentAsync(
+                    org, Actor, taxCode, key.Id, uploaded, sha256,
+                    $"UPSERT_{normStep}_DOC", auditDetail, CancellationToken.None);
+
+                succeeded++;
+                if (isUpdate) updated++;
+                results.Add(new StepDocumentUploadItemResult(
+                    file.FileName, true, null, uploaded.FileId, uploaded.Name, inspected.TargetDrivePath,
+                    inspected.DocType, inspected.Partner, inspected.Year, inspected.Month,
+                    uploaded.SizeBytes > 0 ? uploaded.SizeBytes : bytes.Length, isUpdate, uploaded.WebViewLink));
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                failed++;
+                results.Add(new StepDocumentUploadItemResult(
+                    file.FileName, false, ex.Message, null, null, null, null, null, null, null, file.Length, false, null));
+            }
+        }
+
+        return Ok(new StepDocumentBatchUploadResult(normStep, files.Count, succeeded, updated, failed, results));
     }
 }

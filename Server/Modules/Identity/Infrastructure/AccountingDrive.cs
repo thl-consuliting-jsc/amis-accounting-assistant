@@ -39,6 +39,45 @@ public sealed partial class GoogleDriveStorageClient
         return await FindOrCreateFolderAsync(accessToken, company, Steps[1], ct);
     }
 
+    public async Task<string> EnsureStepBaseFolderAsync(
+        string accessToken, string rootFolderId, string mst, int stepIndex, CancellationToken ct = default)
+    {
+        if (stepIndex < 0 || stepIndex >= Steps.Length)
+            throw new ArgumentOutOfRangeException(nameof(stepIndex));
+        var company = await FindOrCreateFolderAsync(accessToken, rootFolderId, mst, ct);
+        return await FindOrCreateFolderAsync(accessToken, company, Steps[stepIndex], ct);
+    }
+
+    public async Task<string?> GetFileNameAsync(
+        string accessToken, string fileOrFolderId, CancellationToken ct = default)
+    {
+        using var client = _httpFactory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var res = await client.GetAsync(
+            $"https://www.googleapis.com/drive/v3/files/{Uri.EscapeDataString(fileOrFolderId)}?fields=id,name", ct);
+        if (!res.IsSuccessStatusCode) return null;
+        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync(ct));
+        return doc.RootElement.TryGetProperty("name", out var n) ? n.GetString() : null;
+    }
+
+    public async Task RenameFolderAsync(
+        string accessToken, string folderId, string newName, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(folderId)) throw new ArgumentException("Thiếu mã thư mục Google Drive.");
+        if (string.IsNullOrWhiteSpace(newName)) throw new ArgumentException("Tên thư mục mới không được rỗng.");
+        using var client = _httpFactory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        var payload = JsonSerializer.Serialize(new { name = newName.Trim() });
+        using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+        using var res = await client.PatchAsync(
+            $"https://www.googleapis.com/drive/v3/files/{Uri.EscapeDataString(folderId)}?fields=id,name",
+            content,
+            ct);
+        var body = await res.Content.ReadAsStringAsync(ct);
+        if (!res.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Đổi tên thư mục Google Drive thất bại (HTTP {(int)res.StatusCode}): {body}");
+    }
+
     public Task<string> EnsureChildFolderAsync(
         string accessToken, string parentFolderId, string folderName, CancellationToken ct = default) =>
         FindOrCreateFolderAsync(accessToken, parentFolderId, folderName, ct);

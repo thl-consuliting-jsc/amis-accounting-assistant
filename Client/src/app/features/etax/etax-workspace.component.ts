@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, effect, inject, input, OnDestroy, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, OnDestroy, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl, SafeUrl } from '@angular/platform-browser';
 import { Router } from '@angular/router';
@@ -16,17 +16,21 @@ import {
 } from './etax-api.service';
 import { extractZipBlobToDirectory, pickExportDirectory, supportsDirectoryExport } from './zip-folder-export';
 import { BankStatementsPanelComponent } from '../bank/bank-statements-panel.component';
+import { StepDocumentsPanelComponent } from '../drive/step-documents-panel.component';
+import { InvoiceValidationResult, validateInvoice } from './invoice-validation';
 
 @Component({
   selector: 'app-etax-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule, BankStatementsPanelComponent],
+  imports: [CommonModule, FormsModule, BankStatementsPanelComponent, StepDocumentsPanelComponent],
   templateUrl: './etax-workspace.component.html',
   styleUrl: './etax-workspace.component.css'
 })
 export class ETaxWorkspaceComponent implements OnDestroy {
   readonly taxCode = input.required<string>();
   readonly rights = input<string[]>([]);
+  readonly hideTopTabs = input<boolean>(false);
+  readonly sectionChange = output<string>();
   private readonly access = inject(Access);
   can(permission: string, code = this.currentTaxCode()) {
     const assigned = this.access.current()?.companies[code] ?? (code === this.taxCode() ? this.rights() : []);
@@ -73,7 +77,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   readonly companies = signal<FdiSuiteCompany[]>([]);
   readonly selectedTaxCode = signal('');
   readonly currentTaxCode = computed(() => this.selectedTaxCode() || this.taxCode());
-  readonly section = signal<'INVOICES' | 'TAX' | 'BANK' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT'>('INVOICES');
+  readonly section = signal<'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT'>('INVOICES');
   readonly invoiceViewMode = signal<'SUMMARY' | 'LINES'>('SUMMARY');
   readonly showAdvancedFilters = signal(false);
   readonly invoiceSubTab = signal<'SOLD' | 'PURCHASE' | 'SUPPLIERS'>('SOLD');
@@ -468,6 +472,23 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   readonly taxPage = signal(1);
   readonly taxPageSize = signal(10);
   readonly showInvoiceFlags = signal(false);
+  readonly checkDetailsOpen = signal(false);
+
+  readonly selectedValidation = computed<InvoiceValidationResult | null>(() => {
+    const inv = this.selected();
+    if (!inv) return null;
+    return this.checkInvoice(inv);
+  });
+
+  checkInvoice(invoice: FdiSuiteInvoice): InvoiceValidationResult {
+    return validateInvoice(invoice, this.currentTaxCode(), this.currentCompanyObj()?.companyName || this.companyName());
+  }
+
+  invoiceCheckTooltip(invoice: FdiSuiteInvoice): string {
+    const res = this.checkInvoice(invoice);
+    const issues = res.checks.filter(c => c.severity !== 'ok').map(c => c.label);
+    return issues.length ? issues.join(' • ') : 'Đầy đủ thông tin & cân khớp';
+  }
 
   readonly monthlyInvoiceChart = computed(() => {
     const rows = this.monthlyOverviewRows();
@@ -1535,13 +1556,26 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     this.notice(rawMsg || fallback, true);
   }
 
-  show(section: 'INVOICES' | 'TAX' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT') {
+  navigateFromSidebar(target: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'SCHEDULES' | 'OVERVIEW') {
+    if (target === 'BANK' || target === 'STEP3' || target === 'STEP4') {
+      this.section.set(target);
+      this.sectionChange.emit(target);
+      return;
+    }
+    this.show(target);
+    this.sectionChange.emit(this.section());
+  }
+
+  show(section: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT') {
     if (section === 'SCHEDULES' || section === 'HISTORY' || section === 'OVERVIEW') {
       if (!this.canViewCombined()) return;
       this.loadCompanies();
     }
     this.section.set(section);
-    this.load();
+    this.sectionChange.emit(section);
+    if (section !== 'BANK' && section !== 'STEP3' && section !== 'STEP4') {
+      this.load();
+    }
   }
 
   load(forceServerSync = false) {

@@ -110,8 +110,11 @@ type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'au
     <div class="iam-shell">
       <header class="iam-header">
         <div>
-          <div style="font-weight:700;font-size:15.5px;color:#075e61;">Quản trị tài khoản &amp; Kho Google Drive</div>
-          <div style="font-size:12px;color:#64748b;">
+          <a routerLink="/" title="Quay về trang chủ" style="font-weight:700;font-size:15.5px;color:#075e61;text-decoration:none;display:inline-flex;align-items:center;gap:8px;">
+            <span>{{ access.current()?.orgName || 'THL Consulting' }} · Trợ lý kế toán</span>
+            <span style="font-size:12px;font-weight:600;color:#64748b;">/ Quản trị tài khoản &amp; Kho Drive</span>
+          </a>
+          <div style="font-size:12px;color:#64748b;margin-top:2px;">
             Đang đăng nhập: <strong>{{ access.email }}</strong>
             ({{ roles[access.current()?.role || ''] || access.current()?.role }})
           </div>

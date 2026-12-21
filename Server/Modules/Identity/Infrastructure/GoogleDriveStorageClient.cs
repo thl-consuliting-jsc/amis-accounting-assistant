@@ -17,6 +17,9 @@ public interface IGoogleDriveStorageClient
 {
     Task<(string Sold, string Purchase)> EnsureAccountingFoldersAsync(string token, string root, string mst, CancellationToken ct);
     Task<string> EnsureBankStatementsBaseFolderAsync(string accessToken, string rootFolderId, string mst, CancellationToken ct = default);
+    Task<string> EnsureStepBaseFolderAsync(string accessToken, string rootFolderId, string mst, int stepIndex, CancellationToken ct = default);
+    Task<string?> GetFileNameAsync(string accessToken, string fileOrFolderId, CancellationToken ct = default);
+    Task RenameFolderAsync(string accessToken, string folderId, string newName, CancellationToken ct = default);
     Task<string> EnsureChildFolderAsync(string accessToken, string parentFolderId, string folderName, CancellationToken ct = default);
     Task PutWorkbookAsync(string token, string folder, string key, string name, Stream data, CancellationToken ct);
     Task<ManagedDriveFileMeta?> FindManagedFileAsync(string accessToken, string folderId, string appPropertyKey, string appPropertyValue, CancellationToken ct = default);

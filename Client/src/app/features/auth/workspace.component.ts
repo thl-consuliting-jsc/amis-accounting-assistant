@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { AuthService } from '../../core/auth/auth.service';
@@ -66,9 +66,47 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
   standalone: true,
   imports: [CommonModule, RouterLink, ETaxWorkspaceComponent, DrivePanelComponent, OnboardingTourComponent, AssistantWidgetComponent, FeedbackModalComponent],
   styles: [`
-    :host { display: flex; flex-direction: column; height: 100dvh; background: #f4f7fa; color: #153249; font: 14px system-ui, -apple-system, sans-serif; overflow: auto; }
-    header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff; border-bottom: 1px solid #d8e3eb; padding: 10px 20px; position: sticky; top: 0; z-index: 20; }
-    strong.brand { margin-right: auto; color: #075e61; font-size: 15.5px; }
+    :host { display: flex; flex-direction: column; height: 100dvh; background: #f4f7fa; color: #153249; font: 14px system-ui, -apple-system, sans-serif; overflow: hidden; }
+    header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff; border-bottom: 1px solid #d8e3eb; padding: 9px 16px; position: sticky; top: 0; z-index: 25; flex-shrink: 0; }
+    .brand-left { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; min-width: 0; }
+    .sidebar-toggle-btn { width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid #d8e3eb; background: #fff; color: #0f172a; cursor: pointer; flex-shrink: 0; }
+    .sidebar-toggle-btn:hover { background: #f1f5f9; border-color: #cbd5e1; }
+    button.brand-btn { border: 0; background: transparent; padding: 5px 8px; border-radius: 8px; color: #075e61; font-size: 15.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; text-align: left; transition: background .15s ease; }
+    button.brand-btn:hover { background: #eef7f6; }
+    .brand-mark { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, #075e61 0%, #0f766e 100%); color: #fff; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; letter-spacing: .03em; flex-shrink: 0; }
+    .ws-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+    .ws-sidebar { width: 256px; flex-shrink: 0; background: #fff; border-right: 1px solid #d8e3eb; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; padding: 10px 8px 18px; gap: 6px; transition: width .18s ease; }
+    .ws-sidebar.collapsed { width: 64px; padding: 10px 6px 18px; }
+    .sb-group { display: flex; flex-direction: column; gap: 2px; }
+    .sb-group-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 8px; border: 0; background: transparent; color: #334155; font-size: 12.5px; font-weight: 700; cursor: pointer; text-align: left; }
+    .sb-group-toggle:hover { background: #f1f5f9; color: #0f172a; }
+    .sb-group-toggle .sb-grp-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+    .sb-group-toggle .sb-grp-ico { width: 16px; text-align: center; font-size: 13px; color: #0f766e; flex-shrink: 0; }
+    .sb-group-toggle .sb-grp-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sb-group-toggle .sb-chevron { font-size: 11px; color: #64748b; transition: transform .15s ease; }
+    .ws-sidebar.collapsed .sb-group-toggle { display: none; }
+    .sb-tree { display: flex; flex-direction: column; gap: 2px; margin-left: 14px; padding-left: 10px; border-left: 1.5px solid #e2e8f0; }
+    .ws-sidebar.collapsed .sb-tree { margin-left: 0; padding-left: 0; border-left: 0; }
+    .sb-item { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; border: 0; background: transparent; color: #334155; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; text-align: left; box-sizing: border-box; transition: background .14s ease, color .14s ease; }
+    .sb-item:hover:not(.active) { background: #f1f5f9; color: #0f172a; }
+    .sb-item.active { background: #e6f4f1; color: #075e61; }
+    .sb-item .sb-ico { width: 18px; text-align: center; font-size: 13.5px; flex-shrink: 0; color: #64748b; }
+    .sb-item.active .sb-ico { color: #0f766e; }
+    .sb-item .sb-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sb-item .sb-badge { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: #e2e8f0; color: #475569; flex-shrink: 0; }
+    .sb-item.active .sb-badge { background: #0f766e; color: #fff; }
+    .ws-sidebar.collapsed .sb-item { justify-content: center; padding: 10px 0; }
+    .ws-sidebar.collapsed .sb-label, .ws-sidebar.collapsed .sb-badge { display: none; }
+    .sb-divider { height: 1px; background: #e2e8f0; margin: 4px 8px; }
+    .ws-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+    @media (max-width: 900px) {
+      .ws-body { flex-direction: column; }
+      .ws-sidebar, .ws-sidebar.collapsed { width: 100%; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid #d8e3eb; padding: 8px 10px; gap: 6px; overflow-x: auto; overflow-y: hidden; }
+      .sb-group { flex-direction: row; align-items: center; gap: 4px; }
+      .sb-group-title, .sb-divider { display: none; }
+      .sb-item { width: auto; white-space: nowrap; padding: 7px 10px; }
+      .ws-sidebar.collapsed .sb-label { display: inline; }
+    }
     article.state-card { margin: 6vh auto; background: #fff; padding: 24px 28px; border: 1px solid #d8e3eb; border-radius: 12px; max-width: min(640px, 92%); }
     .drive-hub { width: 100%; max-width: 1180px; margin: 0 auto; padding: 20px; box-sizing: border-box; }
     .drive-hub-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
@@ -127,7 +165,22 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
   template: `
     @let w = access.current();
     <header>
-      <strong class="brand">{{ w?.orgName || 'THL Consulting' }} · Trợ lý kế toán</strong>
+      <div class="brand-left">
+        @if (w) {
+          <button
+            type="button"
+            class="sidebar-toggle-btn"
+            (click)="toggleSidebar()"
+            [title]="sidebarCollapsed() ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'"
+            [attr.aria-label]="sidebarCollapsed() ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'">
+            <i class="fa-solid fa-bars" aria-hidden="true"></i>
+          </button>
+        }
+        <button type="button" class="brand-btn" (click)="goHome()" title="Quay về trang chủ">
+          <span class="brand-mark" aria-hidden="true">THL</span>
+          <span>{{ w?.orgName || 'THL Consulting' }} · Trợ lý kế toán</span>
+        </button>
+      </div>
       @if (access.list().length > 1) {
         <button type="button" (click)="change()">Đổi tổ chức</button>
       }
@@ -138,14 +191,6 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
               <option [value]="code">MST: {{ code }}</option>
             }
           </select>
-        }
-        @if (w.permissions.includes('IAM:MANAGE')) {
-          <a class="top-btn" data-tour="btn-iam" routerLink="/admin/iam">Quản trị tài khoản</a>
-        }
-        @if (hasDrive()) {
-          <button type="button" data-tour="btn-drive" [class.active-toggle]="drive()" (click)="toggleDrive(w.orgId)">
-            {{ drive() ? 'Quay lại' : 'Kho Drive' }}
-          </button>
         }
         <button type="button" (click)="feedbackOpen.set(true)">Phản hồi</button>
         <button type="button" (click)="tourOpen.set(true)">Hướng dẫn</button>
@@ -274,86 +319,242 @@ export function describeDriveCallbackResult(outcome: string | null, detail: stri
           </main>
         </div>
       }
-    } @else if (drive()) {
-      <div class="drive-hub">
-        <div class="drive-hub-head">
-          <div>
-            <h2>Kho lưu trữ chứng từ Google Drive</h2>
-            <div style="font-size:13px;color:#64748b;margin-top:2px;">
-              Lưu trữ chứng từ gốc theo từng Mã số thuế trên Google Drive công ty
-            </div>
-          </div>
-          @if (w.permissions.includes('IAM:MANAGE')) {
-            <a class="top-btn" routerLink="/admin/iam" [queryParams]="{tab: 'drives'}">Quản lý tất cả Kho &amp; Phân quyền →</a>
-          }
-        </div>
-
-        @if (callbackBanner; as banner) {
-          <div role="status" class="drive-alert" [class.ok]="banner.isSuccess">
-            <div>{{ banner.text }}</div>
-            @if (banner.helpUrl) {
-              <div style="margin-top:6px;">
-                <a [href]="banner.helpUrl" target="_blank" rel="noopener" style="color:inherit;font-weight:700;text-decoration:underline;">
-                  Mở Google Cloud Console để bật Google Drive API ↗
-                </a>
-              </div>
-            }
-          </div>
-        }
-
-        <app-drive-panel [workspace]="w" [availableVaults]="drives()" (vaultChanged)="reloadDrives(w.orgId)" />
-
-        @if (w.permissions.includes('DRIVE:MANAGE')) {
-          <section class="vaults-summary">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-              <div>
-                <strong style="font-size:14.5px;color:#0f172a;">Tổng hợp các Kho Google Drive của tổ chức ({{ drives().length }})</strong>
-                <div style="font-size:12px;color:#64748b;">Các tài khoản Google đang giữ kho lưu trữ và dung lượng trống thực tế</div>
-              </div>
-              @if (message()) {
-                <span role="status" style="font-size:12.5px;color:#0f766e;font-weight:600;">{{ message() }}</span>
+    } @else {
+      <div class="ws-body">
+        <aside class="ws-sidebar" [class.collapsed]="sidebarCollapsed()" aria-label="Điều hướng phân hệ">
+          @if (mst()) {
+            <div class="sb-group">
+              <button type="button" class="sb-group-toggle" (click)="toggleGroup('monthly')" [attr.aria-expanded]="groupOpen().monthly">
+                <span class="sb-grp-left">
+                  <i class="sb-grp-ico fa-solid fa-layer-group" aria-hidden="true"></i>
+                  <span class="sb-grp-text">Quy trình hàng tháng</span>
+                </span>
+                <i class="sb-chevron fa-solid" [class.fa-chevron-down]="groupOpen().monthly" [class.fa-chevron-right]="!groupOpen().monthly" aria-hidden="true"></i>
+              </button>
+              @if (groupOpen().monthly || sidebarCollapsed()) {
+                <div class="sb-tree">
+                  @if (canMst('EINVOICE:VIEW')) {
+                    <button
+                      type="button"
+                      class="sb-item"
+                      data-tour="tab-invoices"
+                      title="Bước 1: Hóa đơn điện tử"
+                      [class.active]="!drive() && (activeSection() === 'INVOICES' || activeSection() === 'SUPPLIERS')"
+                      (click)="openSection('INVOICES')">
+                      <i class="sb-ico fa-regular fa-file-lines" aria-hidden="true"></i>
+                      <span class="sb-label">Hóa đơn điện tử</span>
+                      <span class="sb-badge">B1</span>
+                    </button>
+                  }
+                  @if (canMst('ETAX:VIEW') || canMst('GNT:VIEW')) {
+                    <button
+                      type="button"
+                      class="sb-item"
+                      data-tour="tab-tax"
+                      title="Tờ khai, giấy nộp tiền"
+                      [class.active]="!drive() && activeSection() === 'TAX'"
+                      (click)="openSection('TAX')">
+                      <i class="sb-ico fa-solid fa-landmark" aria-hidden="true"></i>
+                      <span class="sb-label">Tờ khai, giấy nộp tiền</span>
+                    </button>
+                  }
+                  @if (canMst('DRIVE:READ') || canMst('DRIVE:WRITE') || canMst('DRIVE:MANAGE') || canMst('EINVOICE:VIEW')) {
+                    <button
+                      type="button"
+                      class="sb-item"
+                      data-tour="tab-bank"
+                      title="Bước 2: Sao kê ngân hàng"
+                      [class.active]="!drive() && activeSection() === 'BANK'"
+                      (click)="openSection('BANK')">
+                      <i class="sb-ico fa-solid fa-building-columns" aria-hidden="true"></i>
+                      <span class="sb-label">Sao kê ngân hàng</span>
+                      <span class="sb-badge">B2</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="sb-item"
+                      title="Bước 3: Bảng lương, BHXH"
+                      [class.active]="!drive() && activeSection() === 'STEP3'"
+                      (click)="openSection('STEP3')">
+                      <i class="sb-ico fa-solid fa-money-check-dollar" aria-hidden="true"></i>
+                      <span class="sb-label">Bảng lương, BHXH</span>
+                      <span class="sb-badge">B3</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="sb-item"
+                      title="Bước 4: Hồ sơ hợp đồng, nghiệm thu, quyết toán"
+                      [class.active]="!drive() && activeSection() === 'STEP4'"
+                      (click)="openSection('STEP4')">
+                      <i class="sb-ico fa-solid fa-file-signature" aria-hidden="true"></i>
+                      <span class="sb-label">Hợp đồng, NT, QT</span>
+                      <span class="sb-badge">B4</span>
+                    </button>
+                  }
+                </div>
               }
             </div>
 
-            @if (drives().length === 0) {
-              <p style="margin:12px 0 0;font-size:13px;color:#64748b;">
-                Tổ chức chưa có kho Google Drive nào được liên kết. Hãy bấm <strong>Liên kết hoặc đổi Gmail kho</strong> ở trên để kết nối kho đầu tiên.
-              </p>
-            } @else {
-              <div class="vaults-grid">
-                @for (d of drives(); track d.vaultId) {
-                  <div class="vault-item">
-                    <div style="font-weight:700;color:#0f172a;overflow-wrap:anywhere;">{{ d.ownerEmail }}</div>
-                    <div style="font-size:12.5px;color:#475569;margin:6px 0;">
-                      Còn trống: <strong>{{ d.freeBytes == null ? 'chưa xác minh' : (d.freeBytes / 1073741824).toFixed(2) + ' GB' }}</strong>
-                      · Đã dùng: {{ (d.storageQuotaUsageBytes / 1073741824).toFixed(2) }} GB
-                      · Đang lưu: <strong>{{ d.assignedCompaniesCount }} MST</strong>
-                    </div>
-                    <button type="button" (click)="refreshQuota(d.vaultId, w.orgId)">Kiểm tra dung lượng</button>
+            @if (canCombinedMst()) {
+              <div class="sb-divider"></div>
+              <div class="sb-group">
+                <button type="button" class="sb-group-toggle" (click)="toggleGroup('ops')" [attr.aria-expanded]="groupOpen().ops">
+                  <span class="sb-grp-left">
+                    <i class="sb-grp-ico fa-solid fa-chart-line" aria-hidden="true"></i>
+                    <span class="sb-grp-text">Vận hành &amp; Tổng quan</span>
+                  </span>
+                  <i class="sb-chevron fa-solid" [class.fa-chevron-down]="groupOpen().ops" [class.fa-chevron-right]="!groupOpen().ops" aria-hidden="true"></i>
+                </button>
+                @if (groupOpen().ops || sidebarCollapsed()) {
+                  <div class="sb-tree">
+                    <button
+                      type="button"
+                      class="sb-item"
+                      title="Lịch đồng bộ"
+                      [class.active]="!drive() && (activeSection() === 'SCHEDULES' || activeSection() === 'HISTORY')"
+                      (click)="openSection('SCHEDULES')">
+                      <i class="sb-ico fa-regular fa-calendar" aria-hidden="true"></i>
+                      <span class="sb-label">Lịch đồng bộ</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="sb-item"
+                      title="Tổng quan"
+                      [class.active]="!drive() && activeSection() === 'OVERVIEW'"
+                      (click)="openSection('OVERVIEW')">
+                      <i class="sb-ico fa-solid fa-chart-column" aria-hidden="true"></i>
+                      <span class="sb-label">Tổng quan</span>
+                    </button>
                   </div>
                 }
               </div>
             }
-          </section>
-        }
+          }
+
+          @if (hasDrive() || w.permissions.includes('IAM:MANAGE')) {
+            @if (mst()) { <div class="sb-divider"></div> }
+            <div class="sb-group">
+              <button type="button" class="sb-group-toggle" (click)="toggleGroup('system')" [attr.aria-expanded]="groupOpen().system">
+                <span class="sb-grp-left">
+                  <i class="sb-grp-ico fa-solid fa-gear" aria-hidden="true"></i>
+                  <span class="sb-grp-text">Kho &amp; Hệ thống</span>
+                </span>
+                <i class="sb-chevron fa-solid" [class.fa-chevron-down]="groupOpen().system" [class.fa-chevron-right]="!groupOpen().system" aria-hidden="true"></i>
+              </button>
+              @if (groupOpen().system || sidebarCollapsed()) {
+                <div class="sb-tree">
+                  @if (hasDrive()) {
+                    <button
+                      type="button"
+                      class="sb-item"
+                      data-tour="btn-drive"
+                      title="Kho Google Drive"
+                      [class.active]="drive()"
+                      (click)="openDrive(w.orgId)">
+                      <i class="sb-ico fa-brands fa-google-drive" aria-hidden="true"></i>
+                      <span class="sb-label">Kho Google Drive</span>
+                    </button>
+                  }
+                  @if (w.permissions.includes('IAM:MANAGE')) {
+                    <a class="sb-item" data-tour="btn-iam" title="Quản trị tài khoản" routerLink="/admin/iam">
+                      <i class="sb-ico fa-solid fa-users-gear" aria-hidden="true"></i>
+                      <span class="sb-label">Quản trị tài khoản</span>
+                    </a>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </aside>
+
+        <div class="ws-main">
+          @if (drive()) {
+            <div class="drive-hub">
+              <div class="drive-hub-head">
+                <div>
+                  <h2>Kho lưu trữ chứng từ Google Drive</h2>
+                  <div style="font-size:13px;color:#64748b;margin-top:2px;">
+                    Lưu trữ chứng từ gốc theo từng Mã số thuế trên Google Drive công ty
+                  </div>
+                </div>
+                @if (w.permissions.includes('IAM:MANAGE')) {
+                  <a class="top-btn" routerLink="/admin/iam" [queryParams]="{tab: 'drives'}">Quản lý tất cả Kho &amp; Phân quyền →</a>
+                }
+              </div>
+
+              @if (callbackBanner; as banner) {
+                <div role="status" class="drive-alert" [class.ok]="banner.isSuccess">
+                  <div>{{ banner.text }}</div>
+                  @if (banner.helpUrl) {
+                    <div style="margin-top:6px;">
+                      <a [href]="banner.helpUrl" target="_blank" rel="noopener" style="color:inherit;font-weight:700;text-decoration:underline;">
+                        Mở Google Cloud Console để bật Google Drive API ↗
+                      </a>
+                    </div>
+                  }
+                </div>
+              }
+
+              <app-drive-panel [workspace]="w" [availableVaults]="drives()" (vaultChanged)="reloadDrives(w.orgId)" />
+
+              @if (w.permissions.includes('DRIVE:MANAGE')) {
+                <section class="vaults-summary">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <div>
+                      <strong style="font-size:14.5px;color:#0f172a;">Tổng hợp các Kho Google Drive của tổ chức ({{ drives().length }})</strong>
+                      <div style="font-size:12px;color:#64748b;">Các tài khoản Google đang giữ kho lưu trữ và dung lượng trống thực tế</div>
+                    </div>
+                    @if (message()) {
+                      <span role="status" style="font-size:12.5px;color:#0f766e;font-weight:600;">{{ message() }}</span>
+                    }
+                  </div>
+
+                  @if (drives().length === 0) {
+                    <p style="margin:12px 0 0;font-size:13px;color:#64748b;">
+                      Tổ chức chưa có kho Google Drive nào được liên kết. Hãy bấm <strong>Liên kết hoặc đổi Gmail kho</strong> ở trên để kết nối kho đầu tiên.
+                    </p>
+                  } @else {
+                    <div class="vaults-grid">
+                      @for (d of drives(); track d.vaultId) {
+                        <div class="vault-item">
+                          <div style="font-weight:700;color:#0f172a;overflow-wrap:anywhere;">{{ d.ownerEmail }}</div>
+                          <div style="font-size:12.5px;color:#475569;margin:6px 0;">
+                            Còn trống: <strong>{{ d.freeBytes == null ? 'chưa xác minh' : (d.freeBytes / 1073741824).toFixed(2) + ' GB' }}</strong>
+                            · Đã dùng: {{ (d.storageQuotaUsageBytes / 1073741824).toFixed(2) }} GB
+                            · Đang lưu: <strong>{{ d.assignedCompaniesCount }} MST</strong>
+                          </div>
+                          <button type="button" (click)="refreshQuota(d.vaultId, w.orgId)">Kiểm tra dung lượng</button>
+                        </div>
+                      }
+                    </div>
+                  }
+                </section>
+              }
+            </div>
+          } @else if (mst()) {
+            @for (code of [mst()]; track code) {
+              <app-etax-workspace
+                [taxCode]="code"
+                [rights]="w.companies[code]"
+                [hideTopTabs]="true"
+                (sectionChange)="activeSection.set($event)" />
+            }
+          } @else {
+            <article class="state-card">
+              <h2 style="margin-top:0;">{{ w.orgName }}</h2>
+              @if (w.role === 'OWNER') {
+                <p>Tổ chức chưa gắn Mã số thuế doanh nghiệp nào, hoặc chưa cấp quyền xem nghiệp vụ.</p>
+                <a class="top-btn" routerLink="/admin/iam">Vào Quản trị tài khoản để gắn MST →</a>
+              } @else if (hasDrive()) {
+                <p>Tài khoản của bạn được phân công <strong>Quản lý Kho Google Drive</strong> (không xem chứng từ kế toán). Bấm <strong>Kho Google Drive</strong> ở thanh điều hướng bên trái để kiểm tra dung lượng kho.</p>
+                <button type="button" class="active-toggle" (click)="openDrive(w.orgId)">Mở Kho Drive</button>
+              } @else {
+                <p>Chưa có mã số thuế nào được phân công cho tài khoản của bạn. Vui lòng liên hệ Chủ công ty hoặc Kế toán trưởng.</p>
+              }
+            </article>
+          }
+        </div>
       </div>
-    } @else if (mst()) {
-      @for (code of [mst()]; track code) {
-        <app-etax-workspace [taxCode]="code" [rights]="w.companies[code]" />
-      }
-    } @else {
-      <article class="state-card">
-        <h2 style="margin-top:0;">{{ w.orgName }}</h2>
-        @if (w.role === 'OWNER') {
-          <p>Tổ chức chưa gắn Mã số thuế doanh nghiệp nào, hoặc chưa cấp quyền xem nghiệp vụ.</p>
-          <a class="top-btn" routerLink="/admin/iam">Vào Quản trị tài khoản để gắn MST →</a>
-        } @else if (hasDrive()) {
-          <p>Tài khoản của bạn được phân công <strong>Quản lý Kho Google Drive</strong> (không xem chứng từ kế toán). Bấm nút <strong>Kho Drive</strong> ở thanh trên cùng để kiểm tra dung lượng kho.</p>
-          <button type="button" class="active-toggle" (click)="toggleDrive(w.orgId)">Mở Kho Drive</button>
-        } @else {
-          <p>Chưa có mã số thuế nào được phân công cho tài khoản của bạn. Vui lòng liên hệ Chủ công ty hoặc Kế toán trưởng.</p>
-        }
-      </article>
     }
 
     @if (w) {
@@ -377,6 +578,20 @@ export class WorkspaceComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly iam = inject(IamAdminService);
   private readonly http = inject(HttpClient);
+  private readonly router = inject(Router);
+  private readonly etaxView = viewChild(ETaxWorkspaceComponent);
+
+  readonly sidebarCollapsed = signal(this.readSidebarPref());
+  readonly groupOpen = signal<{ monthly: boolean; ops: boolean; system: boolean }>({
+    monthly: true,
+    ops: true,
+    system: true
+  });
+  readonly activeSection = signal<string>('INVOICES');
+
+  toggleGroup(key: 'monthly' | 'ops' | 'system'): void {
+    this.groupOpen.update(prev => ({ ...prev, [key]: !prev[key] }));
+  }
 
   readonly roleNames: Record<string, string> = {
     SUPER_ADMIN: 'Super Admin',
@@ -538,6 +753,67 @@ export class WorkspaceComponent implements OnInit {
     } catch {
       this.message.set('Không tải được kho Drive.');
     }
+  }
+
+  private readSidebarPref(): boolean {
+    try {
+      return localStorage.getItem('thl.sidebar.collapsed') === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  toggleSidebar(): void {
+    const next = !this.sidebarCollapsed();
+    this.sidebarCollapsed.set(next);
+    try {
+      localStorage.setItem('thl.sidebar.collapsed', next ? '1' : '0');
+    } catch {}
+  }
+
+  canMst(permission: string): boolean {
+    const code = this.mst();
+    if (!code) return false;
+    const assigned = this.access.current()?.companies[code] ?? [];
+    return assigned.includes(permission);
+  }
+
+  canCombinedMst(): boolean {
+    return this.canMst('EINVOICE:VIEW') && this.canMst('ETAX:VIEW') && this.canMst('GNT:VIEW');
+  }
+
+  openSection(target: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'SCHEDULES' | 'OVERVIEW'): void {
+    const wasDrive = this.drive();
+    this.drive.set(false);
+    this.activeSection.set(target);
+    if (wasDrive) {
+      window.setTimeout(() => this.etaxView()?.navigateFromSidebar(target), 0);
+    } else {
+      this.etaxView()?.navigateFromSidebar(target);
+    }
+  }
+
+  async openDrive(id: string): Promise<void> {
+    if (this.drive()) return;
+    await this.toggleDrive(id);
+  }
+
+  goHome(): void {
+    const w = this.access.current();
+    if (!w) {
+      void this.router.navigateByUrl('/');
+      return;
+    }
+    if (this.mst()) {
+      const homeTarget: 'INVOICES' | 'TAX' = this.canMst('EINVOICE:VIEW') ? 'INVOICES' : 'TAX';
+      this.openSection(homeTarget);
+    } else {
+      this.drive.set(false);
+    }
+    if (this.router.url !== '/' && !this.router.url.startsWith('/?')) {
+      void this.router.navigateByUrl('/');
+    }
+    document.querySelector('.ws-main')?.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async logout(): Promise<void> {

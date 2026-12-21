@@ -108,6 +108,27 @@ public class MonthlyInvoiceDriveTests
         Assert.Contains("Năm 2026", fake.Folders);
     }
 
+    [Fact]
+    public void Step3AndStep4NamingFollowMonthlyRule()
+    {
+        var b3 = AmisAssistant.Server.Modules.Identity.Domain.AccountingDocumentNaming.Inspect(
+            "STEP3", "0111192875", "30.11.2026_TP_Bảng lương BHXH 2026_T11.2026.xlsx", 1024);
+        Assert.Equal("BangLuong_BHXH", b3.DocType);
+        Assert.Equal(2026, b3.Year);
+        Assert.Equal(11, b3.Month);
+        Assert.Equal("11_0111192875_BangLuong_BHXH_202611.xlsx", b3.SuggestedFileName);
+        Assert.Equal("Bước 3 - Bảng lương, BHXH / Năm 2026 / 11_0111192875_BangLuong_BHXH_202611.xlsx", b3.TargetDrivePath);
+
+        var b4 = AmisAssistant.Server.Modules.Identity.Domain.AccountingDocumentNaming.Inspect(
+            "STEP4", "0111192875", "2026-10-01_HĐKT_BBHOUSE.pdf", 2048);
+        Assert.Equal("HDKT", b4.DocType);
+        Assert.Equal("BBHOUSE", b4.Partner);
+        Assert.Equal(2026, b4.Year);
+        Assert.Equal(10, b4.Month);
+        Assert.Equal("10_0111192875_HDKT_BBHOUSE_202610.pdf", b4.SuggestedFileName);
+        Assert.Equal("Bước 4 - Hồ sơ hợp đồng, nghiệm thu, quyết toán / Năm 2026 / 10_0111192875_HDKT_BBHOUSE_202610.pdf", b4.TargetDrivePath);
+    }
+
     private sealed class DriveFake : HttpMessageHandler, IHttpClientFactory
     {
         public List<string> Folders = [];

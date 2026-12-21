@@ -96,6 +96,8 @@ public static class DriveVaultCategories
     public const string RawInput = "01_DuLieuRaw";
     public const string EtaxOriginals = "02_ChungTuGoc_ETax";
     public const string BankStatements = "02_SaoKeNganHang";
+    public const string PayrollBhxh = "03_BangLuong_BHXH";
+    public const string ContractsSettlement = "04_HoSoHopDong";
     public const string SummaryReports = "03_FileTongHop";
     public const string PgliteSnapshots = "04_GoiDongBo_PGlite";
 
@@ -104,6 +106,8 @@ public static class DriveVaultCategories
         RawInput => RawInput,
         EtaxOriginals => EtaxOriginals,
         BankStatements => BankStatements,
+        PayrollBhxh => PayrollBhxh,
+        ContractsSettlement => ContractsSettlement,
         SummaryReports => SummaryReports,
         PgliteSnapshots => PgliteSnapshots,
         _ => RawInput

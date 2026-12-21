@@ -23,7 +23,7 @@ public sealed partial class SqlIdentityRepository
             JOIN core.Organizations o ON o.OrgId=c.OrgId AND o.IsActive=1
             JOIN storage.CompanyVaults cv WITH(HOLDLOCK) ON cv.OrgId=c.OrgId AND cv.CompanyTaxCode=c.TaxCode
             JOIN storage.DriveVaults v ON v.OrgId=c.OrgId AND v.VaultId=cv.VaultId
-            JOIN storage.DriveAccounts a ON a.OrgId=c.OrgId AND a.DriveAccountId=v.DriveAccountId
+            JOIN storage.DriveAccounts a ON a.OrgId=v.OrgId AND a.DriveAccountId=v.DriveAccountId
             WHERE c.TaxCode=@mst AND c.IsActive=1 AND cv.Status='ACTIVE'
               AND v.IsActive=1 AND a.IsActive=1 AND a.EncryptedRefreshToken IS NOT NULL
               AND NOT EXISTS(SELECT 1 FROM core.Companies d WHERE d.TaxCode=@mst AND d.OrgId<>c.OrgId)

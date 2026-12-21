@@ -7,6 +7,7 @@
   }
 
 
+  @if (!hideTopTabs()) {
   <nav class="suite-tabs" aria-label="Phân hệ eTax">
     <div class="suite-tabs-main">
       @if (can('EINVOICE:VIEW')) {
@@ -34,6 +35,7 @@
       }
     </div>
   </nav>
+  }
 
   @if (section() === 'INVOICES' || section() === 'SUPPLIERS') {
     <div class="subtab-strip">
@@ -84,6 +86,20 @@
 
   @if (section() === 'BANK') {
     <app-bank-statements-panel
+      [taxCode]="currentTaxCode()"
+      [canWrite]="can('DRIVE:WRITE') || can('DRIVE:MANAGE')" />
+  }
+
+  @if (section() === 'STEP3') {
+    <app-step-documents-panel
+      step="STEP3"
+      [taxCode]="currentTaxCode()"
+      [canWrite]="can('DRIVE:WRITE') || can('DRIVE:MANAGE')" />
+  }
+
+  @if (section() === 'STEP4') {
+    <app-step-documents-panel
+      step="STEP4"
       [taxCode]="currentTaxCode()"
       [canWrite]="can('DRIVE:WRITE') || can('DRIVE:MANAGE')" />
   }
@@ -180,6 +196,7 @@
               <th class="num"><button type="button" class="th-sort-btn th-sort-btn--num" [class.sorted]="invoiceSortBy() === 'tgtthue'" (click)="toggleInvoiceSort('tgtthue')">Thuế <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('tgtthue')" aria-hidden="true"></i></button></th>
               <th class="num"><button type="button" class="th-sort-btn th-sort-btn--num" [class.sorted]="invoiceSortBy() === 'tgtttbso'" (click)="toggleInvoiceSort('tgtttbso')">Tổng thanh toán <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('tgtttbso')" aria-hidden="true"></i></button></th>
               <th><button type="button" class="th-sort-btn" [class.sorted]="invoiceSortBy() === 'tthai'" (click)="toggleInvoiceSort('tthai')">Trạng thái <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('tthai')" aria-hidden="true"></i></button></th>
+              <th>Kiểm tra</th>
               @if (showInvoiceFlags()) {
                 <th>Mẫu</th>
                 <th class="chk-col">Không KK</th>
@@ -191,6 +208,7 @@
           </thead>
           <tbody>
             @for (invoice of sortedInvoices(); track invoice.id) {
+              @let chk = checkInvoice(invoice);
               <tr>
                 <td><button type="button" class="link-id-btn code-link" style="border:0;background:transparent;padding:0;height:auto;" (click)="openInvoice(invoice)">{{invoice.shdon}}</button></td>
                 <td>{{invoice.khhdon}}</td>
@@ -210,6 +228,21 @@
                     {{invoiceStatusLabel(invoice.tthai)}}
                   </span>
                 </td>
+                <td>
+                  <button
+                    type="button"
+                    class="inv-chk-pill"
+                    [class.ok]="chk.status === 'ok'"
+                    [class.warn]="chk.status === 'warn'"
+                    [class.err]="chk.status === 'error'"
+                    [title]="invoiceCheckTooltip(invoice)"
+                    (click)="checkDetailsOpen.set(true); openInvoice(invoice)">
+                    @if (chk.status === 'ok') { <i class="fa-solid fa-circle-check" aria-hidden="true"></i> }
+                    @else if (chk.status === 'warn') { <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> }
+                    @else { <i class="fa-solid fa-circle-xmark" aria-hidden="true"></i> }
+                    {{chk.summary}}
+                  </button>
+                </td>
                 @if (showInvoiceFlags()) {
                   <td>{{invoice.khmshdon}}</td>
                   <td class="chk-col"><input type="checkbox" [checked]="invoice.isNotForDeclaration" (change)="setFlag(invoice, 'isNotForDeclaration', $any($event.target).checked)"></td>
@@ -228,7 +261,7 @@
                 </td>
               </tr>
             } @empty {
-              <tr><td [attr.colspan]="showInvoiceFlags() ? 14 : 10" class="empty">Không có hóa đơn phù hợp điều kiện lọc.</td></tr>
+              <tr><td [attr.colspan]="showInvoiceFlags() ? 15 : 11" class="empty">Không có hóa đơn phù hợp điều kiện lọc.</td></tr>
             }
           </tbody>
         </table>
@@ -1764,6 +1797,35 @@
           <button type="button" class="wpf-btn slate" (click)="closeInvoice()">Đóng</button>
         </div>
       </div>
+
+      @if (selectedValidation(); as val) {
+        <div class="inv-chk-bar" [class.ok]="val.status === 'ok'" [class.warn]="val.status === 'warn'" [class.err]="val.status === 'error'">
+          <div class="inv-chk-bar-head">
+            <div class="inv-chk-bar-title">
+              @if (val.status === 'ok') { <i class="fa-solid fa-circle-check" aria-hidden="true"></i> }
+              @else if (val.status === 'warn') { <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> }
+              @else { <i class="fa-solid fa-circle-xmark" aria-hidden="true"></i> }
+              <strong>Kiểm tra tính đầy đủ &amp; khớp thông tin: {{val.summary}}</strong>
+              <span class="inv-chk-meta">({{val.okCount}} đạt · {{val.warnCount}} cảnh báo · {{val.errorCount}} lỗi)</span>
+            </div>
+            <button type="button" class="inv-chk-toggle" (click)="checkDetailsOpen.set(!checkDetailsOpen())">
+              {{ checkDetailsOpen() ? 'Ẩn chi tiết ▲' : 'Xem chi tiết kiểm tra ▼' }}
+            </button>
+          </div>
+          @if (checkDetailsOpen()) {
+            <ul class="inv-chk-list">
+              @for (item of val.checks; track item.code) {
+                <li [class.ok]="item.severity === 'ok'" [class.warn]="item.severity === 'warn'" [class.err]="item.severity === 'error'">
+                  @if (item.severity === 'ok') { <i class="fa-solid fa-check" aria-hidden="true"></i> }
+                  @else if (item.severity === 'warn') { <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> }
+                  @else { <i class="fa-solid fa-xmark" aria-hidden="true"></i> }
+                  <span><strong>{{item.label}}:</strong> {{item.detail}}</span>
+                </li>
+              }
+            </ul>
+          }
+        </div>
+      }
 
       <div class="wpf-preview-stage">
         @if (previewFrameUrl(); as frameUrl) {
