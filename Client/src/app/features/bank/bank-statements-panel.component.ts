@@ -156,372 +156,244 @@ interface StagedBankFile {
   selector: 'app-bank-statements-panel',
   imports: [CommonModule, FormsModule, DocumentPreviewModalComponent],
   styles: [`
-    :host { display: block; padding: 14px 20px 28px; box-sizing: border-box; color: #0f172a; }
-    .bs-shell { max-width: 1360px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-    .bs-sync-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 11px 16px; }
-    .bs-sync-info { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12.5px; color: #334155; }
-    .bs-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: #e0f2fe; color: #0369a1; }
-    .bs-pill.ok { background: #dcfce7; color: #166534; }
-    .bs-pill.warn { background: #fef3c7; color: #92400e; }
-    .bs-cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
-    .bs-acc-card { background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 15px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
-    .bs-acc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #f1f5f9; }
-    .bs-acc-title { font-size: 14.5px; font-weight: 700; color: #0f172a; }
-    .bs-acc-sub { font-size: 12px; color: #64748b; margin-top: 2px; font-family: ui-monospace, monospace; }
-    .bs-acc-row { display: flex; justify-content: space-between; align-items: center; padding: 3.5px 0; font-size: 13px; color: #475569; }
-    .bs-acc-row strong { color: #0f172a; }
-    .bs-acc-row.in strong { color: #15803d; }
-    .bs-acc-row.out strong { color: #dc2626; }
-    .bs-acc-row.calc { margin-top: 6px; padding-top: 8px; border-top: 1px dashed #e2e8f0; }
-    .bs-acc-row.calc strong { color: #1d4ed8; }
-    .bs-subtabs { display: flex; gap: 8px; flex-wrap: wrap; }
-    .bs-subtab { padding: 8px 14px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 13px; font-weight: 600; cursor: pointer; }
-    .bs-subtab.active { background: #0f766e; border-color: #0f766e; color: #fff; }
-    .bs-card { background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
-    .bs-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .bs-head h3 { margin: 0; font-size: 15.5px; font-weight: 700; color: #0f172a; }
-    .bs-sub { margin: 4px 0 0; font-size: 12.5px; color: #64748b; }
-    .bs-rule-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; background: #f0fdfa; border: 1px solid #99f6e4; color: #0f766e; font-size: 11.5px; font-weight: 600; font-family: ui-monospace, monospace; }
-    .bs-dropzone { border: 1.5px dashed #94a3b8; border-radius: 12px; padding: 20px 18px; text-align: center; background: #f8fafc; transition: border-color .15s, background .15s; cursor: pointer; }
-    .bs-dropzone.dragging { border-color: #0f766e; background: #f0fdfa; }
-    .bs-dropzone-title { font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 6px; }
-    .bs-dropzone-hint { font-size: 12.5px; color: #64748b; margin-bottom: 12px; }
-    .bs-btn { padding: 7px 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-    .bs-btn:hover:not(:disabled) { background: #f1f5f9; }
-    .bs-btn:disabled { opacity: .55; cursor: not-allowed; }
-    .bs-btn-primary { background: #0f766e; border-color: #0f766e; color: #fff; }
-    .bs-btn-primary:hover:not(:disabled) { background: #0d5f59; }
-    .bs-btn-danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
-    .bs-btn-sm { padding: 5px 10px; font-size: 12px; }
-    .bs-alert { padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 500; border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; }
-    .bs-alert.err { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
-    .bs-table-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+    :host { display: block; color: #0f172a; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; padding-bottom: 88px; }
+    .subtab-strip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px 20px 8px; }
+    .subtab-left { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; background: #fff; border: 1px solid #e2e8f0; border-radius: 9px; padding: 3px; }
+    .subtab-left button { height: 30px; padding: 0 13px; border-radius: 6px; border: 0; background: transparent; color: #475569; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all .14s; }
+    .subtab-left button:hover { color: #0f172a; background: #f1f5f9; }
+    .subtab-left button.active { background: #e6f7f5; color: #0f766e; font-weight: 700; }
+    .tab-count { background: #f1f5f9; color: #475569; padding: 1px 6px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+    .subtab-left button.active .tab-count { background: #ccfbf1; color: #0f766e; }
+    .subtab-right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .thl-btn { height: 34px; padding: 0 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; transition: all .14s; }
+    .thl-btn:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
+    .thl-btn:disabled { opacity: .55; cursor: not-allowed; }
+    .thl-btn.primary { background: #0d9488; border-color: #0d9488; color: #fff; }
+    .thl-btn.primary:hover:not(:disabled) { background: #0f766e; border-color: #0f766e; }
+    .thl-btn.danger { background: #fef2f2; border-color: #fecaca; color: #dc2626; }
+    .thl-btn.danger:hover:not(:disabled) { background: #fee2e2; }
+    .thl-btn.sm { height: 29px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+    .icon-action-btn { width: 30px; height: 30px; padding: 0; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #475569; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: all .14s; }
+    .icon-action-btn:hover { background: #f0fdfa; border-color: #99f6e4; color: #0f766e; }
+
+    .kpi-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding: 8px 20px 14px; }
+    .kpi-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
+    .kpi-icon { width: 44px; height: 44px; border-radius: 11px; display: inline-grid; place-items: center; font-size: 17px; flex: 0 0 44px; }
+    .kpi-icon.teal { background: #dff7f2; color: #0d9488; }
+    .kpi-icon.green { background: #e2f7eb; color: #16a34a; }
+    .kpi-icon.amber { background: #fef3c7; color: #d97706; }
+    .kpi-icon.blue { background: #e5edff; color: #2563eb; }
+    .kpi-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .kpi-text small { font-size: 12px; color: #64748b; font-weight: 500; }
+    .kpi-text strong { font-size: 18px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .panel-wrap { padding: 0 20px 14px; display: flex; flex-direction: column; gap: 14px; }
+    .thl-alert { padding: 10px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 600; border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .thl-alert.err { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+
+    .acc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+    .acc-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
+    .acc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid #f1f5f9; }
+    .acc-title { font-size: 14px; font-weight: 700; color: #0f172a; }
+    .acc-sub { font-size: 12px; color: #64748b; margin-top: 2px; font-family: ui-monospace, Consolas, monospace; }
+    .acc-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; font-size: 12.5px; }
+    .acc-metric { display: flex; justify-content: space-between; gap: 8px; color: #475569; padding: 2px 0; }
+    .acc-metric strong { color: #0f172a; font-variant-numeric: tabular-nums; }
+    .acc-metric.in strong { color: #15803d; }
+    .acc-metric.out strong { color: #dc2626; }
+    .acc-metric.calc strong { color: #1d4ed8; }
+    .pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; background: #e8f1f5; color: #245060; white-space: nowrap; }
+    .pill.ok { background: #dcfce7; color: #15803d; }
+    .pill.warn { background: #fef3c7; color: #b45309; }
+    .pill.err { background: #fee2e2; color: #b91c1c; }
+    .pill.info { background: #e0f2fe; color: #0369a1; }
+
+    .surface-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
+    .filter-bar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; padding: 14px 16px; border-bottom: 1px solid #e2e8f0; background: #fff; }
+    .filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 140px; }
+    .filter-field.grow { flex: 1 1 220px; }
+    .filter-field label { font-size: 11.5px; font-weight: 600; color: #475569; }
+    .thl-input, .thl-select { height: 34px; padding: 0 10px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font: inherit; font-size: 12.5px; outline: none; box-sizing: border-box; }
+    .thl-input:focus, .thl-select:focus { border-color: #0d9488; box-shadow: 0 0 0 2px rgba(13, 148, 136, .12); }
+
+    .dropzone { margin: 16px; border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 26px 18px; text-align: center; background: #f8fafc; transition: all .15s; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .dropzone:hover, .dropzone.dragging { border-color: #0d9488; background: #f0fdfa; }
+    .dropzone-icon { width: 44px; height: 44px; border-radius: 11px; background: #e6f7f5; color: #0d9488; display: inline-grid; place-items: center; font-size: 18px; }
+    .dropzone-title { font-size: 14px; font-weight: 700; color: #0f172a; }
+    .dropzone-sub { font-size: 12.5px; color: #64748b; }
+
+    .table-head-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid #e2e8f0; background: #fff; }
+    .table-head-bar strong { font-size: 14px; color: #0f172a; }
+    .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-    th, td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: middle; }
-    th { background: #f8fafc; color: #475569; font-weight: 600; white-space: nowrap; font-size: 11.5px; }
-    tr:last-child td { border-bottom: 0; }
-    .bs-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .bs-num.in { color: #15803d; font-weight: 600; }
-    .bs-num.out { color: #dc2626; font-weight: 600; }
-    .bs-input, .bs-select { padding: 6px 8px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 12.5px; }
-    .bs-bank-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; background: #e0f2fe; color: #0369a1; white-space: nowrap; }
-    .bs-bank-badge.warn { background: #fef3c7; color: #92400e; }
-    .bs-conf { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
-    .bs-conf.HIGH { background: #dcfce7; color: #166534; }
-    .bs-conf.MEDIUM { background: #fef3c7; color: #92400e; }
-    .bs-conf.LOW { background: #fee2e2; color: #991b1b; }
-    .bs-path { font-family: ui-monospace, monospace; font-size: 11px; color: #0f766e; word-break: break-all; }
-    .bs-warn-list { margin: 4px 0 0; padding-left: 16px; color: #b45309; font-size: 11px; }
-    .bs-warn-list li.mismatch { color: #b91c1c; font-weight: 700; }
-    .bs-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .bs-stat { font-size: 11.5px; color: #64748b; }
-    .bs-status-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
-    .bs-status-pill.SAVED, .bs-status-pill.UPDATED { background: #dcfce7; color: #166534; }
-    .bs-status-pill.ERROR { background: #fee2e2; color: #b91c1c; }
-    .bs-status-pill.PENDING { background: #f1f5f9; color: #475569; }
-    .bs-status-pill.UPLOADING { background: #e0f2fe; color: #0369a1; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid #eef2f6; text-align: left; vertical-align: middle; }
+    th { background: #f8fafc; color: #475569; font-weight: 600; white-space: nowrap; font-size: 12px; }
+    tbody tr:hover td { background: #f8fafc; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .num.in { color: #15803d; font-weight: 600; }
+    .num.out { color: #dc2626; font-weight: 600; }
+    .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+    .path-text { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; color: #0f766e; word-break: break-all; }
+    .muted { font-size: 11.5px; color: #64748b; }
+    .warn-list { margin: 4px 0 0; padding-left: 16px; color: #b45309; font-size: 11px; }
+    .warn-list li.mismatch { color: #b91c1c; font-weight: 700; }
+    .row-actions { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; }
+    .empty-state { padding: 32px 20px; text-align: center; color: #64748b; font-size: 13px; }
+
+    .pager { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 160px 18px 16px; border-top: 1px solid #e2e8f0; background: #fff; font-size: 12.5px; color: #475569; }
+    .pager-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .page-btn { min-width: 30px; height: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid #e2e8f0; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .page-btn:hover:not(:disabled) { background: #f1f5f9; }
+    .page-btn.active { background: #0d9488; border-color: #0d9488; color: #fff; font-weight: 700; }
+    .page-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+    @media (max-width: 1100px) { .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 640px) {
+      .kpi-strip { grid-template-columns: 1fr; }
+      .acc-rows { grid-template-columns: 1fr; }
+      .pager { padding: 12px 16px 18px; }
+    }
   `],
   template: `
-    <div class="bs-shell">
-      <!-- Thanh trạng thái đồng bộ -->
-      <div class="bs-sync-bar">
-        <div class="bs-sync-info">
-          <strong style="color:#0f172a;">Sao kê ngân hàng (MST {{ taxCode() }})</strong>
-          @if (overview(); as ov) {
-            <span>{{ ov.accountCount }} tài khoản · {{ ov.statementCount }} kỳ · <strong>{{ ov.transactionCount }}</strong> giao dịch</span>
-          }
-        </div>
-        <div class="bs-toolbar">
-          <button type="button" class="bs-btn" [disabled]="syncingDrive()" (click)="syncFromDrive(true)">
-            <i class="fa-solid fa-cloud-arrow-down" aria-hidden="true"></i>
-            {{ syncingDrive() ? 'Đang đồng bộ…' : 'Đồng bộ từ Drive' }}
+    <!-- Thanh tab con + hành động đồng bộ (cùng form với Hóa đơn / Tờ khai) -->
+    <div class="subtab-strip">
+      <div class="subtab-left">
+        <button type="button" [class.active]="activeTab() === 'FILES'" (click)="activeTab.set('FILES')">
+          Tệp đã lưu <span class="tab-count">{{ records().length }}</span>
+        </button>
+        <button type="button" [class.active]="activeTab() === 'LEDGER'" (click)="openLedgerTab()">
+          Sổ chi tiết giao dịch <span class="tab-count">{{ overview()?.transactionCount || 0 }}</span>
+        </button>
+        <button type="button" [class.active]="activeTab() === 'IMPORT'" (click)="activeTab.set('IMPORT')">
+          Tải sao kê lên @if (staged().length > 0) { <span class="tab-count">{{ staged().length }}</span> }
+        </button>
+      </div>
+      <div class="subtab-right">
+        <button type="button" class="thl-btn" [disabled]="syncingDrive()" (click)="syncFromDrive(true)">
+          <i class="fa-solid fa-cloud-arrow-down" aria-hidden="true"></i>
+          {{ syncingDrive() ? 'Đang đồng bộ…' : 'Đồng bộ từ Drive' }}
+        </button>
+        @if (canWrite()) {
+          <button type="button" class="thl-btn" [disabled]="publishingSnapshot()" (click)="publishSnapshotNow()">
+            <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
+            {{ publishingSnapshot() ? 'Đang đẩy…' : 'Đẩy lên Drive' }}
           </button>
-          @if (canWrite()) {
-            <button type="button" class="bs-btn" [disabled]="publishingSnapshot()" (click)="publishSnapshotNow()">
-              <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
-              {{ publishingSnapshot() ? 'Đang đẩy…' : 'Đẩy lên Drive' }}
-            </button>
-          }
+          <button type="button" class="thl-btn primary" (click)="activeTab.set('IMPORT')">
+            <i class="fa-solid fa-upload" aria-hidden="true"></i> Nhập sao kê
+          </button>
+        }
+      </div>
+    </div>
+
+    <!-- 4 thẻ KPI tổng hợp (đồng bộ form Hóa đơn / Tờ khai) -->
+    <div class="kpi-strip">
+      <div class="kpi-card">
+        <span class="kpi-icon teal"><i class="fa-solid fa-building-columns" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Tài khoản · Kỳ sao kê</small>
+          <strong>{{ overview()?.accountCount || 0 }} TK · {{ overview()?.statementCount || records().length }} kỳ</strong>
         </div>
       </div>
+      <div class="kpi-card">
+        <span class="kpi-icon green"><i class="fa-solid fa-arrow-trend-up" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Tổng thu trong kỳ (Có)</small>
+          <strong>+{{ formatMoney(overview()?.totalIn || 0) }} đ</strong>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-icon amber"><i class="fa-solid fa-arrow-trend-down" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Tổng chi trong kỳ (Nợ)</small>
+          <strong>-{{ formatMoney(overview()?.totalOut || 0) }} đ</strong>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-icon blue"><i class="fa-solid fa-list-check" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Giao dịch đã bóc tách</small>
+          <strong>{{ overview()?.transactionCount || 0 }} GD</strong>
+        </div>
+      </div>
+    </div>
 
+    <div class="panel-wrap">
       @if (syncNotice()) {
-        <div role="status" class="bs-alert">{{ syncNotice() }}</div>
+        <div role="status" class="thl-alert">
+          <span>{{ syncNotice() }}</span>
+          <button type="button" class="thl-btn sm" (click)="syncNotice.set('')">Đóng</button>
+        </div>
+      }
+      @if (statusMessage()) {
+        <div role="status" class="thl-alert" [class.err]="statusError()">
+          <span>{{ statusMessage() }}</span>
+          <button type="button" class="thl-btn sm" (click)="statusMessage.set('')">Đóng</button>
+        </div>
       }
 
-      <!-- Thẻ tổng hợp & đối chiếu số dư từng tài khoản ngân hàng (giống web cũ) -->
+      <!-- Đối chiếu số dư từng tài khoản ngân hàng -->
       @if (overview()?.accounts?.length) {
-        <div class="bs-cards-grid">
+        <div class="acc-grid">
           @for (acc of overview()!.accounts; track acc.accountId) {
-            <div class="bs-acc-card">
-              <div class="bs-acc-head">
+            <div class="acc-card">
+              <div class="acc-head">
                 <div>
-                  <div class="bs-acc-title">{{ acc.bankName }}</div>
-                  <div class="bs-acc-sub">STK: {{ acc.accountNumber }} · TK {{ acc.glAccountCode }} · {{ acc.statementCount }} kỳ ({{ acc.transactionCount }} GD)</div>
+                  <div class="acc-title">{{ acc.bankName }}</div>
+                  <div class="acc-sub">STK: {{ acc.accountNumber }} · TK {{ acc.glAccountCode }} · {{ acc.statementCount }} kỳ ({{ acc.transactionCount }} GD)</div>
                 </div>
-                <span class="bs-pill" [class.ok]="acc.isMatched" [class.warn]="!acc.isMatched">
-                  {{ acc.isMatched ? '✓ KHỚP' : '! LỆCH ' + formatMoney(acc.difference) }}
+                <span class="pill" [class.ok]="acc.isMatched" [class.warn]="!acc.isMatched">
+                  {{ acc.isMatched ? '✓ Khớp số dư' : 'Lệch ' + formatMoney(acc.difference) }}
                 </span>
               </div>
-              <div class="bs-acc-row">
-                <span>Đầu kỳ:</span>
-                <strong>{{ formatMoney(acc.openingBalance) }} đ</strong>
-              </div>
-              <div class="bs-acc-row in">
-                <span>+ Thu trong kỳ (Có):</span>
-                <strong>+{{ formatMoney(acc.totalIn) }} đ</strong>
-              </div>
-              <div class="bs-acc-row out">
-                <span>- Chi trong kỳ (Nợ):</span>
-                <strong>-{{ formatMoney(acc.totalOut) }} đ</strong>
-              </div>
-              <div class="bs-acc-row calc">
-                <span>Cuối kỳ tính ra:</span>
-                <strong>{{ formatMoney(acc.calculatedClosingBalance) }} đ</strong>
-              </div>
-              <div class="bs-acc-row">
-                <span>Sao kê thực tế:</span>
-                <strong>{{ formatMoney(acc.statementClosingBalance) }} đ</strong>
+              <div class="acc-rows">
+                <div class="acc-metric"><span>Đầu kỳ</span><strong>{{ formatMoney(acc.openingBalance) }} đ</strong></div>
+                <div class="acc-metric in"><span>Thu (Có)</span><strong>+{{ formatMoney(acc.totalIn) }} đ</strong></div>
+                <div class="acc-metric out"><span>Chi (Nợ)</span><strong>-{{ formatMoney(acc.totalOut) }} đ</strong></div>
+                <div class="acc-metric calc"><span>Cuối kỳ thực tế</span><strong>{{ formatMoney(acc.statementClosingBalance) }} đ</strong></div>
               </div>
             </div>
           }
         </div>
       }
 
-      <!-- 3 Tab con của Bước 2 -->
-      <div class="bs-subtabs">
-        <button type="button" class="bs-subtab" [class.active]="activeTab() === 'IMPORT'" (click)="activeTab.set('IMPORT')">
-          Nhập sao kê
-        </button>
-        <button type="button" class="bs-subtab" [class.active]="activeTab() === 'LEDGER'" (click)="openLedgerTab()">
-          Sổ chi tiết giao dịch ({{ overview()?.transactionCount || 0 }})
-        </button>
-        <button type="button" class="bs-subtab" [class.active]="activeTab() === 'FILES'" (click)="activeTab.set('FILES')">
-          Tệp đã lưu ({{ records().length }})
-        </button>
-      </div>
-
-      <!-- TAB 1: IMPORT -->
-      @if (activeTab() === 'IMPORT') {
-        <section class="bs-card">
-          <div class="bs-head">
-            <h3>Tải sao kê ngân hàng</h3>
-          </div>
-
-          @if (canWrite()) {
-            <div class="bs-dropzone"
-                 [class.dragging]="isDragging()"
-                 (dragover)="onDragOver($event)"
-                 (dragleave)="isDragging.set(false)"
-                 (drop)="onDrop($event)"
-                 (click)="fileInput.click()">
-              <div class="bs-dropzone-title">
-                Kéo &amp; thả tệp sao kê (.xlsx, .xls, .csv, .pdf)
-              </div>
-              <button type="button" class="bs-btn bs-btn-primary" [disabled]="inspecting() || uploading()" (click)="$event.stopPropagation(); fileInput.click()">
-                <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
-                {{ inspecting() ? 'Đang phân tích…' : 'Chọn tệp sao kê ngân hàng' }}
-              </button>
-              <input #fileInput type="file" multiple accept=".xlsx,.xlsm,.xls,.csv,.pdf" hidden (change)="onFilesSelected($event)" />
-            </div>
-          } @else {
-            <div class="bs-alert">
-              Tài khoản của bạn đang có quyền <strong>Chỉ xem / đồng bộ</strong> sao kê ngân hàng trên MST {{ taxCode() }}.
-            </div>
-          }
-
-          @if (statusMessage()) {
-            <div role="status" class="bs-alert" [class.err]="statusError()" style="margin-top:12px;">
-              {{ statusMessage() }}
-            </div>
-          }
-
-          @if (staged().length > 0) {
-            <div style="margin-top:16px;">
-              <div class="bs-head" style="margin-bottom:10px;">
-                <strong style="font-size:14px;">Danh sách chờ tải lên ({{ staged().length }} tệp)</strong>
-                <div class="bs-toolbar">
-                  <button type="button" class="bs-btn" [disabled]="uploading()" (click)="clearStaged()">Xóa danh sách chờ</button>
-                  <button type="button" class="bs-btn bs-btn-primary" [disabled]="uploading() || !hasPendingStaged()" (click)="uploadAllStaged()">
-                    <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
-                    {{ uploading() ? 'Đang tải lên…' : 'Lưu lên Drive & DB' }}
-                  </button>
-                </div>
-              </div>
-
-              <div class="bs-table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Tệp gốc &amp; Thống kê bóc tách</th>
-                      <th>Ngân hàng</th>
-                      <th>Số tài khoản</th>
-                      <th>Kỳ sao kê</th>
-                      <th>Đường dẫn chuẩn trên Drive</th>
-                      <th>Trạng thái</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (item of staged(); track item.id) {
-                      <tr>
-                        <td>
-                          <div style="font-weight:600;color:#0f172a;">{{ item.inspect.originalFileName }}</div>
-                          <div class="bs-stat">
-                            {{ formatBytes(item.inspect.sizeBytes) }}
-                            @if (item.inspect.transactionCount > 0) {
-                              · <strong>{{ item.inspect.transactionCount }} GD</strong>
-                              · Nợ: {{ formatMoney(item.inspect.totalDebit) }}
-                              · Có: {{ formatMoney(item.inspect.totalCredit) }}
-                            }
-                          </div>
-                          @if (item.inspect.warnings.length > 0) {
-                            <ul class="bs-warn-list">
-                              @for (w of item.inspect.warnings; track w) {
-                                <li [class.mismatch]="item.inspect.taxCodeMismatch && w.includes('MST')">{{ w }}</li>
-                              }
-                            </ul>
-                          }
-                        </td>
-                        <td>
-                          <div style="display:flex;flex-direction:column;gap:4px;">
-                            <select class="bs-select" [(ngModel)]="item.bankCode" [disabled]="uploading()">
-                              @for (b of catalog(); track b.code) {
-                                <option [value]="b.code">{{ b.code }} — {{ b.shortName }}</option>
-                              }
-                            </select>
-                            <span class="bs-conf" [ngClass]="item.inspect.confidence">
-                              Độ tin cậy: {{ confidenceLabel(item.inspect.confidence) }}
-                            </span>
-                          </div>
-                        </td>
-                        <td>
-                          <input type="text" class="bs-input" style="width:125px;" placeholder="Số TK..." [(ngModel)]="item.accountNumber" [disabled]="uploading()" />
-                        </td>
-                        <td style="white-space:nowrap;">
-                          <select class="bs-select" [(ngModel)]="item.month" [disabled]="uploading()" aria-label="Tháng">
-                            @for (m of months; track m) {
-                              <option [ngValue]="m">T{{ m < 10 ? '0' + m : m }}</option>
-                            }
-                          </select>
-                          <input type="number" class="bs-input" style="width:72px;margin-left:4px;" min="2000" max="2100" [(ngModel)]="item.year" [disabled]="uploading()" aria-label="Năm" />
-                        </td>
-                        <td>
-                          <div class="bs-path">{{ previewDrivePath(item) }}</div>
-                        </td>
-                        <td>
-                          <span class="bs-status-pill" [ngClass]="item.uploadStatus">
-                            {{ uploadStatusLabel(item) }}
-                          </span>
-                        </td>
-                        <td style="text-align:right;">
-                          <button type="button" class="bs-btn bs-btn-sm bs-btn-danger" [disabled]="uploading()" (click)="removeStaged(item.id)">Bỏ</button>
-                        </td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          }
-        </section>
-      }
-
-      <!-- TAB 2: SỔ CHI TIẾT GIAO DỊCH NGÂN HÀNG TRONG POSTGRESQL -->
-      @if (activeTab() === 'LEDGER') {
-        <section class="bs-card">
-          <div class="bs-head">
-            <h3>Sổ chi tiết giao dịch ({{ transactions().length }})</h3>
-            <div class="bs-toolbar">
-              <select class="bs-select" [ngModel]="txAccount()" (ngModelChange)="txAccount.set($event); loadTransactions()">
-                <option value="">Tất cả STK</option>
-                @for (acc of overview()?.accounts || []; track acc.accountId) {
-                  <option [value]="acc.accountNumber">{{ acc.bankCode }} · {{ acc.accountNumber }}</option>
-                }
-              </select>
-              <select class="bs-select" [ngModel]="txMonth()" (ngModelChange)="txMonth.set($event); loadTransactions()">
-                <option value="">Tất cả tháng</option>
-                @for (m of months; track m) {
-                  <option [value]="m">Tháng {{ m < 10 ? '0' + m : m }}</option>
-                }
-              </select>
-              <input type="text" class="bs-input" placeholder="Tìm nội dung, đối tác, bút toán..." [ngModel]="txSearch()" (ngModelChange)="txSearch.set($event)" (keyup.enter)="loadTransactions()" />
-              <button type="button" class="bs-btn bs-btn-primary" [disabled]="loadingTx()" (click)="loadTransactions()">Lọc</button>
-            </div>
-          </div>
-
-          @if (loadingTx()) {
-            <div style="padding:20px;text-align:center;color:#64748b;">Đang tải…</div>
-          } @else if (transactions().length === 0) {
-            <div style="padding:22px;text-align:center;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
-              Chưa có giao dịch nào.
-            </div>
-          } @else {
-            <div class="bs-table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Ngày GD</th>
-                    <th>STK</th>
-                    <th>Số bút toán</th>
-                    <th class="bs-num">Phát sinh Nợ (Chi)</th>
-                    <th class="bs-num">Phát sinh Có (Thu)</th>
-                    <th class="bs-num">Số dư</th>
-                    <th>Đối tác</th>
-                    <th>Nội dung giao dịch</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (t of transactions(); track t.id) {
-                    <tr>
-                      <td style="white-space:nowrap;">{{ t.txDate | date:'dd/MM/yyyy HH:mm' }}</td>
-                      <td style="font-family:ui-monospace,monospace;">{{ t.accountNumber }}</td>
-                      <td style="font-family:ui-monospace,monospace;color:#475569;">{{ t.refNo || '—' }}</td>
-                      <td class="bs-num out">{{ t.debitAmount > 0 ? formatMoney(t.debitAmount) : '' }}</td>
-                      <td class="bs-num in">{{ t.creditAmount > 0 ? formatMoney(t.creditAmount) : '' }}</td>
-                      <td class="bs-num">{{ t.runningBalance != null ? formatMoney(t.runningBalance) : '—' }}</td>
-                      <td style="max-width:200px;">{{ t.counterpartyName || '—' }}</td>
-                      <td style="max-width:360px;word-break:break-word;">{{ t.description }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          }
-        </section>
-      }
-
-      <!-- TAB 3: DANH SÁCH TỆP SAO KÊ CHUẨN TRÊN GOOGLE DRIVE -->
+      <!-- TAB: TỆP SAO KÊ ĐÃ LƯU -->
       @if (activeTab() === 'FILES') {
-        <section class="bs-card">
-          <div class="bs-head">
-            <h3>Tệp sao kê đã lưu ({{ filteredRecords().length }})</h3>
-            <div class="bs-toolbar">
-              <select class="bs-select" [ngModel]="filterYear()" (ngModelChange)="filterYear.set($event)">
+        <section class="surface-card">
+          <div class="filter-bar">
+            <div class="filter-field">
+              <label>Năm</label>
+              <select class="thl-select" [ngModel]="filterYear()" (ngModelChange)="filterYear.set($event); filePage.set(1)">
                 <option value="ALL">Tất cả năm</option>
                 @for (y of availableYears(); track y) {
                   <option [value]="y">Năm {{ y }}</option>
                 }
               </select>
-              <select class="bs-select" [ngModel]="filterBank()" (ngModelChange)="filterBank.set($event)">
+            </div>
+            <div class="filter-field">
+              <label>Ngân hàng</label>
+              <select class="thl-select" [ngModel]="filterBank()" (ngModelChange)="filterBank.set($event); filePage.set(1)">
                 <option value="ALL">Tất cả ngân hàng</option>
                 @for (b of availableBanks(); track b) {
                   <option [value]="b">{{ b }}</option>
                 }
               </select>
-              <input type="text" class="bs-input" placeholder="Tìm tên file, số TK..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" />
-              <button type="button" class="bs-btn" [disabled]="loadingList()" (click)="loadRecords()">Làm mới</button>
             </div>
+            <div class="filter-field grow">
+              <label>Tìm kiếm</label>
+              <input type="text" class="thl-input" placeholder="Tìm tên tệp hoặc số tài khoản..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event); filePage.set(1)" />
+            </div>
+            <button type="button" class="thl-btn" [disabled]="loadingList()" (click)="loadRecords()">
+              <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới
+            </button>
           </div>
 
           @if (loadingList()) {
-            <div style="padding:20px;text-align:center;color:#64748b;">Đang tải…</div>
+            <div class="empty-state">Đang tải danh sách sao kê…</div>
           } @else if (filteredRecords().length === 0) {
-            <div style="padding:22px;text-align:center;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
-              Chưa có tệp sao kê nào.
-            </div>
+            <div class="empty-state">Chưa có tệp sao kê nào cho bộ lọc hiện tại.</div>
           } @else {
-            <div class="bs-table-wrap">
+            <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
@@ -533,29 +405,247 @@ interface StagedBankFile {
                     <th>Dung lượng</th>
                     <th>Người tải</th>
                     <th>Thời gian</th>
-                    <th style="text-align:right;">Thao tác</th>
+                    <th style="text-align:right;">Xem / Tải</th>
                   </tr>
                 </thead>
                 <tbody>
-                  @for (rec of filteredRecords(); track rec.id) {
+                  @for (rec of pagedRecords(); track rec.id) {
                     <tr>
                       <td style="font-weight:700;white-space:nowrap;">
                         {{ rec.month && rec.year ? ('T' + (rec.month < 10 ? '0' + rec.month : rec.month) + '/' + rec.year) : '—' }}
                       </td>
                       <td>
-                        <span class="bs-bank-badge" [class.warn]="rec.bankCode === 'KHAC'">
+                        <span class="pill" [class.info]="rec.bankCode !== 'KHAC'" [class.warn]="rec.bankCode === 'KHAC'">
                           {{ rec.bankCode }} · {{ rec.bankName }}
                         </span>
                       </td>
-                      <td style="font-family:ui-monospace,monospace;">{{ rec.accountNumber || '—' }}</td>
-                      <td style="font-weight:600;word-break:break-all;">{{ rec.fileName }}</td>
-                      <td class="bs-stat">{{ rec.year ? ('Bước 2 - Tải sao kê ngân hàng / Năm ' + rec.year) : 'Bước 2 - Tải sao kê ngân hàng' }}</td>
+                      <td class="mono">{{ rec.accountNumber || '—' }}</td>
+                      <td style="font-weight:600;word-break:break-word;">{{ rec.fileName }}</td>
+                      <td class="muted">{{ rec.year ? ('Bước 2 · Năm ' + rec.year) : 'Bước 2' }}</td>
                       <td style="white-space:nowrap;color:#475569;">{{ formatBytes(rec.bytes) }}</td>
-                      <td style="color:#64748b;">{{ rec.uploadedBy || '—' }}</td>
-                      <td style="white-space:nowrap;color:#64748b;">{{ rec.created | date:'dd/MM/yyyy HH:mm' }}</td>
+                      <td class="muted">{{ rec.uploadedBy || '—' }}</td>
+                      <td style="white-space:nowrap;" class="muted">{{ rec.created | date:'dd/MM/yyyy HH:mm' }}</td>
                       <td style="text-align:right;white-space:nowrap;">
-                        <button type="button" class="bs-btn bs-btn-sm bs-btn-primary" style="margin-right:6px;" (click)="preview(rec)">Xem</button>
-                        <button type="button" class="bs-btn bs-btn-sm" (click)="download(rec)">Tải xuống</button>
+                        <div class="row-actions">
+                          <button type="button" class="icon-action-btn" title="Xem trực tiếp" (click)="preview(rec)">
+                            <i class="fa-regular fa-eye" aria-hidden="true"></i>
+                          </button>
+                          <button type="button" class="icon-action-btn" title="Tải xuống" (click)="download(rec)">
+                            <i class="fa-solid fa-download" aria-hidden="true"></i>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+
+            <div class="pager">
+              <span>Hiển thị {{ fileStartIdx() }} – {{ fileEndIdx() }} / {{ filteredRecords().length }} tệp sao kê</span>
+              <div class="pager-controls">
+                <select class="thl-select" style="height:30px;" [ngModel]="filePageSize()" (ngModelChange)="filePageSize.set(+$event); filePage.set(1)">
+                  <option [ngValue]="10">10 / trang</option>
+                  <option [ngValue]="20">20 / trang</option>
+                  <option [ngValue]="50">50 / trang</option>
+                  <option [ngValue]="100">100 / trang</option>
+                </select>
+                <button type="button" class="page-btn" [disabled]="filePage() <= 1" (click)="filePage.set(filePage() - 1)">&lt;</button>
+                @for (p of filePageNumbers(); track p) {
+                  <button type="button" class="page-btn" [class.active]="filePage() === p" (click)="filePage.set(p)">{{ p }}</button>
+                }
+                <button type="button" class="page-btn" [disabled]="filePage() >= fileTotalPages()" (click)="filePage.set(filePage() + 1)">&gt;</button>
+              </div>
+            </div>
+          }
+        </section>
+      }
+
+      <!-- TAB: SỔ CHI TIẾT GIAO DỊCH -->
+      @if (activeTab() === 'LEDGER') {
+        <section class="surface-card">
+          <div class="filter-bar">
+            <div class="filter-field">
+              <label>Số tài khoản</label>
+              <select class="thl-select" [ngModel]="txAccount()" (ngModelChange)="txAccount.set($event); txPage.set(1); loadTransactions()">
+                <option value="">Tất cả STK</option>
+                @for (acc of overview()?.accounts || []; track acc.accountId) {
+                  <option [value]="acc.accountNumber">{{ acc.bankCode }} · {{ acc.accountNumber }}</option>
+                }
+              </select>
+            </div>
+            <div class="filter-field">
+              <label>Tháng</label>
+              <select class="thl-select" [ngModel]="txMonth()" (ngModelChange)="txMonth.set($event); txPage.set(1); loadTransactions()">
+                <option value="">Tất cả tháng</option>
+                @for (m of months; track m) {
+                  <option [value]="m">Tháng {{ m < 10 ? '0' + m : m }}</option>
+                }
+              </select>
+            </div>
+            <div class="filter-field grow">
+              <label>Tìm kiếm</label>
+              <input type="text" class="thl-input" placeholder="Nội dung giao dịch, đối tác, số bút toán..." [ngModel]="txSearch()" (ngModelChange)="txSearch.set($event)" (keyup.enter)="txPage.set(1); loadTransactions()" />
+            </div>
+            <button type="button" class="thl-btn primary" [disabled]="loadingTx()" (click)="txPage.set(1); loadTransactions()">
+              <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Tìm kiếm
+            </button>
+          </div>
+
+          @if (loadingTx()) {
+            <div class="empty-state">Đang tải sổ chi tiết giao dịch…</div>
+          } @else if (transactions().length === 0) {
+            <div class="empty-state">Chưa có giao dịch nào phù hợp.</div>
+          } @else {
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Ngày GD</th>
+                    <th>STK</th>
+                    <th>Số bút toán</th>
+                    <th class="num">Phát sinh Nợ (Chi)</th>
+                    <th class="num">Phát sinh Có (Thu)</th>
+                    <th class="num">Số dư</th>
+                    <th>Đối tác</th>
+                    <th>Nội dung giao dịch</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (t of pagedTransactions(); track t.id) {
+                    <tr>
+                      <td style="white-space:nowrap;">{{ t.txDate | date:'dd/MM/yyyy HH:mm' }}</td>
+                      <td class="mono">{{ t.accountNumber }}</td>
+                      <td class="mono" style="color:#475569;">{{ t.refNo || '—' }}</td>
+                      <td class="num out">{{ t.debitAmount > 0 ? formatMoney(t.debitAmount) : '' }}</td>
+                      <td class="num in">{{ t.creditAmount > 0 ? formatMoney(t.creditAmount) : '' }}</td>
+                      <td class="num">{{ t.runningBalance != null ? formatMoney(t.runningBalance) : '—' }}</td>
+                      <td style="max-width:200px;">{{ t.counterpartyName || '—' }}</td>
+                      <td style="max-width:360px;word-break:break-word;">{{ t.description }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+
+            <div class="pager">
+              <span>Hiển thị {{ txStartIdx() }} – {{ txEndIdx() }} / {{ transactions().length }} giao dịch</span>
+              <div class="pager-controls">
+                <select class="thl-select" style="height:30px;" [ngModel]="txPageSize()" (ngModelChange)="txPageSize.set(+$event); txPage.set(1)">
+                  <option [ngValue]="20">20 / trang</option>
+                  <option [ngValue]="50">50 / trang</option>
+                  <option [ngValue]="100">100 / trang</option>
+                </select>
+                <button type="button" class="page-btn" [disabled]="txPage() <= 1" (click)="txPage.set(txPage() - 1)">&lt;</button>
+                @for (p of txPageNumbers(); track p) {
+                  <button type="button" class="page-btn" [class.active]="txPage() === p" (click)="txPage.set(p)">{{ p }}</button>
+                }
+                <button type="button" class="page-btn" [disabled]="txPage() >= txTotalPages()" (click)="txPage.set(txPage() + 1)">&gt;</button>
+              </div>
+            </div>
+          }
+        </section>
+      }
+
+      <!-- TAB: TẢI SAO KÊ LÊN -->
+      @if (activeTab() === 'IMPORT') {
+        <section class="surface-card">
+          @if (canWrite()) {
+            <div class="dropzone"
+                 [class.dragging]="isDragging()"
+                 (dragover)="onDragOver($event)"
+                 (dragleave)="isDragging.set(false)"
+                 (drop)="onDrop($event)"
+                 (click)="fileInput.click()">
+              <span class="dropzone-icon"><i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i></span>
+              <div class="dropzone-title">Kéo thả hoặc chọn tệp sao kê ngân hàng</div>
+              <div class="dropzone-sub">Hỗ trợ .xlsx, .xls, .csv, .pdf — tự nhận diện ngân hàng, số tài khoản, kỳ và đổi tên chuẩn</div>
+              <button type="button" class="thl-btn primary" [disabled]="inspecting() || uploading()" (click)="$event.stopPropagation(); fileInput.click()">
+                {{ inspecting() ? 'Đang phân tích…' : 'Chọn tệp từ máy tính' }}
+              </button>
+              <input #fileInput type="file" multiple accept=".xlsx,.xlsm,.xls,.csv,.pdf" hidden (change)="onFilesSelected($event)" />
+            </div>
+          } @else {
+            <div class="empty-state">Tài khoản của bạn chỉ có quyền xem / tải xuống trên MST {{ taxCode() }}.</div>
+          }
+
+          @if (staged().length > 0) {
+            <div class="table-head-bar">
+              <strong>Danh sách chờ tải lên ({{ staged().length }} tệp)</strong>
+              <div class="subtab-right">
+                <button type="button" class="thl-btn" [disabled]="uploading()" (click)="clearStaged()">Xóa danh sách chờ</button>
+                <button type="button" class="thl-btn primary" [disabled]="uploading() || !hasPendingStaged()" (click)="uploadAllStaged()">
+                  <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
+                  {{ uploading() ? 'Đang lưu…' : 'Lưu lên Drive & DB' }}
+                </button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tệp gốc &amp; Thống kê bóc tách</th>
+                    <th>Ngân hàng</th>
+                    <th>Số tài khoản</th>
+                    <th>Kỳ sao kê</th>
+                    <th>Đường dẫn chuẩn trên Drive</th>
+                    <th>Trạng thái</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of staged(); track item.id) {
+                    <tr>
+                      <td>
+                        <div style="font-weight:600;color:#0f172a;">{{ item.inspect.originalFileName }}</div>
+                        <div class="muted">
+                          {{ formatBytes(item.inspect.sizeBytes) }}
+                          @if (item.inspect.transactionCount > 0) {
+                            · <strong>{{ item.inspect.transactionCount }} GD</strong>
+                            · Nợ: {{ formatMoney(item.inspect.totalDebit) }}
+                            · Có: {{ formatMoney(item.inspect.totalCredit) }}
+                          }
+                        </div>
+                        @if (item.inspect.warnings.length > 0) {
+                          <ul class="warn-list">
+                            @for (w of item.inspect.warnings; track w) {
+                              <li [class.mismatch]="item.inspect.taxCodeMismatch && w.includes('MST')">{{ w }}</li>
+                            }
+                          </ul>
+                        }
+                      </td>
+                      <td>
+                        <div style="display:flex;flex-direction:column;gap:4px;">
+                          <select class="thl-select" [(ngModel)]="item.bankCode" [disabled]="uploading()">
+                            @for (b of catalog(); track b.code) {
+                              <option [value]="b.code">{{ b.code }} — {{ b.shortName }}</option>
+                            }
+                          </select>
+                          <span class="pill" [class.ok]="item.inspect.confidence === 'HIGH'" [class.warn]="item.inspect.confidence === 'MEDIUM'" [class.err]="item.inspect.confidence === 'LOW'">
+                            Tin cậy: {{ confidenceLabel(item.inspect.confidence) }}
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        <input type="text" class="thl-input" style="width:130px;" placeholder="Số TK..." [(ngModel)]="item.accountNumber" [disabled]="uploading()" />
+                      </td>
+                      <td style="white-space:nowrap;">
+                        <select class="thl-select" [(ngModel)]="item.month" [disabled]="uploading()" aria-label="Tháng">
+                          @for (m of months; track m) {
+                            <option [ngValue]="m">T{{ m < 10 ? '0' + m : m }}</option>
+                          }
+                        </select>
+                        <input type="number" class="thl-input" style="width:74px;margin-left:4px;" min="2000" max="2100" [(ngModel)]="item.year" [disabled]="uploading()" aria-label="Năm" />
+                      </td>
+                      <td><div class="path-text">{{ previewDrivePath(item) }}</div></td>
+                      <td>
+                        <span class="pill" [class.ok]="item.uploadStatus === 'SAVED' || item.uploadStatus === 'UPDATED'" [class.err]="item.uploadStatus === 'ERROR'" [class.info]="item.uploadStatus === 'UPLOADING'">
+                          {{ uploadStatusLabel(item) }}
+                        </span>
+                      </td>
+                      <td style="text-align:right;">
+                        <button type="button" class="thl-btn sm danger" [disabled]="uploading()" (click)="removeStaged(item.id)">Bỏ</button>
                       </td>
                     </tr>
                   }
@@ -578,7 +668,7 @@ export class BankStatementsPanelComponent {
   private readonly pgliteVault = inject(PgliteVaultService);
 
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-  readonly activeTab = signal<'IMPORT' | 'LEDGER' | 'FILES'>('IMPORT');
+  readonly activeTab = signal<'IMPORT' | 'LEDGER' | 'FILES'>('FILES');
   readonly catalog = signal<BankCatalogItem[]>([]);
   readonly staged = signal<StagedBankFile[]>([]);
   readonly records = signal<BankStatementRecord[]>([]);
@@ -603,9 +693,14 @@ export class BankStatementsPanelComponent {
   readonly searchQuery = signal<string>('');
   readonly previewTarget = signal<PreviewTarget | null>(null);
 
+  readonly filePage = signal(1);
+  readonly filePageSize = signal(20);
+
   readonly txAccount = signal<string>('');
   readonly txMonth = signal<string>('');
   readonly txSearch = signal<string>('');
+  readonly txPage = signal(1);
+  readonly txPageSize = signal(50);
 
   readonly availableYears = computed(() => {
     const years = new Set<string>();
@@ -635,6 +730,26 @@ export class BankStatementsPanelComponent {
     });
   });
 
+  readonly fileTotalPages = computed(() => Math.max(1, Math.ceil(this.filteredRecords().length / this.filePageSize())));
+  readonly pagedRecords = computed(() => {
+    const page = Math.min(this.filePage(), this.fileTotalPages());
+    const start = (page - 1) * this.filePageSize();
+    return this.filteredRecords().slice(start, start + this.filePageSize());
+  });
+  readonly fileStartIdx = computed(() => this.filteredRecords().length === 0 ? 0 : (Math.min(this.filePage(), this.fileTotalPages()) - 1) * this.filePageSize() + 1);
+  readonly fileEndIdx = computed(() => Math.min(this.filteredRecords().length, Math.min(this.filePage(), this.fileTotalPages()) * this.filePageSize()));
+  readonly filePageNumbers = computed(() => this.buildPageWindow(Math.min(this.filePage(), this.fileTotalPages()), this.fileTotalPages()));
+
+  readonly txTotalPages = computed(() => Math.max(1, Math.ceil(this.transactions().length / this.txPageSize())));
+  readonly pagedTransactions = computed(() => {
+    const page = Math.min(this.txPage(), this.txTotalPages());
+    const start = (page - 1) * this.txPageSize();
+    return this.transactions().slice(start, start + this.txPageSize());
+  });
+  readonly txStartIdx = computed(() => this.transactions().length === 0 ? 0 : (Math.min(this.txPage(), this.txTotalPages()) - 1) * this.txPageSize() + 1);
+  readonly txEndIdx = computed(() => Math.min(this.transactions().length, Math.min(this.txPage(), this.txTotalPages()) * this.txPageSize()));
+  readonly txPageNumbers = computed(() => this.buildPageWindow(Math.min(this.txPage(), this.txTotalPages()), this.txTotalPages()));
+
   private lastTaxCode = '';
 
   constructor() {
@@ -648,12 +763,22 @@ export class BankStatementsPanelComponent {
           this.statusMessage.set('');
           this.statusError.set(false);
           this.syncNotice.set('');
+          this.filePage.set(1);
+          this.txPage.set(1);
           void this.loadOverview();
           void this.loadRecords();
           void this.syncFromDrive(false);
         });
       }
     });
+  }
+
+  private buildPageWindow(current: number, total: number): number[] {
+    const out: number[] = [];
+    const start = Math.max(1, current - 2);
+    const end = Math.min(total, start + 4);
+    for (let i = Math.max(1, end - 4); i <= end; i++) out.push(i);
+    return out;
   }
 
   private baseUrl(): string {
@@ -733,7 +858,7 @@ export class BankStatementsPanelComponent {
       if (res.meta) this.driveMeta.set(res.meta);
       if (res.synced) {
         this.syncNotice.set(
-          `Phát hiện phiên bản dữ liệu mới trên Kho Drive — đã tự động đồng bộ ${res.importedCount} bản ghi về PGlite máy này.`
+          `Đã tự động đồng bộ ${res.importedCount} bản ghi mới từ Kho Google Drive về máy này.`
         );
         await this.loadOverview();
         if (this.activeTab() === 'LEDGER') await this.loadTransactions();
@@ -762,8 +887,8 @@ export class BankStatementsPanelComponent {
       if (res?.meta) this.driveMeta.set(res.meta);
       this.syncNotice.set(
         res.duplicate
-          ? 'Gói đồng bộ trên Drive đã là bản mới nhất (SHA-256 trùng khớp).'
-          : `Đã đẩy phiên bản dữ liệu mới (v${(res.meta?.revision || '').slice(0, 8)}) lên Kho Drive để các máy khác tự đồng bộ.`
+          ? 'Gói đồng bộ trên Drive đã là bản mới nhất.'
+          : `Đã đẩy bản cập nhật mới lên Kho Drive để các máy khác tự đồng bộ.`
       );
     } catch (e: any) {
       this.statusError.set(true);
@@ -796,7 +921,7 @@ export class BankStatementsPanelComponent {
     if (!files.length || this.inspecting() || this.uploading()) return;
     this.inspecting.set(true);
     this.statusError.set(false);
-    this.statusMessage.set(`Đang đọc và nhận diện ngân hàng cho ${files.length} tệp sao kê…`);
+    this.statusMessage.set(`Đang nhận diện ${files.length} tệp sao kê…`);
 
     const form = new FormData();
     for (const f of files) form.append('files', f);
@@ -816,9 +941,7 @@ export class BankStatementsPanelComponent {
         uploadStatus: 'PENDING'
       }));
       this.staged.update(prev => [...prev, ...newItems]);
-      this.statusMessage.set(
-        `Đã nhận diện xong ${newItems.length} tệp sao kê. Bấm "Lưu vào PostgreSQL & Đẩy lên Drive" để hoàn tất.`
-      );
+      this.statusMessage.set(`Đã phân tích ${newItems.length} tệp sao kê. Bấm "Lưu lên Drive & DB" để hoàn tất.`);
     } catch (e: any) {
       this.statusError.set(true);
       this.statusMessage.set(e?.error?.message || 'Không phân tích được tệp sao kê.');
@@ -861,7 +984,7 @@ export class BankStatementsPanelComponent {
 
     this.uploading.set(true);
     this.statusError.set(false);
-    this.statusMessage.set(`Đang lưu ${pending.length} tệp sao kê vào PostgreSQL & Google Drive…`);
+    this.statusMessage.set(`Đang lưu ${pending.length} tệp sao kê…`);
     this.staged.update(list =>
       list.map(x => (pending.some(p => p.id === x.id) ? { ...x, uploadStatus: 'UPLOADING' as const } : x))
     );
@@ -903,24 +1026,15 @@ export class BankStatementsPanelComponent {
       );
 
       const newCount = res.succeeded - res.updated;
-      const snapNote = res.snapshotPublished
-        ? ` · Đã cập nhật gói đồng bộ Drive (v${(res.snapshotRevision || '').slice(0, 8)}) để máy khác tự sync.`
-        : res.snapshotWarning
-          ? ` · ${res.snapshotWarning}`
-          : '';
       this.statusError.set(res.failed > 0 && res.succeeded === 0);
       this.statusMessage.set(
-        `Hoàn tất: ${res.succeeded}/${res.total} tệp (${newCount} mới, ${res.updated} cập nhật), đã ghi ${res.totalTransactionsSaved} giao dịch vào ${res.storageBackend}${snapNote}`
+        `Đã lưu ${res.succeeded}/${res.total} tệp (${newCount} mới, ${res.updated} cập nhật), ghi ${res.totalTransactionsSaved} giao dịch.`
       );
       await Promise.all([this.loadOverview(), this.loadRecords()]);
-      if (res.snapshotPublished) {
-        void this.syncFromDrive(false);
-      }
+      if (res.snapshotPublished) void this.syncFromDrive(false);
     } catch (e: any) {
       this.statusError.set(true);
-      this.statusMessage.set(
-        e?.error?.message || 'Không lưu được sao kê. Kiểm tra kết nối Kho Google Drive (>= 10 GB) và DB.'
-      );
+      this.statusMessage.set(e?.error?.message || 'Không lưu được sao kê. Kiểm tra kết nối Kho Google Drive (>= 10 GB).');
       this.staged.update(list =>
         list.map(x => (x.uploadStatus === 'UPLOADING' ? { ...x, uploadStatus: 'ERROR' as const, uploadMessage: 'Thất bại' } : x))
       );

@@ -73,91 +73,251 @@ interface StagedStepFile {
   selector: 'app-step-documents-panel',
   imports: [CommonModule, FormsModule, DocumentPreviewModalComponent],
   styles: [`
-    :host { display: block; padding: 14px 20px 28px; box-sizing: border-box; color: #0f172a; }
-    .sd-shell { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-    .sd-card { background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
-    .sd-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-    .sd-head h3 { margin: 0; font-size: 15.5px; font-weight: 700; color: #0f172a; }
-    .sd-sub { margin: 4px 0 0; font-size: 12.5px; color: #64748b; }
-    .sd-rule-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; background: #f0fdfa; border: 1px solid #99f6e4; color: #0f766e; font-size: 11.5px; font-weight: 600; font-family: ui-monospace, monospace; }
-    .sd-dropzone { border: 1.5px dashed #94a3b8; border-radius: 12px; padding: 22px 18px; text-align: center; background: #f8fafc; transition: border-color .15s, background .15s; cursor: pointer; }
-    .sd-dropzone.dragging { border-color: #0f766e; background: #f0fdfa; }
-    .sd-drop-title { font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 6px; }
-    .sd-drop-hint { font-size: 12.5px; color: #64748b; margin-bottom: 12px; }
-    .sd-btn { padding: 7px 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-    .sd-btn:hover:not(:disabled) { background: #f1f5f9; }
-    .sd-btn:disabled { opacity: .55; cursor: not-allowed; }
-    .sd-btn-primary { background: #0f766e; border-color: #0f766e; color: #fff; }
-    .sd-btn-primary:hover:not(:disabled) { background: #0d5f59; }
-    .sd-btn-danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
-    .sd-btn-sm { padding: 5px 10px; font-size: 12px; }
-    .sd-alert { padding: 10px 14px; border-radius: 9px; font-size: 13px; font-weight: 500; border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; }
-    .sd-alert.err { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
-    .sd-table-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+    :host { display: block; color: #0f172a; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; padding-bottom: 88px; }
+    .subtab-strip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px 20px 8px; }
+    .subtab-left { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; background: #fff; border: 1px solid #e2e8f0; border-radius: 9px; padding: 3px; }
+    .subtab-left button { height: 30px; padding: 0 13px; border-radius: 6px; border: 0; background: transparent; color: #475569; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all .14s; }
+    .subtab-left button:hover { color: #0f172a; background: #f1f5f9; }
+    .subtab-left button.active { background: #e6f7f5; color: #0f766e; font-weight: 700; }
+    .tab-count { background: #f1f5f9; color: #475569; padding: 1px 6px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+    .subtab-left button.active .tab-count { background: #ccfbf1; color: #0f766e; }
+    .subtab-right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .thl-btn { height: 34px; padding: 0 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; transition: all .14s; }
+    .thl-btn:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
+    .thl-btn:disabled { opacity: .55; cursor: not-allowed; }
+    .thl-btn.primary { background: #0d9488; border-color: #0d9488; color: #fff; }
+    .thl-btn.primary:hover:not(:disabled) { background: #0f766e; border-color: #0f766e; }
+    .thl-btn.danger { background: #fef2f2; border-color: #fecaca; color: #dc2626; }
+    .thl-btn.danger:hover:not(:disabled) { background: #fee2e2; }
+    .thl-btn.sm { height: 29px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+    .icon-action-btn { width: 30px; height: 30px; padding: 0; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #475569; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: all .14s; }
+    .icon-action-btn:hover { background: #f0fdfa; border-color: #99f6e4; color: #0f766e; }
+
+    .kpi-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 8px 20px 14px; }
+    .kpi-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
+    .kpi-icon { width: 44px; height: 44px; border-radius: 11px; display: inline-grid; place-items: center; font-size: 17px; flex: 0 0 44px; }
+    .kpi-icon.teal { background: #dff7f2; color: #0d9488; }
+    .kpi-icon.blue { background: #e5edff; color: #2563eb; }
+    .kpi-icon.green { background: #e2f7eb; color: #16a34a; }
+    .kpi-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .kpi-text small { font-size: 12px; color: #64748b; font-weight: 500; }
+    .kpi-text strong { font-size: 18px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .panel-wrap { padding: 0 20px 14px; display: flex; flex-direction: column; gap: 14px; }
+    .thl-alert { padding: 10px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 600; border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .thl-alert.err { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+
+    .surface-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
+    .filter-bar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; padding: 14px 16px; border-bottom: 1px solid #e2e8f0; background: #fff; }
+    .filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 140px; }
+    .filter-field.grow { flex: 1 1 240px; }
+    .filter-field label { font-size: 11.5px; font-weight: 600; color: #475569; }
+    .thl-input, .thl-select { height: 34px; padding: 0 10px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font: inherit; font-size: 12.5px; outline: none; box-sizing: border-box; }
+    .thl-input:focus, .thl-select:focus { border-color: #0d9488; box-shadow: 0 0 0 2px rgba(13, 148, 136, .12); }
+
+    .dropzone { margin: 16px; border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 26px 18px; text-align: center; background: #f8fafc; transition: all .15s; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .dropzone:hover, .dropzone.dragging { border-color: #0d9488; background: #f0fdfa; }
+    .dropzone-icon { width: 44px; height: 44px; border-radius: 11px; background: #e6f7f5; color: #0d9488; display: inline-grid; place-items: center; font-size: 18px; }
+    .dropzone-title { font-size: 14px; font-weight: 700; color: #0f172a; }
+    .dropzone-sub { font-size: 12.5px; color: #64748b; }
+
+    .table-head-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid #e2e8f0; background: #fff; }
+    .table-head-bar strong { font-size: 14px; color: #0f172a; }
+    .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-    th, td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: middle; }
-    th { background: #f8fafc; color: #475569; font-weight: 600; white-space: nowrap; font-size: 11.5px; }
-    tr:last-child td { border-bottom: 0; }
-    .sd-input, .sd-select { padding: 6px 8px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 12.5px; }
-    .sd-path { font-family: ui-monospace, monospace; font-size: 11px; color: #0f766e; word-break: break-all; }
-    .sd-warn { margin: 4px 0 0; padding-left: 16px; color: #b45309; font-size: 11px; }
-    .sd-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .sd-stat { font-size: 11.5px; color: #64748b; }
-    .sd-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
-    .sd-pill.SAVED, .sd-pill.UPDATED { background: #dcfce7; color: #166534; }
-    .sd-pill.ERROR { background: #fee2e2; color: #b91c1c; }
-    .sd-pill.PENDING { background: #f1f5f9; color: #475569; }
-    .sd-pill.UPLOADING { background: #e0f2fe; color: #0369a1; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid #eef2f6; text-align: left; vertical-align: middle; }
+    th { background: #f8fafc; color: #475569; font-weight: 600; white-space: nowrap; font-size: 12px; }
+    tbody tr:hover td { background: #f8fafc; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .path-text { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; color: #0f766e; word-break: break-all; }
+    .muted { font-size: 11.5px; color: #64748b; }
+    .warn-list { margin: 4px 0 0; padding-left: 16px; color: #b45309; font-size: 11px; }
+    .row-actions { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; }
+    .pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; background: #f1f5f9; color: #475569; white-space: nowrap; }
+    .pill.ok { background: #dcfce7; color: #15803d; }
+    .pill.err { background: #fee2e2; color: #b91c1c; }
+    .pill.info { background: #e0f2fe; color: #0369a1; }
+    .ext-pill { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700; background: #f1f5f9; color: #334155; text-transform: uppercase; margin-right: 8px; }
+    .ext-pill.pdf { background: #fee2e2; color: #b91c1c; }
+    .ext-pill.xlsx, .ext-pill.xls, .ext-pill.xlsm { background: #dcfce7; color: #15803d; }
+    .empty-state { padding: 32px 20px; text-align: center; color: #64748b; font-size: 13px; }
+
+    .pager { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 160px 18px 16px; border-top: 1px solid #e2e8f0; background: #fff; font-size: 12.5px; color: #475569; }
+    .pager-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .page-btn { min-width: 30px; height: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid #e2e8f0; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .page-btn:hover:not(:disabled) { background: #f1f5f9; }
+    .page-btn.active { background: #0d9488; border-color: #0d9488; color: #fff; font-weight: 700; }
+    .page-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+    @media (max-width: 900px) { .kpi-strip { grid-template-columns: 1fr; } }
+    @media (max-width: 640px) { .pager { padding: 12px 16px 18px; } }
   `],
   template: `
-    <div class="sd-shell">
-      <section class="sd-card">
-        <div class="sd-head">
-          <h3>{{ stepTitle() }} (MST {{ taxCode() }})</h3>
-        </div>
-
+    <!-- Thanh tab con + nút hành động (cùng form với Hóa đơn / Tờ khai / Sao kê) -->
+    <div class="subtab-strip">
+      <div class="subtab-left">
+        <button type="button" [class.active]="activeTab() === 'FILES'" (click)="activeTab.set('FILES')">
+          Tài liệu đã lưu <span class="tab-count">{{ records().length }}</span>
+        </button>
+        <button type="button" [class.active]="activeTab() === 'UPLOAD'" (click)="activeTab.set('UPLOAD')">
+          Tải tài liệu lên @if (staged().length > 0) { <span class="tab-count">{{ staged().length }}</span> }
+        </button>
+      </div>
+      <div class="subtab-right">
+        <button type="button" class="thl-btn" [disabled]="loadingList()" (click)="loadRecords()">
+          <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới
+        </button>
         @if (canWrite()) {
-          <div class="sd-dropzone"
-               [class.dragging]="isDragging()"
-               (dragover)="onDragOver($event)"
-               (dragleave)="isDragging.set(false)"
-               (drop)="onDrop($event)"
-               (click)="fileInput.click()">
-            <div class="sd-drop-title">
-              Kéo &amp; thả tài liệu vào đây
+          <button type="button" class="thl-btn primary" (click)="activeTab.set('UPLOAD')">
+            <i class="fa-solid fa-upload" aria-hidden="true"></i> Tải tài liệu
+          </button>
+        }
+      </div>
+    </div>
+
+    <!-- 3 thẻ KPI gọn -->
+    <div class="kpi-strip">
+      <div class="kpi-card">
+        <span class="kpi-icon teal"><i class="fa-regular fa-folder-open" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>{{ stepTitle() }}</small>
+          <strong>{{ records().length }} tệp</strong>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-icon blue"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Tổng dung lượng trên Drive</small>
+          <strong>{{ formatBytes(totalBytes()) }}</strong>
+        </div>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-icon green"><i class="fa-regular fa-clock" aria-hidden="true"></i></span>
+        <div class="kpi-text">
+          <small>Cập nhật gần nhất</small>
+          <strong>{{ latestUploadLabel() }}</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-wrap">
+      @if (statusMessage()) {
+        <div role="status" class="thl-alert" [class.err]="statusError()">
+          <span>{{ statusMessage() }}</span>
+          <button type="button" class="thl-btn sm" (click)="statusMessage.set('')">Đóng</button>
+        </div>
+      }
+
+      <!-- TAB: TÀI LIỆU ĐÃ LƯU -->
+      @if (activeTab() === 'FILES') {
+        <section class="surface-card">
+          <div class="filter-bar">
+            <div class="filter-field grow">
+              <label>Tìm kiếm</label>
+              <input type="text" class="thl-input" placeholder="Tìm theo tên tệp, mã hồ sơ, đối tác..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event); page.set(1)" />
             </div>
-            <button type="button" class="sd-btn sd-btn-primary" [disabled]="inspecting() || uploading()" (click)="$event.stopPropagation(); fileInput.click()">
-              <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
-              {{ inspecting() ? 'Đang xử lý…' : 'Chọn tài liệu tải lên' }}
+            <button type="button" class="thl-btn" [disabled]="loadingList()" (click)="loadRecords()">
+              <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới
             </button>
-            <input #fileInput type="file" multiple accept=".xlsx,.xlsm,.xls,.csv,.pdf,.doc,.docx,.zip" hidden (change)="onFilesSelected($event)" />
           </div>
-        } @else {
-          <div class="sd-alert">
-            Chỉ có quyền xem / tải xuống trên MST {{ taxCode() }}.
-          </div>
-        }
 
-        @if (statusMessage()) {
-          <div role="status" class="sd-alert" [class.err]="statusError()" style="margin-top:12px;">
-            {{ statusMessage() }}
-          </div>
-        }
+          @if (loadingList()) {
+            <div class="empty-state">Đang tải danh sách tài liệu…</div>
+          } @else if (filteredRecords().length === 0) {
+            <div class="empty-state">Chưa có tài liệu nào.</div>
+          } @else {
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tên tệp chuẩn trên Drive</th>
+                    <th>Dung lượng</th>
+                    <th>Người tải lên</th>
+                    <th>Thời gian</th>
+                    <th style="text-align:right;">Xem / Tải</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (rec of pagedRecords(); track rec.id) {
+                    <tr>
+                      <td style="font-weight:600;word-break:break-word;">
+                        <span class="ext-pill" [ngClass]="fileExt(rec.name)">{{ fileExt(rec.name) }}</span>
+                        {{ rec.name }}
+                      </td>
+                      <td style="white-space:nowrap;color:#475569;">{{ formatBytes(rec.bytes) }}</td>
+                      <td class="muted">{{ rec.uploadedBy || '—' }}</td>
+                      <td style="white-space:nowrap;" class="muted">{{ rec.created ? (rec.created | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
+                      <td style="text-align:right;white-space:nowrap;">
+                        <div class="row-actions">
+                          <button type="button" class="icon-action-btn" title="Xem trực tiếp" (click)="preview(rec)">
+                            <i class="fa-regular fa-eye" aria-hidden="true"></i>
+                          </button>
+                          <button type="button" class="icon-action-btn" title="Tải xuống" (click)="download(rec)">
+                            <i class="fa-solid fa-download" aria-hidden="true"></i>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
 
-        @if (staged().length > 0) {
-          <div style="margin-top:16px;">
-            <div class="sd-head" style="margin-bottom:10px;">
-              <strong style="font-size:14px;">Danh sách chờ tải lên ({{ staged().length }} tệp)</strong>
-              <div class="sd-toolbar">
-                <button type="button" class="sd-btn" [disabled]="uploading()" (click)="clearStaged()">Xóa danh sách chờ</button>
-                <button type="button" class="sd-btn sd-btn-primary" [disabled]="uploading() || !hasPending()" (click)="uploadAll()">
+            <div class="pager">
+              <span>Hiển thị {{ startIdx() }} – {{ endIdx() }} / {{ filteredRecords().length }} tài liệu</span>
+              <div class="pager-controls">
+                <select class="thl-select" style="height:30px;" [ngModel]="pageSize()" (ngModelChange)="pageSize.set(+$event); page.set(1)">
+                  <option [ngValue]="10">10 / trang</option>
+                  <option [ngValue]="20">20 / trang</option>
+                  <option [ngValue]="50">50 / trang</option>
+                  <option [ngValue]="100">100 / trang</option>
+                </select>
+                <button type="button" class="page-btn" [disabled]="page() <= 1" (click)="page.set(page() - 1)">&lt;</button>
+                @for (p of pageNumbers(); track p) {
+                  <button type="button" class="page-btn" [class.active]="page() === p" (click)="page.set(p)">{{ p }}</button>
+                }
+                <button type="button" class="page-btn" [disabled]="page() >= totalPages()" (click)="page.set(page() + 1)">&gt;</button>
+              </div>
+            </div>
+          }
+        </section>
+      }
+
+      <!-- TAB: TẢI TÀI LIỆU LÊN -->
+      @if (activeTab() === 'UPLOAD') {
+        <section class="surface-card">
+          @if (canWrite()) {
+            <div class="dropzone"
+                 [class.dragging]="isDragging()"
+                 (dragover)="onDragOver($event)"
+                 (dragleave)="isDragging.set(false)"
+                 (drop)="onDrop($event)"
+                 (click)="fileInput.click()">
+              <span class="dropzone-icon"><i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i></span>
+              <div class="dropzone-title">Kéo thả hoặc chọn tài liệu {{ stepTitle().toLowerCase() }}</div>
+              <div class="dropzone-sub">Hỗ trợ .xlsx, .xls, .csv, .pdf, .docx, .zip — tự động đổi tên chuẩn và lưu theo Năm trên Drive</div>
+              <button type="button" class="thl-btn primary" [disabled]="inspecting() || uploading()" (click)="$event.stopPropagation(); fileInput.click()">
+                {{ inspecting() ? 'Đang xử lý…' : 'Chọn tài liệu từ máy tính' }}
+              </button>
+              <input #fileInput type="file" multiple accept=".xlsx,.xlsm,.xls,.csv,.pdf,.doc,.docx,.zip" hidden (change)="onFilesSelected($event)" />
+            </div>
+          } @else {
+            <div class="empty-state">Tài khoản của bạn chỉ có quyền xem / tải xuống trên MST {{ taxCode() }}.</div>
+          }
+
+          @if (staged().length > 0) {
+            <div class="table-head-bar">
+              <strong>Danh sách chờ tải lên ({{ staged().length }} tệp)</strong>
+              <div class="subtab-right">
+                <button type="button" class="thl-btn" [disabled]="uploading()" (click)="clearStaged()">Xóa danh sách chờ</button>
+                <button type="button" class="thl-btn primary" [disabled]="uploading() || !hasPending()" (click)="uploadAll()">
                   <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
                   {{ uploading() ? 'Đang tải lên Drive…' : 'Tải lên Google Drive' }}
                 </button>
               </div>
             </div>
 
-            <div class="sd-table-wrap">
+            <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
@@ -177,9 +337,9 @@ interface StagedStepFile {
                     <tr>
                       <td>
                         <div style="font-weight:600;color:#0f172a;word-break:break-word;">{{ item.inspect.originalFileName }}</div>
-                        <div class="sd-stat">{{ formatBytes(item.inspect.sizeBytes) }}</div>
+                        <div class="muted">{{ formatBytes(item.inspect.sizeBytes) }}</div>
                         @if (item.inspect.warnings.length > 0) {
-                          <ul class="sd-warn">
+                          <ul class="warn-list">
                             @for (w of item.inspect.warnings; track w) {
                               <li>{{ w }}</li>
                             }
@@ -187,7 +347,7 @@ interface StagedStepFile {
                         }
                       </td>
                       <td>
-                        <select class="sd-select" [(ngModel)]="item.docType" [disabled]="uploading()">
+                        <select class="thl-select" [(ngModel)]="item.docType" [disabled]="uploading()">
                           @for (c of catalog(); track c.code) {
                             <option [value]="c.code">{{ c.label }}</option>
                           }
@@ -195,80 +355,34 @@ interface StagedStepFile {
                       </td>
                       @if (step() === 'STEP4') {
                         <td>
-                          <input type="text" class="sd-input" style="width:140px;" placeholder="VD: BBHOUSE, VCI" [(ngModel)]="item.partner" [disabled]="uploading()" />
+                          <input type="text" class="thl-input" style="width:145px;" placeholder="VD: BBHOUSE, VCI" [(ngModel)]="item.partner" [disabled]="uploading()" />
                         </td>
                       }
                       <td style="white-space:nowrap;">
-                        <select class="sd-select" [(ngModel)]="item.month" [disabled]="uploading()" aria-label="Tháng">
+                        <select class="thl-select" [(ngModel)]="item.month" [disabled]="uploading()" aria-label="Tháng">
                           @for (m of months; track m) {
                             <option [ngValue]="m">T{{ m < 10 ? '0' + m : m }}</option>
                           }
                         </select>
-                        <input type="number" class="sd-input" style="width:72px;margin-left:4px;" min="2000" max="2100" [(ngModel)]="item.year" [disabled]="uploading()" aria-label="Năm" />
+                        <input type="number" class="thl-input" style="width:74px;margin-left:4px;" min="2000" max="2100" [(ngModel)]="item.year" [disabled]="uploading()" aria-label="Năm" />
                       </td>
+                      <td><div class="path-text">{{ previewPath(item) }}</div></td>
                       <td>
-                        <div class="sd-path">{{ previewPath(item) }}</div>
-                      </td>
-                      <td>
-                        <span class="sd-pill" [ngClass]="item.uploadStatus">{{ statusLabel(item) }}</span>
+                        <span class="pill" [class.ok]="item.uploadStatus === 'SAVED' || item.uploadStatus === 'UPDATED'" [class.err]="item.uploadStatus === 'ERROR'" [class.info]="item.uploadStatus === 'UPLOADING'">
+                          {{ statusLabel(item) }}
+                        </span>
                       </td>
                       <td style="text-align:right;">
-                        <button type="button" class="sd-btn sd-btn-sm sd-btn-danger" [disabled]="uploading()" (click)="removeStaged(item.id)">Bỏ</button>
+                        <button type="button" class="thl-btn sm danger" [disabled]="uploading()" (click)="removeStaged(item.id)">Bỏ</button>
                       </td>
                     </tr>
                   }
                 </tbody>
               </table>
             </div>
-          </div>
-        }
-      </section>
-
-      <section class="sd-card">
-        <div class="sd-head">
-          <h3>Tài liệu đã lưu ({{ filteredRecords().length }})</h3>
-          <div class="sd-toolbar">
-            <input type="text" class="sd-input" placeholder="Tìm tên tệp..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event)" />
-            <button type="button" class="sd-btn" [disabled]="loadingList()" (click)="loadRecords()">Làm mới</button>
-          </div>
-        </div>
-
-        @if (loadingList()) {
-          <div style="padding:18px;text-align:center;color:#64748b;">Đang tải…</div>
-        } @else if (filteredRecords().length === 0) {
-          <div style="padding:20px;text-align:center;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
-            Chưa có tài liệu nào.
-          </div>
-        } @else {
-          <div class="sd-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Tên tệp chuẩn trên Drive</th>
-                  <th>Dung lượng</th>
-                  <th>Người tải lên</th>
-                  <th>Thời gian</th>
-                  <th style="text-align:right;">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (rec of filteredRecords(); track rec.id) {
-                  <tr>
-                    <td style="font-weight:600;word-break:break-word;">{{ rec.name }}</td>
-                    <td style="white-space:nowrap;color:#475569;">{{ formatBytes(rec.bytes) }}</td>
-                    <td style="color:#64748b;">{{ rec.uploadedBy || '—' }}</td>
-                    <td style="white-space:nowrap;color:#64748b;">{{ rec.created ? (rec.created | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
-                    <td style="text-align:right;white-space:nowrap;">
-                      <button type="button" class="sd-btn sd-btn-sm sd-btn-primary" style="margin-right:6px;" (click)="preview(rec)">Xem</button>
-                      <button type="button" class="sd-btn sd-btn-sm" (click)="download(rec)">Tải xuống</button>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-        }
-      </section>
+          }
+        </section>
+      }
     </div>
 
     <app-document-preview-modal [target]="previewTarget()" (closed)="previewTarget.set(null)" />
@@ -282,6 +396,7 @@ export class StepDocumentsPanelComponent {
   private readonly http = inject(HttpClient);
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
+  readonly activeTab = signal<'FILES' | 'UPLOAD'>('FILES');
   readonly catalog = signal<StepDocCatalogItem[]>([]);
   readonly folderName = signal('');
   readonly category = signal('');
@@ -297,23 +412,45 @@ export class StepDocumentsPanelComponent {
   readonly searchQuery = signal('');
   readonly previewTarget = signal<PreviewTarget | null>(null);
 
+  readonly page = signal(1);
+  readonly pageSize = signal(20);
+
   readonly stepTitle = computed(() =>
     this.step() === 'STEP3' ? 'Bảng lương, BHXH' : 'Hồ sơ hợp đồng, nghiệm thu, quyết toán'
   );
-  readonly stepSubtitle = computed(() =>
-    this.step() === 'STEP3'
-      ? 'Tải bảng lương, bảng chấm công, thông báo C12, BHXH hàng tháng — tự động đổi tên chuẩn & lưu vào Kho Google Drive theo Năm YYYY.'
-      : 'Tải hợp đồng kinh tế, phụ lục, biên bản nghiệm thu, đề nghị thanh toán, quyết toán — tự động chuẩn hóa tên & lưu theo Năm YYYY.'
-  );
-  readonly rulePattern = computed(() =>
-    this.step() === 'STEP3'
-      ? 'Bước 3 - Bảng lương, BHXH / Năm YYYY / <MM>_<MST>_<Loai>_<YYYYMM>.ext'
-      : 'Bước 4 - Hồ sơ hợp đồng, nghiệm thu, quyết toán / Năm YYYY / <MM>_<MST>_<Loai>_<DoiTac>_<YYYYMM>.ext'
-  );
+
+  readonly totalBytes = computed(() => this.records().reduce((acc, r) => acc + (r.bytes || 0), 0));
+  readonly latestUploadLabel = computed(() => {
+    const first = this.records()[0]?.created;
+    if (!first) return 'Chưa có';
+    try {
+      return new Date(first).toLocaleDateString('vi-VN');
+    } catch {
+      return '—';
+    }
+  });
 
   readonly filteredRecords = computed(() => {
     const q = this.searchQuery().trim().toLowerCase();
     return this.records().filter(r => !q || r.name.toLowerCase().includes(q));
+  });
+
+  readonly totalPages = computed(() => Math.max(1, Math.ceil(this.filteredRecords().length / this.pageSize())));
+  readonly pagedRecords = computed(() => {
+    const p = Math.min(this.page(), this.totalPages());
+    const start = (p - 1) * this.pageSize();
+    return this.filteredRecords().slice(start, start + this.pageSize());
+  });
+  readonly startIdx = computed(() => this.filteredRecords().length === 0 ? 0 : (Math.min(this.page(), this.totalPages()) - 1) * this.pageSize() + 1);
+  readonly endIdx = computed(() => Math.min(this.filteredRecords().length, Math.min(this.page(), this.totalPages()) * this.pageSize()));
+  readonly pageNumbers = computed(() => {
+    const total = this.totalPages();
+    const cur = Math.min(this.page(), total);
+    const out: number[] = [];
+    const start = Math.max(1, cur - 2);
+    const end = Math.min(total, start + 4);
+    for (let i = Math.max(1, end - 4); i <= end; i++) out.push(i);
+    return out;
   });
 
   readonly hasPending = computed(() => this.staged().some(s => s.uploadStatus === 'PENDING' || s.uploadStatus === 'ERROR'));
@@ -331,6 +468,8 @@ export class StepDocumentsPanelComponent {
           this.staged.set([]);
           this.statusMessage.set('');
           this.statusError.set(false);
+          this.page.set(1);
+          this.activeTab.set('FILES');
           this.category.set(s === 'STEP3' ? '03_BangLuong_BHXH' : '04_HoSoHopDong');
           this.folderName.set(s === 'STEP3'
             ? 'Bước 3 - Bảng lương, BHXH'
@@ -500,7 +639,7 @@ export class StepDocumentsPanelComponent {
       );
       this.statusError.set(res.failed > 0 && res.succeeded === 0);
       this.statusMessage.set(
-        `Đã hoàn tất: ${res.succeeded}/${res.total} tệp thành công (${res.updated} cập nhật bản cũ${res.failed ? `, ${res.failed} lỗi` : ''}).`
+        `Đã lưu ${res.succeeded}/${res.total} tệp (${res.updated} cập nhật bản cũ${res.failed ? `, ${res.failed} lỗi` : ''}).`
       );
       await this.loadRecords();
     } catch (e: any) {
@@ -523,11 +662,16 @@ export class StepDocumentsPanelComponent {
   statusLabel(item: StagedStepFile): string {
     switch (item.uploadStatus) {
       case 'UPLOADING': return 'Đang tải…';
-      case 'SAVED': return 'Đã lưu chuẩn';
+      case 'SAVED': return 'Đã lưu';
       case 'UPDATED': return 'Đã cập nhật';
       case 'ERROR': return item.uploadMessage || 'Lỗi';
       default: return 'Chờ lưu';
     }
+  }
+
+  fileExt(name: string): string {
+    const m = (name || '').match(/\.([^.]+)$/);
+    return m ? m[1].toLowerCase() : 'file';
   }
 
   preview(rec: StoredStepDoc): void {
@@ -559,7 +703,7 @@ export class StepDocumentsPanelComponent {
   }
 
   formatBytes(bytes: number): string {
-    if (!bytes) return '—';
+    if (!bytes) return '0 B';
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / 1048576).toFixed(2)} MB`;
