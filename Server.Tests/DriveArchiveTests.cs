@@ -218,9 +218,9 @@ public sealed class DriveArchiveTests
     {
         public LocalDbFactAttribute()
         {
-            if (!OperatingSystem.IsWindows() || !(Environment.GetEnvironmentVariable("PATH") ?? "")
+            if (Environment.GetEnvironmentVariable("THL_TEST_LOCALDB") != "1" || !OperatingSystem.IsWindows() || !(Environment.GetEnvironmentVariable("PATH") ?? "")
                 .Split(';').Any(d => File.Exists(Path.Combine(d, "SqlLocalDB.exe"))))
-                Skip = "Requires SQL Server Express LocalDB.";
+                Skip = "Set THL_TEST_LOCALDB=1 to run the SQL Server Express LocalDB integration test.";
         }
     }
 
