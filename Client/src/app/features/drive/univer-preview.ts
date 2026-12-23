@@ -44,7 +44,8 @@ function styleOf(style: Partial<ExcelJS.Style>, theme: string[]): IStyleData {
     if (font.bold) out.bl = 1;
     if (font.italic) out.it = 1;
     if (font.underline) out.ul = { s: 1 };
-    if (font.strike) out.st = { s: 1 };
+    // Imported font strike flags have rendered ordinary bank statements with
+    // crossed-out text in the read-only preview. Leave this decoration out.
   }
   if (fill?.type === 'pattern' && fill.pattern !== 'none') out.bg = color(fill.fgColor);
   if (a) {
