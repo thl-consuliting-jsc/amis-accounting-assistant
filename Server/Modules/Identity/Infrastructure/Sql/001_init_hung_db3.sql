@@ -329,6 +329,21 @@ BEGIN
 END;
 GO
 
+-- A durable intent reserves the original manifest before any external move.
+IF COL_LENGTH('storage.FileManifests','ArchiveRequestedAtUtc') IS NULL
+    ALTER TABLE storage.FileManifests ADD
+        ArchiveRequestedAtUtc DATETIME2(3) NULL,
+        ArchivedAtUtc DATETIME2(3) NULL,
+        ArchivedBySub NVARCHAR(128) NULL,
+        ArchiveFolderId NVARCHAR(256) NULL,
+        ArchiveOriginalParent NVARCHAR(256) NULL,
+        ArchiveError NVARCHAR(64) NULL;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'storage.FileManifests') AND name='IX_storage_PendingArchive')
+    CREATE INDEX IX_storage_PendingArchive ON storage.FileManifests(ArchiveRequestedAtUtc)
+        WHERE ArchiveRequestedAtUtc IS NOT NULL AND ArchivedAtUtc IS NULL;
+GO
+
 -- ============================================================================
 -- 4. SCHEMA: audit (LoginLogs, PermissionLogs, StorageLogs)
 -- ============================================================================
@@ -423,12 +438,14 @@ USING (VALUES
     (N'RISK:VIEW',       N'RISK',     N'VIEW',   N'Kiểm soát rủi ro - Xem'),
     (N'DRIVE:MANAGE',    N'DRIVE',    N'MANAGE', N'Kho Drive - Quản lý tài khoản & dung lượng'),
     (N'DRIVE:READ',      N'DRIVE',    N'READ',   N'Kho Drive - Xem & tải file'),
-    (N'DRIVE:WRITE',     N'DRIVE',    N'WRITE',  N'Kho Drive - Tải lên & xóa file'),
+    (N'DRIVE:WRITE',     N'DRIVE',    N'WRITE',  N'Kho Drive - Tải tệp lên'),
     (N'IAM:MANAGE',      N'IAM',      N'MANAGE', N'Quản trị - Duyệt thành viên & phân quyền'),
     (N'PERIOD:LOCK',     N'PERIOD',   N'LOCK',   N'Kế toán - Khóa / Mở khóa kỳ kế toán'),
     (N'SECRET:MANAGE',   N'SECRET',   N'MANAGE', N'Bảo mật - Quản lý mật khẩu cổng Thuế/MISA')
 ) AS src(PermissionCode, ModuleCode, ActionCode, DisplayName)
 ON tgt.PermissionCode = src.PermissionCode
+WHEN MATCHED AND tgt.PermissionCode=N'DRIVE:WRITE' AND tgt.DisplayName=N'Kho Drive - Tải lên & xóa file' THEN
+    UPDATE SET DisplayName=src.DisplayName
 WHEN NOT MATCHED THEN
     INSERT (PermissionCode, ModuleCode, ActionCode, DisplayName) VALUES (src.PermissionCode, src.ModuleCode, src.ActionCode, src.DisplayName);
 GO

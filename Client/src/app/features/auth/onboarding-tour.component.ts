@@ -265,7 +265,7 @@ export class OnboardingTourComponent implements OnDestroy {
           targetHint: 'Mục “Kho Google Drive” ở thanh bên trái',
           targetSelector: '[data-tour="btn-drive"]',
           description: 'Mỗi công ty lưu chứng từ gốc và bảng kê tháng theo từng thư mục Năm YYYY trên Google Drive riêng (thư mục gốc chuẩn MST-Tên công ty), kiểm tra dung lượng trống ≥ 10 GB.',
-          tip: 'Bấm “Đổi tên thư mục Drive theo chuẩn” để chuẩn hóa tên thư mục gốc và tự động gom các bảng kê cũ nằm phẳng vào đúng thư mục Năm YYYY.'
+          tip: 'Hệ thống tự chuẩn hóa tên thư mục Drive. Chứng từ được lưu theo đúng MST và thư mục tương ứng.'
         }
       );
     }

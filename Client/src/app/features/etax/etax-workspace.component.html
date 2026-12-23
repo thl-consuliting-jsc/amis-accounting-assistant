@@ -66,7 +66,7 @@
         <button type="button" [class.active]="section() === 'HISTORY'" (click)="scheduleSubTab.set('HISTORY'); show('HISTORY')">Lịch sử đồng bộ</button>
       </div>
       <div class="subtab-right">
-        <button type="button" (click)="loadSchedules(); loadCoverage()"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới</button>
+        <button type="button" (click)="refreshScheduleOrHistory()"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới</button>
         @if (canManageSchedule()) {
           <button type="button" class="btn-green" (click)="openScheduleModal(null)"><i class="fa-solid fa-gear" aria-hidden="true"></i> Cài đặt lịch</button>
         }
@@ -750,7 +750,6 @@
   }
 
   @if (section() === 'HISTORY') {
-    <div class="suite-actions top-actions"><button type="button" (click)="load()">Làm mới</button></div>
     <h4>Lịch sử đồng bộ Hóa đơn</h4>
     <div class="table-scroll"><table>
       <thead><tr><th>Thời gian</th><th>Loại</th><th>Tài liệu</th><th>Từ ngày</th><th>Đến ngày</th><th>Tổng lấy</th><th>Đã lưu</th><th>Trạng thái</th><th>Mô tả</th></tr></thead>

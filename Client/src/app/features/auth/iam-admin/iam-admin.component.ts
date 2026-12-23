@@ -602,7 +602,6 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                       </div>
 
                       <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
-                        <button type="button" class="btn btn-sm" (click)="refreshVaultQuota(d.vaultId)">Kiểm tra dung lượng</button>
                         @if (access.current()?.role === 'OWNER') {
                           <button type="button" class="btn btn-danger btn-sm" (click)="deleteDriveVault(d)">Xóa kho Drive</button>
                         }
@@ -1092,19 +1091,6 @@ export class IamAdminComponent implements OnInit {
       await this.reloadAll();
     } catch (e: any) {
       this.error.set(e?.error?.message || 'Không cập nhật được kho Drive cho MST này.');
-    }
-  }
-
-  async refreshVaultQuota(vaultId: string): Promise<void> {
-    this.error.set(null);
-    try {
-      const res = await firstValueFrom(
-        this.http.post<{ message: string }>(apiBaseUrl() + '/identity/drive/vaults/' + vaultId + '/quota', {})
-      );
-      this.notice.set(res.message);
-      await this.reloadAll();
-    } catch {
-      this.error.set('Không kiểm tra được dung lượng kho Drive này. Vui lòng kiểm tra kết nối Gmail kho.');
     }
   }
 

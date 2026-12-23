@@ -17,17 +17,18 @@ export interface StoredDriveDoc {
   created?: string;
   category?: string;
   uploadedBy?: string | null;
+  canArchive?: boolean;
 }
 
 const DRIVE_FOLDERS = [
   { code: 'ALL', short: 'Tất cả', label: 'Tất cả thư mục' },
   { code: '01_DuLieuRaw', short: '01 · Dữ liệu thô', label: '01 · Dữ liệu thô — Chứng từ đầu vào' },
-  { code: '02_SaoKeNganHang', short: 'Bước 2 · Sao kê NH', label: 'Bước 2 · Sao kê ngân hàng (Năm YYYY)' },
-  { code: '03_BangLuong_BHXH', short: 'Bước 3 · Lương & BHXH', label: 'Bước 3 · Bảng lương, BHXH (Năm YYYY)' },
-  { code: '04_HoSoHopDong', short: 'Bước 4 · HĐ, NT, QT', label: 'Bước 4 · Hợp đồng, nghiệm thu, quyết toán (Năm YYYY)' },
-  { code: '02_ChungTuGoc_ETax', short: '02 · Hóa đơn & Thuế', label: '02 · Hóa đơn & Thuế — Hóa đơn XML/PDF & Tờ khai' },
-  { code: '03_FileTongHop', short: '03 · Báo cáo tổng hợp', label: '03 · Báo cáo tổng hợp — Sổ sách & Báo cáo Excel' },
-  { code: '04_GoiDongBo_PGlite', short: '04 · Gói đồng bộ', label: '04 · Gói đồng bộ — Gói sao lưu dữ liệu' }
+  { code: '02_SaoKeNganHang', short: '02 · Sao kê NH', label: '02 · Sao kê ngân hàng (Năm YYYY)' },
+  { code: '03_BangLuong_BHXH', short: '03 · Lương & BHXH', label: '03 · Bảng lương, BHXH (Năm YYYY)' },
+  { code: '04_HoSoHopDong', short: '04 · HĐ, NT, QT', label: '04 · Hợp đồng, nghiệm thu, quyết toán (Năm YYYY)' },
+  { code: '02_ChungTuGoc_ETax', short: '05 · Hóa đơn & Thuế', label: '05 · Hóa đơn & Thuế — Hóa đơn XML/PDF & Tờ khai' },
+  { code: '03_FileTongHop', short: '06 · Báo cáo tổng hợp', label: '06 · Báo cáo tổng hợp — Sổ sách & Báo cáo Excel' },
+  { code: '04_GoiDongBo_PGlite', short: '07 · Gói đồng bộ', label: '07 · Gói đồng bộ — Gói sao lưu dữ liệu' }
 ] as const;
 
 @Component({
@@ -171,14 +172,6 @@ const DRIVE_FOLDERS = [
               <button type="button" class="dp-btn dp-btn-primary" [disabled]="busy()" (click)="link()">
                 Liên kết hoặc đổi Gmail kho
               </button>
-              @if (driveStatus()?.isLinked) {
-                <button type="button" class="dp-btn" [disabled]="busy()" (click)="refreshQuotaNow()">
-                  Làm mới dung lượng
-                </button>
-                <button type="button" class="dp-btn" [disabled]="busy()" (click)="normalizeFolderNameNow()" title="Đổi tên thư mục gốc hiện tại (VD: THL_...) sang tên chuẩn theo rule, không tạo thư mục mới">
-                  Đổi tên thư mục Drive theo chuẩn
-                </button>
-              }
               @if (workspace().role === 'OWNER') {
                 <button type="button" class="dp-btn dp-btn-danger" [disabled]="busy()" (click)="unlink()">
                   Ngắt kho cho MST này
@@ -215,10 +208,21 @@ const DRIVE_FOLDERS = [
                 Kéo &amp; thả chứng từ (XML, PDF, Excel, ZIP...) vào đây
               </div>
               <label class="dp-btn" style="display:inline-block;">
-                Tải chứng từ lên (tối đa 25 MB)
-                <input type="file" style="margin-left:6px;max-width:210px;font-size:12px;" [disabled]="busy()" (change)="upload($any($event.target))" />
+                Chọn chứng từ (tối đa 25 MB)
+                <input type="file" style="margin-left:6px;max-width:210px;font-size:12px;" [disabled]="busy()" (change)="selectFile($any($event.target))" />
               </label>
             </div>
+            @if (pendingFile(); as file) {
+              <div class="dp-meta-box">
+                <strong>Chứng từ chờ gửi</strong>
+                <div>{{ file.name }} · {{ formatBytes(file.size) }}</div>
+                <div>Đích đến: {{ folderShortName(uploadCategory) }} · MST {{ mst() }}</div>
+                <div class="dp-row" style="margin-top:10px;">
+                  <button type="button" class="dp-btn dp-btn-primary" [disabled]="busy()" (click)="sendSelectedFile()">Gửi chứng từ</button>
+                  <button type="button" class="dp-btn" [disabled]="busy()" (click)="clearSelection()">Bỏ chọn</button>
+                </div>
+              </div>
+            }
           } @else {
             <div class="dp-meta-box" style="color:#64748b;">
               Tài khoản của bạn đang có quyền <strong>Chỉ xem / tải xuống</strong> trên MST {{ mst() }}.
@@ -291,6 +295,9 @@ const DRIVE_FOLDERS = [
                     <td style="white-space:nowrap;color:#64748b;">{{ doc.created ? (doc.created | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
                     <td style="text-align:right;white-space:nowrap;">
                       <button type="button" class="dp-btn" [disabled]="busy()" (click)="download(doc)">Tải xuống</button>
+                      @if (doc.canArchive) {
+                        <button type="button" class="dp-btn dp-btn-danger" [disabled]="busy()" (click)="archive(doc)">Xóa</button>
+                      }
                     </td>
                   </tr>
                 }
@@ -339,6 +346,8 @@ export class DrivePanelComponent implements OnInit {
   readonly isError = signal(false);
   readonly busy = signal(false);
   readonly isDragging = signal(false);
+  readonly pendingFile = signal<File | null>(null);
+  readonly pendingTaxCode = signal('');
 
   uploadCategory = '01_DuLieuRaw';
   selectedExistingVaultId = '';
@@ -383,6 +392,7 @@ export class DrivePanelComponent implements OnInit {
   }
 
   pick(code: string): void {
+    this.clearSelection();
     this.chosen.set(code);
     this.files.set([]);
     this.driveStatus.set(null);
@@ -482,38 +492,6 @@ export class DrivePanelComponent implements OnInit {
     });
   }
 
-  refreshQuotaNow(): Promise<void> {
-    return this.run(async () => {
-      try {
-        const st = await firstValueFrom(
-          this.http.get<CompanyDriveStatusDto>(this.url() + '/status', { params: { refresh: 'true' } })
-        );
-        this.driveStatus.set(st);
-        const freeLabel = st.freeBytes != null ? this.formatGb(st.freeBytes) : 'Chưa xác minh';
-        this.message.set(`Đã làm mới dung lượng kho Drive từ Google (Còn trống ${freeLabel}).`);
-        this.vaultChanged.emit();
-      } catch (e: any) {
-        if (e?.error?.status) {
-          this.driveStatus.set(e.error.status);
-        }
-        throw e;
-      }
-    });
-  }
-
-  normalizeFolderNameNow(): Promise<void> {
-    return this.run(async () => {
-      const res = await firstValueFrom(
-        this.http.post<{ renamed: boolean; oldName: string; newName: string; message: string }>(
-          this.url() + '/normalize-folder-name',
-          {}
-        )
-      );
-      this.message.set(res.message);
-      this.vaultChanged.emit();
-    });
-  }
-
   onDragOver(ev: DragEvent): void {
     ev.preventDefault();
     if (!this.busy()) this.isDragging.set(true);
@@ -522,15 +500,50 @@ export class DrivePanelComponent implements OnInit {
   onDrop(ev: DragEvent): void {
     ev.preventDefault();
     this.isDragging.set(false);
-    const file = ev.dataTransfer?.files?.[0];
-    if (file) void this.uploadSingleFile(file);
+    this.selectFiles(ev.dataTransfer?.files);
   }
 
-  upload(inputEl: HTMLInputElement): Promise<void> | undefined {
-    const file = inputEl.files?.[0];
-    if (!file) return;
+  selectFile(inputEl: HTMLInputElement): void {
+    this.selectFiles(inputEl.files);
     inputEl.value = '';
-    return this.uploadSingleFile(file);
+  }
+
+  clearSelection(): void {
+    this.pendingFile.set(null);
+    this.pendingTaxCode.set('');
+  }
+
+  private selectFiles(files: FileList | null | undefined): void {
+    if (this.busy() || !files?.length) return;
+    if (files.length !== 1) {
+      this.isError.set(true);
+      this.message.set('Chỉ chọn một tệp mỗi lần.');
+      return;
+    }
+    const file = files[0];
+    if (file.size <= 0 || file.size > 25 * 1024 * 1024) {
+      this.isError.set(true);
+      this.message.set('Tệp phải có dung lượng lớn hơn 0 và không quá 25 MB.');
+      return;
+    }
+    if (!/^[^\\/\x00-\x1f\x7f]{1,255}\.(xml|pdf|xls|xlsx|xlsm|csv|doc|docx|docm|zip|rar|7z|jpg|jpeg|png|webp|heic|tif|tiff|ods|txt|json|gz|ofx|mt940)$/i.test(file.name)) {
+      this.isError.set(true);
+      this.message.set('Tên hoặc định dạng tệp không được hỗ trợ.');
+      return;
+    }
+    this.pendingFile.set(file);
+    this.pendingTaxCode.set(this.mst());
+    this.isError.set(false);
+    this.message.set('Đã chọn tệp. Kiểm tra thư mục đích rồi bấm Gửi chứng từ.');
+  }
+
+  sendSelectedFile(): Promise<void> | undefined {
+    const file = this.pendingFile();
+    const code = this.pendingTaxCode();
+    if (!file || !code || code !== this.mst() || !this.can('WRITE') || !this.driveStatus()?.isLinked || this.busy()) return;
+    const category = this.uploadCategory;
+    if (!this.uploadFolders.some(folder => folder.code === category)) return;
+    return this.uploadSingleFile(file, code, category);
   }
 
   private async refreshFilesQuietly(): Promise<void> {
@@ -543,17 +556,17 @@ export class DrivePanelComponent implements OnInit {
     } catch {}
   }
 
-  private uploadSingleFile(file: File): Promise<void> {
+  private uploadSingleFile(file: File, code: string, category: string): Promise<void> {
     const form = new FormData();
     form.append('file', file);
-    form.append('category', this.uploadCategory);
+    form.append('category', category);
     return this.run(async () => {
       const handle = this.uploadManager.enqueuePost<{ duplicate: boolean; category?: string }>(
         'DRIVE',
-        this.mst(),
+        code,
         `Kho Drive · ${file.name}`,
         1,
-        this.url() + '/files',
+        apiBaseUrl() + '/identity/drive/' + encodeURIComponent(code) + '/files',
         form,
         out => ({
           status: 'SUCCESS',
@@ -566,9 +579,19 @@ export class DrivePanelComponent implements OnInit {
       if (result.duplicate) {
         this.message.set(`Tệp "${file.name}" đã tồn tại trong kho của MST này.`);
       } else {
-        this.message.set(`Đã tải lên "${file.name}" vào thư mục ${this.folderShortName(this.uploadCategory)}.`);
+        this.message.set(`Đã tải lên "${file.name}" vào thư mục ${this.folderShortName(category)}.`);
       }
+      this.clearSelection();
+      if (this.mst() === code) await this.refreshFilesQuietly();
+    });
+  }
+
+  archive(doc: StoredDriveDoc): Promise<void> | undefined {
+    if (!doc.canArchive || !confirm(`Chuyển "${doc.name}" vào kho lưu trữ ẩn của tổ chức?`)) return;
+    return this.run(async () => {
+      await firstValueFrom(this.http.delete(this.url() + '/files/' + encodeURIComponent(doc.id)));
       await this.refreshFilesQuietly();
+      this.message.set(`Đã chuyển "${doc.name}" vào kho lưu trữ.`);
     });
   }
 

@@ -53,11 +53,18 @@ public sealed class GoogleDriveQuotaClient : IGoogleDriveQuotaClient
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.TryGetProperty("storageQuota", out var quota))
             {
-                long? limit = quota.TryGetProperty("limit", out var l) && long.TryParse(l.GetString(), out var lv) ? lv : null;
+                long? limit = null;
+                if (quota.TryGetProperty("limit", out var l))
+                {
+                    if (!long.TryParse(l.GetString(), out var value) || value < 0)
+                        throw new InvalidDataException("Google Drive không trả về giới hạn dung lượng hợp lệ.");
+                    limit = value;
+                }
                 if(!quota.TryGetProperty("usage",out var usage) || !long.TryParse(usage.GetString(),out var bytes) || bytes<0)
-                    return Evaluate(null,0);
+                    throw new InvalidDataException("Google Drive không trả về dung lượng đã dùng hợp lệ.");
                 return Evaluate(limit,bytes);
             }
+            throw new InvalidDataException("Phản hồi Google Drive thiếu storageQuota.");
         }
 
         return Evaluate(fallbackLimitBytes, fallbackUsageBytes ?? 0);

@@ -140,7 +140,6 @@ public sealed class WorkspaceGate(RequestDelegate next)
         }
         if(action.ControllerName=="Drive")
         {
-            if(action.ActionName=="RefreshQuota")return w.Permissions.Contains("DRIVE:MANAGE");
             if(action.ActionName=="StepDocumentCatalog")return read;
             if(!w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "",out var p)) return false;
             bool hasAnyView = HasBusinessView(p);
@@ -149,8 +148,8 @@ public sealed class WorkspaceGate(RequestDelegate next)
             {
                 "Status" => hasAnyDrive,
                 "Unlink" => w.Role=="OWNER" && p.Contains("DRIVE:MANAGE"),
-                "NormalizeFolderName" => (w.Role is "OWNER" or "DRIVE_MANAGER") && p.Contains("DRIVE:MANAGE"),
                 "List" or "Download" or "Preview" => p.Contains("DRIVE:READ"),
+                "Archive" => HttpMethods.IsDelete(req.Method) && w.CanArchive(req.RouteValues["taxCode"]!.ToString()!),
                 "Upload" => p.Contains("DRIVE:WRITE"),
                 "InspectStepDocuments" or "UploadStepDocuments" => p.Contains("DRIVE:WRITE") || p.Contains("DRIVE:MANAGE"),
                 "SnapshotMeta" => hasAnyDrive || hasAnyView,

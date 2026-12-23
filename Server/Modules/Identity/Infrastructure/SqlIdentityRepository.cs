@@ -772,8 +772,8 @@ public sealed partial class SqlIdentityRepository
                     a.OwnerEmail,
                     a.QuotaStatus,
                     a.FreeBytes,
-                    (SELECT COUNT(1) FROM storage.FileManifests f WHERE f.OrgId=c.OrgId AND f.CompanyTaxCode=c.TaxCode) AS DocCount,
-                    ISNULL((SELECT SUM(f.SizeBytes) FROM storage.FileManifests f WHERE f.OrgId=c.OrgId AND f.CompanyTaxCode=c.TaxCode), 0) AS DocBytes
+                    (SELECT COUNT(1) FROM storage.FileManifests f WHERE f.OrgId=c.OrgId AND f.CompanyTaxCode=c.TaxCode AND f.ArchiveRequestedAtUtc IS NULL) AS DocCount,
+                    ISNULL((SELECT SUM(f.SizeBytes) FROM storage.FileManifests f WHERE f.OrgId=c.OrgId AND f.CompanyTaxCode=c.TaxCode AND f.ArchiveRequestedAtUtc IS NULL), 0) AS DocBytes
                 FROM core.Companies c
                 LEFT JOIN storage.CompanyVaults cv ON cv.OrgId=c.OrgId AND cv.CompanyTaxCode=c.TaxCode AND cv.Status=N'ACTIVE'
                 LEFT JOIN storage.DriveVaults v ON v.OrgId=c.OrgId AND v.VaultId=cv.VaultId AND v.IsActive=1

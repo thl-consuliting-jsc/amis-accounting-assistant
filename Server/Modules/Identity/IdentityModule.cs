@@ -72,9 +72,12 @@ public static class IdentityModule
             Path.Combine(AppContext.BaseDirectory, "Data", "company_vaults_state.json")));
         services.AddSingleton<SqlIdentityRepository>();
         services.AddSingleton<GoogleAuthService>();
+        services.AddSingleton<IDriveMaintenanceStore>(sp => sp.GetRequiredService<SqlIdentityRepository>());
         services.AddSingleton<DriveVaultQuotaRefreshService>();
         services.AddHostedService(sp => sp.GetRequiredService<DriveVaultQuotaRefreshService>());
         services.AddSingleton<DriveSnapshotService>();
+        services.AddSingleton<DriveArchiveService>();
+        services.AddHostedService(sp => sp.GetRequiredService<DriveArchiveService>());
         return services;
     }
 }

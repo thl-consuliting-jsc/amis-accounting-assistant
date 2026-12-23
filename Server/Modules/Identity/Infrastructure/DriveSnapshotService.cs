@@ -59,6 +59,7 @@ public sealed class DriveSnapshotService
     private readonly IGoogleDriveQuotaClient _quota;
     private readonly IDataProtectionProvider _dp;
     private readonly ILogger<DriveSnapshotService> _logger;
+    private readonly DriveVaultQuotaRefreshService? _refresh;
     private readonly ConcurrentDictionary<(Guid OrgId, string TaxCode), (DateTime CachedAtUtc, DrivePgliteSnapshotMetaDto Meta)> _metaCache = new();
 
     public DriveSnapshotService(
@@ -66,13 +67,15 @@ public sealed class DriveSnapshotService
         IGoogleDriveStorageClient storage,
         IGoogleDriveQuotaClient quota,
         IDataProtectionProvider dp,
-        ILogger<DriveSnapshotService> logger)
+        ILogger<DriveSnapshotService> logger,
+        DriveVaultQuotaRefreshService? refresh = null)
     {
         _repo = repo;
         _storage = storage;
         _quota = quota;
         _dp = dp;
         _logger = logger;
+        _refresh = refresh;
     }
 
     public static string NormalizeTaxCode(string taxCode) => (taxCode ?? string.Empty).Trim().ToUpperInvariant();
@@ -461,6 +464,7 @@ public sealed class DriveSnapshotService
             extraProps,
             ct);
 
+        _refresh?.MarkChanged(vaultKey.Id);
         await _repo.UpsertManagedSnapshotDocumentAsync(
             orgId, actor, mst, vaultKey.Id, uploaded, sha256Lower.ToUpperInvariant(), CancellationToken.None);
 

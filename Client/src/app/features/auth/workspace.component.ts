@@ -501,7 +501,6 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                             · Đã dùng: {{ (d.storageQuotaUsageBytes / 1073741824).toFixed(2) }} GB
                             · Đang lưu: <strong>{{ d.assignedCompaniesCount }} MST</strong>
                           </div>
-                          <button type="button" (click)="refreshQuota(d.vaultId, w.orgId)">Kiểm tra dung lượng</button>
                         </div>
                       }
                     </div>
@@ -833,24 +832,6 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
         this.drives.set(rows);
       }
     } catch {}
-  }
-
-  async refreshQuota(vault: string, org: string): Promise<void> {
-    this.message.set('Đang kiểm tra dung lượng từ Google Drive…');
-    try {
-      const res = await firstValueFrom(
-        this.http.post<{ message: string }>(apiBaseUrl() + '/identity/drive/vaults/' + vault + '/quota', {})
-      );
-      const rows = await this.iam.getDrives(org);
-      if (this.access.current()?.orgId === org) {
-        this.drives.set(rows);
-        this.message.set(res.message);
-      }
-    } catch (e: any) {
-      this.message.set(
-        e?.error?.message || 'Không kiểm tra được dung lượng. Vui lòng kiểm tra kết nối Gmail kho.'
-      );
-    }
   }
 
   async toggleDrive(id: string): Promise<void> {

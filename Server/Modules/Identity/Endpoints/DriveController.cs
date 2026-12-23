@@ -21,79 +21,22 @@ public sealed class DriveController(
 {
     Workspace Scope => (Workspace)HttpContext.Items[typeof(Workspace)]!;
     string Actor => (string)HttpContext.Items["actor"]!;
-    private static readonly SemaphoreSlim[] Locks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1)).ToArray();
-
-    [HttpPost("~/api/identity/drive/vaults/{vault:guid}/quota")]
-    public async Task<IActionResult> RefreshQuota(Guid vault, CancellationToken ct)
-    {
-        var cipher = await repo.QuotaKey(Scope.OrgId, vault, Scope.Role == "OWNER" ? null : Actor, ct);
-        if (cipher == null) return NotFound();
-        try
-        {
-            var token = await Token(new VaultKey(vault, "", cipher), ct);
-            var value = await quota.EvaluateQuotaAsync(token, null, null, ct);
-            await repo.SaveQuota(Scope.OrgId, vault, value, ct);
-            quotaRefresh?.ClearFailureState(vault);
-            return Ok(value);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            var (needsRelink, code, message) = DriveVaultQuotaRefreshService.ClassifyRefreshFailure(ex);
-            return StatusCode(StatusCodes.Status502BadGateway, new { message, code, needsRelink });
-        }
-    }
 
     [HttpGet("status")]
-    public async Task<IActionResult> Status(string taxCode, [FromQuery] bool refresh = false, CancellationToken ct = default)
+    public async Task<IActionResult> Status(string taxCode, CancellationToken ct = default)
     {
         var status = await repo.GetCompanyDriveStatusAsync(Scope.OrgId, taxCode, ct);
-        if (status.IsLinked && quotaRefresh != null)
-        {
-            var resolved = await repo.ResolveDrive(Scope.OrgId, taxCode, null, ct);
-            if (resolved != null)
-            {
-                bool forceRefresh = refresh && Scope.Companies.TryGetValue(taxCode, out var rights) &&
-                    (rights.Contains("DRIVE:MANAGE") || rights.Contains("DRIVE:WRITE") || Scope.Role == "OWNER");
-                var outcome = await quotaRefresh.RefreshVaultWithDetailsAsync(
-                    Scope.OrgId, resolved.Value.Key, status.UpdatedAtUtc, forceRefresh, ct);
-                if (outcome.Evaluation != null)
-                {
-                    status = await repo.GetCompanyDriveStatusAsync(Scope.OrgId, taxCode, ct);
-                }
-                else if (!outcome.Succeeded)
-                {
-                    status = status with
-                    {
-                        NeedsRelink = outcome.NeedsRelink,
-                        RefreshWarning = outcome.ErrorMessage
-                    };
-                    if (forceRefresh)
-                    {
-                        return StatusCode(StatusCodes.Status502BadGateway, new
-                        {
-                            message = outcome.ErrorMessage,
-                            code = outcome.ErrorCode,
-                            needsRelink = outcome.NeedsRelink,
-                            status
-                        });
-                    }
-                }
-            }
-            else if (refresh)
-            {
-                return StatusCode(StatusCodes.Status502BadGateway, new
-                {
-                    message = "Không tìm thấy token ủy quyền hợp lệ của kho Google Drive. Hãy bấm \"Liên kết hoặc đổi Gmail kho\" để kết nối lại.",
-                    code = "DRIVE_TOKEN_MISSING",
-                    needsRelink = true,
-                    status = status with { NeedsRelink = true }
-                });
-            }
-        }
+        if (!status.IsLinked || quotaRefresh == null) return Ok(status);
+        var resolved = await repo.ResolveDrive(Scope.OrgId, taxCode, null, ct);
+        if (resolved == null)
+            return Ok(status with { NeedsRelink = true, RefreshWarning = "Vui lòng liên kết lại kho Google Drive." });
+
+        var outcome = await quotaRefresh.RefreshVaultWithDetailsAsync(
+            Scope.OrgId, resolved.Value.Key, status.UpdatedAtUtc, ct: ct);
+        if (outcome.Evaluation != null)
+            status = await repo.GetCompanyDriveStatusAsync(Scope.OrgId, taxCode, ct);
+        else if (!outcome.Succeeded)
+            status = status with { NeedsRelink = outcome.NeedsRelink, RefreshWarning = outcome.ErrorMessage };
         return Ok(status);
     }
 
@@ -109,7 +52,28 @@ public sealed class DriveController(
     public async Task<IActionResult> List(string taxCode, [FromQuery] string? category = null, CancellationToken ct = default)
     {
         if (await repo.ResolveDrive(Scope.OrgId, taxCode, null, ct) == null) return NotFound();
-        return Ok(await repo.Documents(Scope.OrgId, taxCode, ct, category));
+        var docs = await repo.Documents(Scope.OrgId, taxCode, ct, category);
+        if (!Scope.CanArchive(taxCode)) return Ok(docs);
+        return Ok(docs.Select(d => d with { CanArchive = d.Category != DriveVaultCategories.PgliteSnapshots }));
+    }
+
+    [HttpDelete("files/{document:guid}")]
+    public async Task<IActionResult> Archive(string taxCode, Guid document, [FromServices] DriveArchiveService archives, CancellationToken ct)
+    {
+        if (!Scope.CanArchive(taxCode)) return StatusCode(403);
+        try
+        {
+            if (!await archives.ArchiveAsync(Scope.OrgId, taxCode, document, Actor, ct)) return NotFound();
+            return NoContent();
+        }
+        catch (DriveArchiveConflict)
+        {
+            return Conflict(new { message = "Tệp đã thay đổi hoặc Drive không bảo đảm lưu trữ riêng tư. Hãy kiểm tra quyền chia sẻ và làm mới danh sách." });
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return StatusCode(502, new { message = "Chưa xác nhận được việc lưu trữ. Vui lòng kiểm tra lại danh sách. Hệ thống sẽ đối soát các yêu cầu đang chờ." });
+        }
     }
 
     private Task<string> Token(VaultKey vault, CancellationToken ct) =>
@@ -143,32 +107,15 @@ public sealed class DriveController(
     [HttpPost("files"), RequestSizeLimit(26 * 1024 * 1024)]
     public async Task<IActionResult> Upload(string taxCode, IFormFile file, [FromForm] string? category = null, CancellationToken ct = default)
     {
-        if (file.Length is <= 0 or > 25 * 1024 * 1024 || file.FileName.Length > 255) return BadRequest();
-        var org = Scope.OrgId;
-        var resolvedCategory = DriveVaultCategories.Normalize(category);
-        await using var stream = file.OpenReadStream();
-        var hash = Convert.ToHexString(await SHA256.HashDataAsync(stream, ct));
-        stream.Position = 0;
-        var gate = Locks[HashCode.Combine(org, taxCode, hash) & 63];
-        await gate.WaitAsync(ct);
-        try
-        {
-            var target = await repo.ResolveDrive(org, taxCode, null, ct);
-            if (target == null) return NotFound();
-            if (await repo.Exists(org, taxCode, hash, ct)) return Ok(new { duplicate = true });
-            var key = target.Value.Key;
-            var token = await Token(key, ct);
-            var check = await quota.EvaluateQuotaAsync(token, null, null, ct);
-            await repo.SaveQuota(org, key.Id, check, ct);
-            if (!check.Meets10GbRequirement) return Conflict(new { message = check.Message });
-            var folder = await storage.EnsureCategoryFolderAsync(token, key.Root, taxCode, resolvedCategory, ct);
-            var uploaded = await storage.UploadFileAsync(token, folder, resolvedCategory, Path.GetFileName(file.FileName), "application/octet-stream", stream, ct, hash);
-            await repo.RecordDocument(org, Actor, taxCode, key.Id, uploaded, hash, CancellationToken.None);
-            return Ok(new { duplicate = false, category = resolvedCategory });
-        }
-        finally { gate.Release(); }
-    }
+        if (DriveFileUpload.ValidationError(file, category) is { } message)
+            return BadRequest(new { message });
 
+        var upload = new DriveFileUpload(repo, storage, quota, quotaRefresh);
+        var result = await upload.SendAsync(Scope.OrgId, Actor, taxCode, file, category, Token, ct);
+        if (result == null) return NotFound();
+        if (result.Error != null) return Conflict(new { message = result.Error });
+        return Ok(new { duplicate = result.Duplicate, category = result.Category });
+    }
     /// <summary>
     /// Kiểm tra nhanh siêu dữ liệu gói đồng bộ chuẩn ETax_PGlite_Latest_&lt;MST&gt;.json.gz trên Kho Drive công ty.
     /// </summary>
@@ -242,57 +189,6 @@ public sealed class DriveController(
         {
             return Conflict(new { message = ex.Message });
         }
-    }
-
-    /// <summary>
-    /// Đổi tên thư mục gốc hiện tại trên Google Drive (VD: THL_&lt;orgId&gt;) sang tên chuẩn theo rule
-    /// mà KHÔNG tạo thư mục mới, sau đó đảm bảo đủ 10 thư mục bước chuẩn bên trong MST.
-    /// </summary>
-    [HttpPost("normalize-folder-name")]
-    public async Task<IActionResult> NormalizeFolderName(string taxCode, CancellationToken ct = default)
-    {
-        var org = Scope.OrgId;
-        var target = await repo.ResolveDrive(org, taxCode, null, ct);
-        if (target == null)
-            return NotFound(new { message = "Chưa liên kết kho Google Drive cho MST này." });
-
-        var key = target.Value.Key;
-        var token = await Token(key, ct);
-        var currentName = await storage.GetFileNameAsync(token, key.Root, ct) ?? "";
-        var orgName = await repo.GetOrganizationNameAsync(org, ct);
-        var companyName = await repo.GetCompanyNameAsync(org, taxCode, ct);
-        var desiredName = !string.IsNullOrWhiteSpace(orgName)
-            ? GoogleAuthService.BuildDriveRootFolderName(null, orgName, org)
-            : GoogleAuthService.BuildDriveRootFolderName(taxCode, companyName, org);
-
-        bool renamed = false;
-        if (!string.IsNullOrWhiteSpace(desiredName) &&
-            !string.Equals(currentName, desiredName, StringComparison.Ordinal))
-        {
-            await storage.RenameFolderAsync(token, key.Root, desiredName, ct);
-            renamed = true;
-        }
-
-        var folders = await storage.EnsureAccountingFoldersAsync(token, key.Root, taxCode, ct);
-        var soldMig = await storage.MigrateLegacyMonthlyWorkbooksAsync(token, folders.Sold, ct: ct);
-        var purchaseMig = await storage.MigrateLegacyMonthlyWorkbooksAsync(token, folders.Purchase, ct: ct);
-        var totalMoved = soldMig.Moved + purchaseMig.Moved;
-        var totalTrashed = soldMig.TrashedDuplicates + purchaseMig.TrashedDuplicates;
-        var migNote = (totalMoved + totalTrashed) > 0
-            ? $" Đã gom {totalMoved} bảng kê cũ vào thư mục Năm YYYY và dọn {totalTrashed} bản phẳng trùng."
-            : "";
-        return Ok(new
-        {
-            renamed,
-            rootFolderId = key.Root,
-            oldName = currentName,
-            newName = desiredName,
-            migratedMoved = totalMoved,
-            migratedTrashedDuplicates = totalTrashed,
-            message = (renamed
-                ? $"Đã đổi tên thư mục Drive hiện tại từ \"{currentName}\" sang \"{desiredName}\" (không tạo thư mục mới)."
-                : $"Thư mục Drive hiện tại đã đúng tên chuẩn \"{desiredName}\".") + migNote
-        });
     }
 
     [HttpGet("~/api/identity/drive/step-documents/{step}/catalog")]
@@ -435,6 +331,7 @@ public sealed class DriveController(
                     org, Actor, taxCode, key.Id, uploaded, sha256,
                     $"UPSERT_{normStep}_DOC", auditDetail, CancellationToken.None);
 
+                quotaRefresh?.MarkChanged(key.Id);
                 succeeded++;
                 if (isUpdate) updated++;
                 results.Add(new StepDocumentUploadItemResult(

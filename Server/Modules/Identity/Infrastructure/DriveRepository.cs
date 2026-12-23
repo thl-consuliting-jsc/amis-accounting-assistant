@@ -3,8 +3,9 @@ using AmisAssistant.Server.Modules.Identity.Contracts;
 namespace AmisAssistant.Server.Modules.Identity.Infrastructure;
 
 public record VaultKey(Guid Id,string Root,string Cipher);
-public record StoredDocument(Guid Id,string Name,long Bytes,DateTime Created,string Category="01_DuLieuRaw",string? UploadedBy=null);
-public record ActiveVaultRefreshTarget(Guid OrgId,Guid VaultId,string RootFolderId,string Cipher,DateTime UpdatedAtUtc);
+public record StoredDocument(Guid Id,string Name,long Bytes,DateTime Created,string Category="01_DuLieuRaw",string? UploadedBy=null,bool CanArchive=false);
+public record ActiveVaultRefreshTarget(Guid OrgId,Guid VaultId,string RootFolderId,string Cipher,DateTime UpdatedAtUtc,
+    string? OrganizationName = null, string? SingleTaxCode = null, string? CompanyName = null);
 public record ManagedSnapshotManifestRow(Guid ManifestId,string DriveFileId,string FileName,long SizeBytes,string? Sha256,DateTime UploadedAtUtc,string? UploadedBy);
 public sealed partial class SqlIdentityRepository
 {
@@ -127,8 +128,8 @@ public sealed partial class SqlIdentityRepository
                 a.FreeBytes,
                 a.QuotaStatus,
                 a.UpdatedAtUtc,
-                (SELECT COUNT(1) FROM storage.FileManifests f WHERE f.OrgId=@org AND f.CompanyTaxCode=@mst) AS DocCount,
-                ISNULL((SELECT SUM(f.SizeBytes) FROM storage.FileManifests f WHERE f.OrgId=@org AND f.CompanyTaxCode=@mst),0) AS TotalBytes
+                (SELECT COUNT(1) FROM storage.FileManifests f WHERE f.OrgId=@org AND f.CompanyTaxCode=@mst AND f.ArchiveRequestedAtUtc IS NULL) AS DocCount,
+                ISNULL((SELECT SUM(f.SizeBytes) FROM storage.FileManifests f WHERE f.OrgId=@org AND f.CompanyTaxCode=@mst AND f.ArchiveRequestedAtUtc IS NULL),0) AS TotalBytes
             FROM storage.CompanyVaults c
             JOIN storage.DriveVaults v ON v.OrgId=c.OrgId AND v.VaultId=c.VaultId AND v.IsActive=1
             JOIN storage.DriveAccounts a ON a.OrgId=v.OrgId AND a.DriveAccountId=v.DriveAccountId AND a.IsActive=1
@@ -155,31 +156,13 @@ public sealed partial class SqlIdentityRepository
         }
         await r.CloseAsync();
         await using var cntCmd=db.CreateCommand();
-        cntCmd.CommandText="SELECT COUNT(1),ISNULL(SUM(SizeBytes),0) FROM storage.FileManifests WHERE OrgId=@org AND CompanyTaxCode=@mst;";
+        cntCmd.CommandText="SELECT COUNT(1),ISNULL(SUM(SizeBytes),0) FROM storage.FileManifests WHERE OrgId=@org AND CompanyTaxCode=@mst AND ArchiveRequestedAtUtc IS NULL;";
         cntCmd.Parameters.AddWithValue("@org",org);
         cntCmd.Parameters.AddWithValue("@mst",mst);
         await using var r2=await cntCmd.ExecuteReaderAsync(ct);
         int docCnt=0; long docBytes=0;
         if(await r2.ReadAsync(ct)){ docCnt=r2.GetInt32(0); docBytes=r2.GetInt64(1); }
         return new CompanyDriveStatusDto(mst,false,null,null,null,null,0,null,null,docCnt,docBytes,null);
-    }
-
-    public async Task<string?> QuotaKey(Guid org,Guid vault,string? manager,CancellationToken ct)
-    {
-        await using var db=await OpenAsync(ct);
-        await using var cmd=db.CreateCommand();
-        cmd.CommandText="""
-            SELECT a.EncryptedRefreshToken FROM storage.DriveAccounts a
-            JOIN storage.DriveVaults v ON v.DriveAccountId=a.DriveAccountId AND v.OrgId=a.OrgId
-            WHERE v.VaultId=@vault AND v.OrgId=@org AND a.IsActive=1 AND v.IsActive=1
-            AND (@manager IS NULL OR EXISTS(
-              SELECT 1 FROM storage.VaultManagers vm JOIN core.OrganizationMembers m ON vm.MemberId=m.MemberId
-              WHERE m.OrgId=v.OrgId AND v.VaultId=vm.VaultId AND m.GoogleSub=@manager AND m.Status='ACTIVE'))
-            """;
-        cmd.Parameters.AddWithValue("@org",org);
-        cmd.Parameters.AddWithValue("@vault",vault);
-        cmd.Parameters.AddWithValue("@manager",(object?)manager??DBNull.Value);
-        return await cmd.ExecuteScalarAsync(ct) as string;
     }
 
     public async Task SaveQuota(Guid org,Guid vault,QuotaEvaluationResult value,CancellationToken ct)
@@ -214,7 +197,7 @@ public sealed partial class SqlIdentityRepository
         cmd.CommandText="""
             SELECT v.VaultId,v.DriveRootFolderId,a.EncryptedRefreshToken,ISNULL(f.DriveFileId,'')
             FROM storage.CompanyVaults c LEFT JOIN storage.FileManifests f ON f.OrgId=c.OrgId
-              AND f.CompanyTaxCode=c.CompanyTaxCode AND f.ManifestId=@doc
+              AND f.CompanyTaxCode=c.CompanyTaxCode AND f.ManifestId=@doc AND f.ArchiveRequestedAtUtc IS NULL
             JOIN storage.DriveVaults v ON v.OrgId=c.OrgId AND v.VaultId=COALESCE(f.VaultId,c.VaultId)
             JOIN storage.DriveAccounts a ON a.OrgId=v.OrgId AND a.DriveAccountId=v.DriveAccountId
             WHERE c.OrgId=@org AND c.CompanyTaxCode=@mst AND c.Status='ACTIVE'
@@ -239,7 +222,7 @@ public sealed partial class SqlIdentityRepository
             FROM storage.FileManifests f
             LEFT JOIN core.OrganizationMembers m ON m.OrgId=f.OrgId AND m.GoogleSub=f.UploadedBySub
             WHERE f.OrgId=@org AND f.CompanyTaxCode=@mst
-              AND (@cat IS NULL OR f.FolderCategory=@cat)
+              AND f.ArchiveRequestedAtUtc IS NULL AND (@cat IS NULL OR f.FolderCategory=@cat)
             ORDER BY f.UploadedAtUtc DESC
             """;
         cmd.Parameters.AddWithValue("@org",org);
@@ -256,7 +239,7 @@ public sealed partial class SqlIdentityRepository
     {
         await using var db=await OpenAsync(ct);
         await using var cmd=db.CreateCommand();
-        cmd.CommandText="SELECT TOP 1 1 FROM storage.FileManifests WHERE OrgId=@org AND CompanyTaxCode=@mst AND Sha256Checksum=@hash";
+        cmd.CommandText="SELECT TOP 1 1 FROM storage.FileManifests WHERE OrgId=@org AND CompanyTaxCode=@mst AND Sha256Checksum=@hash AND ArchivedAtUtc IS NULL";
         cmd.Parameters.AddWithValue("@org",org);
         cmd.Parameters.AddWithValue("@mst",mst);
         cmd.Parameters.AddWithValue("@hash",hash);
@@ -267,7 +250,8 @@ public sealed partial class SqlIdentityRepository
         ChangeDrive(org,actor,mst,"UPLOAD_FILE","""
             INSERT storage.FileManifests(OrgId,CompanyTaxCode,VaultId,DriveFileId,FileName,FolderCategory,SizeBytes,Sha256Checksum,UploadedBySub)
             SELECT @org,@mst,@vault,@file,@name,@category,@size,@hash,@actor
-            WHERE NOT EXISTS(SELECT 1 FROM storage.FileManifests WITH(UPDLOCK) WHERE OrgId=@org AND CompanyTaxCode=@mst AND Sha256Checksum=@hash)
+            WHERE NOT EXISTS(SELECT 1 FROM storage.FileManifests WITH(UPDLOCK) WHERE OrgId=@org AND CompanyTaxCode=@mst
+              AND ((Sha256Checksum=@hash AND ArchivedAtUtc IS NULL) OR (DriveFileId=@file AND ArchiveRequestedAtUtc IS NOT NULL)))
             """,ct,("@vault",vault),("@file",file.FileId),("@name",file.Name),("@category",file.FolderCategory),("@size",file.SizeBytes),("@hash",hash));
 
     public async Task<List<ActiveVaultRefreshTarget>> ListActiveVaultRefreshTargetsAsync(CancellationToken ct)
@@ -275,10 +259,21 @@ public sealed partial class SqlIdentityRepository
         await using var db = await OpenAsync(ct);
         await using var cmd = db.CreateCommand();
         cmd.CommandText = """
-            SELECT v.OrgId, v.VaultId, v.DriveRootFolderId, a.EncryptedRefreshToken, a.UpdatedAtUtc
+            SELECT v.OrgId, v.VaultId, v.DriveRootFolderId, a.EncryptedRefreshToken, a.UpdatedAtUtc,
+                CASE WHEN NOT EXISTS (
+                    SELECT 1 FROM storage.DriveVaults other
+                    WHERE other.DriveRootFolderId = v.DriveRootFolderId AND other.OrgId <> v.OrgId
+                ) THEN o.OrgName END, linked.TaxCode, linked.CompanyName
             FROM storage.DriveVaults v
             JOIN storage.DriveAccounts a ON a.OrgId = v.OrgId AND a.DriveAccountId = v.DriveAccountId
             JOIN core.Organizations o ON o.OrgId = v.OrgId AND o.IsActive = 1
+            OUTER APPLY (
+                SELECT CASE WHEN COUNT(*) = 1 THEN MAX(c.TaxCode) END AS TaxCode,
+                       CASE WHEN COUNT(*) = 1 THEN MAX(c.CompanyName) END AS CompanyName
+                FROM storage.CompanyVaults cv
+                JOIN core.Companies c ON c.OrgId = cv.OrgId AND c.TaxCode = cv.CompanyTaxCode AND c.IsActive = 1
+                WHERE cv.OrgId = v.OrgId AND cv.VaultId = v.VaultId AND cv.Status = 'ACTIVE'
+            ) linked
             WHERE v.IsActive = 1 AND a.IsActive = 1 AND a.EncryptedRefreshToken IS NOT NULL
             ORDER BY a.UpdatedAtUtc ASC;
             """;
@@ -291,7 +286,10 @@ public sealed partial class SqlIdentityRepository
                 r.GetGuid(1),
                 r.GetString(2),
                 r.GetString(3),
-                r.GetDateTime(4)));
+                r.GetDateTime(4),
+                r.IsDBNull(5) ? null : r.GetString(5),
+                r.IsDBNull(6) ? null : r.GetString(6),
+                r.IsDBNull(7) ? null : r.GetString(7)));
         }
         return rows;
     }
@@ -308,7 +306,7 @@ public sealed partial class SqlIdentityRepository
             FROM storage.FileManifests f
             LEFT JOIN core.OrganizationMembers m ON m.OrgId = f.OrgId AND m.GoogleSub = f.UploadedBySub
             WHERE f.OrgId = @org AND f.CompanyTaxCode = @mst
-              AND f.FolderCategory = @cat AND LOWER(f.FileName) = LOWER(@name)
+              AND f.ArchiveRequestedAtUtc IS NULL AND f.FolderCategory = @cat AND LOWER(f.FileName) = LOWER(@name)
             ORDER BY f.UploadedAtUtc DESC;
             """;
         cmd.Parameters.AddWithValue("@org", org);
@@ -367,10 +365,14 @@ public sealed partial class SqlIdentityRepository
     public Task UpsertManagedDocumentAsync(
         Guid org, string actor, string mst, Guid vault, DriveVaultFileDto file, string hash, string auditAction, string auditDetail, CancellationToken ct) =>
         ChangeDrive(org, actor, mst, auditAction, """
+            IF EXISTS(SELECT 1 FROM storage.FileManifests WITH(UPDLOCK)
+                      WHERE OrgId=@org AND CompanyTaxCode=@mst AND DriveFileId=@file AND ArchiveRequestedAtUtc IS NOT NULL)
+                THROW 51000, 'Cannot update archived document', 1;
             DECLARE @existing uniqueidentifier;
             SELECT TOP 1 @existing = ManifestId
             FROM storage.FileManifests WITH(UPDLOCK)
             WHERE OrgId = @org AND CompanyTaxCode = @mst AND FolderCategory = @category
+              AND ArchiveRequestedAtUtc IS NULL
               AND (DriveFileId = @file OR LOWER(FileName) = LOWER(@name))
             ORDER BY UploadedAtUtc DESC;
             IF @existing IS NOT NULL

@@ -26,17 +26,22 @@ public sealed class DriveVaultQuotaRefreshService : BackgroundService
     private static readonly TimeSpan StaleOnReadThreshold = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan StaleOnBackgroundThreshold = TimeSpan.FromHours(2);
 
-    private readonly SqlIdentityRepository _repo;
+    private readonly IDriveMaintenanceStore _repo;
     private readonly IGoogleDriveStorageClient _storage;
     private readonly IGoogleDriveQuotaClient _quota;
     private readonly IDataProtectionProvider _dp;
     private readonly ILogger<DriveVaultQuotaRefreshService> _logger;
     private readonly TimeSpan _pollInterval;
+    // Only queue vault IDs; credentials are resolved at refresh time.
+    private readonly ConcurrentDictionary<Guid, byte> _changed = new();
+    private readonly SemaphoreSlim[] _gates = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1)).ToArray();
+
+    public void MarkChanged(Guid vaultId) => _changed[vaultId] = 1;
     private readonly ConcurrentDictionary<Guid, DateTime> _lastAttemptUtc = new();
     private readonly ConcurrentDictionary<Guid, (bool NeedsRelink, string ErrorCode, string ErrorMessage)> _lastFailure = new();
 
     public DriveVaultQuotaRefreshService(
-        SqlIdentityRepository repo,
+        IDriveMaintenanceStore repo,
         IGoogleDriveStorageClient storage,
         IGoogleDriveQuotaClient quota,
         IDataProtectionProvider dp,
@@ -94,6 +99,7 @@ public sealed class DriveVaultQuotaRefreshService : BackgroundService
 
     public void ClearFailureState(Guid vaultId)
     {
+        _changed.TryRemove(vaultId, out _);
         _lastFailure.TryRemove(vaultId, out _);
         _lastAttemptUtc.TryRemove(vaultId, out _);
     }
@@ -105,143 +111,116 @@ public sealed class DriveVaultQuotaRefreshService : BackgroundService
         bool force = false,
         CancellationToken ct = default)
     {
-        var now = DateTime.UtcNow;
-        if (!force)
+        var gate = _gates[vault.Id.GetHashCode() & 63];
+        await gate.WaitAsync(ct);
+        try
         {
-            if (lastUpdatedAtUtc.HasValue && (now - DateTime.SpecifyKind(lastUpdatedAtUtc.Value, DateTimeKind.Utc)) < StaleOnReadThreshold)
+            var now = DateTime.UtcNow;
+            bool changed = _changed.TryRemove(vault.Id, out _);
+            if (!changed && !force)
             {
-                _lastFailure.TryRemove(vault.Id, out _);
-                return new DriveQuotaRefreshOutcome(null, false, true, false, null, null);
-            }
-
-            if (_lastAttemptUtc.TryGetValue(vault.Id, out var prevAttempt) && (now - prevAttempt) < AutoCheckCooldown)
-            {
-                if (_lastFailure.TryGetValue(vault.Id, out var prevErr))
+                if (_lastAttemptUtc.TryGetValue(vault.Id, out var prev) && now - prev < AutoCheckCooldown)
                 {
-                    return new DriveQuotaRefreshOutcome(null, false, false, prevErr.NeedsRelink, prevErr.ErrorCode, prevErr.ErrorMessage);
+                    if (_lastFailure.TryGetValue(vault.Id, out var error))
+                        return new(null, false, false, error.NeedsRelink, error.ErrorCode, error.ErrorMessage);
+                    return new(null, false, true, false, null, null);
                 }
-                return new DriveQuotaRefreshOutcome(null, false, true, false, null, null);
+
+                if (!_lastFailure.ContainsKey(vault.Id) && lastUpdatedAtUtc.HasValue &&
+                    now - DateTime.SpecifyKind(lastUpdatedAtUtc.Value, DateTimeKind.Utc) < StaleOnReadThreshold)
+                    return new(null, false, true, false, null, null);
+            }
+
+            _lastAttemptUtc[vault.Id] = now;
+            try
+            {
+                var accessToken = await AccessTokenAsync(orgId, vault.Cipher, ct);
+                var eval = await _quota.EvaluateQuotaAsync(accessToken, null, null, ct);
+                await _repo.SaveQuota(orgId, vault.Id, eval, ct);
+                _lastFailure.TryRemove(vault.Id, out _);
+                return new(eval, true, true, false, null, null);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                _lastAttemptUtc.TryRemove(vault.Id, out _);
+                if (changed) MarkChanged(vault.Id);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                var error = ClassifyRefreshFailure(ex);
+                _lastFailure[vault.Id] = error;
+                _logger.LogWarning("Làm mới dung lượng kho Drive {VaultId} thất bại ({Code} / {Type}).",
+                    vault.Id, error.ErrorCode, ex.GetType().Name);
+                return new(null, true, false, error.NeedsRelink, error.ErrorCode, error.ErrorMessage);
             }
         }
-
-        _lastAttemptUtc[vault.Id] = now;
-        try
-        {
-            var refreshToken = _dp.CreateProtector("THL.Drive.v1", orgId.ToString()).Unprotect(vault.Cipher);
-            var accessToken = await _storage.RefreshAccessTokenAsync(refreshToken, ct);
-            var eval = await _quota.EvaluateQuotaAsync(accessToken, null, null, ct);
-            await _repo.SaveQuota(orgId, vault.Id, eval, ct);
-            _lastFailure.TryRemove(vault.Id, out _);
-            return new DriveQuotaRefreshOutcome(eval, true, true, false, null, null);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            var classified = ClassifyRefreshFailure(ex);
-            _lastFailure[vault.Id] = classified;
-            _logger.LogWarning(ex, "Làm mới dung lượng kho Drive {VaultId} thất bại ({ErrorCode} / {ErrorType}).",
-                vault.Id, classified.ErrorCode, ex.GetType().Name);
-            return new DriveQuotaRefreshOutcome(
-                null,
-                true,
-                false,
-                classified.NeedsRelink,
-                classified.ErrorCode,
-                classified.ErrorMessage);
-        }
+        finally { gate.Release(); }
     }
 
-    public async Task<QuotaEvaluationResult?> RefreshVaultIfNeededAsync(
-        Guid orgId,
-        VaultKey vault,
-        DateTime? lastUpdatedAtUtc,
-        bool force = false,
-        CancellationToken ct = default)
+    private Task<string> AccessTokenAsync(Guid org, string cipher, CancellationToken ct)
     {
-        var outcome = await RefreshVaultWithDetailsAsync(orgId, vault, lastUpdatedAtUtc, force, ct);
-        return outcome.Evaluation;
+        var refresh = _dp.CreateProtector("THL.Drive.v1", org.ToString()).Unprotect(cipher);
+        return _storage.RefreshAccessTokenAsync(refresh, ct);
     }
 
-    public async Task<int> RefreshAllStaleVaultsAsync(TimeSpan staleThreshold, CancellationToken ct = default)
-    {
-        List<ActiveVaultRefreshTarget> targets;
-        try
-        {
-            targets = await _repo.ListActiveVaultRefreshTargetsAsync(ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogDebug(ex, "Bỏ qua chu kỳ làm mới quota Drive vì HUNG_DB3 tạm chưa truy cập được.");
-            return 0;
-        }
+    private bool RetryDue(Guid vaultId) =>
+        _lastFailure.ContainsKey(vaultId) && _lastAttemptUtc.TryGetValue(vaultId, out var attempted) &&
+        DateTime.UtcNow - attempted >= AutoCheckCooldown;
 
+    public async Task<int> RefreshAllStaleVaultsAsync(TimeSpan staleThreshold, CancellationToken ct = default,
+        bool onlyChanged = false)
+    {
         int refreshed = 0;
+        var pending = _changed.Keys.Concat(_lastFailure.Keys.Where(RetryDue)).ToHashSet();
+        var targets = await _repo.ListActiveVaultRefreshTargetsAsync(ct);
         var now = DateTime.UtcNow;
         foreach (var t in targets)
         {
             ct.ThrowIfCancellationRequested();
-            var updatedUtc = DateTime.SpecifyKind(t.UpdatedAtUtc, DateTimeKind.Utc);
-            if ((now - updatedUtc) < staleThreshold)
-                continue;
-
-            var outcome = await RefreshVaultWithDetailsAsync(
-                t.OrgId,
-                new VaultKey(t.VaultId, t.RootFolderId, t.Cipher),
-                updatedUtc,
-                force: true,
-                ct);
-            if (outcome.Succeeded && outcome.Evaluation != null)
+            var updated = DateTime.SpecifyKind(t.UpdatedAtUtc, DateTimeKind.Utc);
+            pending.Remove(t.VaultId);
+            if (_changed.ContainsKey(t.VaultId) || RetryDue(t.VaultId) || (!onlyChanged && now - updated >= staleThreshold))
             {
-                refreshed++;
+                var outcome = await RefreshVaultWithDetailsAsync(t.OrgId,
+                    new VaultKey(t.VaultId, t.RootFolderId, t.Cipher), updated, ct: ct);
+                if (outcome.Evaluation != null) refreshed++;
+            }
+
+            if (onlyChanged || string.IsNullOrWhiteSpace(t.OrganizationName)) continue;
+            try
+            {
+                var token = await AccessTokenAsync(t.OrgId, t.Cipher, ct);
+                await _storage.NormalizeVaultRootAsync(token, t, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // Failure to rename must not affect quota data or other vaults.
+                _logger.LogWarning("Không thể chuẩn hóa thư mục kho Drive {VaultId} ({ErrorType}).",
+                    t.VaultId, ex.GetType().Name);
             }
         }
+        foreach (var missing in pending) ClearFailureState(missing);
         return refreshed;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        try
+        var nextScan = DateTime.UtcNow.AddSeconds(45);
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            await Task.Delay(TimeSpan.FromSeconds(45), stoppingToken);
-            int initial = await RefreshAllStaleVaultsAsync(StaleOnBackgroundThreshold, stoppingToken);
-            if (initial > 0)
-            {
-                _logger.LogInformation("Đã tự động làm mới dung lượng cho {Count} kho Google Drive sau khi khởi động.", initial);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Lỗi nhẹ ở lượt làm mới quota Drive đầu tiên.");
-        }
-
-        using var timer = new PeriodicTimer(_pollInterval);
-        while (!stoppingToken.IsCancellationRequested)
-        {
+            bool fullScan = DateTime.UtcNow >= nextScan;
+            if (!fullScan && _changed.IsEmpty && !_lastFailure.Keys.Any(RetryDue)) continue;
             try
             {
-                if (!await timer.WaitForNextTickAsync(stoppingToken))
-                    break;
-
-                int count = await RefreshAllStaleVaultsAsync(StaleOnBackgroundThreshold, stoppingToken);
-                if (count > 0)
-                {
-                    _logger.LogInformation("Chu kỳ định kỳ đã làm mới dung lượng cho {Count} kho Google Drive.", count);
-                }
+                await RefreshAllStaleVaultsAsync(StaleOnBackgroundThreshold, stoppingToken, onlyChanged: !fullScan);
+                if (fullScan) nextScan = DateTime.UtcNow.Add(_pollInterval);
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
-                break;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Lỗi trong chu kỳ định kỳ làm mới quota Google Drive.");
+                _logger.LogWarning("Không thể đọc danh sách kho Drive ({Type}).", ex.GetType().Name);
+                if (fullScan) nextScan = DateTime.UtcNow.Add(AutoCheckCooldown);
             }
         }
     }

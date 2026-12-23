@@ -2,7 +2,13 @@ using AmisAssistant.Server.Modules.Identity.Contracts;
 namespace AmisAssistant.Server.Modules.Identity.Infrastructure;
 
 public sealed record Workspace(Guid OrgId, string OrgName, string Role, HashSet<string> Permissions,
-    Dictionary<string, HashSet<string>> Companies);
+    Dictionary<string, HashSet<string>> Companies)
+{
+    public bool IsDriveRoot { get; init; }
+
+    public bool CanArchive(string mst) => IsDriveRoot && Companies.TryGetValue(mst, out var rights) &&
+        rights.Contains("DRIVE:READ") && (rights.Contains("DRIVE:WRITE") || rights.Contains("DRIVE:MANAGE"));
+}
 
 public sealed record PendingOrgRequest(Guid OrgId, string OrgName, string Status, DateTime RequestedAtUtc);
 
@@ -52,11 +58,13 @@ public sealed partial class SqlIdentityRepository
                 AND NOT EXISTS (SELECT 1 FROM core.OrganizationMembers other
                                 WHERE other.OrgId=core.OrganizationMembers.OrgId AND other.GoogleSub=@sub);
             END
-            SELECT m.MemberId,m.OrgId,o.OrgName,m.PrimaryRoleCode INTO #mine
+            SELECT m.MemberId,m.OrgId,o.OrgName,m.PrimaryRoleCode,
+                   CAST(CASE WHEN m.IsSuperAdmin=1 AND LEN(@email)>0 AND LOWER(m.Email)=LOWER(@email)
+                             THEN 1 ELSE 0 END AS bit) AS IsDriveRoot INTO #mine
             FROM core.OrganizationMembers m JOIN core.Organizations o ON o.OrgId=m.OrgId
             WHERE GoogleSub=@sub AND m.Status='ACTIVE' AND o.IsActive=1
               AND (m.ExpiresAtUtc IS NULL OR m.ExpiresAtUtc>SYSUTCDATETIME());
-            SELECT OrgId,OrgName,PrimaryRoleCode FROM #mine ORDER BY OrgName;
+            SELECT OrgId,OrgName,PrimaryRoleCode,IsDriveRoot FROM #mine ORDER BY OrgName;
             SELECT m.OrgId,c.TaxCode FROM #mine m JOIN core.Companies c ON c.OrgId=m.OrgId
             LEFT JOIN iam.MemberCompanies a ON a.MemberId=m.MemberId AND a.CompanyTaxCode=c.TaxCode
               AND (a.ExpiresAtUtc IS NULL OR a.ExpiresAtUtc>SYSUTCDATETIME())
@@ -83,7 +91,7 @@ public sealed partial class SqlIdentityRepository
         var map = new Dictionary<Guid,Workspace>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
-            map.Add(r.GetGuid(0),new(r.GetGuid(0),r.GetString(1),r.GetString(2),new(),new()));
+            map.Add(r.GetGuid(0),new Workspace(r.GetGuid(0),r.GetString(1),r.GetString(2),new(),new()) { IsDriveRoot = r.GetBoolean(3) });
         await r.NextResultAsync(ct);
         while (await r.ReadAsync(ct)) map[r.GetGuid(0)].Companies[r.GetString(1)] = new();
         await r.NextResultAsync(ct);

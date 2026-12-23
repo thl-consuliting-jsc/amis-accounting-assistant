@@ -1633,6 +1633,25 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     }
   }
 
+  refreshScheduleOrHistory(): void {
+    if (this.section() !== 'HISTORY') {
+      this.load();
+      return;
+    }
+    const taxCode = this.currentTaxCode();
+    if (!taxCode || !this.canViewCombined(taxCode)) return;
+    this.loading.set(true);
+    forkJoin({ invoices: this.api.history(taxCode), tax: this.api.taxHistory(taxCode) }).subscribe({
+      next: ({ invoices, tax }) => {
+        if (this.currentTaxCode() !== taxCode || this.section() !== 'HISTORY') return;
+        this.history.set(invoices);
+        this.taxHistory.set(tax);
+        this.loading.set(false);
+      },
+      error: error => this.failed(error, 'Không tải được lịch sử đồng bộ.')
+    });
+  }
+
   load(forceServerSync = false) {
     const taxCode = this.currentTaxCode();
     if (this.section() === 'OVERVIEW') {
