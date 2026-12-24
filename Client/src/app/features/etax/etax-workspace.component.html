@@ -1676,7 +1676,6 @@
               <button type="button" (click)="refreshCaptcha()">Đổi mã</button>
             </div>
             <label>CAPTCHA<input [(ngModel)]="captchaValue" placeholder="Nhập mã hình bên"></label>
-            <small class="captcha-ocr-status" role="status">{{captchaOcrStatus()}}</small>
             <button type="button" (click)="login()" [disabled]="busy()">Đăng nhập lấy Token</button>
           </div>
           @if (canStoreCredentials()) {
@@ -1913,7 +1912,6 @@
                   @if (dvcCaptchaImg()) { <img [src]="dvcCaptchaImg()" alt="Captcha Dịch vụ công" style="height:38px;border:1px solid #cbd5e1;border-radius:4px;" /> }
                   <input [ngModel]="dvcCaptchaValue" (ngModelChange)="onTaxCaptchaManualInput('DICH_VU_CONG', $event)" placeholder="Nhập mã Captcha DVC">
                 </div>
-                <small class="captcha-ocr-status" role="status">{{dvcCaptchaOcrStatus()}}</small>
               </div>
             }
             @if (needsTdtPortal()) {
@@ -1926,7 +1924,6 @@
                   @if (tdtCaptchaImg()) { <img [src]="tdtCaptchaImg()" alt="Captcha Thuế điện tử" style="height:38px;border:1px solid #cbd5e1;border-radius:4px;" /> }
                   <input [ngModel]="tdtCaptchaValue" (ngModelChange)="onTaxCaptchaManualInput('THUE_DIEN_TU', $event)" placeholder="Nhập mã Captcha TĐT">
                 </div>
-                <small class="captcha-ocr-status" role="status">{{tdtCaptchaOcrStatus()}}</small>
               </div>
             }
           </div>

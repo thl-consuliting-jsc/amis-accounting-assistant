@@ -25,11 +25,13 @@ public sealed partial class GoogleDriveStorageClient
         string token, string root, string mst, CancellationToken ct)
     {
         var company = await FindOrCreateFolderAsync(token, root, mst, ct);
-        var invoices = await FindOrCreateFolderAsync(token, company, Steps[0], ct);
-        foreach (var step in Steps.Skip(1))
-            await FindOrCreateFolderAsync(token, company, step, ct);
-        return (await FindOrCreateFolderAsync(token, invoices, "1. Hóa đơn đầu ra", ct),
-                await FindOrCreateFolderAsync(token, invoices, "2. Hóa đơn đầu vào", ct));
+        var invoicesTask = FindOrCreateFolderAsync(token, company, Steps[0], ct);
+        var otherStepTasks = Steps.Skip(1).Select(step => FindOrCreateFolderAsync(token, company, step, ct)).ToArray();
+        var invoices = await invoicesTask;
+        var soldTask = FindOrCreateFolderAsync(token, invoices, "1. Hóa đơn đầu ra", ct);
+        var purchaseTask = FindOrCreateFolderAsync(token, invoices, "2. Hóa đơn đầu vào", ct);
+        await Task.WhenAll(otherStepTasks);
+        return (await soldTask, await purchaseTask);
     }
 
     public async Task<string> EnsureBankStatementsBaseFolderAsync(

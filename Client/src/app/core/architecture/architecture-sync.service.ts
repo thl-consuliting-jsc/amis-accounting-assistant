@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import * as signalR from '@microsoft/signalr';
 import { firstValueFrom } from 'rxjs';
-import { environment } from '../../../environments/environment';
+import { apiBaseUrl } from '../api-base-url';
 
 export interface ModuleSummaryDto {
   moduleId: string;
@@ -42,6 +42,7 @@ export class ArchitectureSyncService {
   private hubConnection?: signalR.HubConnection;
   private initialized = false;
   private inFlightFetch: Promise<ClientSqlMigration[]> | null = null;
+  private lastFailedFetchAt = 0;
   private readonly listeners = new Set<SchemaCatalogListener>();
 
   readonly currentManifest = signal<SystemManifestDto | null>(null);
@@ -65,7 +66,7 @@ export class ArchitectureSyncService {
 
     try {
       const manifest = await firstValueFrom(
-        this.http.get<SystemManifestDto>(`${environment.apiUrl}/system/architecture/manifest`)
+        this.http.get<SystemManifestDto>(`${apiBaseUrl()}/system/architecture/manifest`)
       );
       await this.applyServerManifest(manifest);
     } catch {
@@ -115,6 +116,10 @@ export class ArchitectureSyncService {
       return this.inFlightFetch;
     }
 
+    if (Date.now() - this.lastFailedFetchAt < 30_000) {
+      return this.catalogMigrations();
+    }
+
     const fromVersion = maxCached > 0 ? maxCached : 0;
     this.inFlightFetch = this.pullMigrationsFromServer(fromVersion, desired).finally(() => {
       this.inFlightFetch = null;
@@ -150,9 +155,10 @@ export class ArchitectureSyncService {
     try {
       const fetched = await firstValueFrom(
         this.http.get<ClientSqlMigration[]>(
-          `${environment.apiUrl}/system/architecture/client-migrations?fromVersion=${Math.max(0, fromVersion)}`
+          `${apiBaseUrl()}/system/architecture/client-migrations?fromVersion=${Math.max(0, fromVersion)}`
         )
       );
+      this.lastFailedFetchAt = 0;
 
       if (fetched.length > 0) {
         const byVer = new Map<number, ClientSqlMigration>();
@@ -173,7 +179,8 @@ export class ArchitectureSyncService {
         this.notifyListeners();
       }
     } catch {
-      // Sẽ thử lại ở lần nhận X-Schema-Version hoặc SignalR kế tiếp.
+      this.lastFailedFetchAt = Date.now();
+      // Sẽ thử lại sau 30 giây ở lần nhận X-Schema-Version hoặc SignalR kế tiếp.
     }
     return this.catalogMigrations();
   }
@@ -218,7 +225,7 @@ export class ArchitectureSyncService {
   }
 
   private connectSignalR(): void {
-    const hubUrl = `${environment.domainApi}/hubs/system-architecture`;
+    const hubUrl = `${apiBaseUrl().replace(/\/api$/, '')}/hubs/system-architecture`;
     this.hubConnection = new signalR.HubConnectionBuilder()
       .withUrl(hubUrl)
       .withAutomaticReconnect()

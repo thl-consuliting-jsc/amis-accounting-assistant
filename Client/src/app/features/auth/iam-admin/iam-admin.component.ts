@@ -625,12 +625,17 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                         <td style="font-weight:700;font-family:monospace;">{{ c.taxCode }}</td>
                         <td>{{ c.companyName }}</td>
                         <td>
-                          <select [ngModel]="c.linkedVaultId || ''" (ngModelChange)="assignVaultForCompany(c.taxCode, $event)">
+                          <select [ngModel]="c.linkedVaultId || ''"
+                                  [disabled]="savingVaultTaxCodes()[c.taxCode]"
+                                  (ngModelChange)="assignVaultForCompany(c.taxCode, $event)">
                             <option value="">— Chọn kho Google Drive —</option>
                             @for (v of drives(); track v.vaultId) {
                               <option [value]="v.vaultId">{{ v.ownerEmail }} (Trống {{ formatGb(v.freeBytes) }})</option>
                             }
                           </select>
+                          @if (savingVaultTaxCodes()[c.taxCode]) {
+                            <small style="margin-left:6px;color:#0f766e;font-weight:600;">Đang lưu...</small>
+                          }
                         </td>
                         <td>{{ c.documentCount }} tệp</td>
                       </tr>
@@ -1078,8 +1083,11 @@ export class IamAdminComponent implements OnInit {
     }
   }
 
+  readonly savingVaultTaxCodes = signal<Record<string, boolean>>({});
+
   async assignVaultForCompany(taxCode: string, vaultId: string): Promise<void> {
     this.error.set(null);
+    this.savingVaultTaxCodes.update(m => ({ ...m, [taxCode]: true }));
     try {
       if (!vaultId) {
         await firstValueFrom(this.http.post(apiBaseUrl() + '/identity/drive/' + encodeURIComponent(taxCode) + '/unlink', {}));
@@ -1088,9 +1096,18 @@ export class IamAdminComponent implements OnInit {
         await this.iam.assignCompanyVault(this.selectedOrgId(), taxCode, vaultId);
         this.notice.set(`Đã gán kho Google Drive cho MST ${taxCode}.`);
       }
+      this.orgCompanies.update(list =>
+        list.map(c => (c.taxCode === taxCode ? { ...c, linkedVaultId: vaultId || null } : c))
+      );
       await this.reloadAll();
     } catch (e: any) {
       this.error.set(e?.error?.message || 'Không cập nhật được kho Drive cho MST này.');
+    } finally {
+      this.savingVaultTaxCodes.update(m => {
+        const next = { ...m };
+        delete next[taxCode];
+        return next;
+      });
     }
   }
 

@@ -121,20 +121,26 @@ public sealed class IamController : ControllerBase
             return StatusCode(403);
         try
         {
-            await _repo.AssignCompanyToVaultAsync(orgId, ResolveActorSub(), taxCode.Trim(), req.VaultId, ct);
-            try
+            var cleanTaxCode = taxCode.Trim();
+            await _repo.AssignCompanyToVaultAsync(orgId, ResolveActorSub(), cleanTaxCode, req.VaultId, ct);
+            var target = await _repo.ResolveDrive(orgId, cleanTaxCode, null, ct);
+            if (target != null)
             {
-                var target = await _repo.ResolveDrive(orgId, taxCode.Trim(), null, ct);
-                if (target != null)
+                var vaultKey = target.Value.Key;
+                _ = Task.Run(async () =>
                 {
-                    var refresh = dp.CreateProtector("THL.Drive.v1", orgId.ToString()).Unprotect(target.Value.Key.Cipher);
-                    var token = await driveStorage.RefreshAccessTokenAsync(refresh, ct);
-                    await driveStorage.EnsureAccountingFoldersAsync(token, target.Value.Key.Root, taxCode.Trim(), ct);
-                }
-            }
-            catch
-            {
-                // Vault mapping is committed; folder provisioning will retry on next upload/sync if Google is transiently unreachable.
+                    try
+                    {
+                        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                        var refresh = dp.CreateProtector("THL.Drive.v1", orgId.ToString()).Unprotect(vaultKey.Cipher);
+                        var token = await driveStorage.RefreshAccessTokenAsync(refresh, cts.Token);
+                        await driveStorage.EnsureAccountingFoldersAsync(token, vaultKey.Root, cleanTaxCode, cts.Token);
+                    }
+                    catch
+                    {
+                        // Vault mapping is committed; folder provisioning will retry on next upload/sync if Google is transiently unreachable.
+                    }
+                });
             }
             return Ok(new { success = true });
         }

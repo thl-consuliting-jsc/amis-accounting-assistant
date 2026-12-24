@@ -193,7 +193,7 @@ public sealed class FdiEInvoiceController : ControllerBase
         }
         catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or System.ComponentModel.Win32Exception)
         {
-            return Ok(new { answer = "", message = "RapidOCR chưa sẵn sàng; vui lòng nhập mã bằng tay." });
+            return Ok(new { answer = "", message = "Chưa nhận diện được tự động; vui lòng nhập mã bằng tay." });
         }
     }
 

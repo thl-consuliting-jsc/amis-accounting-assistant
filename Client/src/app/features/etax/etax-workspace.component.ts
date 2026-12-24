@@ -2576,7 +2576,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         this.captchaKey = value.key;
         this.captchaUrl.set(this.sanitizer.bypassSecurityTrustUrl(
           'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(value.svg)));
-        this.captchaOcrStatus.set('Đang nhận diện bằng RapidOCR...');
+        this.captchaOcrStatus.set('');
         const image = new Image();
         image.onload = () => {
           if (version !== this.captchaVersion) return;
@@ -2594,15 +2594,15 @@ export class ETaxWorkspaceComponent implements OnDestroy {
               next: result => {
                 if (version !== this.captchaVersion) return;
                 if (this.captchaValue.trim()) {
-                  this.captchaOcrStatus.set('Đã giữ mã bạn nhập.');
+                  this.captchaOcrStatus.set('');
                 } else if (result.answer) {
                   this.captchaValue = result.answer;
-                  this.captchaOcrStatus.set('RapidOCR đã điền mã; hãy kiểm tra trước khi đăng nhập.');
+                  this.captchaOcrStatus.set('');
                 } else {
                   this.captchaOcrStatus.set(result.message || 'Chưa nhận diện được; hãy nhập mã trong ảnh.');
                 }
               },
-              error: () => { if (version === this.captchaVersion) this.captchaOcrStatus.set('RapidOCR chưa sẵn sàng; hãy nhập mã trong ảnh.'); }
+              error: () => { if (version === this.captchaVersion) this.captchaOcrStatus.set(''); }
             });
           } catch {
             this.captchaOcrStatus.set('Không xử lý được ảnh; hãy nhập mã trong ảnh.');
@@ -3404,7 +3404,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       status.set('Ảnh CAPTCHA không hợp lệ; hãy đổi mã.');
       return;
     }
-    status.set('Đang nhận diện bằng RapidOCR...');
+    status.set('');
     const image = new Image();
     image.onload = () => {
       if (!current()) return;
@@ -3422,17 +3422,17 @@ export class ETaxWorkspaceComponent implements OnDestroy {
           next: result => {
             if (!current()) return;
             if ((isDvc ? this.dvcCaptchaValue : this.tdtCaptchaValue).trim()) {
-              status.set('Đã giữ mã bạn nhập.');
+              status.set('');
             } else if (result.answer) {
               if (isDvc) this.dvcCaptchaValue = result.answer;
               else this.tdtCaptchaValue = result.answer;
-              status.set('RapidOCR đã điền mã; hãy kiểm tra trước khi đăng nhập.');
+              status.set('');
             } else {
               if (result.message) status.set(result.message);
               else this.scheduleTaxCaptchaRetry(portal, version);
             }
           },
-          error: () => { if (current()) status.set('RapidOCR chưa sẵn sàng; hãy nhập mã trong ảnh.'); }
+          error: () => { if (current()) status.set(''); }
         });
       } catch {
         status.set('Không xử lý được ảnh; hãy nhập mã trong ảnh.');
