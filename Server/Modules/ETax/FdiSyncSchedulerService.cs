@@ -635,9 +635,7 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         {
             var company = (await _einvoiceRepo.GetCompaniesAsync())
                 .FirstOrDefault(c => c.TaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase));
-            bool canAutoLogin = schedule.GetEnabledInvoiceStreams().Count > 0 &&
-                                !string.IsNullOrWhiteSpace(company?.GdtPassword);
-            if (!canAutoLogin)
+            if (!CanAutoLogin(schedule, company))
                 return null;
         }
 
@@ -927,8 +925,7 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
 
                 companies.TryGetValue(s.CompanyTaxCode, out var comp);
                 bool needsReauth = s.ConnectionState.Equals("NEED_REAUTH", StringComparison.OrdinalIgnoreCase);
-                bool canAutoLogin = needsReauth && s.GetEnabledInvoiceStreams().Count > 0 &&
-                                    !string.IsNullOrWhiteSpace(comp?.GdtPassword);
+                bool canAutoLogin = needsReauth && CanAutoLogin(s, comp);
 
                 if (canAutoLogin) s.ConnectionState = "READY";
                 bool isDue = FdiSyncPlanner.IsScheduleDueOrMissedOnStartup(s, nowUtc);
@@ -944,6 +941,10 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
             _logger.LogWarning(ex, "Error checking due FDI schedules");
         }
     }
+
+    private static bool CanAutoLogin(SyncScheduleEntity schedule, CompanyAccountEntity? company) =>
+        (schedule.GetEnabledInvoiceStreams().Count > 0 && !string.IsNullOrWhiteSpace(company?.GdtPassword)) ||
+        (schedule.GetEnabledTaxStreams().Count > 0 && !string.IsNullOrWhiteSpace(company?.TdtPassword));
 
     private async Task WorkerLoopAsync(int workerIndex, CancellationToken stoppingToken)
     {
@@ -1326,11 +1327,12 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         string? token = !string.IsNullOrWhiteSpace(item.ExplicitToken) ? item.ExplicitToken : comp?.SavedToken;
         bool hasInvAccount = !string.IsNullOrWhiteSpace(token) ||
                              !string.IsNullOrWhiteSpace(comp?.GdtPassword);
+        string accountType = string.Equals(comp?.CompanyType, "CN", StringComparison.OrdinalIgnoreCase) ? "CN" : "DN";
         bool hasTaxAccount = !string.IsNullOrWhiteSpace(item.ExplicitTaxSessionId) ||
                              !string.IsNullOrWhiteSpace(comp?.TdtPassword) ||
                              !string.IsNullOrWhiteSpace(comp?.TdtUsername) ||
-                             _taxSessions.FindLatestAuthenticated(taxCode, TaxPortalKindConstants.DichVuCong) != null ||
-                             _taxSessions.FindLatestAuthenticated(taxCode, TaxPortalKindConstants.ThueDienTu) != null;
+                             taxStreams.Any(stream => _taxSessions.FindLatestAuthenticated(taxCode,
+                                 FdiTaxSuiteService.ResolveRequiredPortal(stream, accountType)) != null);
 
         if ((invStreams.Count == 0 || !hasInvAccount) && (taxStreams.Count == 0 || !hasTaxAccount))
         {
@@ -1489,97 +1491,67 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
             }
         }
 
-        // 2. Chạy các lát Tờ khai & Giấy nộp tiền (song song DVC và TĐT nếu đã có phiên xác thực)
-        if (taxChunks.Count > 0 && !hasTaxAccount)
+        // 2. Resolve each portal independently. Fill missing days before revisiting the overlap.
+        foreach (var group in taxChunks.GroupBy(c => FdiTaxSuiteService.ResolveRequiredPortal(c.Stream, accountType)))
         {
-            skipNotes.Add("Bỏ qua Tờ khai/GNT (chưa có TK Thuế điện tử)");
-            await _einvoiceRepo.AddSyncHistoryAsync(new SyncHistoryEntity
+            string portal = group.Key;
+            string label = portal switch
             {
-                CompanyTaxCode = taxCode,
-                Type = "TDT",
-                DocumentTye = "AUTO_SCHEDULE",
-                DateFrom = anchor,
-                DateTo = todayLocal,
-                TotalDocument = 0,
-                SyncedDocument = 0,
-                Status = "SKIPPED",
-                Description = "[Lịch tự động] Bỏ qua Tờ khai & Giấy nộp tiền: Công ty chưa khai báo tài khoản Thuế điện tử / Dịch vụ công."
+                TaxPortalKindConstants.DichVuCong => "Dịch vụ công",
+                TaxPortalKindConstants.CaNhan => "Thuế cá nhân",
+                _ => "Thuế điện tử"
+            };
+            void Report(string message) => UpdateRun(taxCode, r => r with
+            {
+                ProgressMessage = $"[Luồng #{workerIndex} · {taxCode}] {label} — {message}"
             });
-        }
-        else if (taxChunks.Count > 0)
-        {
-            bool loggedMissingSession = false;
-            foreach (var tc in taxChunks)
-            {
-                ct.ThrowIfCancellationRequested();
-                string portal = tc.Stream == FdiSyncStreamConstants.ToKhaiDichVuCong
-                    ? TaxPortalKindConstants.DichVuCong
-                    : TaxPortalKindConstants.ThueDienTu;
-
-                var session = !string.IsNullOrWhiteSpace(item.ExplicitTaxSessionId)
-                    ? _taxSessions.Get(item.ExplicitTaxSessionId)
-                    : _taxSessions.FindLatestAuthenticated(taxCode, portal);
-
-                if (session == null || !session.IsAuthenticated || !session.Portal.Equals(portal, StringComparison.OrdinalIgnoreCase))
+            var runner = new ScheduledTaxPortal(_taxSessions, taxCode, portal, accountType,
+                comp?.TdtUsername, item.ExplicitTaxSessionId, async tokenCt =>
                 {
-                    if (!loggedMissingSession)
-                    {
-                        loggedMissingSession = true;
-                        skipNotes.Add($"Chờ phiên Captcha cổng {portal}");
-                        await _einvoiceRepo.AddSyncHistoryAsync(new SyncHistoryEntity
-                        {
-                            CompanyTaxCode = taxCode,
-                            Type = "TDT",
-                            DocumentTye = "AUTO_SCHEDULE",
-                            DateFrom = tc.DateFrom,
-                            DateTo = tc.DateTo,
-                            TotalDocument = 0,
-                            SyncedDocument = 0,
-                            Status = "SKIPPED",
-                            Description = $"[Lịch tự động] Tạm bỏ qua Tờ khai/GNT: Cổng {portal} chưa mở phiên Captcha."
-                        });
-                    }
-                    continue;
-                }
-
-                UpdateRun(taxCode, r => r with
-                {
-                    ProgressMessage = $"[Luồng #{workerIndex}] Đang lấy {FdiSyncStreamConstants.DisplayName(tc.Stream)} ({tc.DateFrom:dd/MM} → {tc.DateTo:dd/MM/yyyy})..."
+                    if (comp == null || string.IsNullOrWhiteSpace(comp.TdtPassword))
+                        throw new TaxPortalLoginException("Chưa lưu mật khẩu tài khoản thuế. Vui lòng kết nối lại.");
+                    Report("Đang đăng nhập lại bằng tài khoản đã lưu...");
+                    return await taxSuite.LoginScheduledAsync(comp, portal,
+                        scope.ServiceProvider.GetRequiredService<GdtCaptchaOcrService>(), tokenCt);
                 });
 
+            foreach (var tc in group.OrderByDescending(c => c.Reason == "MISSING_GAP"))
+            {
+                ct.ThrowIfCancellationRequested();
+                string name = FdiSyncStreamConstants.DisplayName(tc.Stream);
+                Report($"Đang lấy {name} ({tc.DateFrom:dd/MM} → {tc.DateTo:dd/MM/yyyy})...");
                 try
                 {
-                    var taxRes = await taxSuite.SyncAsync(taxCode, new FdiTaxSyncRequest
-                    {
-                        SessionId = session.SessionId,
-                        DocumentType = tc.Stream,
-                        From = tc.DateFrom,
-                        To = tc.DateTo
-                    }, info => UpdateRun(taxCode, r => r with
-                    {
-                        ProgressMessage = $"[Luồng #{workerIndex}] {FdiSyncStreamConstants.DisplayName(tc.Stream)}: {info.Message}"
-                    }), ct);
-
+                    var taxRes = await runner.SyncAsync(tc, (request, tokenCt) =>
+                        taxSuite.SyncAsync(taxCode, request, info => Report(info.Message), tokenCt), ct);
                     totalFetched += taxRes.Fetched;
-                    if (taxRes.Success && taxRes.Warnings.Count == 0)
+                    if (taxRes.Success && taxRes.ErrorMessage == null)
                         completedSlices++;
-                    else if (!string.IsNullOrWhiteSpace(taxRes.ErrorMessage))
-                        errors.Add(taxRes.ErrorMessage);
-
+                    else
+                        errors.Add($"{name} ({tc.DateFrom:dd/MM} – {tc.DateTo:dd/MM}): chưa lấy đủ dữ liệu.");
                     UpdateRun(taxCode, r => r with { CompletedChunks = completedSlices, TotalFetched = totalFetched });
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
                     throw;
                 }
-                catch (UnauthorizedAccessException ex)
+                catch (TaxPortalLoginException ex)
                 {
-                    if (invStreams.Count == 0) anyAuthError = true;
-                    errors.Add(ex.Message);
+                    anyAuthError = true;
+                    string reason = ex.Message;
+                    errors.Add($"{label}: {reason}");
+                    await _einvoiceRepo.AddSyncHistoryAsync(new SyncHistoryEntity
+                    {
+                        CompanyTaxCode = taxCode, Type = "TDT", DocumentTye = "AUTO_SCHEDULE",
+                        DateFrom = tc.DateFrom, DateTo = tc.DateTo, Status = "NEED_REAUTH",
+                        Description = $"[Lịch tự động] {label}: {reason}"
+                    });
+                    break;
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
-                    errors.Add(ex.Message);
+                    errors.Add($"{label}: không thể kết nối hoặc hoàn tất đồng bộ {name}.");
+                    break;
                 }
             }
         }
@@ -1588,6 +1560,8 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
         DateTime nowUtc = DateTime.UtcNow;
         schedule.LastRunAt = nowUtc;
 
+        if (skipNotes.Count > 0 && (completedSlices > 0 || errors.Count > 0))
+            errors.AddRange(skipNotes);
         if (errors.Count == 0)
         {
             if (completedSlices == 0 && skipNotes.Count > 0)
@@ -1603,7 +1577,7 @@ public sealed class FdiSyncSchedulerService : BackgroundService, IFdiAuthResumeN
             {
                 schedule.ConnectionState = "READY";
                 schedule.LastRunStatus = "COMPLETED";
-                schedule.LastError = skipNotes.Count > 0 ? string.Join(" · ", skipNotes.Distinct()) : null;
+                schedule.LastError = null;
                 schedule.RetryCount = 0;
                 schedule.NextRetryAt = null;
                 schedule.InitialSyncCompleted = true;

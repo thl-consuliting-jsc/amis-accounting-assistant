@@ -585,7 +585,7 @@
                 <td>
                   <strong class="code-link">{{item.scheduleName}}</strong>
                   <div class="muted-sub">{{item.companyTaxCode}}</div>
-                  @if (item.lastError && (item.lastRunStatus === 'PARTIAL' || item.lastRunStatus === 'FAILED' || item.connectionState === 'NEED_REAUTH')) {
+                  @if (item.lastError && (item.lastRunStatus === 'PARTIAL' || item.lastRunStatus === 'FAILED' || item.lastRunStatus === 'SKIPPED' || item.connectionState === 'NEED_REAUTH')) {
                     <div class="err-trunc" [title]="item.lastError">{{item.lastError}}</div>
                   }
                 </td>

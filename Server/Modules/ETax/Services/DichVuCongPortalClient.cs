@@ -320,10 +320,7 @@ namespace FdiEInvoice.Core.Services
 
                     using var res = await session.Http.SendAsync(req, ct);
                     SyncXsrfFromCookies(session);
-                    if ((int)res.StatusCode >= 300 && (int)res.StatusCode < 400)
-                        throw new InvalidOperationException("Phiên Dịch vụ công đã hết hạn.");
-                    res.EnsureSuccessStatusCode();
-                    return await res.Content.ReadAsStringAsync(ct);
+                    return await ReadAuthenticatedResponseAsync(res, ct);
                 }, ct);
 
                 if (TaxPortalHtmlParser.IsDichVuCongEmptyPlaceholder(html))
@@ -331,6 +328,8 @@ namespace FdiEInvoice.Core.Services
 
                 return (TaxPortalHtmlParser.ParseDichVuCongTable(html, isETax: false), false);
             }
+            catch (TaxPortalExpiredException) { throw; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch
             {
                 return (new List<ParsedToKhaiHtmlRow>(), true);
@@ -372,10 +371,7 @@ namespace FdiEInvoice.Core.Services
 
                     using var res = await session.Http.SendAsync(req, ct);
                     SyncXsrfFromCookies(session);
-                    if ((int)res.StatusCode >= 300 && (int)res.StatusCode < 400)
-                        throw new InvalidOperationException("Phiên Dịch vụ công đã hết hạn.");
-                    res.EnsureSuccessStatusCode();
-                    return await res.Content.ReadAsStringAsync(ct);
+                    return await ReadAuthenticatedResponseAsync(res, ct);
                 }, ct);
 
                 if (TaxPortalHtmlParser.IsDichVuCongEmptyPlaceholder(html))
@@ -383,10 +379,24 @@ namespace FdiEInvoice.Core.Services
 
                 return (TaxPortalHtmlParser.ParseDichVuCongTable(html, isETax: true), false);
             }
+            catch (TaxPortalExpiredException) { throw; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch
             {
                 return (new List<ParsedToKhaiHtmlRow>(), true);
             }
+        }
+
+        private static async Task<string> ReadAuthenticatedResponseAsync(HttpResponseMessage response, CancellationToken ct)
+        {
+            if ((int)response.StatusCode is (>= 300 and < 400) or 401)
+                throw new TaxPortalExpiredException();
+            response.EnsureSuccessStatusCode();
+            string body = await response.Content.ReadAsStringAsync(ct);
+            if (body.Contains("matKhau", StringComparison.OrdinalIgnoreCase) &&
+                body.Contains("tenDN", StringComparison.OrdinalIgnoreCase))
+                throw new TaxPortalExpiredException();
+            return body;
         }
 
         private async Task<ToKhaiMainEntity> HydrateRowAsync(
@@ -425,7 +435,7 @@ namespace FdiEInvoice.Core.Services
                 if (!string.IsNullOrWhiteSpace(primaryFile)) entity.FileUrl = primaryFile;
                 entity.ToKhaiAttachments = attachments;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not TaxPortalExpiredException && !ct.IsCancellationRequested)
             {
                 warnings.Add($"Không tải được hồ sơ {row.MaGiaoDich}: {ex.Message}");
             }
@@ -441,8 +451,7 @@ namespace FdiEInvoice.Core.Services
                     req.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,*/*;q=0.8");
                     req.Headers.TryAddWithoutValidation("Referer", $"{_baseUrl}/tthc/tchs");
                     using var res = await session.Http.SendAsync(req, ct);
-                    res.EnsureSuccessStatusCode();
-                    return await res.Content.ReadAsStringAsync(ct);
+                    return await ReadAuthenticatedResponseAsync(res, ct);
                 }, ct);
 
                 var notifs = TaxPortalHtmlParser.ParseDichVuCongNotifications(detailHtml);
@@ -455,7 +464,7 @@ namespace FdiEInvoice.Core.Services
                     {
                         tb.FileUrl = await DownloadThongBaoFileAsync(session, tb.SoThongBao, tbDir, ct);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not TaxPortalExpiredException && !ct.IsCancellationRequested)
                     {
                         warnings.Add($"Không tải được thông báo {tb.SoThongBao}: {ex.Message}");
                     }
@@ -463,7 +472,7 @@ namespace FdiEInvoice.Core.Services
 
                 entity.ThongBao = notifs;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not TaxPortalExpiredException && !ct.IsCancellationRequested)
             {
                 warnings.Add($"Không lấy được danh sách thông báo hồ sơ {row.MaGiaoDich}: {ex.Message}");
             }
@@ -544,7 +553,7 @@ namespace FdiEInvoice.Core.Services
                     }
                 }
             }
-            catch
+            catch (Exception ex) when (ex is not TaxPortalExpiredException && !ct.IsCancellationRequested)
             {
                 // Attachments are optional per FDI behavior
             }
@@ -595,8 +604,7 @@ namespace FdiEInvoice.Core.Services
 
                 using var res = await session.Http.SendAsync(req, ct);
                 SyncXsrfFromCookies(session);
-                res.EnsureSuccessStatusCode();
-                return await res.Content.ReadAsStringAsync(ct);
+                return await ReadAuthenticatedResponseAsync(res, ct);
             }, ct);
         }
 
@@ -606,7 +614,7 @@ namespace FdiEInvoice.Core.Services
             for (int attempt = 1; attempt <= 3; attempt++)
             {
                 try { return await action(); }
-                catch (Exception ex) when (attempt < 3)
+                catch (Exception ex) when (attempt < 3 && ex is not TaxPortalExpiredException && !ct.IsCancellationRequested)
                 {
                     last = ex;
                     if (_retryDelay > TimeSpan.Zero)

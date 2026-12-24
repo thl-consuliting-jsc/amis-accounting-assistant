@@ -390,7 +390,7 @@ namespace FdiEInvoice.Core.Services
                     }
                     await ThrottleAsync(ct);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not TaxPortalExpiredException && !ct.IsCancellationRequested)
                 {
                     warnings.Add($"Không tạo lại được XML 05/QTT-TNCN kỳ {grp.Key}: {ex.Message}");
                 }
@@ -441,12 +441,8 @@ namespace FdiEInvoice.Core.Services
 
                 if (TaxPortalHtmlParser.IsThueDienTuSystemOrSessionError(html))
                 {
-                    if (page == 1)
-                    {
-                        warnings.Add("Lỗi hệ thống hoặc hết phiên khi tra cứu giấy nộp tiền.");
-                        return (collected.Values.ToList(), warnings, true);
-                    }
-                    break;
+                    warnings.Add($"Lỗi tra cứu giấy nộp tiền trang {page}.");
+                    return (collected.Values.ToList(), warnings, true);
                 }
 
                 var (_, _, parsedPages, rows) = TaxPortalHtmlParser.ParseThueDienTuGiayNopTienTable(html);
@@ -471,7 +467,7 @@ namespace FdiEInvoice.Core.Services
                             await File.WriteAllBytesAsync(filePath, xmlBytes, ct);
                             await ThrottleAsync(ct);
                         }
-                        catch (Exception ex)
+                        catch (Exception ex) when (ex is not TaxPortalExpiredException && !ct.IsCancellationRequested)
                         {
                             warnings.Add($"Không tải được XML GNT {row.MaGiaoDich}: {ex.Message}");
                             filePath = "";
@@ -812,7 +808,7 @@ namespace FdiEInvoice.Core.Services
         private async Task<string?> GetEnterpriseProcessorIdAsync(TaxPortalSession session, string operationName, CancellationToken ct)
         {
             session.RefreshJSessionDseId(new Uri(_enterpriseBaseUrl));
-            if (string.IsNullOrWhiteSpace(session.DseSessionId)) return null;
+            if (string.IsNullOrWhiteSpace(session.DseSessionId)) throw new TaxPortalExpiredException();
 
             string url = $"{_enterpriseBaseUrl}/etaxnnt/Request?dse_sessionId={Uri.EscapeDataString(session.DseSessionId)}&dse_applicationId=-1&dse_pageId=9&dse_operationName={Uri.EscapeDataString(operationName)}&dse_processorState=initial&dse_nextEventName=start";
             string html = await GetStringAsync(session, url, $"{_enterpriseBaseUrl}/etaxnnt/Request", ct);
@@ -984,6 +980,7 @@ namespace FdiEInvoice.Core.Services
 
                 byte[] bytes = await res.Content.ReadAsByteArrayAsync(ct);
                 string head = Encoding.UTF8.GetString(bytes, 0, Math.Min(bytes.Length, 8192));
+                EnsurePortalResponse(res, head);
                 if ((head.Contains("<title>Lỗi hệ thống!", StringComparison.OrdinalIgnoreCase)
                     || head.Contains("Lỗi hệ thống", StringComparison.OrdinalIgnoreCase)
                     || head.Contains("Hệ thống gián đoạn", StringComparison.OrdinalIgnoreCase)) && attempt < 7)
@@ -1056,6 +1053,24 @@ namespace FdiEInvoice.Core.Services
             ["type"] = "excel"
         };
 
+        private static void EnsurePortalResponse(HttpResponseMessage response, string body)
+        {
+            if ((int)response.StatusCode is (>= 300 and < 400) or 401 ||
+                TaxPortalHtmlParser.IsThueDienTuSessionExpired(body))
+                throw new TaxPortalExpiredException();
+            response.EnsureSuccessStatusCode();
+            if (string.IsNullOrWhiteSpace(body) || TaxPortalHtmlParser.IsThueDienTuWafBlocked(body))
+                throw new InvalidOperationException("Cổng thuế không trả về dữ liệu tra cứu.");
+        }
+
+        private static async Task<string> ReadPortalResponseAsync(TaxPortalSession session,
+            HttpResponseMessage response, CancellationToken ct)
+        {
+            string html = await response.Content.ReadAsStringAsync(ct);
+            if (session.IsAuthenticated) EnsurePortalResponse(response, html);
+            return html;
+        }
+
         private async Task<string> GetStringAsync(TaxPortalSession session, string url, string referer, CancellationToken ct)
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
@@ -1063,7 +1078,7 @@ namespace FdiEInvoice.Core.Services
             req.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
             req.Headers.TryAddWithoutValidation("Referer", referer);
             using var res = await session.Http.SendAsync(req, ct);
-            return await res.Content.ReadAsStringAsync(ct);
+            return await ReadPortalResponseAsync(session, res, ct);
         }
 
         private async Task<string> PostFormAsync(
@@ -1075,7 +1090,7 @@ namespace FdiEInvoice.Core.Services
             req.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
             if (!string.IsNullOrWhiteSpace(referer)) req.Headers.TryAddWithoutValidation("Referer", referer);
             using var res = await session.Http.SendAsync(req, ct);
-            return await res.Content.ReadAsStringAsync(ct);
+            return await ReadPortalResponseAsync(session, res, ct);
         }
 
         private async Task<byte[]> PostFormBytesAsync(
@@ -1086,7 +1101,9 @@ namespace FdiEInvoice.Core.Services
             req.Headers.TryAddWithoutValidation("User-Agent", BrowserUa);
             req.Headers.TryAddWithoutValidation("Accept", "*/*");
             using var res = await session.Http.SendAsync(req, ct);
-            return await res.Content.ReadAsByteArrayAsync(ct);
+            byte[] bytes = await res.Content.ReadAsByteArrayAsync(ct);
+            EnsurePortalResponse(res, Encoding.UTF8.GetString(bytes, 0, Math.Min(bytes.Length, 8192)));
+            return bytes;
         }
 
         private async Task ThrottleAsync(CancellationToken ct)

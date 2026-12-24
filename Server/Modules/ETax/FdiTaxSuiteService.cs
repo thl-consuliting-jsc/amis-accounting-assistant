@@ -77,8 +77,12 @@ public sealed class FdiTaxSuiteService
         };
     }
 
-    public async Task<TaxPortalLoginResult> LoginPortalAsync(
+    public Task<TaxPortalLoginResult> LoginPortalAsync(
         FdiTaxPortalLoginRequest request, CancellationToken ct = default)
+        => LoginPortalCoreAsync(request, scheduled: false, ct);
+
+    private async Task<TaxPortalLoginResult> LoginPortalCoreAsync(
+        FdiTaxPortalLoginRequest request, bool scheduled, CancellationToken ct)
     {
         string normPortal = NormalizePortal(request.Portal);
         var session = _sessions.Get(request.SessionId)
@@ -107,6 +111,9 @@ public sealed class FdiTaxSuiteService
             if (!string.IsNullOrWhiteSpace(taxCode))
             {
                 session.CompanyTaxCode = taxCode;
+                // The running schedule already owns the company gate. Do not enqueue AUTH_RESUME
+                // or overwrite a change to the saved account made while logging in.
+                if (scheduled) return result;
                 await EnsurePrimarySchemaAsync();
                 var companies = await _einvoiceRepo.GetCompaniesAsync();
                 var existing = companies.FirstOrDefault(c => c.TaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase));
@@ -127,6 +134,64 @@ public sealed class FdiTaxSuiteService
         }
 
         return result;
+    }
+
+    internal async Task<TaxPortalSession> LoginScheduledAsync(
+        CompanyAccountEntity company, string portal, GdtCaptchaOcrService ocr, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(company.TdtPassword))
+            throw new TaxPortalLoginException("Chưa lưu mật khẩu tài khoản thuế.");
+
+        string profile = portal switch
+        {
+            TaxPortalKindConstants.DichVuCong => "dvc",
+            TaxPortalKindConstants.ThueDienTu => "thuedientu",
+            TaxPortalKindConstants.CaNhan => "canhan",
+            _ => throw new ArgumentOutOfRangeException(nameof(portal))
+        };
+        string type = string.Equals(company.CompanyType, "CN", StringComparison.OrdinalIgnoreCase) ? "CN" : "DN";
+        string username = string.IsNullOrWhiteSpace(company.TdtUsername)
+            ? (type == "CN" ? company.TaxCode : $"{company.TaxCode}-ql")
+            : company.TdtUsername.Trim();
+
+        var challenge = await InitOrRefreshCaptchaAsync(portal, ct: ct);
+        bool authenticated = false;
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!challenge.Success || string.IsNullOrWhiteSpace(challenge.CaptchaBase64))
+                throw new InvalidOperationException("Không tải được mã xác thực.");
+            var image = challenge.CaptchaBase64;
+            byte[] bytes = Convert.FromBase64String(image[(image.IndexOf(',') + 1)..]);
+            string answer = await ocr.RecognizeAsync(bytes, ct, profile);
+            if (string.IsNullOrEmpty(answer))
+                throw new TaxPortalLoginException("Cần nhập mã xác thực trên màn hình Đồng bộ thuế điện tử.");
+
+            var login = await LoginPortalCoreAsync(new FdiTaxPortalLoginRequest
+            {
+                Portal = portal, SessionId = challenge.SessionId, TaxCode = company.TaxCode,
+                AccountType = type, Username = username, Password = company.TdtPassword, CaptchaCode = answer
+            }, scheduled: true, ct);
+            ct.ThrowIfCancellationRequested();
+            if (!login.Success)
+                throw new TaxPortalLoginException(login switch
+                {
+                    { IsWafBlocked: true } => "Cổng thuế đang giới hạn truy cập.",
+                    { ExpiredPassword: true } => "Cổng thuế yêu cầu đổi mật khẩu.",
+                    { CaptchaWrong: true } => "Cổng thuế từ chối mã xác thực. Vui lòng đăng nhập lại.",
+                    _ => "Không đăng nhập được. Vui lòng kiểm tra tài khoản thuế đã lưu."
+                });
+
+            var session = _sessions.Get(challenge.SessionId)
+                ?? throw new TaxPortalLoginException("Phiên đăng nhập đã hết hạn.");
+            authenticated = true;
+            return session;
+        }
+        finally
+        {
+            if (!authenticated && !string.IsNullOrWhiteSpace(challenge.SessionId))
+                _sessions.Remove(challenge.SessionId);
+        }
     }
 
     public async Task<List<ToKhaiMainEntity>> QueryToKhaiAsync(string taxCode, FdiTaxQueryRequest query)
@@ -212,7 +277,8 @@ public sealed class FdiTaxSuiteService
     {
         taxCode = FdiSuiteService.TaxCode(taxCode);
         string docType = TaxSyncDocumentTypeConstants.Normalize(request.DocumentType);
-        if (request.From.Date > request.To.Date || request.To.Date > DateTime.Today)
+        var today = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, FdiSyncPlanner.VietnamTimeZone).Date;
+        if (request.From.Date > request.To.Date || request.To.Date > today)
             throw new ArgumentException("Khoảng ngày đồng bộ không hợp lệ.");
 
         string accType = string.Equals(request.AccountType?.Trim(), "CN", StringComparison.OrdinalIgnoreCase) ? "CN" : "DN";
@@ -222,8 +288,9 @@ public sealed class FdiTaxSuiteService
             ? _sessions.Get(request.SessionId)
             : _sessions.FindLatestAuthenticated(taxCode, requiredPortal);
 
-        if (session == null || !session.IsAuthenticated)
-            throw new UnauthorizedAccessException($"Chưa đăng nhập phiên cổng {requiredPortal}. Vui lòng nhập captcha và đăng nhập trước.");
+        if (session == null || !session.IsAuthenticated ||
+            !taxCode.Equals(session.CompanyTaxCode, StringComparison.OrdinalIgnoreCase))
+            throw new TaxPortalExpiredException();
         if (!session.Portal.Equals(requiredPortal, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"Phiên làm việc hiện tại thuộc cổng {session.Portal}, không khớp loại giấy tờ {docType}.");
 

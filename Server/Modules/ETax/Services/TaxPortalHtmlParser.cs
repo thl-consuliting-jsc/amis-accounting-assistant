@@ -182,7 +182,14 @@ namespace FdiEInvoice.Core.Services
             string low = html.ToLowerInvariant();
             return low.Contains("lỗi hệ thống")
                 || low.Contains("hệ thống gián đoạn")
-                || low.Contains("phiên giao dịch hết hạn")
+                || IsThueDienTuSessionExpired(low);
+        }
+
+        public static bool IsThueDienTuSessionExpired(string html)
+        {
+            string low = html.ToLowerInvariant();
+            return low.Contains("phiên giao dịch hết hạn")
+                || (low.Contains("_username") && low.Contains("_password") && low.Contains("_verifycode"))
                 || low.Contains("timeout.jsp")
                 || low.Contains("session timeout")
                 || low.Contains("corpindexproc");

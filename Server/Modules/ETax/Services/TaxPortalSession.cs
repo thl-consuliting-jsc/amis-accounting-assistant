@@ -8,6 +8,8 @@ using FdiEInvoice.Core.Models;
 
 namespace FdiEInvoice.Core.Services
 {
+    public sealed class TaxPortalExpiredException() : UnauthorizedAccessException("Phiên cổng thuế đã hết hạn.");
+
     public sealed class TaxPortalSession : IDisposable
     {
         public string SessionId { get; }
@@ -46,8 +48,7 @@ namespace FdiEInvoice.Core.Services
                     UseCookies = true,
                     CookieContainer = Cookies,
                     AllowAutoRedirect = false,
-                    AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
-                    ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+                    AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli
                 };
                 Http = new HttpClient(handler, disposeHandler: true);
                 _ownsHttp = true;
@@ -94,12 +95,12 @@ namespace FdiEInvoice.Core.Services
         }
     }
 
-    public sealed class TaxPortalSessionStore : IDisposable
+    public class TaxPortalSessionStore : IDisposable
     {
         private readonly ConcurrentDictionary<string, TaxPortalSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
         private static readonly TimeSpan DefaultTtl = TimeSpan.FromMinutes(60);
 
-        public TaxPortalSession Create(string portal, HttpMessageHandler? customHandler = null)
+        public virtual TaxPortalSession Create(string portal, HttpMessageHandler? customHandler = null)
         {
             CleanupExpired();
             string id = Guid.NewGuid().ToString("N");

@@ -7,7 +7,7 @@ using SkiaSharp;
 namespace AmisAssistant.Server.Modules.FdiEInvoice;
 
 /// <summary>Runs the same local RapidOCR predictor used by the desktop GDT login.</summary>
-public sealed class GdtCaptchaOcrService
+public class GdtCaptchaOcrService
 {
     private static readonly Regex ValidTctAnswer = new("^[A-Z0-9]{6}$", RegexOptions.Compiled);
     private static readonly Regex ValidDvcAnswer = new("^[a-z0-9]{5}$", RegexOptions.Compiled);
@@ -57,7 +57,7 @@ public sealed class GdtCaptchaOcrService
         return png.ToArray();
     }
 
-    public async Task<string> RecognizeAsync(byte[] png, CancellationToken cancellationToken, string profile = "tct")
+    public virtual async Task<string> RecognizeAsync(byte[] png, CancellationToken cancellationToken, string profile = "tct")
     {
         if (profile is not ("tct" or "dvc" or "thuedientu" or "canhan"))
             throw new ArgumentException("Cổng CAPTCHA không hợp lệ.", nameof(profile));
