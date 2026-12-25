@@ -185,6 +185,15 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
     .s5-export-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
     .s5-export-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; background: #f8fafc; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
     .s5-empty { text-align: center; color: #64748b; padding: 24px 12px; font-size: 13px; }
+    .s5-multi-wrap { position: relative; display: inline-block; }
+    .s5-multi-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; width: 290px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; box-shadow: 0 10px 25px rgba(15,23,42,.12); }
+    .s5-multi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 10px; }
+    .s5-multi-chk { display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: #334155; padding: 5px 6px; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; cursor: pointer; user-select: none; }
+    .s5-multi-chk.checked { background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }
+    .s5-multi-chk input { margin: 0; cursor: pointer; }
+    .s5-multi-quick { display: flex; gap: 4px; flex-wrap: wrap; }
+    .s5-multi-quick button { padding: 3px 7px; font-size: 11.5px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-weight: 600; cursor: pointer; }
+    .s5-multi-quick button:hover { background: #f1f5f9; }
   `],
   template: `
     <div class="s5-card">
@@ -200,8 +209,39 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             @for (y of years; track y) { <option [value]="y">Năm {{ y }}</option> }
           </select>
           @if (canWrite()) {
+            <div class="s5-multi-wrap">
+              <button type="button" class="s5-btn" [disabled]="busy()" (click)="toggleMultiMonth()">
+                <i class="fa-regular fa-calendar-check" aria-hidden="true"></i>
+                {{ selectedMonths().length > 0 ? 'Đã chọn ' + selectedMonths().length + ' tháng' : 'Chọn nhiều tháng' }}
+              </button>
+              @if (showMultiMonth()) {
+                <div class="s5-multi-pop">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                    <strong style="font-size:12.5px;color:#0f172a;">Chọn tháng chạy (Năm {{ year() }})</strong>
+                    <button type="button" class="s5-btn s5-btn-sm" style="padding:2px 7px;" (click)="showMultiMonth.set(false)">×</button>
+                  </div>
+                  <div class="s5-multi-grid">
+                    @for (m of months; track m) {
+                      <label class="s5-multi-chk" [class.checked]="isMonthSelected(m)">
+                        <input type="checkbox" [checked]="isMonthSelected(m)" (change)="toggleMonthOption(m)" />
+                        T{{ m }}
+                      </label>
+                    }
+                  </div>
+                  <div class="s5-multi-quick">
+                    <button type="button" (click)="selectQuarter(1)">Q1</button>
+                    <button type="button" (click)="selectQuarter(2)">Q2</button>
+                    <button type="button" (click)="selectQuarter(3)">Q3</button>
+                    <button type="button" (click)="selectQuarter(4)">Q4</button>
+                    <button type="button" (click)="selectAllMonths()">Cả năm</button>
+                    <button type="button" (click)="clearSelectedMonths()">Bỏ chọn</button>
+                  </div>
+                </div>
+              }
+            </div>
             <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy()" (click)="runClassification()">
-              <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Chạy phân loại B5
+              <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+              {{ selectedMonths().length > 1 ? 'Chạy phân loại (' + selectedMonths().length + ' tháng)' : selectedMonths().length === 1 ? 'Chạy phân loại (T' + selectedMonths()[0] + ')' : 'Chạy phân loại B5' }}
             </button>
           }
           <button type="button" class="s5-btn" [disabled]="busy()" (click)="load()">
@@ -209,6 +249,13 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           </button>
         </div>
       </div>
+
+      @if (error()) {
+        <div class="s5-banner err">{{ error() }}</div>
+      }
+      @if (notice()) {
+        <div class="s5-banner ok">{{ notice() }}</div>
+      }
 
       @if (snapshot(); as snap) {
         <div class="s5-kpis">
@@ -567,6 +614,8 @@ export class Step5PanelComponent {
   readonly activeTab = signal<PanelTab>('B5');
   readonly month = signal(new Date().getMonth() + 1);
   readonly year = signal(new Date().getFullYear());
+  readonly showMultiMonth = signal(false);
+  readonly selectedMonths = signal<number[]>([]);
   readonly snapshot = signal<Step5PeriodSnapshotDto | null>(null);
   readonly query = signal('');
   readonly sourceFilter = signal('ALL');
@@ -677,25 +726,112 @@ export class Step5PanelComponent {
     }
   }
 
+  toggleMultiMonth(): void {
+    this.showMultiMonth.update(v => !v);
+  }
+
+  isMonthSelected(m: number): boolean {
+    return this.selectedMonths().includes(m);
+  }
+
+  toggleMonthOption(m: number): void {
+    const cur = this.selectedMonths();
+    const next = cur.includes(m) ? cur.filter(x => x !== m) : [...cur, m].sort((a, b) => a - b);
+    this.selectedMonths.set(next);
+  }
+
+  selectQuarter(q: number): void {
+    const start = (q - 1) * 3 + 1;
+    this.selectedMonths.set([start, start + 1, start + 2]);
+  }
+
+  selectAllMonths(): void {
+    this.selectedMonths.set([...this.months]);
+  }
+
+  clearSelectedMonths(): void {
+    this.selectedMonths.set([]);
+  }
+
   async runClassification(): Promise<void> {
     const code = this.taxCode();
-    const m = this.month();
     const y = this.year();
-    this.uploadManager.runManagedBatch('STEP5', code, `Phân loại Bước 5 (T${String(m).padStart(2, '0')}.${y})`, 1, async ctx => {
-      ctx.updateMessage(`Đang tổng hợp & phân loại chứng từ T${String(m).padStart(2, '0')}.${y}…`);
-      const snap = await firstValueFrom(
-        this.http.post<Step5PeriodSnapshotDto>(this.endpoint('/run'), null, {
-          params: { month: m, year: y, preserveManualEdits: true }
-        })
-      );
-      if (ctx.isCancelled()) return { status: 'PARTIAL', message: 'Đã hủy tác vụ.' };
-      this.snapshot.set(snap);
-      this.page.set(1);
-      const msg = `Đã phân loại ${snap.summary.totalEntries} chứng từ (${snap.gate2?.passCount ?? 0} đạt, ${snap.gate2?.warningCount ?? 0} cần rà, ${snap.gate2?.blockerCount ?? 0} chặn).`;
+    const targetMonths = this.selectedMonths().length > 0
+      ? [...this.selectedMonths()].sort((a, b) => a - b)
+      : [this.month()];
+    this.showMultiMonth.set(false);
+    this.error.set(null);
+    this.notice.set(null);
+
+    const batchTitle = targetMonths.length === 1
+      ? `Phân loại Bước 5 (T${String(targetMonths[0]).padStart(2, '0')}.${y})`
+      : `Phân loại Bước 5 (${targetMonths.length} tháng năm ${y})`;
+
+    this.uploadManager.runManagedBatch('STEP5', code, batchTitle, targetMonths.length, async ctx => {
+      let totalEntries = 0;
+      let totalWarnings = 0;
+      let totalBlockers = 0;
+      let failedMonths: string[] = [];
+      let details: string[] = [];
+      let lastSnap: Step5PeriodSnapshotDto | null = null;
+      let currentMonthSnap: Step5PeriodSnapshotDto | null = null;
+
+      for (let i = 0; i < targetMonths.length; i++) {
+        if (ctx.isCancelled()) {
+          return {
+            status: 'PARTIAL',
+            message: `Đã hủy tác vụ sau ${i}/${targetMonths.length} tháng.`,
+            detail: details.join('\n')
+          };
+        }
+        const m = targetMonths[i];
+        const periodLabel = `T${String(m).padStart(2, '0')}.${y}`;
+        ctx.updateMessage(`Đang tổng hợp & phân loại ${periodLabel} (${i + 1}/${targetMonths.length})…`);
+        try {
+          const snap = await firstValueFrom(
+            this.http.post<Step5PeriodSnapshotDto>(this.endpoint('/run'), null, {
+              params: { month: m, year: y, preserveManualEdits: true }
+            })
+          );
+          totalEntries += snap.summary.totalEntries;
+          totalWarnings += snap.gate2?.warningCount ?? 0;
+          totalBlockers += snap.gate2?.blockerCount ?? 0;
+          lastSnap = snap;
+          if (m === this.month()) currentMonthSnap = snap;
+          details.push(`${periodLabel}: ${snap.summary.totalEntries} CT (${snap.gate2?.passCount ?? 0} đạt, ${snap.gate2?.warningCount ?? 0} cần rà, ${snap.gate2?.blockerCount ?? 0} chặn)`);
+        } catch (e: any) {
+          failedMonths.push(periodLabel);
+          details.push(`${periodLabel}: LỖI - ${e?.error?.message || e?.message || 'Không chạy được'}`);
+        }
+      }
+
+      const displaySnap = currentMonthSnap ?? lastSnap;
+      if (displaySnap) {
+        this.month.set(displaySnap.month);
+        this.snapshot.set(displaySnap);
+        this.page.set(1);
+      }
+
+      const msg = targetMonths.length === 1 && lastSnap
+        ? `Đã phân loại ${lastSnap.summary.totalEntries} chứng từ kỳ T${String(lastSnap.month).padStart(2, '0')}.${y} (${lastSnap.gate2?.passCount ?? 0} đạt, ${lastSnap.gate2?.warningCount ?? 0} cần rà, ${lastSnap.gate2?.blockerCount ?? 0} chặn).`
+        : `Đã chạy ${targetMonths.length - failedMonths.length}/${targetMonths.length} tháng (${y}): ${totalEntries} chứng từ, ${totalWarnings} cần rà, ${totalBlockers} chặn${failedMonths.length ? `, lỗi: ${failedMonths.join(', ')}` : ''}.`;
+
+      if (failedMonths.length === targetMonths.length) {
+        this.error.set(msg);
+      } else {
+        this.notice.set(msg);
+      }
+
+      const status = failedMonths.length === targetMonths.length
+        ? 'ERROR'
+        : (failedMonths.length > 0 || totalBlockers > 0 ? 'PARTIAL' : 'SUCCESS');
+
       return {
-        status: (snap.gate2?.blockerCount ?? 0) > 0 ? 'PARTIAL' : 'SUCCESS',
+        status,
         message: msg,
-        detail: (snap.gate2?.checks ?? []).map(c => `[${c.status}] #${c.index} ${c.title}: ${c.detail}`).join('\n')
+        detail: targetMonths.length === 1 && lastSnap
+          ? (lastSnap.gate2?.checks ?? []).map(c => `[${c.status}] #${c.index} ${c.title}: ${c.detail}`).join('\n')
+          : details.join('\n')
       };
     });
   }
