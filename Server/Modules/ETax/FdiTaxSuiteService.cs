@@ -154,44 +154,59 @@ public sealed class FdiTaxSuiteService
             ? (type == "CN" ? company.TaxCode : $"{company.TaxCode}-ql")
             : company.TdtUsername.Trim();
 
-        var challenge = await InitOrRefreshCaptchaAsync(portal, ct: ct);
-        bool authenticated = false;
-        try
+        const int maxCaptchaAttempts = 3;
+        for (int attempt = 1; attempt <= maxCaptchaAttempts; attempt++)
         {
             ct.ThrowIfCancellationRequested();
-            if (!challenge.Success || string.IsNullOrWhiteSpace(challenge.CaptchaBase64))
-                throw new InvalidOperationException("Không tải được mã xác thực.");
-            var image = challenge.CaptchaBase64;
-            byte[] bytes = Convert.FromBase64String(image[(image.IndexOf(',') + 1)..]);
-            string answer = await ocr.RecognizeAsync(bytes, ct, profile);
-            if (string.IsNullOrEmpty(answer))
-                throw new TaxPortalLoginException("Cần nhập mã xác thực trên màn hình Đồng bộ thuế điện tử.");
-
-            var login = await LoginPortalCoreAsync(new FdiTaxPortalLoginRequest
+            var challenge = await InitOrRefreshCaptchaAsync(portal, ct: ct);
+            bool authenticated = false;
+            try
             {
-                Portal = portal, SessionId = challenge.SessionId, TaxCode = company.TaxCode,
-                AccountType = type, Username = username, Password = company.TdtPassword, CaptchaCode = answer
-            }, scheduled: true, ct);
-            ct.ThrowIfCancellationRequested();
-            if (!login.Success)
-                throw new TaxPortalLoginException(login switch
+                ct.ThrowIfCancellationRequested();
+                if (!challenge.Success || string.IsNullOrWhiteSpace(challenge.CaptchaBase64))
+                    throw new InvalidOperationException("Không tải được mã xác thực.");
+                var image = challenge.CaptchaBase64;
+                byte[] bytes = Convert.FromBase64String(image[(image.IndexOf(',') + 1)..]);
+                string answer = await ocr.RecognizeAsync(bytes, ct, profile);
+                if (string.IsNullOrEmpty(answer))
                 {
-                    { IsWafBlocked: true } => "Cổng thuế đang giới hạn truy cập.",
-                    { ExpiredPassword: true } => "Cổng thuế yêu cầu đổi mật khẩu.",
-                    { CaptchaWrong: true } => "Cổng thuế từ chối mã xác thực. Vui lòng đăng nhập lại.",
-                    _ => "Không đăng nhập được. Vui lòng kiểm tra tài khoản thuế đã lưu."
-                });
+                    if (attempt < maxCaptchaAttempts) continue;
+                    throw new TaxPortalLoginException("Cần nhập mã xác thực trên màn hình Đồng bộ thuế điện tử.");
+                }
 
-            var session = _sessions.Get(challenge.SessionId)
-                ?? throw new TaxPortalLoginException("Phiên đăng nhập đã hết hạn.");
-            authenticated = true;
-            return session;
+                var login = await LoginPortalCoreAsync(new FdiTaxPortalLoginRequest
+                {
+                    Portal = portal, SessionId = challenge.SessionId, TaxCode = company.TaxCode,
+                    AccountType = type, Username = username, Password = company.TdtPassword, CaptchaCode = answer
+                }, scheduled: true, ct);
+                ct.ThrowIfCancellationRequested();
+                if (!login.Success)
+                {
+                    if (login.CaptchaWrong && !login.IsWafBlocked && !login.ExpiredPassword && attempt < maxCaptchaAttempts)
+                        continue;
+
+                    throw new TaxPortalLoginException(login switch
+                    {
+                        { IsWafBlocked: true } => "Cổng thuế đang giới hạn truy cập.",
+                        { ExpiredPassword: true } => "Cổng thuế yêu cầu đổi mật khẩu.",
+                        { CaptchaWrong: true } => $"Cổng thuế từ chối mã xác thực sau {maxCaptchaAttempts} lần tự thử lại. Vui lòng đăng nhập lại.",
+                        _ => "Không đăng nhập được. Vui lòng kiểm tra tài khoản thuế đã lưu."
+                    });
+                }
+
+                var session = _sessions.Get(challenge.SessionId)
+                    ?? throw new TaxPortalLoginException("Phiên đăng nhập đã hết hạn.");
+                authenticated = true;
+                return session;
+            }
+            finally
+            {
+                if (!authenticated && !string.IsNullOrWhiteSpace(challenge.SessionId))
+                    _sessions.Remove(challenge.SessionId);
+            }
         }
-        finally
-        {
-            if (!authenticated && !string.IsNullOrWhiteSpace(challenge.SessionId))
-                _sessions.Remove(challenge.SessionId);
-        }
+
+        throw new TaxPortalLoginException($"Cổng thuế từ chối mã xác thực sau {maxCaptchaAttempts} lần tự thử lại. Vui lòng đăng nhập lại.");
     }
 
     public async Task<List<ToKhaiMainEntity>> QueryToKhaiAsync(string taxCode, FdiTaxQueryRequest query)
