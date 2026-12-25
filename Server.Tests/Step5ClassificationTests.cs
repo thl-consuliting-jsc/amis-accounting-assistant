@@ -170,4 +170,272 @@ public sealed class Step5ClassificationTests
             if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
         }
     }
+
+    [Fact]
+    public async Task AnnualVatWorkbook_MatchesReferenceSchema_SanitizesRules_ParsesUsd_CrossQuarter_Fct_And_01Gtgt()
+    {
+        var tmpDir = Path.Combine(Path.GetTempPath(), $"step5-annual-vat-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tmpDir);
+        try
+        {
+            const string mst = "0317999888";
+            var masterRepo = new LocalJsonMasterDataRepository(Path.Combine(tmpDir, "master.json"));
+            // Cố tình nạp 1 quy tắc bẩn giống file Excel cũ ("153 → 242 / 242" và từ khóa chung "MUA, CONG, HANG")
+            await masterRepo.UpsertRuleAsync(mst, new UpsertRuleRequest(
+                RuleCode: "DIRTY_CCDC",
+                GroupName: "Mua hàng",
+                TransactionName: "Mua công cụ dụng cụ",
+                DetectionHint: "HĐ mua hàng công ty",
+                AmisVoucherType: "Mua hàng",
+                DebitAccount: "153 → 242 / 242",
+                CreditAccount: "331 → 153",
+                PartnerType: "Nhà cung cấp",
+                Keywords: "MUA, CONG, HANG, BAN GHE NOI THAT",
+                Notes: null,
+                IsActive: true));
+
+            var step5Repo = new LocalJsonStep5Repository(Path.Combine(tmpDir, "step5.json"));
+            var fdiRepo = new LocalJsonFdiRepository(Path.Combine(tmpDir, "etax.json"));
+            var bankRepo = new LocalJsonBankStatementRepository(Path.Combine(tmpDir, "bank.json"));
+            var cflowRepo = new LocalJsonCFlowRepository(Path.Combine(tmpDir, "cflow.json"));
+
+            await fdiRepo.UpsertCompanyAsync(new CompanyAccountEntity
+            {
+                TaxCode = mst,
+                CompanyName = "CÔNG TY CỔ PHẦN COROCHTI TEST"
+            });
+
+            await fdiRepo.UpsertInvoicesAsync(mst,
+            [
+                // Q1: Google Ads -> phải ra 64217 (KHÔNG bị dính "153 → 242 / 242"!)
+                new FdiInvoiceEntity
+                {
+                    Id = "p-q1-ads",
+                    CompanyTaxCode = mst,
+                    InvoiceType = "PURCHASE",
+                    Khhdon = "C26TGG",
+                    Shdon = 491426,
+                    Tthai = 1,
+                    Ttxly = 5,
+                    Tdlap = new DateTime(2026, 2, 12),
+                    Nbmst = "0317860332",
+                    Nbten = "CÔNG TY TNHH GOOGLE VIỆT NAM",
+                    Tgtcthue = 11_944_444,
+                    Tgtthue = 955_556,
+                    Tgtttbso = 12_900_000,
+                    Lines = [new HdHhdVuEntity { Stt = 1, Ten = "Dịch vụ quảng cáo Google Ads", Ltsuat = "8%" }]
+                },
+                // Q3: HĐ gốc Google Ads tháng 9
+                new FdiInvoiceEntity
+                {
+                    Id = "p-q3-orig",
+                    CompanyTaxCode = mst,
+                    InvoiceType = "PURCHASE",
+                    Khhdon = "C26TGG",
+                    Shdon = 2894281,
+                    Tthai = 5,
+                    Ttxly = 5,
+                    Tdlap = new DateTime(2026, 9, 8),
+                    Nbmst = "0317860332",
+                    Nbten = "CÔNG TY TNHH GOOGLE VIỆT NAM",
+                    Tgtcthue = 37_238_325,
+                    Tgtthue = 2_979_066,
+                    Tgtttbso = 40_217_391,
+                    Lines = [new HdHhdVuEntity { Stt = 1, Ten = "Dịch vụ quảng cáo Google Ads", Ltsuat = "8%" }]
+                },
+                // Q4 (02/10/2026): HĐ điều chỉnh giảm cho HĐ 2894281 tháng 9 -> Quý đúng = 4, Quý KK = 3!
+                new FdiInvoiceEntity
+                {
+                    Id = "p-q4-adj-q3",
+                    CompanyTaxCode = mst,
+                    InvoiceType = "PURCHASE",
+                    Khhdon = "C26TGG",
+                    Shdon = 3158928,
+                    Tthai = 3,
+                    Ttxly = 5,
+                    Tdlap = new DateTime(2026, 10, 2),
+                    Nbmst = "0317860332",
+                    Nbten = "CÔNG TY TNHH GOOGLE VIỆT NAM",
+                    Khhdgoc = "C26TGG",
+                    Shdgoc = 2894281,
+                    Tgtcthue = -1075,
+                    Tgtthue = -86,
+                    Tgtttbso = -1161,
+                    Lines = [new HdHhdVuEntity { Stt = 1, Ten = "Dịch vụ quảng cáo Google Ads", Ltsuat = "8%" }]
+                },
+                // Q1 Đầu ra: Doanh thu Apple USD ghi trong nội dung
+                new FdiInvoiceEntity
+                {
+                    Id = "s-q1-usd",
+                    CompanyTaxCode = mst,
+                    InvoiceType = "SOLD",
+                    Khhdon = "C26TCR",
+                    Shdon = 35,
+                    Tthai = 1,
+                    Ttxly = 5,
+                    Tdlap = new DateTime(2026, 3, 31),
+                    Nbten = "CÔNG TY CỔ PHẦN COROCHTI TEST",
+                    Nbdchi = "Quận 8, TP.HCM",
+                    Nmten = "Apple Inc.",
+                    Tgtcthue = 55_611_877,
+                    Tgtthue = 4_448_950,
+                    Tgtttbso = 60_060_827,
+                    Lines = [new HdHhdVuEntity { Stt = 1, Ten = "Doanh thu trên nền tảng App Store Connect tháng 02/2026; Tổng 2313,15 USD, tỷ giá 1 USD = 25.965 VNĐ", Ltsuat = "8%" }]
+                },
+                // Q1 Đầu ra KCT: Lãi cho vay -> 5153
+                new FdiInvoiceEntity
+                {
+                    Id = "s-q1-kct",
+                    CompanyTaxCode = mst,
+                    InvoiceType = "SOLD",
+                    Khhdon = "C26TCR",
+                    Shdon = 34,
+                    Tthai = 1,
+                    Ttxly = 5,
+                    Tdlap = new DateTime(2026, 3, 31),
+                    Nmmst = "0111154196",
+                    Nmten = "CÔNG TY CỔ PHẦN ZFUND",
+                    Tgtcthue = 4_287_671,
+                    Tgtthue = 0,
+                    Tgtttbso = 4_287_671,
+                    Lines = [new HdHhdVuEntity { Stt = 1, Ten = "Lãi vay tháng 03/2026 theo hợp đồng nguyên tắc số 1401/2026-VV/HĐNT", Ltsuat = "KCT" }]
+                }
+            ]);
+
+            // Sao kê tháng 7 có giao dịch thẻ quốc tế MOTO tai CURSOR (Thuế nhà thầu)
+            var acc = new BankAccountRowDto("acc-fct", mst, "VTB", "VietinBank", "113002999", "HCM", "VND", "1121", true, "{}", "EXCEL", DateTime.UtcNow, DateTime.UtcNow);
+            var stmt = new BankStatementRowDto("stmt-jul", mst, "acc-fct", "VTB", "113002999", new DateTime(2026, 7, 1), new DateTime(2026, 7, 31),
+                50_000_000m, 44_544_624m, 5_455_376m, 0m, 1, "vtb.xlsx", null, "{}", "DRIVE", DateTime.UtcNow, DateTime.UtcNow);
+            await bankRepo.UpsertStatementPackageAsync(acc, stmt,
+            [
+                new BankTransactionRowDto("tx-cursor", "stmt-jul", mst, "113002999", new DateTime(2026, 7, 23), null, "MOTO0723",
+                    5_455_376m, 0m, 44_544_624m, "VND", "MOTO tai CURSOR", "CURSOR", "", "", "",
+                    "UNMATCHED", "", "", "", "EXCEL", DateTime.UtcNow, DateTime.UtcNow)
+            ]);
+
+            // Tờ khai 01/GTGT Q1 chính thức (CT) lưu XML trực tiếp trong attachment
+            const string q1Xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <HSoThueDTu>
+                  <HSoKhaiThue>
+                    <TTinChung>
+                      <TTinTKhaiThue>
+                        <TKhaiThue>
+                          <maTKhai>842</maTKhai>
+                          <tenTKhai>TỜ KHAI THUẾ GIÁ TRỊ GIA TĂNG (Mẫu số 01/GTGT)</tenTKhai>
+                          <kieuKy>Q</kieuKy>
+                          <kyKKhai>01/2026</kyKKhai>
+                          <loaiTKhai>C</loaiTKhai>
+                          <soLan>0</soLan>
+                          <ngayLapTKhai>2026-04-20</ngayLapTKhai>
+                        </TKhaiThue>
+                        <NNT><mst>0317999888</mst><tenNNT>COROCHTI</tenNNT></NNT>
+                      </TTinTKhaiThue>
+                    </TTinChung>
+                    <CTieuTKhaiChinh>
+                      <ct22>0</ct22>
+                      <GiaTriVaThueGTGTHHDVMuaVao><ct23>313947760</ct23><ct24>27837773</ct24></GiaTriVaThueGTGTHHDVMuaVao>
+                      <ct25>27589449</ct25>
+                      <ct26>10424658</ct26>
+                      <HHDVBRaChiuTSuat10><ct32>1158206628</ct32><ct33>92701656</ct33></HHDVBRaChiuTSuat10>
+                      <TongDThuVaThueGTGTHHDVBRa><ct34>1168631286</ct34><ct35>92701656</ct35></TongDThuVaThueGTGTHHDVBRa>
+                    </CTieuTKhaiChinh>
+                  </HSoKhaiThue>
+                </HSoThueDTu>
+                """;
+            await fdiRepo.UpsertToKhaiAsync(mst,
+            [
+                new ToKhaiMainEntity
+                {
+                    Id = "tk-q1-ct",
+                    ToKhaiId = "tk-q1-ct",
+                    UserName = mst,
+                    ToKhai = "01/GTGT - Tờ khai thuế giá trị gia tăng",
+                    KyTinhThue = "Q1/2026",
+                    LoaiToKhai = "Chính thức",
+                    LanBoSung = "0",
+                    NgayNop = new DateTime(2026, 4, 20),
+                    TrangThai = "Cơ quan thuế chấp nhận hồ sơ khai thuế điện tử của NNT",
+                    ToKhaiAttachments = [new ToKhaiAttachmentEntity { Id = "att-1", NoiDungTep = q1Xml }]
+                }
+            ]);
+
+            var classifier = new Step5ClassificationService(step5Repo, masterRepo, fdiRepo, bankRepo, cflowRepo);
+            // Chỉ chạy phân loại lẻ tháng 2, còn các tháng 3, 7, 9, 10 để exporter tự gom lũy kế cả năm!
+            var febSnap = await classifier.RunClassificationAsync(mst, 2, 2026);
+            var adsEntry = Assert.Single(febSnap.Entries);
+            Assert.Equal("64217", adsEntry.DebitAccount);
+            Assert.Equal("Dịch vụ quảng cáo Google Ads", adsEntry.Description);
+            Assert.Equal("C26TGG", adsEntry.InvoiceSymbol);
+            Assert.Equal("491426", adsEntry.InvoiceNo);
+            Assert.Equal("0.08", adsEntry.VatRateText);
+            Assert.Equal("Đã cấp mã hoá đơn", adsEntry.InspectionResult);
+
+            var exporter = new Step6ExportService(
+                step5Repo, masterRepo,
+                invoiceRepo: fdiRepo, taxRepo: fdiRepo, bankRepo: bankRepo, classifier: classifier);
+
+            // Đứng ở tháng 12 xuất file VAT -> vẫn phải gom đủ cả năm Q1..Q4!
+            var (vatBytes, fileName) = await exporter.BuildVatWorkbookAsync(mst, 12, 2026);
+            Assert.Equal($"THL-Bang_ke_thue_{mst}_2026.xlsx", fileName);
+
+            using var ms = new MemoryStream(vatBytes);
+            using var wb = new XLWorkbook(ms);
+
+            var wsVat = wb.Worksheet("THUẾ GTGT");
+            var wsPb = wb.Worksheet("PB VAT");
+            var wsIn = wb.Worksheet("Đầu vào");
+            var wsOut = wb.Worksheet("Đầu ra");
+
+            // 1. Kiểm tra đủ số cột chuẩn mẫu THL: 34 / 9 / 27 / 28 cột
+            Assert.Equal("Ghi chú", wsVat.Cell(8, 34).GetString());
+            Assert.Equal("VAT được KT", wsPb.Cell(7, 9).GetString());
+            Assert.Equal("Thanh toán (111/112)", wsIn.Cell(8, 27).GetString());
+            Assert.Equal("Diễn giải", wsOut.Cell(9, 28).GetString());
+
+            // 2. Kiểm tra tờ khai 01/GTGT Q1 CT đã tự động đổ vào dòng 10 của THUẾ GTGT
+            Assert.Equal("CT", wsVat.Cell(10, 3).GetString());
+            Assert.Equal(313_947_760d, wsVat.Cell(10, 5).GetDouble());
+            Assert.Equal(27_589_449d, wsVat.Cell(10, 9).GetDouble());
+            Assert.Equal(92_701_656d, wsVat.Cell(10, 15).GetDouble());
+
+            // 3. Kiểm tra Đầu vào: 3 hóa đơn + 1 dòng Thuế nhà thầu (MOTO tai CURSOR) = 4 dòng (rows 9..12)
+            Assert.Equal("C26TGG", wsIn.Cell(9, 7).GetString());
+            Assert.Equal(491426d, wsIn.Cell(9, 8).GetDouble());
+            Assert.Equal("64217", wsIn.Cell(9, 22).GetString());
+
+            // Dòng điều chỉnh ngày 02/10/2026 (row 11) phải tự gán Quý KK = 3, HĐ liên quan = 2894281
+            Assert.Equal(3d, wsIn.Cell(11, 2).GetDouble());
+            Assert.Equal("2894281", wsIn.Cell(11, 19).GetString());
+
+            // Dòng cuối Đầu vào (row 12) là Thuế nhà thầu từ sao kê ngân hàng
+            Assert.Equal("Thuế nhà thầu", wsIn.Cell(12, 17).GetString());
+            Assert.Equal("KHT", wsIn.Cell(12, 22).GetString());
+
+            // 4. Kiểm tra Đầu ra: tách USD & tỷ giá của HĐ Apple + TK 5153 của HĐ lãi vay
+            Assert.Equal(2313.15, wsOut.Cell(11, 16).GetDouble(), 2);
+            Assert.Equal(25965d, wsOut.Cell(11, 17).GetDouble());
+            Assert.Equal("5113", wsOut.Cell(11, 24).GetString());
+            Assert.Equal("5153", wsOut.Cell(10, 24).GetString());
+
+            // 5. Recalculate công thức và đảm bảo KHÔNG có bất kỳ ô nào bị lỗi #VALUE!
+            wb.RecalculateAllFormulas();
+            foreach (var ws in wb.Worksheets)
+            {
+                foreach (var cell in ws.CellsUsed())
+                {
+                    if (cell.HasFormula)
+                    {
+                        var valStr = cell.CachedValue.ToString();
+                        Assert.DoesNotContain("#VALUE!", valStr);
+                        Assert.DoesNotContain("#REF!", valStr);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, true);
+        }
+    }
 }

@@ -206,6 +206,18 @@ public static class AmisMasterExcelParser
         return s;
     }
 
+    public static string SanitizeRuleAccountCode(string? raw, string fallback = "")
+    {
+        var s = NormalizeAccountCode(raw ?? "");
+        if (string.IsNullOrEmpty(s)) return fallback;
+        if (s.Equals("KHT", StringComparison.OrdinalIgnoreCase)) return "KHT";
+        if (Regex.IsMatch(s, @"^\d{3,6}[A-Za-z0-9]?$")) return s;
+
+        var matches = Regex.Matches(s, @"\b(KHT|\d{3,6})\b", RegexOptions.IgnoreCase);
+        if (matches.Count == 0) return fallback;
+        return matches[0].Value.ToUpperInvariant();
+    }
+
     private static bool IsSummaryRow(string firstCol, string codeCol)
     {
         var f = Norm(firstCol);
@@ -395,6 +407,7 @@ public static class AmisMasterExcelParser
         int cDebit = Col(cols, "TK NO");
         int cCredit = Col(cols, "TK CO");
         int cPartner = Col(cols, "DOI TUONG");
+        int cKeywords = Col(cols, "TU KHOA", "KEYWORDS");
         int cNotes = Col(cols, "GHI CHU", "CAN CHI CHOT");
 
         int lastRow = ws.LastRowUsed()?.RowNumber() ?? hdr;
@@ -402,10 +415,19 @@ public static class AmisMasterExcelParser
         {
             var code = Cell(ws, r, cCode);
             var txName = Cell(ws, r, cName);
-            var debit = NormalizeAccountCode(Cell(ws, r, cDebit));
-            var credit = NormalizeAccountCode(Cell(ws, r, cCredit));
+            var rawDebit = NormalizeAccountCode(Cell(ws, r, cDebit));
+            var rawCredit = NormalizeAccountCode(Cell(ws, r, cCredit));
+            var debit = SanitizeRuleAccountCode(rawDebit);
+            var credit = SanitizeRuleAccountCode(rawCredit);
             if (string.IsNullOrEmpty(code) || (string.IsNullOrEmpty(txName) && string.IsNullOrEmpty(debit))) continue;
             var hint = Cell(ws, r, cHint);
+            var explicitKw = Cell(ws, r, cKeywords);
+            var notes = Cell(ws, r, cNotes);
+            if ((rawDebit != debit || rawCredit != credit) && !string.IsNullOrEmpty(rawDebit))
+            {
+                var flowNote = $"Luồng gốc: Nợ {rawDebit} / Có {rawCredit}".Trim();
+                notes = string.IsNullOrEmpty(notes) ? flowNote : $"{notes} ({flowNote})";
+            }
             result.Rules.Add(new MasterAccountingRuleDto(
                 RuleCode: code,
                 GroupName: Cell(ws, r, cGroup),
@@ -415,8 +437,8 @@ public static class AmisMasterExcelParser
                 DebitAccount: debit,
                 CreditAccount: credit,
                 PartnerType: Cell(ws, r, cPartner),
-                Keywords: ExtractKeywords(txName, hint),
-                Notes: Cell(ws, r, cNotes),
+                Keywords: !string.IsNullOrWhiteSpace(explicitKw) ? explicitKw : ExtractKeywords(txName, hint),
+                Notes: notes,
                 IsTemplate: false,
                 IsActive: true,
                 UpdatedAtUtc: now));
@@ -470,15 +492,69 @@ public static class AmisMasterExcelParser
         }
     }
 
+    public static readonly HashSet<string> RuleStopWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "MUA", "BAN", "HANG", "HOA", "DICH", "THEO", "CONG", "TY", "THANH", "TOAN",
+        "TIEN", "PHI", "DON", "DAU", "VAO", "CHUNG", "GHI", "NHAN", "CHI", "THU",
+        "KHI", "CHO", "CAC", "CUA", "TRONG", "THANG", "QUY", "NAM", "NHIEU", "MOT",
+        "LAN", "PHAT", "SINH", "GTGT", "VAT", "AMIS", "NCC", "KHACH", "DOI", "TUONG",
+        "GIA", "TRI", "PHAN", "DUA", "XUAT", "NHAP", "KHO", "TAI", "KHOAN", "BEN",
+        "NGOAI", "NOI", "CAP", "DUNG"
+    };
+
+    private static readonly HashSet<string> GenericRulePhrases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "HOA DON", "MUA HANG", "BAN HANG", "MUA HANG HOA", "BAN HANG HOA",
+        "DICH VU", "MUA DICH VU", "BAN DICH VU", "CONG TY", "CHI PHI",
+        "DOANH THU", "PHAT SINH", "DOI TUONG", "GIA TRI", "TAI KHOAN",
+        "KHACH HANG", "NHA CUNG CAP", "DAU VAO", "DAU RA", "CHUNG TU",
+        "THANH TOAN", "THEO HD", "MUA VAO", "BAN RA"
+    };
+
+    private static readonly HashSet<string> MeaningfulTwoWordExceptions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "VAT TU", "NHAN CONG", "THAU PHU", "THI CONG", "LAP DAT", "PHA DO",
+        "SAT THEP", "BIEN HIEU", "THIET BI", "VAN CHUYEN", "THUE MAY", "KIEM DINH",
+        "XE TAI", "DIEN THOAI", "PHAN MEM", "KE TOAN", "TIEN LUONG", "BANG LUONG",
+        "LAI VAY", "THUE TNCN", "QUYET TOAN", "TAM UNG", "TRA TIEN"
+    };
+
+    public static bool IsGenericRuleKeyword(string normalizedKeyword)
+    {
+        var k = (normalizedKeyword ?? "").Trim();
+        if (string.IsNullOrEmpty(k)) return true;
+        if (MeaningfulTwoWordExceptions.Contains(k)) return false;
+        if (GenericRulePhrases.Contains(k) || RuleStopWords.Contains(k)) return true;
+        var tokens = k.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length == 1)
+            return k.Length < 4 && k is not ("VPS" or "ADS" or "SMS" or "VPP" or "GOI");
+        return tokens.All(t => RuleStopWords.Contains(t) || t.Length <= 2);
+    }
+
     private static string ExtractKeywords(string txName, string hint)
     {
-        var combined = $"{txName} {hint}".Trim();
-        var words = Norm(combined)
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Where(w => w.Length >= 3)
-            .Distinct()
-            .Take(8);
-        return string.Join(", ", words);
+        var results = new List<string>();
+        foreach (var segment in $"{txName}; {hint}".Split([',', ';', '/', '(', ')', ':'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var normSeg = Norm(segment);
+            if (string.IsNullOrEmpty(normSeg)) continue;
+            var words = normSeg.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Where(w => !RuleStopWords.Contains(w) && (w.Length >= 4 || w is "VPS" or "ADS" or "SMS" or "VPP"))
+                .ToList();
+            if (words.Count is >= 1 and <= 3)
+            {
+                var phrase = string.Join(" ", words);
+                if (!IsGenericRuleKeyword(phrase)) results.Add(phrase);
+            }
+            else
+            {
+                foreach (var w in words)
+                {
+                    if (!IsGenericRuleKeyword(w)) results.Add(w);
+                }
+            }
+        }
+        return string.Join(", ", results.Distinct(StringComparer.Ordinal).Take(8));
     }
 
     private static string NormalizePatternKey(string desc)

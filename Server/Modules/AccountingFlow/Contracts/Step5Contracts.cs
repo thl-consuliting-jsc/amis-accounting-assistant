@@ -67,7 +67,17 @@ public sealed record Step5EntryDto(
     bool IsSharedVat = false,           // Cờ "DC" đưa vào tab PB VAT (TH02)
     bool ExcludeFromAmis = false,       // true với HĐ bị thay thế (KHT) hoặc bị hủy
     string VatRateText = "",            // "8%", "10%", "KCT"...
-    string CostBucket = "");            // "MAT_1541" | "LABOR_1542" | "CPC_1543" | "WIP_1545" | "OPEX_6422" | "REV_511" | "NONE"
+    string CostBucket = "",             // "MAT_1541" | "LABOR_1542" | "CPC_1543" | "WIP_1545" | "OPEX_6422" | "REV_511" | "NONE"
+    string InvoiceSymbol = "",          // Ký hiệu hóa đơn (VD: C26TWF)
+    string InvoiceNo = "",              // Số hóa đơn (VD: 1, 3580)
+    string InspectionResult = "",       // Đã cấp mã hoá đơn | Cục Thuế đã nhận...
+    string InformationNote = "",        // Ghi chú chuỗi thay thế / điều chỉnh
+    string Currency = "VND",            // VND | USD...
+    decimal ExchangeRate = 1m,          // Tỷ giá
+    decimal OriginalTotal = 0m,         // Tổng tiền nguyên tệ (USD)
+    decimal OriginalPreTax = 0m,        // Doanh thu / tiền hàng nguyên tệ (USD)
+    decimal OriginalVat = 0m,           // Tiền thuế nguyên tệ (USD)
+    bool IsContractorTax = false);      // Giao dịch thẻ quốc tế / Thuế nhà thầu (MOTO)
 
 public sealed record Step5MissingInvoiceAlertDto(
     string ContractId,

@@ -24,7 +24,8 @@ public static class Step5ValidationService
         // 1. Mã công trình A3 hợp lệ (không mã tạm CT26xx, không "CR", có trong A3)
         var invalidProjects = activeEntries
             .Where(e =>
-                (e.DebitAccount.StartsWith("154", StringComparison.Ordinal) || e.CreditAccount.StartsWith("511", StringComparison.Ordinal)) &&
+                (e.DebitAccount.StartsWith("154", StringComparison.Ordinal) ||
+                 (validA3Codes.Count > 0 && e.CreditAccount.StartsWith("511", StringComparison.Ordinal))) &&
                 (string.IsNullOrWhiteSpace(e.ProjectCode) ||
                  IsTemporaryProjectCode(e.ProjectCode) ||
                  (validA3Codes.Count > 0 && !validA3Codes.Contains(e.ProjectCode))))

@@ -563,13 +563,13 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
         <div class="s5-export-grid">
           <div class="s5-export-card">
             <div>
-              <h4 style="margin:0 0 6px;">Bảng kê &amp; Tổng hợp thuế GTGT</h4>
+              <h4 style="margin:0 0 6px;">Bảng kê &amp; Tổng hợp thuế GTGT năm {{ year() }}</h4>
               <p style="margin:0;font-size:12.5px;color:#475569;">
-                <code>THL-Bang_ke_thue.xlsx</code> gồm 4 tab liên kết công thức: <strong>Đầu vào</strong>, <strong>Đầu ra</strong>, <strong>PB VAT</strong> và <strong>THUẾ GTGT</strong>.
+                <code>THL-Bang_ke_thue_{{ taxCode() }}_{{ year() }}.xlsx</code> lũy kế cả năm gồm 4 tab liên kết công thức: <strong>THUẾ GTGT</strong> (đối chiếu tờ khai 01/GTGT), <strong>PB VAT</strong>, <strong>Đầu vào</strong> và <strong>Đầu ra</strong>.
               </p>
             </div>
-            <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy() || !(snapshot()?.entries?.length)" (click)="downloadVatWorkbook()">
-              <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Tải bảng kê thuế GTGT
+            <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy()" (click)="downloadVatWorkbook()">
+              <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Tải bảng kê thuế năm {{ year() }}
             </button>
           </div>
 
@@ -949,7 +949,7 @@ export class Step5PanelComponent {
   }
 
   async downloadVatWorkbook(): Promise<void> {
-    await this.downloadFile('/export-vat', `THL-Bang_ke_thue_${this.taxCode()}_T${String(this.month()).padStart(2, '0')}.${this.year()}.xlsx`);
+    await this.downloadFile('/export-vat', `THL-Bang_ke_thue_${this.taxCode()}_${this.year()}.xlsx`);
   }
 
   async downloadAmisZip(): Promise<void> {

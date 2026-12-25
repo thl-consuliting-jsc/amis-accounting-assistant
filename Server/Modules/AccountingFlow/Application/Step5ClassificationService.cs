@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using AmisAssistant.Server.Modules.AccountingFlow.Contracts;
 using AmisAssistant.Server.Modules.AccountingFlow.Infrastructure;
 using AmisAssistant.Server.Modules.Bank.Contracts;
@@ -57,10 +59,22 @@ public sealed class Step5ClassificationService(
         var (purchaseInvoices, _) = await invoiceRepo.QueryInvoicesAsync(new InvoiceFilter
         {
             CompanyTaxCode = mst, InvoiceType = "PURCHASE", DateFrom = startDate, DateTo = endDate, Limit = 2000
-        }, includeLines: false);
+        }, includeLines: true);
         var (soldInvoices, _) = await invoiceRepo.QueryInvoicesAsync(new InvoiceFilter
         {
             CompanyTaxCode = mst, InvoiceType = "SOLD", DateFrom = startDate, DateTo = endDate, Limit = 2000
+        }, includeLines: true);
+
+        // Nạp danh sách hóa đơn cả năm (nhẹ, không cần lines) để tra cứu chéo ngày HĐ gốc & chuỗi thay thế/điều chỉnh chéo quý
+        var yearStart = new DateTime(year - 1, 1, 1);
+        var yearEnd = new DateTime(year, 12, 31);
+        var (allPurchasePool, _) = await invoiceRepo.QueryInvoicesAsync(new InvoiceFilter
+        {
+            CompanyTaxCode = mst, InvoiceType = "PURCHASE", DateFrom = yearStart, DateTo = yearEnd, Limit = 5000
+        }, includeLines: false);
+        var (allSoldPool, _) = await invoiceRepo.QueryInvoicesAsync(new InvoiceFilter
+        {
+            CompanyTaxCode = mst, InvoiceType = "SOLD", DateFrom = yearStart, DateTo = yearEnd, Limit = 5000
         }, includeLines: false);
 
         var bankTxs = await bankRepo.GetTransactionsAsync(mst, year: year, month: month, limit: 2000, ct: ct);
@@ -82,7 +96,7 @@ public sealed class Step5ClassificationService(
                 entries.Add(manual);
                 continue;
             }
-            entries.Add(await BuildInvoiceEntryAsync(mst, entryId, Step5SourceType.InvoicePurchase, inv, master, links, contracts, projectLookup, now, ct));
+            entries.Add(await BuildInvoiceEntryAsync(mst, entryId, Step5SourceType.InvoicePurchase, inv, allPurchasePool, master, links, contracts, projectLookup, now, ct));
         }
 
         // 2. Giữ nguyên 1 dòng cho MỌI hóa đơn bán ra
@@ -94,7 +108,7 @@ public sealed class Step5ClassificationService(
                 entries.Add(manual);
                 continue;
             }
-            entries.Add(await BuildInvoiceEntryAsync(mst, entryId, Step5SourceType.InvoiceSold, inv, master, links, contracts, projectLookup, now, ct));
+            entries.Add(await BuildInvoiceEntryAsync(mst, entryId, Step5SourceType.InvoiceSold, inv, allSoldPool, master, links, contracts, projectLookup, now, ct));
         }
 
         // 3. Giao dịch sao kê ngân hàng
@@ -315,11 +329,12 @@ public sealed class Step5ClassificationService(
         return updated;
     }
 
-    private async Task<Step5EntryDto> BuildInvoiceEntryAsync(
+    public async Task<Step5EntryDto> BuildInvoiceEntryAsync(
         string companyTaxCode,
         string entryId,
         string sourceType,
         FdiInvoiceEntity inv,
+        IReadOnlyList<FdiInvoiceEntity> invoicePool,
         MasterSnapshotDto master,
         IReadOnlyList<DocumentProjectLinkRowDto> links,
         IReadOnlyList<ContractRowDto> contracts,
@@ -336,29 +351,47 @@ public sealed class Step5ClassificationService(
         var invYear = invDate.Year.ToString();
         var invQuarter = (((invDate.Month - 1) / 3) + 1).ToString();
         var statusText = InvoiceStatusLabel(inv.Tthai);
-        var relRef = !string.IsNullOrWhiteSpace(inv.Khhdgoc) || inv.Shdgoc.HasValue
-            ? $"{inv.Khhdgoc}-{inv.Shdgoc}"
-            : "";
+        var inspectionText = FdiInvoiceAuditEngine.GetInvoiceProcessingStatusText(inv.Ttxly);
+        var invSymbol = (inv.Khhdon ?? "").Trim();
+        var invNo = inv.Shdon > 0 ? inv.Shdon.ToString(CultureInfo.InvariantCulture) : "";
+        var docNumber = !string.IsNullOrEmpty(invSymbol) && !string.IsNullOrEmpty(invNo)
+            ? $"{invSymbol}-{invNo}"
+            : $"{invSymbol}{invNo}";
 
-        var preTax = Convert.ToDecimal(inv.Tgtcthue ?? 0);
-        var vat = Convert.ToDecimal(inv.Tgtthue ?? 0);
-        var total = Convert.ToDecimal(inv.Tgtttbso ?? (double)(preTax + vat));
-        var vatRateText = preTax > 0m ? $"{Math.Round(vat * 100m / preTax, 0)}%" : (vat == 0m ? "KCT" : "");
+        var (relRef, relDate, infoNote, origDate) = ResolveRelatedInvoiceMetadata(inv, invoicePool, isSold);
 
-        var desc = isSold
-            ? $"Bán hàng theo HĐ {inv.Khhdon}-{inv.Shdon} ({partnerName})"
-            : $"Mua hàng/DV theo HĐ {inv.Khhdon}-{inv.Shdon} ({partnerName})";
+        // Xử lý tiền nguyên tệ (USD) và tiền quy đổi (VNĐ)
+        var (preTax, vat, total, currency, exchangeRate, origPreTax, origVat, origTotal, itemDescription, lineVatRateHint) =
+            ExtractAmountsAndItemDescription(inv, isSold, docNumber, partnerName);
 
-        // NĐ 254/2026: HĐ bị thay thế (4) hoặc bị hủy (6) -> giữ nguyên dòng trên bảng kê, gán KKK & KHT
-        if (inv.Tthai is 4 or 6)
+        var vatRateText = ResolveVatRateText(preTax, vat, lineVatRateHint);
+
+        // Kỳ kê khai: nếu là HĐ thay thế / điều chỉnh cho HĐ gốc ở quý trước -> kê khai vào kỳ gốc (chuẩn NĐ 126 / mẫu VAT THL)
+        var declYear = invYear;
+        var declQuarter = invQuarter;
+        if (inv.Tthai is 2 or 3 && origDate.HasValue)
         {
+            var oYear = origDate.Value.Year.ToString();
+            var oQuarter = (((origDate.Value.Month - 1) / 3) + 1).ToString();
+            if (oYear != invYear || oQuarter != invQuarter)
+            {
+                declYear = oYear;
+                declQuarter = oQuarter;
+            }
+        }
+
+        // HĐ bị thay thế (4), bị hủy (6), hoặc HĐ điều chỉnh thông tin 0 đồng -> giữ nguyên dòng trên bảng kê, gán KKK & KHT
+        bool isZeroInfoAdjustment = inv.Tthai == 3 && preTax == 0m && vat == 0m && total == 0m;
+        if (inv.Tthai is 4 or 6 || isZeroInfoAdjustment)
+        {
+            var kkkQuarter = inv.Tthai is 4 or 6 ? "KKK" : declQuarter;
             return new Step5EntryDto(
                 EntryId: entryId,
                 SourceType: sourceType,
                 SourceId: inv.Id,
                 DocDate: invDate.ToString("yyyy-MM-dd"),
-                DocNumber: $"{inv.Khhdon}-{inv.Shdon}",
-                Description: desc,
+                DocNumber: docNumber,
+                Description: itemDescription,
                 PartnerTaxCode: partnerTax,
                 PartnerName: partnerName,
                 PartnerCode: "",
@@ -377,22 +410,36 @@ public sealed class Step5ClassificationService(
                 Status: Step5EntryStatus.AutoMatched,
                 ReviewReason: inv.Tthai == 4
                     ? "HĐ bị thay thế — giữ trên bảng kê (KKK), không hạch toán AMIS (KHT)."
-                    : "HĐ đã hủy — giữ trên bảng kê (KKK), không hạch toán AMIS (KHT).",
+                    : inv.Tthai == 6
+                        ? "HĐ đã hủy — giữ trên bảng kê (KKK), không hạch toán AMIS (KHT)."
+                        : "HĐ điều chỉnh thông tin 0đ — giữ trên bảng kê, không sinh bút toán số tiền (KHT).",
                 UpdatedAtUtc: now,
                 InvoiceStatusCode: inv.Tthai,
                 InvoiceStatusText: statusText,
-                DeclarationYear: invYear,
-                DeclarationQuarter: "KKK",
+                DeclarationYear: declYear,
+                DeclarationQuarter: kkkQuarter,
                 RelatedInvoiceRef: relRef,
-                RelatedInvoiceDate: "",
-                IsSharedVat: false,
+                RelatedInvoiceDate: relDate,
+                IsSharedVat: !isSold,
                 ExcludeFromAmis: true,
                 VatRateText: vatRateText,
-                CostBucket: "NONE");
+                CostBucket: "NONE",
+                InvoiceSymbol: invSymbol,
+                InvoiceNo: invNo,
+                InspectionResult: inspectionText,
+                InformationNote: infoNote,
+                Currency: currency,
+                ExchangeRate: exchangeRate,
+                OriginalTotal: origTotal,
+                OriginalPreTax: origPreTax,
+                OriginalVat: origVat,
+                IsContractorTax: false);
         }
 
         var (partnerCode, pendingAmis) = await ResolveOrCreatePartnerAsync(
             companyTaxCode, desiredKind, partnerTax, partnerName, master, ct);
+
+        var semanticText = $"{itemDescription} {inv.GhiChu}".Trim();
 
         // Project resolution: CFlow link -> CFlow contract by partner tax -> description text match (NEVER guess temporary codes)
         var projectCode = links.FirstOrDefault(l => l.SourceId == inv.Id)?.ProjectCode ?? "";
@@ -403,27 +450,34 @@ public sealed class Step5ClassificationService(
                 ?.ProjectCode ?? "";
         }
         if (string.IsNullOrEmpty(projectCode))
-            projectCode = MatchProjectFromText($"{desc} {inv.GhiChu}", projectLookup);
+            projectCode = MatchProjectFromText(semanticText, projectLookup);
 
         projectLookup.TryGetValue(projectCode, out var projectName);
 
         var (ruleCode, origin, debit, credit, voucher) = MatchRuleOrLedger(
-            sourceType, $"{desc} {inv.GhiChu}", partnerName, master.Rules, master.LedgerHints);
+            sourceType, semanticText, partnerName, partnerTax, master.Rules, master.LedgerHints);
 
-        var vatAcc = vat > 0m ? (isSold ? "33311" : "1331") : "";
-        bool isSharedVat = !isSold && debit.StartsWith("642", StringComparison.Ordinal) && vat > 0m;
+        var vatAcc = vat != 0m ? (isSold ? "33311" : "1331") : "";
+        bool isSharedVat = !isSold && string.IsNullOrEmpty(projectCode) &&
+                           (debit.StartsWith("642", StringComparison.Ordinal) ||
+                            debit.StartsWith("242", StringComparison.Ordinal) ||
+                            debit.StartsWith("153", StringComparison.Ordinal) ||
+                            debit.StartsWith("156", StringComparison.Ordinal) ||
+                            debit.StartsWith("635", StringComparison.Ordinal));
         bool isDirect632 = debit.StartsWith("632", StringComparison.Ordinal) &&
                            (credit.StartsWith("331", StringComparison.Ordinal) || credit.StartsWith("152", StringComparison.Ordinal));
 
         var reasons = new List<string>();
         if (isDirect632) reasons.Add("CHẶN: Không được ghi thẳng Nợ 632 đối ứng 331/152");
-        if (string.IsNullOrEmpty(partnerCode)) reasons.Add("Thiếu mã đối tượng A2");
+        if (string.IsNullOrEmpty(partnerCode) && !isSold) reasons.Add("Thiếu mã đối tượng");
         if (pendingAmis) reasons.Add("Đối tượng mới (Chờ nhập AMIS)");
-        if ((debit.StartsWith("154", StringComparison.Ordinal) || credit.StartsWith("5113", StringComparison.Ordinal)) && string.IsNullOrEmpty(projectCode))
-            reasons.Add("Chưa gắn mã công trình A3 (để dòng chờ KTT)");
+        if (debit.StartsWith("154", StringComparison.Ordinal) && string.IsNullOrEmpty(projectCode))
+            reasons.Add("Chưa gắn mã công trình (để dòng chờ KTT)");
+        if (credit.StartsWith("5113", StringComparison.Ordinal) && master.Projects.Count > 0 && string.IsNullOrEmpty(projectCode))
+            reasons.Add("Chưa gắn mã công trình (để dòng chờ KTT)");
         if (inv.Tthai is 2 or 3 && !string.IsNullOrEmpty(relRef))
-            reasons.Add($"Tham chiếu HĐ gốc {relRef}");
-        if (origin == "DEFAULT") reasons.Add("Chưa khớp quy tắc A5");
+            reasons.Add($"Tham chiếu HĐ gốc {relRef}{(string.IsNullOrEmpty(relDate) ? "" : $" ({relDate})")}");
+        if (origin == "DEFAULT") reasons.Add("Chưa khớp quy tắc hạch toán");
 
         var status = isDirect632
             ? Step5EntryStatus.Blocked
@@ -434,8 +488,8 @@ public sealed class Step5ClassificationService(
             SourceType: sourceType,
             SourceId: inv.Id,
             DocDate: invDate.ToString("yyyy-MM-dd"),
-            DocNumber: $"{inv.Khhdon}-{inv.Shdon}",
-            Description: desc,
+            DocNumber: docNumber,
+            Description: itemDescription,
             PartnerTaxCode: partnerTax,
             PartnerName: partnerName,
             PartnerCode: partnerCode,
@@ -456,14 +510,24 @@ public sealed class Step5ClassificationService(
             UpdatedAtUtc: now,
             InvoiceStatusCode: inv.Tthai,
             InvoiceStatusText: statusText,
-            DeclarationYear: invYear,
-            DeclarationQuarter: invQuarter,
+            DeclarationYear: declYear,
+            DeclarationQuarter: declQuarter,
             RelatedInvoiceRef: relRef,
-            RelatedInvoiceDate: "",
+            RelatedInvoiceDate: relDate,
             IsSharedVat: isSharedVat,
             ExcludeFromAmis: false,
             VatRateText: vatRateText,
-            CostBucket: InferCostBucket(debit, credit));
+            CostBucket: InferCostBucket(debit, credit),
+            InvoiceSymbol: invSymbol,
+            InvoiceNo: invNo,
+            InspectionResult: inspectionText,
+            InformationNote: infoNote,
+            Currency: currency,
+            ExchangeRate: exchangeRate,
+            OriginalTotal: origTotal,
+            OriginalPreTax: origPreTax,
+            OriginalVat: origVat,
+            IsContractorTax: false);
     }
 
     private async Task<Step5EntryDto> BuildBankEntryAsync(
@@ -496,10 +560,12 @@ public sealed class Step5ClassificationService(
         }
 
         var (ruleCode, origin, debit, credit, voucher) = MatchRuleOrLedger(
-            sourceType, tx.Description, partnerName, master.Rules, master.LedgerHints);
+            sourceType, tx.Description, partnerName, partnerTax, master.Rules, master.LedgerHints);
 
-        if (!string.IsNullOrWhiteSpace(tx.DebitGlAccount)) debit = tx.DebitGlAccount;
-        if (!string.IsNullOrWhiteSpace(tx.CreditGlAccount)) credit = tx.CreditGlAccount;
+        if (!string.IsNullOrWhiteSpace(tx.DebitGlAccount)) debit = AmisMasterExcelParser.SanitizeRuleAccountCode(tx.DebitGlAccount, debit);
+        if (!string.IsNullOrWhiteSpace(tx.CreditGlAccount)) credit = AmisMasterExcelParser.SanitizeRuleAccountCode(tx.CreditGlAccount, credit);
+
+        bool isContractorTax = !isIn && DetectForeignContractorCardPayment(tx.Description, partnerName);
 
         var projectCode = MatchProjectFromText(tx.Description, projectLookup);
         if (string.IsNullOrEmpty(projectCode) && !string.IsNullOrEmpty(partnerTax))
@@ -511,7 +577,7 @@ public sealed class Step5ClassificationService(
         projectLookup.TryGetValue(projectCode, out var projectName);
 
         var reasons = new List<string>();
-        if (origin == "DEFAULT") reasons.Add("Chưa khớp quy tắc A5");
+        if (origin == "DEFAULT") reasons.Add("Chưa khớp quy tắc hạch toán");
         if ((debit is "131" or "331" || credit is "131" or "331") && string.IsNullOrEmpty(partnerCode))
             reasons.Add("Thiếu mã đối tượng công nợ");
         if (pendingAmis) reasons.Add("Đối tượng mới (Chờ nhập AMIS)");
@@ -543,7 +609,8 @@ public sealed class Step5ClassificationService(
             Status: status,
             ReviewReason: string.Join(" · ", reasons),
             UpdatedAtUtc: now,
-            CostBucket: InferCostBucket(debit, credit));
+            CostBucket: InferCostBucket(debit, credit),
+            IsContractorTax: isContractorTax);
     }
 
     private async Task<(string PartnerCode, bool PendingAmis)> ResolveOrCreatePartnerAsync(
@@ -596,41 +663,371 @@ public sealed class Step5ClassificationService(
         string sourceType,
         string description,
         string partnerName,
+        string partnerTaxCode,
         IReadOnlyList<MasterAccountingRuleDto> rules,
         IReadOnlyList<MasterLedgerHintDto> hints)
     {
-        var haystack = AmisMasterExcelParser.Norm($"{description} {partnerName}");
+        var (defDebit, defCredit, defVoucher) = DefaultAccountTuple(sourceType);
+        var normDesc = AmisMasterExcelParser.Norm(description);
+        var normPartner = AmisMasterExcelParser.Norm(partnerName);
+        var haystack = $"{normDesc} {normPartner} {partnerTaxCode}".Trim();
+
+        // 1. Ưu tiên khớp Sổ Nhật ký chung lịch sử theo đối tác hoặc mẫu diễn giải sát nhất
+        MasterLedgerHintDto? bestHint = null;
+        int bestHintScore = 0;
+        foreach (var h in hints)
+        {
+            if (!IsHintCompatibleWithSource(h.DebitAccount, h.CreditAccount, sourceType)) continue;
+            var sampleNorm = AmisMasterExcelParser.Norm(h.SampleDescription);
+            if (string.IsNullOrEmpty(sampleNorm) || sampleNorm.Length < 8) continue;
+
+            int score = 0;
+            if (!string.IsNullOrEmpty(normPartner) && normPartner.Length >= 6 && sampleNorm.Contains(normPartner, StringComparison.Ordinal))
+                score += 50 + Math.Min(20, h.Occurrences);
+            var prefixLen = Math.Min(20, sampleNorm.Length);
+            if (!string.IsNullOrEmpty(normDesc) && normDesc.Contains(sampleNorm[..prefixLen], StringComparison.Ordinal))
+                score += 35 + Math.Min(15, h.Occurrences);
+
+            if (score > bestHintScore)
+            {
+                bestHintScore = score;
+                bestHint = h;
+            }
+        }
+        if (bestHint != null && bestHintScore >= 40)
+        {
+            var hDebit = AmisMasterExcelParser.SanitizeRuleAccountCode(bestHint.DebitAccount, defDebit);
+            var hCredit = AmisMasterExcelParser.SanitizeRuleAccountCode(bestHint.CreditAccount, defCredit);
+            return ("NKC", "LEDGER_HINT", hDebit, hCredit, defVoucher);
+        }
+
+        // 2. Chấm điểm toàn bộ quy tắc đang bật (bỏ qua từ dừng chung như MUA, CONG, HANG để không bắt nhầm 100% HĐ)
+        MasterAccountingRuleDto? bestRule = null;
+        int bestRuleScore = 0;
         foreach (var r in rules.Where(x => x.IsActive))
         {
             if (!IsRuleCompatibleWithSource(r, sourceType)) continue;
             var kws = (r.Keywords ?? "")
                 .Split([',', ';', '|'], StringSplitOptions.RemoveEmptyEntries)
                 .Select(k => AmisMasterExcelParser.Norm(k))
-                .Where(k => k.Length >= 3)
+                .Where(k => !AmisMasterExcelParser.IsGenericRuleKeyword(k))
                 .ToList();
-            if (kws.Count > 0 && kws.Any(k => haystack.Contains(k, StringComparison.Ordinal)))
-                return (r.RuleCode, "RULE_A5", r.DebitAccount, r.CreditAccount, r.AmisVoucherType);
-        }
 
-        foreach (var h in hints)
-        {
-            var sampleNorm = AmisMasterExcelParser.Norm(h.SampleDescription);
-            if (!string.IsNullOrEmpty(sampleNorm) && sampleNorm.Length >= 8 &&
-                (haystack.Contains(sampleNorm[..Math.Min(16, sampleNorm.Length)], StringComparison.Ordinal) ||
-                 (!string.IsNullOrEmpty(partnerName) && sampleNorm.Contains(AmisMasterExcelParser.Norm(partnerName), StringComparison.Ordinal))))
+            int ruleScore = 0;
+            foreach (var k in kws)
             {
-                return ("NKC", "LEDGER_HINT", h.DebitAccount, h.CreditAccount, DefaultVoucherType(sourceType));
+                if (!ContainsWholePhrase(haystack, k)) continue;
+                int wordCount = k.Count(c => c == ' ') + 1;
+                ruleScore += wordCount * 15;
+            }
+
+            if (ruleScore > bestRuleScore)
+            {
+                bestRuleScore = ruleScore;
+                bestRule = r;
             }
         }
 
+        if (bestRule != null && bestRuleScore > 0)
+        {
+            var rDebit = AmisMasterExcelParser.SanitizeRuleAccountCode(bestRule.DebitAccount, defDebit);
+            var rCredit = AmisMasterExcelParser.SanitizeRuleAccountCode(bestRule.CreditAccount, defCredit);
+            var rVoucher = string.IsNullOrWhiteSpace(bestRule.AmisVoucherType) ? defVoucher : bestRule.AmisVoucherType;
+            return (bestRule.RuleCode, "RULE_A5", rDebit, rCredit, rVoucher);
+        }
+
+        // 3. Bộ nhận diện chuẩn nghiệp vụ kế toán Việt Nam (khi chưa nạp hoặc chưa khớp quy tắc riêng)
+        var builtin = MatchBuiltInAccountingSemantics(sourceType, normDesc, normPartner);
+        if (builtin.HasValue)
+            return builtin.Value;
+
+        return ("", "DEFAULT", defDebit, defCredit, defVoucher);
+    }
+
+    private static (string RuleCode, string Origin, string Debit, string Credit, string VoucherType)? MatchBuiltInAccountingSemantics(
+        string sourceType, string normDesc, string normPartner)
+    {
+        var combined = $"{normDesc} {normPartner}";
+        if (sourceType == Step5SourceType.InvoicePurchase)
+        {
+            if (ContainsAnyPhrase(combined, "LAI VAY", "TIEN LAI VAY", "CHI PHI LAI VAY"))
+                return ("AUTO_6352", "BUILTIN", "6352", "331", "Mua dịch vụ");
+            if (ContainsAnyPhrase(combined, "GOOGLE ADS", "QUANG CAO", "ZALO BUSINESS", "FACEBOOK ADS", "TIEP THI", "MARKETING"))
+                return ("AUTO_64217", "BUILTIN", "64217", "331", "Mua dịch vụ");
+            if (ContainsAnyPhrase(combined, "MAN HINH VI TINH", "O CUNG", "PHAN MEM 1 NAM", "DUY TRI 1 NAM", "AO PHONG"))
+                return ("AUTO_242", "BUILTIN", "242", "331", "Mua dịch vụ");
+            if (ContainsAnyPhrase(combined, "IN TAI LIEU", "IN AN", "KHAC DAU", "DAU TEN", "BAO THU", "GIAY PHOTO", "VAN PHONG PHAM", "NHA SACH", "FAHASA", "RIO BOOK", "PIN AA", "PIN 2A"))
+                return ("AUTO_64223", "BUILTIN", "64223", "331", "Mua dịch vụ");
+            if (ContainsAnyPhrase(combined, "DICH VU AN UONG", "CUOC PHI VAN CHUYEN", "CUOC VAN CHUYEN", "GRAB", "THUE VAN PHONG", "PHONG HOP", "THUE MAY CHU", "VPS", "ENTERPRISE CLOUD", "TEN MIEN", "VE MAY BAY", "PHONG NGHI", "DICH VU TU VAN", "VIEN THONG", "ESIM", "DICH THUAT", "Y TE", "QUA TANG", "DU LICH"))
+                return ("AUTO_64227", "BUILTIN", "64227", "331", "Mua dịch vụ");
+        }
+        else if (sourceType == Step5SourceType.InvoiceSold)
+        {
+            if (ContainsAnyPhrase(combined, "LAI VAY", "LAI CHO VAY", "HDNT"))
+                return ("AUTO_5153", "BUILTIN", "131", "5153", "Bán dịch vụ (DV)");
+            if (ContainsAnyPhrase(combined, "QUA TANG TET NHAN VIEN", "QUA TANG NHAN VIEN"))
+                return ("AUTO_642", "BUILTIN", "642", "5113", "Bán dịch vụ (DV)");
+            if (ContainsAnyPhrase(combined, "DOANH THU", "DICH VU", "NGHIEM THU", "QUYET TOAN"))
+                return ("AUTO_5113", "BUILTIN", "131", "5113", "Bán dịch vụ (DV)");
+        }
+        return null;
+    }
+
+    private static bool ContainsWholePhrase(string haystack, string phrase)
+    {
+        if (string.IsNullOrEmpty(haystack) || string.IsNullOrEmpty(phrase)) return false;
+        int idx = 0;
+        while ((idx = haystack.IndexOf(phrase, idx, StringComparison.Ordinal)) >= 0)
+        {
+            bool startOk = idx == 0 || !char.IsLetterOrDigit(haystack[idx - 1]);
+            int endPos = idx + phrase.Length;
+            bool endOk = endPos >= haystack.Length || !char.IsLetterOrDigit(haystack[endPos]);
+            if (startOk && endOk) return true;
+            idx += 1;
+        }
+        return false;
+    }
+
+    private static bool ContainsAnyPhrase(string haystack, params string[] phrases) =>
+        phrases.Any(p => ContainsWholePhrase(haystack, p));
+
+    private static bool IsHintCompatibleWithSource(string debit, string credit, string sourceType)
+    {
+        var d = AmisMasterExcelParser.SanitizeRuleAccountCode(debit);
+        var c = AmisMasterExcelParser.SanitizeRuleAccountCode(credit);
         return sourceType switch
         {
-            Step5SourceType.InvoicePurchase => ("", "DEFAULT", "6422", "331", "Mua dịch vụ"),
-            Step5SourceType.InvoiceSold => ("", "DEFAULT", "131", "5113", "Bán dịch vụ (DV)"),
-            Step5SourceType.BankIn => ("", "DEFAULT", "1121", "131", "Thu tiền gửi (BC)"),
-            Step5SourceType.BankOut => ("", "DEFAULT", "331", "1121", "Chi tiền gửi (UNC)"),
-            _ => ("", "DEFAULT", "6422", "334", "Chứng từ NVK")
+            Step5SourceType.InvoicePurchase => !d.StartsWith("112", StringComparison.Ordinal) && !c.StartsWith("511", StringComparison.Ordinal),
+            Step5SourceType.InvoiceSold => c.StartsWith("511", StringComparison.Ordinal) || c.StartsWith("515", StringComparison.Ordinal) || d.StartsWith("642", StringComparison.Ordinal),
+            Step5SourceType.BankIn => d.StartsWith("112", StringComparison.Ordinal),
+            Step5SourceType.BankOut => c.StartsWith("112", StringComparison.Ordinal),
+            _ => true
         };
+    }
+
+    private static (string Debit, string Credit, string Voucher) DefaultAccountTuple(string sourceType) => sourceType switch
+    {
+        Step5SourceType.InvoicePurchase => ("6422", "331", "Mua dịch vụ"),
+        Step5SourceType.InvoiceSold => ("131", "5113", "Bán dịch vụ (DV)"),
+        Step5SourceType.BankIn => ("1121", "131", "Thu tiền gửi (BC)"),
+        Step5SourceType.BankOut => ("331", "1121", "Chi tiền gửi (UNC)"),
+        _ => ("6422", "334", "Chứng từ NVK")
+    };
+
+    private static readonly Regex UsdDescRegex = new(
+        @"(?:Tổng(?:\s+doanh\s+thu)?|Doanh\s+thu)\s*[:\s]*([\d\.,]+)\s*USD[^;\)\n]*?tỷ\s*giá\s*[:\s]*(?:1\s*USD\s*=\s*)?([\d\.,]+)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static (
+        decimal PreTaxVnd,
+        decimal VatVnd,
+        decimal TotalVnd,
+        string Currency,
+        decimal ExchangeRate,
+        decimal OrigPreTax,
+        decimal OrigVat,
+        decimal OrigTotal,
+        string ItemDescription,
+        string LineVatRateHint) ExtractAmountsAndItemDescription(
+            FdiInvoiceEntity inv, bool isSold, string docNumber, string partnerName)
+    {
+        var lineNames = (inv.Lines ?? [])
+            .Where(l => !string.IsNullOrWhiteSpace(l.Ten) && l.Tchat != 4)
+            .Select(l => l.Ten!.Trim())
+            .ToList();
+
+        string itemDesc;
+        if (lineNames.Count == 1)
+            itemDesc = lineNames[0];
+        else if (lineNames.Count > 1)
+            itemDesc = string.Join("; ", lineNames.Distinct(StringComparer.OrdinalIgnoreCase).Take(3));
+        else if (!string.IsNullOrWhiteSpace(inv.GhiChu))
+            itemDesc = inv.GhiChu!.Trim();
+        else
+            itemDesc = isSold
+                ? $"Bán hàng/DV theo HĐ {docNumber} ({partnerName})"
+                : $"Mua hàng/DV theo HĐ {docNumber} ({partnerName})";
+
+        string lineRateHint = (inv.Lines ?? [])
+            .Select(l => l.Ltsuat?.Trim() ?? "")
+            .FirstOrDefault(s => !string.IsNullOrEmpty(s)) ?? "";
+        if (string.IsNullOrEmpty(lineRateHint))
+        {
+            var firstNumRate = (inv.Lines ?? []).Select(l => l.Tsuat).FirstOrDefault(t => t.HasValue);
+            if (firstNumRate.HasValue)
+            {
+                var rVal = firstNumRate.Value > 1 ? firstNumRate.Value / 100.0 : firstNumRate.Value;
+                lineRateHint = rVal.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        var rawPreTax = Convert.ToDecimal(inv.Tgtcthue ?? 0);
+        var rawVat = Convert.ToDecimal(inv.Tgtthue ?? 0);
+        var rawTotal = Convert.ToDecimal(inv.Tgtttbso ?? (double)(rawPreTax + rawVat));
+        var currency = string.IsNullOrWhiteSpace(inv.Dvtte) ? "VND" : inv.Dvtte!.Trim().ToUpperInvariant();
+        var tgia = Convert.ToDecimal(inv.Tgia ?? 1.0);
+        if (tgia <= 0m) tgia = 1m;
+
+        decimal preTaxVnd = rawPreTax;
+        decimal vatVnd = rawVat;
+        decimal totalVnd = rawTotal;
+        decimal origPreTax = 0m;
+        decimal origVat = 0m;
+        decimal origTotal = 0m;
+
+        if (!currency.Equals("VND", StringComparison.OrdinalIgnoreCase) && tgia > 1m)
+        {
+            // Hóa đơn XML ngoại tệ: Tgtcthue / Tgtttbso đang ở nguyên tệ (USD) -> quy đổi ra VNĐ theo tỷ giá
+            origPreTax = rawPreTax;
+            origVat = rawVat;
+            origTotal = rawTotal;
+            preTaxVnd = Math.Round(rawPreTax * tgia, 0);
+            vatVnd = Math.Round(rawVat * tgia, 0);
+            totalVnd = Math.Round(rawTotal * tgia, 0);
+        }
+        else if (isSold)
+        {
+            // Hóa đơn xuất bằng VNĐ nhưng ghi chú doanh thu USD + tỷ giá trong nội dung (Apple, Google, AppLovin, Meta, Unity...)
+            var m = UsdDescRegex.Match(itemDesc);
+            if (m.Success &&
+                TryParseFlexibleDecimal(m.Groups[1].Value, isUsdAmount: true, out var parsedUsd) &&
+                TryParseFlexibleDecimal(m.Groups[2].Value, isUsdAmount: false, out var parsedRate) &&
+                parsedUsd > 0m && parsedRate >= 1000m)
+            {
+                currency = "USD";
+                tgia = parsedRate;
+                origTotal = parsedUsd;
+                if (totalVnd != 0m && preTaxVnd != 0m)
+                {
+                    origPreTax = Math.Round(parsedUsd * (preTaxVnd / totalVnd), 6);
+                    origVat = Math.Round(parsedUsd - origPreTax, 6);
+                }
+                else
+                {
+                    origPreTax = parsedUsd;
+                    origVat = 0m;
+                }
+            }
+        }
+
+        return (preTaxVnd, vatVnd, totalVnd, currency, tgia, origPreTax, origVat, origTotal, itemDesc, lineRateHint);
+    }
+
+    private static bool TryParseFlexibleDecimal(string raw, bool isUsdAmount, out decimal value)
+    {
+        value = 0m;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        var s = raw.Trim();
+        if (isUsdAmount)
+        {
+            // Kiểu VN cho USD: "3.353,62" hoặc "2313,15" hoặc "2,313.15"
+            if (s.Contains(',') && s.Contains('.'))
+            {
+                s = s.LastIndexOf(',') > s.LastIndexOf('.')
+                    ? s.Replace(".", "").Replace(',', '.')
+                    : s.Replace(",", "");
+            }
+            else if (s.Contains(','))
+            {
+                s = s.Replace(',', '.');
+            }
+        }
+        else
+        {
+            // Tỷ giá VNĐ: "25.965" hoặc "25,965" -> 25965
+            if (Regex.IsMatch(s, @"^\d{2}[\.,]\d{3}$"))
+                s = s.Replace(".", "").Replace(",", "");
+            else
+                s = s.Replace(",", "");
+        }
+        return decimal.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture, out value);
+    }
+
+    public static string ResolveVatRateText(decimal preTax, decimal vat, string lineHint = "")
+    {
+        var h = (lineHint ?? "").Trim().ToUpperInvariant();
+        if (h is "KCT" or "KKKNT") return "KCT";
+        if (h == "-") return "-";
+
+        if (preTax != 0m && vat != 0m)
+        {
+            var ratio = Math.Abs(vat / preTax);
+            if (Math.Abs(ratio - 0.10m) <= 0.006m) return "0.1";
+            if (Math.Abs(ratio - 0.08m) <= 0.006m) return "0.08";
+            if (Math.Abs(ratio - 0.05m) <= 0.006m) return "0.05";
+            return Math.Round(ratio, 6).ToString(CultureInfo.InvariantCulture);
+        }
+
+        if (h is "0%" or "0" or "0.0") return "0";
+        if (h is "5%" or "0.05") return "0.05";
+        if (h is "8%" or "0.08") return "0.08";
+        if (h is "10%" or "0.1") return "0.1";
+        if (preTax == 0m && vat == 0m) return string.IsNullOrEmpty(h) ? "0" : h;
+        return "KCT";
+    }
+
+    private static (string RelRef, string RelDate, string InfoNote, DateTime? OrigDate) ResolveRelatedInvoiceMetadata(
+        FdiInvoiceEntity inv, IReadOnlyList<FdiInvoiceEntity> pool, bool isSold)
+    {
+        string relRef = "";
+        string relDate = "";
+        string infoNote = "";
+        DateTime? origDate = null;
+
+        if (inv.Shdgoc.HasValue && inv.Shdgoc.Value > 0)
+        {
+            relRef = inv.Shdgoc.Value.ToString(CultureInfo.InvariantCulture);
+            var orig = pool.FirstOrDefault(x =>
+                x.Shdon == inv.Shdgoc.Value &&
+                (string.IsNullOrWhiteSpace(inv.Khhdgoc) || string.Equals(x.Khhdon, inv.Khhdgoc, StringComparison.OrdinalIgnoreCase)) &&
+                (isSold || string.Equals(x.Nbmst, inv.Nbmst, StringComparison.OrdinalIgnoreCase)));
+            if (orig?.Tdlap != null)
+            {
+                origDate = orig.Tdlap.Value;
+                relDate = orig.Tdlap.Value.ToString("yyyy-MM-dd");
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(inv.Khhdgoc))
+        {
+            relRef = inv.Khhdgoc.Trim();
+        }
+
+        if (inv.RelativeInvoices is { Count: > 0 })
+        {
+            var refs = inv.RelativeInvoices
+                .Where(r => r.Shdon > 0)
+                .Select(r =>
+                {
+                    var dStr = "";
+                    if (r.Tdlap.HasValue)
+                    {
+                        var dt = r.Tdlap.Value;
+                        dStr = $" ngày {dt:dd-MM-yyyy}";
+                        origDate ??= dt;
+                        if (string.IsNullOrEmpty(relDate)) relDate = dt.ToString("yyyy-MM-dd");
+                    }
+                    return $"{r.Shdon}{dStr}";
+                })
+                .ToList();
+
+            if (string.IsNullOrEmpty(relRef) && inv.Tthai is 2 or 3 or 4 && inv.RelativeInvoices[0].Shdon > 0)
+                relRef = inv.RelativeInvoices[0].Shdon.ToString(CultureInfo.InvariantCulture);
+
+            if (inv.Tthai == 5 && refs.Count > 0)
+                infoNote = $"Bị điều chỉnh bởi các hóa đơn {string.Join(", ", refs)}";
+        }
+
+        return (relRef, relDate, infoNote, origDate);
+    }
+
+    public static bool DetectForeignContractorCardPayment(string? description, string? counterparty)
+    {
+        var norm = AmisMasterExcelParser.Norm($"{description} {counterparty}");
+        if (string.IsNullOrEmpty(norm)) return false;
+        return ContainsAnyPhrase(norm,
+            "MOTO", "ATLASSIAN", "UNITY", "CURSOR", "CLICKUP", "APPLE COM",
+            "SCENARIO", "OPENAI", "CHATGPT", "GITHUB", "FIGMA", "CLOUDFLARE",
+            "DIGITALOCEAN", "JETBRAINS", "NOTION", "CANVA", "ADOBE");
     }
 
     private static bool IsRuleCompatibleWithSource(MasterAccountingRuleDto r, string sourceType)
