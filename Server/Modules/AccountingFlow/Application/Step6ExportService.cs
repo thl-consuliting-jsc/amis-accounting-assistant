@@ -544,6 +544,55 @@ public sealed class Step6ExportService(
         return RenderAnnualThlVatWorkbook(snap.Year, company, entries, [], sw);
     }
 
+    private const string VatWorkbookTemplateFileName = "THL-Bang_ke_thue.xlsx";
+
+    private static string OpenVatTemplatePath()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "AccountingFlowTemplates", "Excel", VatWorkbookTemplateFileName);
+        if (!File.Exists(path))
+            throw new FileNotFoundException($"Không tìm thấy mẫu bảng kê thuế Excel: {path}", path);
+        return path;
+    }
+
+    private static IXLStyle[] CaptureRowStyles(IXLWorksheet ws, int row, int maxCol)
+    {
+        var styles = new IXLStyle[maxCol];
+        for (int c = 1; c <= maxCol; c++)
+            styles[c - 1] = ws.Cell(row, c).Style;
+        return styles;
+    }
+
+    private static void ApplyRowStyles(IXLWorksheet ws, int row, IXLStyle[] styles)
+    {
+        for (int c = 1; c <= styles.Length; c++)
+            ws.Cell(row, c).Style = styles[c - 1];
+    }
+
+    private static void ReplaceHeaderTokens(IXLWorksheet ws, IReadOnlyDictionary<string, string> tokens)
+    {
+        foreach (var cell in ws.CellsUsed(XLCellsUsedOptions.Contents))
+        {
+            if (cell.HasFormula || cell.DataType != XLDataType.Text) continue;
+            var text = cell.GetString();
+            if (!text.Contains("{{", StringComparison.Ordinal)) continue;
+            var replaced = text;
+            foreach (var (key, val) in tokens)
+                replaced = replaced.Replace(key, val, StringComparison.Ordinal);
+            if (!string.Equals(replaced, text, StringComparison.Ordinal))
+                cell.Value = replaced;
+        }
+    }
+
+    private static void ClearRowTokens(IXLWorksheet ws, int row, int maxCol)
+    {
+        for (int c = 1; c <= maxCol; c++)
+        {
+            var cell = ws.Cell(row, c);
+            if (!cell.HasFormula && cell.DataType == XLDataType.Text && cell.GetString().StartsWith("{{", StringComparison.Ordinal))
+                cell.Clear(XLClearOptions.Contents);
+        }
+    }
+
     public static byte[] RenderAnnualThlVatWorkbook(
         int year,
         VatCompanyProfile company,
@@ -551,76 +600,66 @@ public sealed class Step6ExportService(
         IReadOnlyList<VatDeclarationRowData> declarations,
         IReadOnlyDictionary<int, SoftwareQuarterTotals>? softwareByQuarter = null)
     {
-        bool usingTemplate = ThlVatTemplateBuilder.HasTemplate;
-        var (builtWb, sheetSpecs) = ThlVatTemplateBuilder.BuildWorkbook();
-        using var wb = builtWb;
+        var templatePath = OpenVatTemplatePath();
+        const bool usingTemplate = true;
+        using var wb = new XLWorkbook(templatePath);
 
         var purchases = annualEntries.Where(e => e.SourceType == Step5SourceType.InvoicePurchase).ToList();
         var contractorTaxRows = annualEntries.Where(e => e.SourceType == Step5SourceType.BankOut && e.IsContractorTax).ToList();
         var sales = annualEntries.Where(e => e.SourceType == Step5SourceType.InvoiceSold).ToList();
 
         // Đủ 4 tab theo đúng thứ tự chuẩn file mẫu THL: THUẾ GTGT -> PB VAT -> Đầu vào -> Đầu ra
-        var wsVat = usingTemplate ? wb.Worksheet("THUẾ GTGT") : wb.AddWorksheet("THUẾ GTGT");
-        var wsPb = usingTemplate ? wb.Worksheet("PB VAT") : wb.AddWorksheet("PB VAT");
-        var wsIn = usingTemplate ? wb.Worksheet("Đầu vào") : wb.AddWorksheet("Đầu vào");
-        var wsOut = usingTemplate ? wb.Worksheet("Đầu ra") : wb.AddWorksheet("Đầu ra");
+        var wsVat = wb.Worksheet("THUẾ GTGT");
+        var wsPb = wb.Worksheet("PB VAT");
+        var wsIn = wb.Worksheet("Đầu vào");
+        var wsOut = wb.Worksheet("Đầu ra");
 
-        sheetSpecs.TryGetValue("THUẾ GTGT", out var vatSpec);
-        sheetSpecs.TryGetValue("Đầu vào", out var inSpec);
-        sheetSpecs.TryGetValue("Đầu ra", out var outSpec);
+        // Chụp style dòng mẫu (prototype) và xóa token {{...}} trước khi điền dữ liệu
+        var vatCtStyles = CaptureRowStyles(wsVat, 10, 34);
+        var vatCheckStyles = CaptureRowStyles(wsVat, 11, 34);
+        var inDataStyles = CaptureRowStyles(wsIn, 9, 27);
+        var outDataStyles = CaptureRowStyles(wsOut, 10, 28);
+        double vatCtHeight = wsVat.Row(10).Height;
+        double vatCheckHeight = wsVat.Row(11).Height;
+        double inProtoHeight = wsIn.Row(9).Height;
+        double outProtoHeight = wsOut.Row(10).Height;
 
-        // =========================================================================
-        // THÔNG TIN DOANH NGHIỆP (Ghi ở THUẾ GTGT!B1:B3, các tab khác tự liên kết)
-        // =========================================================================
-        wsVat.Cell(1, 1).Value = "Tên Công ty:";
-        wsVat.Cell(1, 2).Value = company.CompanyName;
-        wsVat.Cell(2, 1).Value = "MST:";
-        wsVat.Cell(2, 2).Value = company.TaxCode;
-        wsVat.Cell(3, 1).Value = "Địa chỉ";
-        wsVat.Cell(3, 2).Value = company.Address;
-        if (!usingTemplate)
+        ClearRowTokens(wsVat, 10, 34);
+        ClearRowTokens(wsVat, 11, 34);
+        ClearRowTokens(wsIn, 9, 27);
+        ClearRowTokens(wsOut, 10, 28);
+
+        // Thay thế các biến header {{COMPANY_NAME}}, {{TAX_CODE}}, {{ADDRESS}}, {{YEAR}} giống ETax
+        var headerTokens = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            wsVat.Range(1, 1, 3, 1).Style.Font.Bold = true;
-            WriteCompanyHeaderBlock(wsPb, company);
-            WriteCompanyHeaderBlock(wsIn, company);
-            WriteCompanyHeaderBlock(wsOut, company);
-        }
+            ["{{COMPANY_NAME}}"] = company.CompanyName,
+            ["{{TAX_CODE}}"] = company.TaxCode,
+            ["{{ADDRESS}}"] = company.Address,
+            ["{{YEAR}}"] = year.ToString(CultureInfo.InvariantCulture)
+        };
+        ReplaceHeaderTokens(wsVat, headerTokens);
+        ReplaceHeaderTokens(wsPb, headerTokens);
+        ReplaceHeaderTokens(wsIn, headerTokens);
+        ReplaceHeaderTokens(wsOut, headerTokens);
 
         // =========================================================================
         // TAB 3: ĐẦU VÀO (27 cột A..AA chuẩn kế toán THL)
         // =========================================================================
         const int inHeaderRow = 8;
         const int inFirstDataRow = 9;
-        if (!usingTemplate)
-        {
-            wsIn.Cell(5, 1).Value = "BẢNG KÊ HÓA ĐƠN ĐẦU VÀO";
-            wsIn.Cell(5, 1).Style.Font.Bold = true;
-            wsIn.Cell(5, 1).Style.Font.FontSize = 15;
-            wsIn.Range(5, 1, 5, 16).Merge();
-            wsIn.Range(6, 1, 6, 16).Merge();
-            string[] inHeaders =
-            [
-                "Năm KK", "Quý KK", "Năm đúng", "Quý đúng", "STT", "Phân loại",
-                "Ký hiệu hóa đơn", "Số HĐ", "Ngày HĐ", "Tên người bán", "MST người bán",
-                "Hàng hóa, dịch vụ", "Tổng giá trị HHDV mua vào", "Thuế suất", "Thuế GTGT mua vào", "Tổng tiền",
-                "Trạng thái hóa đơn", "Kết quả kiểm tra hóa đơn", "HĐ liên quan", "Ngày HĐ", "Thông tin",
-                "TK hạch toán", "Mã đối tượng", "Tên đối tượng", "Ngày hạch toán", "Diễn giải", "Thanh toán (111/112)"
-            ];
-            WriteHeaderRow(wsIn, inHeaderRow, inHeaders, "#9CC2E5");
-            wsIn.ShowGridLines = false;
-            wsIn.SheetView.Freeze(8, 9);
-        }
 
         int rIn = inFirstDataRow;
         int sttIn = 1;
         foreach (var e in purchases)
         {
-            if (usingTemplate) ThlVatTemplateBuilder.ApplyProtoRow(wsIn, inSpec, 9, rIn);
+            if (rIn > inFirstDataRow) ApplyRowStyles(wsIn, rIn, inDataStyles);
+            if (inProtoHeight > 0) wsIn.Row(rIn).Height = inProtoHeight;
             WritePurchaseRow(wsIn, rIn++, sttIn++, e, year, isContractorRow: false, usingTemplate: usingTemplate);
         }
         foreach (var fct in contractorTaxRows)
         {
-            if (usingTemplate) ThlVatTemplateBuilder.ApplyProtoRow(wsIn, inSpec, 9, rIn);
+            if (rIn > inFirstDataRow) ApplyRowStyles(wsIn, rIn, inDataStyles);
+            if (inProtoHeight > 0) wsIn.Row(rIn).Height = inProtoHeight;
             WritePurchaseRow(wsIn, rIn++, sttIn++, fct, year, isContractorRow: true, usingTemplate: usingTemplate);
         }
 
@@ -629,18 +668,7 @@ public sealed class Step6ExportService(
         wsIn.Cell(7, 13).FormulaA1 = $"SUBTOTAL(9,M{inFirstDataRow}:M{lastInRow})";
         wsIn.Cell(7, 15).FormulaA1 = $"SUBTOTAL(9,O{inFirstDataRow}:O{lastInRow})";
         wsIn.Cell(7, 16).FormulaA1 = $"SUBTOTAL(9,P{inFirstDataRow}:P{lastInRow})";
-        if (!usingTemplate)
-        {
-            wsIn.Range(7, 13, 7, 16).Style.Font.Bold = true;
-            wsIn.Range(7, 13, 7, 16).Style.NumberFormat.Format = "#,##0";
-            if (rIn > inFirstDataRow)
-            {
-                wsIn.Range(inFirstDataRow, 13, lastInRow, 13).Style.NumberFormat.Format = "#,##0";
-                wsIn.Range(inFirstDataRow, 15, lastInRow, 16).Style.NumberFormat.Format = "#,##0";
-            }
-            wsIn.Columns().AdjustToContents(1, 30);
-        }
-        else if (rIn > inFirstDataRow)
+        if (rIn > inFirstDataRow)
         {
             wsIn.Range(inHeaderRow, 1, lastInRow, 27).SetAutoFilter();
         }
@@ -650,32 +678,12 @@ public sealed class Step6ExportService(
         // =========================================================================
         const int outHeaderRow = 9;
         const int outFirstDataRow = 10;
-        if (!usingTemplate)
-        {
-            wsOut.Cell(5, 1).Value = "BẢNG KÊ HÓA ĐƠN ĐẦU RA";
-            wsOut.Cell(5, 1).Style.Font.Bold = true;
-            wsOut.Cell(5, 1).Style.Font.FontSize = 15;
-            wsOut.Range(5, 1, 5, 20).Merge();
-            wsOut.Range(6, 1, 6, 20).Merge();
-            string[] outHeaders =
-            [
-                "Năm", "Quý KK", "Năm đúng", "Quý đúng", "STT",
-                "Ký hiệu hóa đơn", "Số HĐ", "Ngày HĐ", "Tên người mua", "MST người mua", "Nội dung",
-                "Doanh thu (VNĐ)", "Thuế suất", "VAT (VNĐ)", "Tổng tiền (VNĐ)",
-                "Tổng USD", "Tỷ giá", "DT USD", "VAT USD",
-                "Trạng thái hóa đơn", "Kết quả kiểm tra hóa đơn", "HĐ liên quan", "Ngày hóa đơn liên quan",
-                "TK hạch toán", "Mã đối tượng", "Tên đối tượng", "Ngày hạch toán", "Diễn giải"
-            ];
-            WriteHeaderRow(wsOut, outHeaderRow, outHeaders, "#9CC2E5");
-            wsOut.ShowGridLines = false;
-            wsOut.SheetView.Freeze(6, 9);
-        }
-        wsOut.Cell(6, 1).Value = $"Năm {year}";
 
         int rOut = outFirstDataRow;
         for (int i = 0; i < sales.Count; i++)
         {
-            if (usingTemplate) ThlVatTemplateBuilder.ApplyProtoRow(wsOut, outSpec, 10, rOut);
+            if (rOut > outFirstDataRow) ApplyRowStyles(wsOut, rOut, outDataStyles);
+            if (outProtoHeight > 0) wsOut.Row(rOut).Height = outProtoHeight;
             WriteSalesRow(wsOut, rOut++, i + 1, sales[i], year, usingTemplate: usingTemplate);
         }
 
@@ -802,21 +810,24 @@ public sealed class Step6ExportService(
             var bsDecls = qDecls.Where(d => d.RowKind != "CT").ToList();
 
             int ctRow = rVat++;
-            if (usingTemplate) ThlVatTemplateBuilder.ApplyProtoRow(wsVat, vatSpec, 10, ctRow);
+            ApplyRowStyles(wsVat, ctRow, vatCtStyles);
+            if (vatCtHeight > 0) wsVat.Row(ctRow).Height = vatCtHeight;
             WriteDeclarationRow(wsVat, ctRow, year, q, "CT", ctDecl, usingTemplate);
 
             int latestDeclRow = ctRow;
             foreach (var bs in bsDecls)
             {
                 int bsRow = rVat++;
-                if (usingTemplate) ThlVatTemplateBuilder.ApplyProtoRow(wsVat, vatSpec, 10, bsRow);
+                ApplyRowStyles(wsVat, bsRow, vatCtStyles);
+                if (vatCtHeight > 0) wsVat.Row(bsRow).Height = vatCtHeight;
                 WriteDeclarationRow(wsVat, bsRow, year, q, bs.RowKind, bs, usingTemplate);
                 wsVat.Cell(bsRow, 20).FormulaA1 = $"S{bsRow}-S{ctRow}";
                 latestDeclRow = bsRow;
             }
 
             int chkRow = rVat++;
-            if (usingTemplate) ThlVatTemplateBuilder.ApplyProtoRow(wsVat, vatSpec, 11, chkRow);
+            ApplyRowStyles(wsVat, chkRow, vatCheckStyles);
+            if (vatCheckHeight > 0) wsVat.Row(chkRow).Height = vatCheckHeight;
             int pbRow = pbHeaderRow + q; // 8..11
             wsVat.Cell(chkRow, 1).Value = year;
             wsVat.Cell(chkRow, 2).Value = q;

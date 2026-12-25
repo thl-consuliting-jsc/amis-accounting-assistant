@@ -27,3 +27,4 @@
 **/*.docx
 **/*.xlsx
 !/Server/Modules/ETax/Templates/Excel/*.xlsx
+!/Server/Modules/AccountingFlow/Templates/Excel/*.xlsx

@@ -27,10 +27,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
-    <Content Update="Modules\AccountingFlow\Templates\*.json">
+    <Content Include="Modules\AccountingFlow\Templates\Excel\*.xlsx">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-      <TargetPath>AccountingFlowTemplates\%(Filename)%(Extension)</TargetPath>
+      <TargetPath>AccountingFlowTemplates\Excel\%(Filename)%(Extension)</TargetPath>
     </Content>
     <Content Include="Modules\ETax\Templates\**\*.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
