@@ -114,7 +114,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     .panel-foot { border-top: 1px solid #e2e8f0; padding-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .panel-foot-actions { display: flex; align-items: center; gap: 10px; }
     .empty-note { font-size: 13px; color: #64748b; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; line-height: 1.5; }
-    .upl-dock { position: fixed; right: 20px; bottom: 72px; z-index: 1090; width: min(360px, calc(100vw - 28px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+    .upl-dock { position: fixed; left: 20px; bottom: 20px; z-index: 1940; width: min(360px, calc(100vw - 28px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
     .upl-card { pointer-events: auto; background: #fff; border: 1px solid #cbd5e1; border-left: 4px solid #0f766e; border-radius: 12px; padding: 10px 12px; box-shadow: 0 10px 28px rgba(15, 23, 42, .14); font-size: 12.5px; color: #1e293b; display: flex; flex-direction: column; gap: 4px; }
     .upl-card.err { border-left-color: #dc2626; background: #fef2f2; }
     .upl-card.ok { border-left-color: #16a34a; background: #f0fdf4; }
