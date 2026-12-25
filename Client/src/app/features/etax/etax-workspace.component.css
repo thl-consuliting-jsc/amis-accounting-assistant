@@ -1003,12 +1003,18 @@ tr.selected-row td { background: #effaf8; }
   right: 20px;
   bottom: 76px;
   z-index: 1950;
+  transition: bottom .18s ease;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 10px;
   pointer-events: none;
   max-width: calc(100vw - 32px);
+}
+
+:host-context(.has-upl-dock) .sync-toast-stack,
+body.has-upl-dock .sync-toast-stack {
+  bottom: 224px;
 }
 
 .sync-toast-stack * {
