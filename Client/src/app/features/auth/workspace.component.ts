@@ -114,17 +114,37 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     .panel-foot { border-top: 1px solid #e2e8f0; padding-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .panel-foot-actions { display: flex; align-items: center; gap: 10px; }
     .empty-note { font-size: 13px; color: #64748b; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; line-height: 1.5; }
-    .upl-dock { position: fixed; left: 20px; bottom: 20px; z-index: 1940; width: min(360px, calc(100vw - 28px)); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
-    .upl-card { pointer-events: auto; background: #fff; border: 1px solid #cbd5e1; border-left: 4px solid #0f766e; border-radius: 12px; padding: 10px 12px; box-shadow: 0 10px 28px rgba(15, 23, 42, .14); font-size: 12.5px; color: #1e293b; display: flex; flex-direction: column; gap: 4px; }
-    .upl-card.err { border-left-color: #dc2626; background: #fef2f2; }
-    .upl-card.ok { border-left-color: #16a34a; background: #f0fdf4; }
-    .upl-card.warn { border-left-color: #d97706; background: #fffbeb; }
+    .upl-dock { position: fixed; left: 20px; bottom: 20px; z-index: 1940; width: min(390px, calc(100vw - 28px)); display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+    .upl-card { pointer-events: auto; background: #fff; border: 1px solid #dbe5ee; border-radius: 14px; padding: 12px 14px; box-shadow: 0 12px 30px -6px rgba(15, 23, 42, .16), 0 3px 10px rgba(15, 23, 42, .06); font-size: 12.5px; color: #1e293b; display: flex; flex-direction: column; gap: 8px; }
+    .upl-card.err { border-color: #fecaca; }
+    .upl-card.ok { border-color: #bbf7d0; }
+    .upl-card.warn { border-color: #fde68a; }
     .upl-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .upl-title { font-weight: 700; color: #0f172a; display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .upl-close { border: 0; background: transparent; color: #64748b; cursor: pointer; padding: 2px 5px; font-size: 14px; line-height: 1; }
+    .upl-head-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+    .upl-ico-box { width: 32px; height: 32px; border-radius: 10px; background: #ecfdf5; border: 1px solid #ccfbf1; color: #0f766e; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 14px; }
+    .upl-card.err .upl-ico-box { background: #fef2f2; border-color: #fecaca; color: #dc2626; }
+    .upl-card.warn .upl-ico-box { background: #fffbeb; border-color: #fde68a; color: #d97706; }
+    .upl-title { font-weight: 700; color: #0f172a; font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .upl-mst-pill { padding: 2px 8px; border-radius: 99px; background: #f0fdfa; border: 1px solid #99f6e4; color: #0f766e; font-size: 11px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; flex-shrink: 0; }
+    .upl-bar { height: 5px; width: 100%; border-radius: 99px; background: #e2e8f0; overflow: hidden; }
+    .upl-bar-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #0f766e, #14b8a6); transition: width .25s ease; }
+    .upl-bar-fill.indet { width: 42%; animation: uplSlide 1.15s ease-in-out infinite; }
+    .upl-bar-fill.full { width: 100%; background: #16a34a; }
+    .upl-bar-fill.err { width: 100%; background: #dc2626; }
+    .upl-bar-fill.warn { width: 100%; background: #d97706; }
+    @keyframes uplSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+    .upl-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .upl-foot-left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+    .upl-count-pill { padding: 2px 8px; border-radius: 99px; background: #ecfdf5; border: 1px solid #bbf7d0; color: #166534; font-size: 11px; font-weight: 700; flex-shrink: 0; }
+    .upl-meta { color: #475569; font-size: 12px; line-height: 1.35; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .upl-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .upl-btn-detail { height: 26px; padding: 0 10px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+    .upl-btn-detail:hover { background: #f8fafc; }
+    .upl-btn-stop { height: 26px; padding: 0 10px; border-radius: 8px; border: 1px solid #fecaca; background: #fef2f2; color: #dc2626; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+    .upl-btn-stop:hover { background: #fee2e2; }
+    .upl-close { border: 0; background: transparent; color: #94a3b8; cursor: pointer; padding: 2px 5px; font-size: 16px; line-height: 1; flex-shrink: 0; }
     .upl-close:hover { color: #0f172a; }
-    .upl-meta { color: #475569; font-size: 12px; line-height: 1.4; }
-    .upl-spin { width: 12px; height: 12px; border: 2px solid #99f6e4; border-top-color: #0f766e; border-radius: 50%; display: inline-block; animation: uplSpin .75s linear infinite; flex-shrink: 0; }
+    .upl-spin { width: 14px; height: 14px; border: 2px solid #99f6e4; border-top-color: #0f766e; border-radius: 50%; display: inline-block; animation: uplSpin .75s linear infinite; flex-shrink: 0; }
     @keyframes uplSpin { to { transform: rotate(360deg); } }
     .nav-confirm-backdrop { position: fixed; inset: 0; z-index: 1300; background: rgba(15, 23, 42, .46); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 16px; }
     .nav-confirm-modal { width: min(460px, 100%); background: #fff; border: 1px solid #dbe5ee; border-radius: 14px; box-shadow: 0 24px 60px rgba(15, 23, 42, .24); overflow: hidden; }
@@ -568,37 +588,53 @@ export { describeDriveCallbackResult } from './drive-callback.util';
               [class.warn]="task.status === 'PARTIAL' || task.status === 'CANCELLED'"
               [class.err]="task.status === 'ERROR'">
               <div class="upl-row">
-                <span class="upl-title">
-                  @if (task.status === 'UPLOADING') {
-                    <span class="upl-spin" aria-hidden="true"></span>
-                  } @else if (task.status === 'SUCCESS') {
-                    <i class="fa-solid fa-circle-check" style="color:#16a34a;" aria-hidden="true"></i>
-                  } @else if (task.status === 'ERROR') {
-                    <i class="fa-solid fa-circle-exclamation" style="color:#dc2626;" aria-hidden="true"></i>
-                  } @else {
-                    <i class="fa-solid fa-triangle-exclamation" style="color:#d97706;" aria-hidden="true"></i>
+                <div class="upl-head-left">
+                  <span class="upl-ico-box" aria-hidden="true">
+                    @if (task.status === 'UPLOADING') {
+                      <span class="upl-spin"></span>
+                    } @else if (task.status === 'SUCCESS') {
+                      <i class="fa-solid fa-circle-check"></i>
+                    } @else if (task.status === 'ERROR') {
+                      <i class="fa-solid fa-circle-exclamation"></i>
+                    } @else {
+                      <i class="fa-solid fa-triangle-exclamation"></i>
+                    }
+                  </span>
+                  <span class="upl-title" [title]="task.label">{{ task.label }}</span>
+                  @if (task.taxCode) {
+                    <span class="upl-mst-pill">{{ task.taxCode }}</span>
                   }
-                  <span>{{ task.label }}</span>
-                </span>
-                @if (task.status === 'UPLOADING') {
-                  <button type="button" class="upl-close" title="Hủy tải lên" (click)="uploadManager.cancelTask(task.id)">Hủy</button>
-                } @else {
+                </div>
+                @if (task.status !== 'UPLOADING') {
                   <button type="button" class="upl-close" aria-label="Đóng thông báo" (click)="uploadManager.dismissTask(task.id)">×</button>
                 }
               </div>
-              <div class="upl-meta">
-                MST {{ task.taxCode }} · {{ task.message }}
-                @if (task.status === 'UPLOADING' && task.runInBackground) {
-                  <span> (đang chạy nền — xong sẽ tự động tải lại)</span>
-                }
+
+              <div class="upl-bar">
+                <div
+                  class="upl-bar-fill"
+                  [class.indet]="task.status === 'UPLOADING'"
+                  [class.full]="task.status === 'SUCCESS'"
+                  [class.err]="task.status === 'ERROR'"
+                  [class.warn]="task.status === 'PARTIAL' || task.status === 'CANCELLED'"></div>
               </div>
-              @if (task.detail && (task.status === 'ERROR' || task.status === 'PARTIAL' || task.status === 'SUCCESS')) {
-                <div style="margin-top:6px;">
-                  <button type="button" class="upl-close" style="color:#0f766e;font-weight:700;" (click)="inspectTaskDetail(task)">
-                    Chi tiết
-                  </button>
+
+              <div class="upl-foot">
+                <div class="upl-foot-left">
+                  <span class="upl-count-pill">{{ task.fileCount }} tệp</span>
+                  <span class="upl-meta" [title]="task.message">
+                    {{ task.message }}@if (task.status === 'UPLOADING' && task.runInBackground) { (chạy nền) }
+                  </span>
                 </div>
-              }
+                <div class="upl-actions">
+                  @if (task.detail) {
+                    <button type="button" class="upl-btn-detail" (click)="inspectTaskDetail(task)">Chi tiết</button>
+                  }
+                  @if (task.status === 'UPLOADING') {
+                    <button type="button" class="upl-btn-stop" title="Hủy tác vụ" (click)="uploadManager.cancelTask(task.id)">Dừng</button>
+                  }
+                </div>
+              </div>
             </div>
           }
         </aside>
