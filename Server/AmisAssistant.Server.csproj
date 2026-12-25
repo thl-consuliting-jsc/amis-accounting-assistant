@@ -25,7 +25,13 @@
   <ItemGroup>
     <None Update="Templates\**\*.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
+    <Content Update="Modules\AccountingFlow\Templates\*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <TargetPath>AccountingFlowTemplates\%(Filename)%(Extension)</TargetPath>
+    </Content>
     <Content Include="Modules\ETax\Templates\**\*.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>FdiEInvoiceTemplates\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>

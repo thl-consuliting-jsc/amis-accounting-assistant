@@ -797,7 +797,17 @@ public sealed class Step5ClassificationService(
         var c = AmisMasterExcelParser.SanitizeRuleAccountCode(credit);
         return sourceType switch
         {
-            Step5SourceType.InvoicePurchase => !d.StartsWith("112", StringComparison.Ordinal) && !c.StartsWith("511", StringComparison.Ordinal),
+            Step5SourceType.InvoicePurchase =>
+                !string.IsNullOrEmpty(d) &&
+                !d.StartsWith("111", StringComparison.Ordinal) &&
+                !d.StartsWith("112", StringComparison.Ordinal) &&
+                !d.StartsWith("131", StringComparison.Ordinal) &&
+                !d.StartsWith("331", StringComparison.Ordinal) &&
+                !d.StartsWith("333", StringComparison.Ordinal) &&
+                !c.StartsWith("111", StringComparison.Ordinal) &&
+                !c.StartsWith("112", StringComparison.Ordinal) &&
+                !c.StartsWith("511", StringComparison.Ordinal) &&
+                !c.StartsWith("515", StringComparison.Ordinal),
             Step5SourceType.InvoiceSold => c.StartsWith("511", StringComparison.Ordinal) || c.StartsWith("515", StringComparison.Ordinal) || d.StartsWith("642", StringComparison.Ordinal),
             Step5SourceType.BankIn => d.StartsWith("112", StringComparison.Ordinal),
             Step5SourceType.BankOut => c.StartsWith("112", StringComparison.Ordinal),
@@ -864,6 +874,16 @@ public sealed class Step5ClassificationService(
         var rawPreTax = Convert.ToDecimal(inv.Tgtcthue ?? 0);
         var rawVat = Convert.ToDecimal(inv.Tgtthue ?? 0);
         var rawTotal = Convert.ToDecimal(inv.Tgtttbso ?? (double)(rawPreTax + rawVat));
+        if (rawPreTax == 0m && rawVat == 0m && rawTotal > 0m)
+        {
+            // Hóa đơn bán hàng trực tiếp (HKD) hoặc không chịu thuế (bệnh viện...) thường chỉ có tổng tiền thanh toán, Tgtcthue để trống/0
+            rawPreTax = rawTotal;
+            if (!string.Equals(lineRateHint, "0%", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(lineRateHint, "0", StringComparison.OrdinalIgnoreCase))
+            {
+                lineRateHint = "KCT";
+            }
+        }
         var currency = string.IsNullOrWhiteSpace(inv.Dvtte) ? "VND" : inv.Dvtte!.Trim().ToUpperInvariant();
         var tgia = Convert.ToDecimal(inv.Tgia ?? 1.0);
         if (tgia <= 0m) tgia = 1m;

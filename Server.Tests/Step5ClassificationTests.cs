@@ -202,8 +202,23 @@ public sealed class Step5ClassificationTests
             await fdiRepo.UpsertCompanyAsync(new CompanyAccountEntity
             {
                 TaxCode = mst,
-                CompanyName = "CÔNG TY CỔ PHẦN COROCHTI TEST"
+                CompanyName = $"MST {mst}" // Giả lập tên placeholder trong DB -> phải fallback sang Nbten/Nmten!
             });
+
+            // Nạp lịch sử Sổ NKC có bút toán trả tiền ngân hàng Nợ 331 / Có 1121 của Google Việt Nam -> KHÔNG được đè vào HĐ mua!
+            var nkcParsed = new AmisAssistant.Server.Modules.MasterDataV2.Application.ParsedMasterImport
+            {
+                Kind = MasterImportKind.A5LedgerHistory
+            };
+            nkcParsed.LedgerHints.Add(new MasterLedgerHintDto(
+                PatternKey: "THANH TOAN TIEN CHO CONG TY TNHH GOOGLE VIET NAM|331|1121",
+                SampleDescription: "Thanh toán tiền cho CÔNG TY TNHH GOOGLE VIỆT NAM",
+                DebitAccount: "331",
+                CreditAccount: "1121",
+                Occurrences: 10,
+                TotalAmount: 100_000_000m,
+                LastSeenDate: "2026-01-15"));
+            await masterRepo.ApplyImportAsync(mst, nkcParsed);
 
             await fdiRepo.UpsertInvoicesAsync(mst,
             [
@@ -262,6 +277,24 @@ public sealed class Step5ClassificationTests
                     Tgtthue = -86,
                     Tgtttbso = -1161,
                     Lines = [new HdHhdVuEntity { Stt = 1, Ten = "Dịch vụ quảng cáo Google Ads", Ltsuat = "8%" }]
+                },
+                // Q2: Hóa đơn HKD / KCT chỉ có tổng tiền thanh toán (Tgtcthue = 0, Tgtthue = 0, Tgtttbso = 1,785,000)
+                new FdiInvoiceEntity
+                {
+                    Id = "p-q2-hkd",
+                    CompanyTaxCode = mst,
+                    InvoiceType = "PURCHASE",
+                    Khhdon = "C26MTN",
+                    Shdon = 388,
+                    Tthai = 1,
+                    Ttxly = 5,
+                    Tdlap = new DateTime(2026, 5, 10),
+                    Nbmst = "034188001234",
+                    Nbten = "HỘ KINH DOANH HOÀNG THỊ THANH NGA",
+                    Tgtcthue = 0,
+                    Tgtthue = 0,
+                    Tgtttbso = 1_785_000,
+                    Lines = [new HdHhdVuEntity { Stt = 1, Ten = "Tấm ốp nhôm nhựa 3mm", Ltsuat = "10%" }]
                 },
                 // Q1 Đầu ra: Doanh thu Apple USD ghi trong nội dung
                 new FdiInvoiceEntity
@@ -399,18 +432,22 @@ public sealed class Step5ClassificationTests
             Assert.Equal(27_589_449d, wsVat.Cell(10, 9).GetDouble());
             Assert.Equal(92_701_656d, wsVat.Cell(10, 15).GetDouble());
 
-            // 3. Kiểm tra Đầu vào: 3 hóa đơn + 1 dòng Thuế nhà thầu (MOTO tai CURSOR) = 4 dòng (rows 9..12)
+            // 3. Kiểm tra Đầu vào: 4 hóa đơn + 1 dòng Thuế nhà thầu (MOTO tai CURSOR) = 5 dòng (rows 9..13)
             Assert.Equal("C26TGG", wsIn.Cell(9, 7).GetString());
             Assert.Equal(491426d, wsIn.Cell(9, 8).GetDouble());
             Assert.Equal("64217", wsIn.Cell(9, 22).GetString());
 
-            // Dòng điều chỉnh ngày 02/10/2026 (row 11) phải tự gán Quý KK = 3, HĐ liên quan = 2894281
-            Assert.Equal(3d, wsIn.Cell(11, 2).GetDouble());
-            Assert.Equal("2894281", wsIn.Cell(11, 19).GetString());
+            // HĐ HKD bán hàng trực tiếp (row 10): phải lấy Tiền hàng = Tổng tiền = 1,785,000 và Thuế suất = KCT
+            Assert.Equal(1_785_000d, wsIn.Cell(10, 13).GetDouble());
+            Assert.Equal("KCT", wsIn.Cell(10, 14).GetString());
 
-            // Dòng cuối Đầu vào (row 12) là Thuế nhà thầu từ sao kê ngân hàng
-            Assert.Equal("Thuế nhà thầu", wsIn.Cell(12, 17).GetString());
-            Assert.Equal("KHT", wsIn.Cell(12, 22).GetString());
+            // Dòng điều chỉnh ngày 02/10/2026 (row 12) phải tự gán Quý KK = 3, HĐ liên quan = 2894281
+            Assert.Equal(3d, wsIn.Cell(12, 2).GetDouble());
+            Assert.Equal("2894281", wsIn.Cell(12, 19).GetString());
+
+            // Dòng cuối Đầu vào (row 13) là Thuế nhà thầu từ sao kê ngân hàng
+            Assert.Equal("Thuế nhà thầu", wsIn.Cell(13, 17).GetString());
+            Assert.Equal("KHT", wsIn.Cell(13, 22).GetString());
 
             // 4. Kiểm tra Đầu ra: tách USD & tỷ giá của HĐ Apple + TK 5153 của HĐ lãi vay
             Assert.Equal(2313.15, wsOut.Cell(11, 16).GetDouble(), 2);
@@ -418,8 +455,31 @@ public sealed class Step5ClassificationTests
             Assert.Equal("5113", wsOut.Cell(11, 24).GetString());
             Assert.Equal("5153", wsOut.Cell(10, 24).GetString());
 
-            // 5. Recalculate công thức và đảm bảo KHÔNG có bất kỳ ô nào bị lỗi #VALUE!
-            wb.RecalculateAllFormulas();
+            // 5. Kiểm tra tên công ty fallback từ hóa đơn (không giữ placeholder "MST ...")
+            Assert.Equal("CÔNG TY CỔ PHẦN COROCHTI TEST", wsVat.Cell(1, 2).GetString());
+
+            // 6. Kiểm tra giữ nguyên format template gốc (merge, ẩn gridlines, màu tab, cột gọn, SUBTOTAL, cached formula values)
+            Assert.False(wsVat.ShowGridLines);
+            Assert.False(wsIn.ShowGridLines);
+            Assert.False(wsOut.ShowGridLines);
+            Assert.False(wsPb.ShowGridLines);
+            Assert.Contains(wsVat.MergedRanges, r => r.RangeAddress.ToString() == "A7:A8");
+            Assert.Contains(wsVat.MergedRanges, r => r.RangeAddress.ToString() == "B7:B8");
+            Assert.Contains(wsVat.MergedRanges, r => r.RangeAddress.ToString() == "C7:C8");
+            Assert.Contains(wsVat.MergedRanges, r => r.RangeAddress.ToString() == "AC7:AG7");
+            Assert.Equal(146, wsVat.TabColor.Color.R);
+            Assert.Equal(208, wsVat.TabColor.Color.G);
+            Assert.Equal(80, wsVat.TabColor.Color.B);
+            Assert.StartsWith("SUBTOTAL(9,", wsIn.Cell(7, 13).FormulaA1);
+            Assert.StartsWith("SUBTOTAL(9,", wsOut.Cell(8, 12).FormulaA1);
+            Assert.StartsWith("ROUND(", wsPb.Cell(8, 6).FormulaA1);
+            Assert.True(wsIn.Column(12).Width < 60, $"Độ rộng cột Hàng hóa Đầu vào phải theo mẫu gọn, thực tế={wsIn.Column(12).Width}");
+
+            // 7. Cached value phải ĐƯỢC TÍNH SẴN ngay trong file byte tải về (không cần gọi RecalculateAllFormulas sau khi mở)
+            Assert.Equal(11_944_444d, wsVat.Cell(11, 5).CachedValue.GetNumber());
+            Assert.Equal(955_556d, wsPb.Cell(8, 3).CachedValue.GetNumber());
+            Assert.True(wsIn.Cell(7, 13).CachedValue.GetNumber() > 0d);
+            Assert.True(wsOut.Cell(8, 12).CachedValue.GetNumber() > 0d);
             foreach (var ws in wb.Worksheets)
             {
                 foreach (var cell in ws.CellsUsed())
