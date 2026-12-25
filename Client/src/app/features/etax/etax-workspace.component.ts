@@ -71,6 +71,11 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   });
 
   readonly isVaultOwner = computed(() => this.currentCompanyRole() === 'OWNER');
+  readonly canApproveGate3 = computed(() => {
+    const iamRole = this.access.current()?.role;
+    const companyRole: string | null = this.currentCompanyRole();
+    return iamRole === 'OWNER' || iamRole === 'CHIEF_ACCOUNTANT' || companyRole === 'OWNER' || companyRole === 'CHIEF_ACCOUNTANT';
+  });
   readonly canManageVaultMembers = computed(() => {
     const r = this.currentCompanyRole();
     return r === 'OWNER' || r === 'ADMIN';

@@ -111,7 +111,7 @@
     <app-step5-panel
       [taxCode]="currentTaxCode()"
       [canWrite]="can('DRIVE:WRITE') || can('DRIVE:MANAGE') || can('EINVOICE:SYNC') || can('ETAX:SYNC')"
-      [canApprove]="currentCompanyRole() === 'OWNER' || currentCompanyRole() === 'CHIEF_ACCOUNTANT'" />
+      [canApprove]="canApproveGate3()" />
   }
 
   @if (section() === 'MASTER_A') {
