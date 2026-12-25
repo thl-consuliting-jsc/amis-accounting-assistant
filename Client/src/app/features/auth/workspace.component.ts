@@ -360,6 +360,24 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       <i class="sb-ico fa-solid fa-file-signature" aria-hidden="true"></i>
                       <span class="sb-label">Hợp đồng, NT, QT</span>
                     </button>
+                    <button
+                      type="button"
+                      class="sb-item"
+                      title="Bước 5: Phân loại & hạch toán chứng từ"
+                      [class.active]="!drive() && !iamOpen() && activeSection() === 'STEP5'"
+                      (click)="openSection('STEP5')">
+                      <i class="sb-ico fa-solid fa-layer-group" aria-hidden="true"></i>
+                      <span class="sb-label">Phân loại &amp; hạch toán (B5)</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="sb-item"
+                      title="Nhóm A: Dữ liệu nền (A1-A5) & Đồng bộ Delta AMIS"
+                      [class.active]="!drive() && !iamOpen() && activeSection() === 'MASTER_A'"
+                      (click)="openSection('MASTER_A')">
+                      <i class="sb-ico fa-solid fa-database" aria-hidden="true"></i>
+                      <span class="sb-label">Dữ liệu nền (Nhóm A)</span>
+                    </button>
                   }
                 </div>
               }
@@ -875,7 +893,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     return this.canMst('EINVOICE:VIEW') && this.canMst('ETAX:VIEW') && this.canMst('GNT:VIEW');
   }
 
-  openSection(target: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'SCHEDULES' | 'OVERVIEW'): void {
+  openSection(target: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'STEP5' | 'MASTER_A' | 'SCHEDULES' | 'OVERVIEW'): void {
     if (!this.drive() && !this.iamOpen() && this.activeSection() === target) return;
     this.guardNavigation(() => {
       const wasOther = this.drive() || this.iamOpen();

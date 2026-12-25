@@ -107,6 +107,18 @@
       [canWrite]="can('DRIVE:WRITE') || can('DRIVE:MANAGE')" />
   }
 
+  @if (section() === 'STEP5') {
+    <app-step5-panel
+      [taxCode]="currentTaxCode()"
+      [canWrite]="can('DRIVE:WRITE') || can('DRIVE:MANAGE') || can('EINVOICE:SYNC') || can('ETAX:SYNC')" />
+  }
+
+  @if (section() === 'MASTER_A') {
+    <app-master-data-panel
+      [taxCode]="currentTaxCode()"
+      [canWrite]="can('DRIVE:WRITE') || can('DRIVE:MANAGE') || can('EINVOICE:SYNC') || can('ETAX:SYNC')" />
+  }
+
   @if (section() === 'INVOICES') {
 
     <div class="kpi-strip">

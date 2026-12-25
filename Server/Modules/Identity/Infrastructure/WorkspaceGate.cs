@@ -113,6 +113,30 @@ public sealed class WorkspaceGate(RequestDelegate next)
     public static bool Allows(Workspace w,HttpRequest req,ControllerActionDescriptor action)
     {
         var read = HttpMethods.IsGet(req.Method);
+        if(action.ControllerName=="Step5")
+        {
+            if(!w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "", out var s5p)) return false;
+            bool canReadS5 = s5p.Contains("DRIVE:READ") || s5p.Contains("DRIVE:WRITE") || s5p.Contains("DRIVE:MANAGE") || HasBusinessView(s5p);
+            bool canWriteS5 = s5p.Contains("DRIVE:WRITE") || s5p.Contains("DRIVE:MANAGE") || s5p.Contains("EINVOICE:SYNC") || s5p.Contains("ETAX:SYNC");
+            return action.ActionName switch
+            {
+                "GetPeriod" => read && canReadS5,
+                "RunClassification" or "UpdateEntry" => !read && canWriteS5,
+                _ => false
+            };
+        }
+        if(action.ControllerName=="MasterData")
+        {
+            if(!w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "", out var mp)) return false;
+            bool canReadMaster = mp.Contains("DRIVE:READ") || mp.Contains("DRIVE:WRITE") || mp.Contains("DRIVE:MANAGE") || HasBusinessView(mp);
+            bool canWriteMaster = mp.Contains("DRIVE:WRITE") || mp.Contains("DRIVE:MANAGE") || mp.Contains("EINVOICE:SYNC") || mp.Contains("ETAX:SYNC");
+            return action.ActionName switch
+            {
+                "GetSnapshot" or "ExportPendingDeltas" => read && canReadMaster,
+                "ImportExcel" or "UpsertPartner" or "UpsertProject" or "UpsertRule" or "SeedDefaultRules" or "ConfirmAmisDelta" => !read && canWriteMaster,
+                _ => false
+            };
+        }
         if(action.ControllerName=="CFlow")
         {
             if(!w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "", out var cp)) return false;

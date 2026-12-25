@@ -17,13 +17,15 @@ import {
 import { extractZipBlobToDirectory, pickExportDirectory, supportsDirectoryExport } from './zip-folder-export';
 import { BankStatementsPanelComponent } from '../bank/bank-statements-panel.component';
 import { CFlowContractsPanelComponent } from '../cflow/cflow-contracts-panel.component';
+import { MasterDataPanelComponent } from '../master-data/master-data-panel.component';
+import { Step5PanelComponent } from '../accounting-flow/step5-panel.component';
 import { StepDocumentsPanelComponent } from '../drive/step-documents-panel.component';
 import { InvoiceValidationResult, validateInvoice } from './invoice-validation';
 
 @Component({
   selector: 'app-etax-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent],
+  imports: [CommonModule, FormsModule, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent, MasterDataPanelComponent, Step5PanelComponent],
   templateUrl: './etax-workspace.component.html',
   styleUrl: './etax-workspace.component.css'
 })
@@ -78,7 +80,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   readonly companies = signal<FdiSuiteCompany[]>([]);
   readonly selectedTaxCode = signal('');
   readonly currentTaxCode = computed(() => this.selectedTaxCode() || this.taxCode());
-  readonly section = signal<'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT'>('INVOICES');
+  readonly section = signal<'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'STEP5' | 'MASTER_A' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT'>('INVOICES');
   readonly invoiceViewMode = signal<'SUMMARY' | 'LINES'>('SUMMARY');
   readonly showAdvancedFilters = signal(false);
   readonly invoiceSubTab = signal<'SOLD' | 'PURCHASE' | 'SUPPLIERS'>('SOLD');
@@ -1611,8 +1613,8 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     this.notice(rawMsg || fallback, true);
   }
 
-  navigateFromSidebar(target: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'SCHEDULES' | 'OVERVIEW') {
-    if (target === 'BANK' || target === 'STEP3' || target === 'STEP4') {
+  navigateFromSidebar(target: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'STEP5' | 'MASTER_A' | 'SCHEDULES' | 'OVERVIEW') {
+    if (target === 'BANK' || target === 'STEP3' || target === 'STEP4' || target === 'STEP5' || target === 'MASTER_A') {
       this.section.set(target);
       this.sectionChange.emit(target);
       return;
@@ -1621,14 +1623,14 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     this.sectionChange.emit(this.section());
   }
 
-  show(section: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT') {
+  show(section: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'STEP5' | 'MASTER_A' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY' | 'EXPORT' | 'PARITY' | 'VAULT') {
     if (section === 'SCHEDULES' || section === 'HISTORY' || section === 'OVERVIEW') {
       if (!this.canViewCombined()) return;
       this.loadCompanies();
     }
     this.section.set(section);
     this.sectionChange.emit(section);
-    if (section !== 'BANK' && section !== 'STEP3' && section !== 'STEP4') {
+    if (section !== 'BANK' && section !== 'STEP3' && section !== 'STEP4' && section !== 'STEP5' && section !== 'MASTER_A') {
       this.load();
     }
   }
