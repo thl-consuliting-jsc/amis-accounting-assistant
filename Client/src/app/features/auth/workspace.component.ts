@@ -162,9 +162,15 @@ export { describeDriveCallbackResult } from './drive-callback.util';
         @if (codes().length) {
           <select class="top-sel" data-tour="mst-selector" aria-label="Mã số thuế" [value]="mst()" (change)="onTaxCodeChange($any($event.target).value)">
             @for (code of codes(); track code) {
-              <option [value]="code">MST: {{ code }}</option>
+              <option [value]="code">MST: {{ code }}{{ code === pinnedMst() ? ' ★' : '' }}</option>
             }
           </select>
+          <label
+            style="display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;font-size:12.5px;font-weight:600;color:#0f766e;cursor:pointer;white-space:nowrap;user-select:none;"
+            [title]="isCurrentMstPinned() ? 'Bỏ ghim MST mặc định khi đăng nhập' : 'Ghim MST này làm công ty mặc định khi đăng nhập'">
+            <input type="checkbox" [checked]="isCurrentMstPinned()" (change)="togglePinCurrentMst($any($event.target).checked)" style="margin:0;cursor:pointer;accent-color:#0f766e;" />
+            <span>{{ isCurrentMstPinned() ? 'Đã ghim' : 'Ghim' }}</span>
+          </label>
         }
         <button type="button" (click)="feedbackOpen.set(true)">Phản hồi</button>
         <button type="button" (click)="tourOpen.set(true)">Hướng dẫn</button>
@@ -710,12 +716,54 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   };
 
   readonly chosen = signal('');
+  readonly pinnedMst = signal('');
   readonly codes = computed(() =>
     Object.entries(this.access.current()?.companies ?? {})
       .filter(([, p]) => p.some(x => ['EINVOICE:VIEW', 'ETAX:VIEW', 'GNT:VIEW'].includes(x)))
       .map(([key]) => key)
   );
-  readonly mst = computed(() => (this.codes().includes(this.chosen()) ? this.chosen() : this.codes()[0]));
+  readonly mst = computed(() => {
+    const list = this.codes();
+    if (list.includes(this.chosen())) return this.chosen();
+    if (list.includes(this.pinnedMst())) return this.pinnedMst();
+    return list[0];
+  });
+  readonly isCurrentMstPinned = computed(() => {
+    const cur = this.mst();
+    return Boolean(cur && cur === this.pinnedMst());
+  });
+
+  private pinnedMstStorageKey(): string {
+    const email = (this.access.email || 'anon').trim().toLowerCase();
+    const orgId = this.access.current()?.orgId || 'default';
+    return `thl.pinned_mst.${email}.${orgId}`;
+  }
+
+  private loadPinnedMstFromCache(): void {
+    try {
+      const saved = (localStorage.getItem(this.pinnedMstStorageKey()) || '').trim();
+      this.pinnedMst.set(saved);
+    } catch {
+      this.pinnedMst.set('');
+    }
+  }
+
+  togglePinCurrentMst(pin: boolean): void {
+    const cur = this.mst();
+    if (!cur) return;
+    try {
+      if (pin) {
+        localStorage.setItem(this.pinnedMstStorageKey(), cur);
+        this.pinnedMst.set(cur);
+        this.chosen.set(cur);
+        this.uploadManager.pushToast('DRIVE', cur, 'Ghim công ty mặc định', 'SUCCESS', `Đã ghim MST ${cur} làm mặc định khi đăng nhập.`);
+      } else {
+        localStorage.removeItem(this.pinnedMstStorageKey());
+        this.pinnedMst.set('');
+        this.uploadManager.pushToast('DRIVE', cur, 'Ghim công ty mặc định', 'SUCCESS', `Đã bỏ ghim MST ${cur}.`);
+      }
+    } catch {}
+  }
 
   private readonly searchParams = new URLSearchParams(location.search);
   private readonly outcome = this.searchParams.get('drive');
@@ -800,6 +848,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     window.addEventListener('beforeunload', this.onBeforeUnload);
+    this.loadPinnedMstFromCache();
     const w = this.access.current();
     if (w && this.router.url.startsWith('/admin/iam') && w.permissions.includes('IAM:MANAGE')) {
       const requestedTab = this.searchParams.get('tab') as AdminTab | null;
