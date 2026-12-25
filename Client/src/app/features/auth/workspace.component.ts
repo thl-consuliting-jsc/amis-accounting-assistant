@@ -586,9 +586,34 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                   <span> (đang chạy nền — xong sẽ tự động tải lại)</span>
                 }
               </div>
+              @if (task.detail && (task.status === 'ERROR' || task.status === 'PARTIAL' || task.status === 'SUCCESS')) {
+                <div style="margin-top:6px;">
+                  <button type="button" class="upl-close" style="color:#0f766e;font-weight:700;" (click)="inspectTaskDetail(task)">
+                    Chi tiết
+                  </button>
+                </div>
+              }
             </div>
           }
         </aside>
+      }
+
+      @if (taskDetailModal(); as td) {
+        <div class="nav-confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="taskDetailTitle" (click)="taskDetailModal.set(null)">
+          <div class="nav-confirm-modal" (click)="$event.stopPropagation()">
+            <div class="nav-confirm-head" id="taskDetailTitle">
+              <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+              <span>Chi tiết tác vụ: {{ td.label }}</span>
+            </div>
+            <div class="nav-confirm-body">
+              <div style="font-size:13px;font-weight:600;color:#0f172a;">{{ td.message }}</div>
+              <pre style="margin:8px 0 0;padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12.5px;white-space:pre-wrap;max-height:260px;overflow:auto;color:#334155;">{{ td.detail }}</pre>
+            </div>
+            <div class="nav-confirm-foot">
+              <button type="button" class="btn-primary-teal" (click)="taskDetailModal.set(null)">Đóng</button>
+            </div>
+          </div>
+        </div>
       }
 
       @if (navConfirmOpen()) {
@@ -638,6 +663,15 @@ export { describeDriveCallbackResult } from './drive-callback.util';
 export class WorkspaceComponent implements OnInit, OnDestroy {
   readonly access = inject(Access);
   readonly uploadManager = inject(DriveUploadManagerService);
+  readonly taskDetailModal = signal<{ label: string; message: string; detail: string } | null>(null);
+
+  inspectTaskDetail(task: { label: string; message: string; detail?: string }): void {
+    this.taskDetailModal.set({
+      label: task.label,
+      message: task.message,
+      detail: task.detail || task.message
+    });
+  }
   private readonly auth = inject(AuthService);
   private readonly iam = inject(IamAdminService);
   private readonly http = inject(HttpClient);

@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
 
-export type DriveUploadScope = 'BANK' | 'STEP3' | 'STEP4' | 'DRIVE';
+export type DriveUploadScope = 'BANK' | 'STEP3' | 'STEP4' | 'MASTER_A' | 'STEP5' | 'DRIVE';
 
 export type DriveUploadTaskStatus = 'UPLOADING' | 'SUCCESS' | 'PARTIAL' | 'ERROR' | 'CANCELLED';
 
@@ -14,6 +14,7 @@ export interface DriveUploadTask {
   fileCount: number;
   status: DriveUploadTaskStatus;
   message: string;
+  detail?: string;
   startedAt: number;
   finishedAt?: number;
   runInBackground: boolean;
@@ -56,7 +57,7 @@ export class DriveUploadManagerService {
     fileCount: number,
     url: string,
     body: FormData,
-    summarize?: (res: T) => { status: 'SUCCESS' | 'PARTIAL' | 'ERROR'; message: string }
+    summarize?: (res: T) => { status: 'SUCCESS' | 'PARTIAL' | 'ERROR'; message: string; detail?: string }
   ): ManagedUploadHandle<T> {
     const id = `upl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const task: DriveUploadTask = {
@@ -66,7 +67,7 @@ export class DriveUploadManagerService {
       label,
       fileCount,
       status: 'UPLOADING',
-      message: `Đang tải ${fileCount} tệp lên Google Drive…`,
+      message: `Đang tải và xử lý ${fileCount} tệp…`,
       startedAt: Date.now(),
       runInBackground: false
     };
@@ -80,26 +81,33 @@ export class DriveUploadManagerService {
           this.rejecters.delete(id);
           const summary = summarize
             ? summarize(res)
-            : { status: 'SUCCESS' as const, message: `Đã tải xong ${fileCount} tệp lên Google Drive.` };
+            : { status: 'SUCCESS' as const, message: `Đã xử lý xong ${fileCount} tệp.` };
           this.updateTask(id, {
             status: summary.status,
             message: summary.message,
+            detail: summary.detail,
             finishedAt: Date.now()
           });
           this.notifyReload(scope, task.taxCode, summary.status);
-          this.scheduleAutoDismiss(id, 9000);
+          this.scheduleAutoDismiss(id, summary.status === 'SUCCESS' ? 7000 : 10000);
           resolve(res);
         },
         error: err => {
           this.subscriptions.delete(id);
           this.rejecters.delete(id);
-          const msg = err?.error?.message || 'Tải tệp lên Google Drive thất bại. Vui lòng thử lại.';
+          const msg = err?.error?.message || 'Xử lý tệp thất bại. Bấm Chi tiết để xem.';
+          const detail = [
+            err?.status ? `HTTP ${err.status}` : '',
+            err?.error?.message || '',
+            err?.message || ''
+          ].filter(Boolean).join('\n');
           this.updateTask(id, {
             status: 'ERROR',
             message: msg,
+            detail,
             finishedAt: Date.now()
           });
-          this.scheduleAutoDismiss(id, 12000);
+          this.scheduleAutoDismiss(id, 10000);
           reject(err);
         }
       });
@@ -107,6 +115,100 @@ export class DriveUploadManagerService {
     });
 
     return { taskId: id, promise };
+  }
+
+  /**
+   * Registers a multi-step async task (e.g. importing multiple Excel files sequentially)
+   * with the shared taskbar/toast dock, cancel support, and tab-switch confirmation.
+   */
+  runManagedBatch(
+    scope: DriveUploadScope,
+    taxCode: string,
+    label: string,
+    fileCount: number,
+    runner: (ctx: {
+      isCancelled: () => boolean;
+      updateMessage: (msg: string) => void;
+    }) => Promise<{ status: 'SUCCESS' | 'PARTIAL' | 'ERROR'; message: string; detail?: string }>
+  ): string {
+    const id = `upl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    let cancelled = false;
+    const task: DriveUploadTask = {
+      id,
+      scope,
+      taxCode: (taxCode || '').trim(),
+      label,
+      fileCount,
+      status: 'UPLOADING',
+      message: `Đang xử lý 0/${fileCount} tệp…`,
+      startedAt: Date.now(),
+      runInBackground: false
+    };
+    this.tasks.update(list => [task, ...list].slice(0, 12));
+
+    this.rejecters.set(id, () => {
+      cancelled = true;
+    });
+
+    void runner({
+      isCancelled: () => cancelled,
+      updateMessage: msg => {
+        if (!cancelled) this.updateTask(id, { message: msg });
+      }
+    })
+      .then(result => {
+        this.rejecters.delete(id);
+        if (cancelled) return;
+        this.updateTask(id, {
+          status: result.status,
+          message: result.message,
+          detail: result.detail,
+          finishedAt: Date.now()
+        });
+        this.notifyReload(scope, task.taxCode, result.status);
+        this.scheduleAutoDismiss(id, result.status === 'SUCCESS' ? 7000 : 10000);
+      })
+      .catch(err => {
+        this.rejecters.delete(id);
+        if (cancelled) return;
+        this.updateTask(id, {
+          status: 'ERROR',
+          message: err?.error?.message || 'Có lỗi khi xử lý tệp. Bấm Chi tiết để xem.',
+          detail: err?.error?.message || err?.message || String(err),
+          finishedAt: Date.now()
+        });
+        this.scheduleAutoDismiss(id, 10000);
+      });
+
+    return id;
+  }
+
+  pushToast(
+    scope: DriveUploadScope,
+    taxCode: string,
+    label: string,
+    status: 'SUCCESS' | 'PARTIAL' | 'ERROR',
+    message: string,
+    detail?: string
+  ): void {
+    const id = `tst_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    this.tasks.update(list => [
+      {
+        id,
+        scope,
+        taxCode: (taxCode || '').trim(),
+        label,
+        fileCount: 1,
+        status,
+        message,
+        detail,
+        startedAt: Date.now(),
+        finishedAt: Date.now(),
+        runInBackground: false
+      },
+      ...list
+    ].slice(0, 12));
+    this.scheduleAutoDismiss(id, status === 'SUCCESS' ? 7000 : 10000);
   }
 
   markActiveAsBackground(): void {

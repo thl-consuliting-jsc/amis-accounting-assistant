@@ -190,9 +190,6 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
       <div class="s5-head">
         <div>
           <h3>Bước 5 &amp; 6 · Phân loại, Kiểm soát Cổng 2–3 &amp; Lập file AMIS · MST {{ taxCode() }}</h3>
-          <p class="s5-sub">
-            Tuân thủ đặc thù xây dựng TT133 (1541/1542/1543/1545), NĐ 254/2026 (giữ dòng HĐ thay thế KKK/KHT), 13 kiểm tra Cổng 2, duyệt KTT Cổng 3 và xuất bộ file AMIS + VAT 4 tab.
-          </p>
         </div>
         <div class="s5-actions">
           <select class="s5-select" [ngModel]="month()" (ngModelChange)="changePeriod($event, year())" [disabled]="busy()">

@@ -4,6 +4,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
+import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { PaginationBarComponent } from '../../shared/pagination-bar.component';
 
 interface MasterAccountDto {
@@ -180,10 +181,6 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
       <div class="md-head">
         <div>
           <h3>Dữ liệu nền Nhóm A (A1 – A5) · MST {{ taxCode() }}</h3>
-          <p class="md-sub">
-            Nạp 1 lần từ MISA AMIS (A1 Tài khoản, A2 KH/NCC/NV, A3 Công trình, A4 Ngân hàng &amp; TSCĐ, A5 Quy tắc &amp; Sổ NKC).
-            Phát sinh mới được gom Delta và tự động gộp sau khi xác nhận đã nhập AMIS.
-          </p>
         </div>
         <div class="md-actions">
           @if (canWrite()) {
@@ -507,6 +504,7 @@ export class MasterDataPanelComponent {
   readonly canWrite = input<boolean>(false);
 
   private readonly http = inject(HttpClient);
+  private readonly uploadManager = inject(DriveUploadManagerService);
 
   readonly snapshot = signal<MasterSnapshotDto | null>(null);
   readonly tab = signal<MasterTab>('A2');
@@ -599,6 +597,12 @@ export class MasterDataPanelComponent {
         if (code) void this.reload();
       });
     });
+    effect(() => {
+      const done = this.uploadManager.lastCompleted();
+      if (done && done.scope === 'MASTER_A' && done.taxCode === this.taxCode()) {
+        untracked(() => void this.reload());
+      }
+    });
   }
 
   private slice<T>(list: T[]): T[] {
@@ -631,29 +635,52 @@ export class MasterDataPanelComponent {
   }
 
   async onFilesSelected(inputEl: HTMLInputElement): Promise<void> {
-    const files = inputEl.files;
-    if (!files?.length) return;
-    this.busy.set(true);
-    this.error.set(null);
+    const fileList = inputEl.files;
+    if (!fileList?.length) return;
+    const files = Array.from(fileList);
+    const kind = this.uploadKind;
+    const code = this.taxCode();
+    const url = this.endpoint('/import');
+    inputEl.value = '';
     this.notice.set(null);
-    const summaries: string[] = [];
-    try {
+    this.error.set(null);
+
+    this.uploadManager.runManagedBatch('MASTER_A', code, `Nạp dữ liệu nền Nhóm A (${files.length} tệp)`, files.length, async ctx => {
+      const details: string[] = [];
+      let okCount = 0;
+      let errCount = 0;
       for (let i = 0; i < files.length; i++) {
+        if (ctx.isCancelled()) {
+          return { status: 'PARTIAL', message: `Đã hủy tại tệp ${i + 1}/${files.length}.`, detail: details.join('\n') };
+        }
         const file = files[i];
+        ctx.updateMessage(`Đang nạp ${i + 1}/${files.length}: ${file.name}…`);
         const form = new FormData();
         form.append('file', file);
-        form.append('kind', this.uploadKind);
-        const res = await firstValueFrom(this.http.post<MasterImportResultDto>(this.endpoint('/import'), form));
-        summaries.push(`${file.name} (${res.detectedKind}: +${res.inserted} mới, ${res.updated} cập nhật${res.promotedFromPending > 0 ? `, ${res.promotedFromPending} chốt AMIS` : ''})`);
+        form.append('kind', kind);
+        try {
+          const res = await firstValueFrom(this.http.post<MasterImportResultDto>(url, form));
+          okCount++;
+          details.push(`✓ ${file.name} (${res.detectedKind}): +${res.inserted} mới, ${res.updated} cập nhật${res.promotedFromPending > 0 ? `, ${res.promotedFromPending} chốt AMIS` : ''}`);
+        } catch (e: any) {
+          errCount++;
+          details.push(`✕ ${file.name}: ${e?.error?.message || 'Lỗi đọc tệp Excel.'}`);
+        }
       }
-      this.notice.set(`Đã nạp thành công ${files.length} tệp: ${summaries.join(' · ')}`);
-      await this.reload();
-    } catch (e: any) {
-      this.error.set(e?.error?.message || 'Không nạp được tệp Excel Nhóm A.');
-    } finally {
-      inputEl.value = '';
-      this.busy.set(false);
-    }
+
+      if (errCount === 0) {
+        return {
+          status: 'SUCCESS',
+          message: `Đã nạp thành công ${okCount}/${files.length} tệp Nhóm A.`,
+          detail: details.join('\n')
+        };
+      }
+      return {
+        status: okCount > 0 ? 'PARTIAL' : 'ERROR',
+        message: `Hoàn tất ${okCount}/${files.length} tệp (${errCount} tệp lỗi — bấm Chi tiết để xem).`,
+        detail: details.join('\n')
+      };
+    });
   }
 
   async saveNewPartner(): Promise<void> {
