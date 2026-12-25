@@ -416,7 +416,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       type="button"
                       class="sb-item"
                       data-tour="tab-invoices"
-                      title="Bước 1: Hóa đơn điện tử"
+                      title="Hóa đơn điện tử"
                       [class.active]="!drive() && !iamOpen() && (activeSection() === 'INVOICES' || activeSection() === 'SUPPLIERS')"
                       (click)="openSection('INVOICES')">
                       <i class="sb-ico fa-regular fa-file-lines" aria-hidden="true"></i>
@@ -440,7 +440,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       type="button"
                       class="sb-item"
                       data-tour="tab-bank"
-                      title="Bước 2: Sao kê ngân hàng"
+                      title="Sao kê ngân hàng"
                       [class.active]="!drive() && !iamOpen() && activeSection() === 'BANK'"
                       (click)="openSection('BANK')">
                       <i class="sb-ico fa-solid fa-building-columns" aria-hidden="true"></i>
@@ -449,7 +449,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                     <button
                       type="button"
                       class="sb-item"
-                      title="Bước 3: Bảng lương, BHXH"
+                      title="Bảng lương, BHXH"
                       [class.active]="!drive() && !iamOpen() && activeSection() === 'STEP3'"
                       (click)="openSection('STEP3')">
                       <i class="sb-ico fa-solid fa-money-check-dollar" aria-hidden="true"></i>
@@ -458,7 +458,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                     <button
                       type="button"
                       class="sb-item"
-                      title="Bước 4: Hồ sơ hợp đồng, nghiệm thu, quyết toán"
+                      title="Hồ sơ hợp đồng, nghiệm thu, quyết toán"
                       [class.active]="!drive() && !iamOpen() && activeSection() === 'STEP4'"
                       (click)="openSection('STEP4')">
                       <i class="sb-ico fa-solid fa-file-signature" aria-hidden="true"></i>
@@ -467,20 +467,20 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                     <button
                       type="button"
                       class="sb-item"
-                      title="Bước 5: Phân loại & hạch toán chứng từ"
+                      title="Phân loại & hạch toán chứng từ"
                       [class.active]="!drive() && !iamOpen() && activeSection() === 'STEP5'"
                       (click)="openSection('STEP5')">
                       <i class="sb-ico fa-solid fa-layer-group" aria-hidden="true"></i>
-                      <span class="sb-label">Phân loại &amp; hạch toán (B5)</span>
+                      <span class="sb-label">Phân loại &amp; hạch toán</span>
                     </button>
                     <button
                       type="button"
                       class="sb-item"
-                      title="Nhóm A: Dữ liệu nền (A1-A5) & Đồng bộ Delta AMIS"
+                      title="Dữ liệu nền & Đồng bộ AMIS"
                       [class.active]="!drive() && !iamOpen() && activeSection() === 'MASTER_A'"
                       (click)="openSection('MASTER_A')">
                       <i class="sb-ico fa-solid fa-database" aria-hidden="true"></i>
-                      <span class="sb-label">Dữ liệu nền (Nhóm A)</span>
+                      <span class="sb-label">Dữ liệu nền</span>
                     </button>
                   }
                 </div>

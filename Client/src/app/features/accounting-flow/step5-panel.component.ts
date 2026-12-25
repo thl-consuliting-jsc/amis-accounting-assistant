@@ -199,7 +199,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
     <div class="s5-card">
       <div class="s5-head">
         <div>
-          <h3>Bước 5 &amp; 6 · Phân loại, Kiểm soát Cổng 2–3 &amp; Lập file AMIS · MST {{ taxCode() }}</h3>
+          <h3>Phân loại, Hạch toán &amp; Xuất dữ liệu AMIS · MST {{ taxCode() }}</h3>
         </div>
         <div class="s5-actions">
           <select class="s5-select" [ngModel]="month()" (ngModelChange)="changePeriod($event, year())" [disabled]="busy()">
@@ -241,7 +241,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             </div>
             <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy()" (click)="runClassification()">
               <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
-              {{ selectedMonths().length > 1 ? 'Chạy phân loại (' + selectedMonths().length + ' tháng)' : selectedMonths().length === 1 ? 'Chạy phân loại (T' + selectedMonths()[0] + ')' : 'Chạy phân loại B5' }}
+              {{ selectedMonths().length > 1 ? 'Chạy phân loại (' + selectedMonths().length + ' tháng)' : selectedMonths().length === 1 ? 'Chạy phân loại (T' + selectedMonths()[0] + ')' : 'Chạy phân loại' }}
             </button>
           }
           <button type="button" class="s5-btn" [disabled]="busy()" (click)="load()">
@@ -272,11 +272,11 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             <strong>{{ snap.summary.needsReviewCount }}</strong>
           </div>
           <div class="s5-kpi" [class.err]="(snap.gate2?.blockerCount ?? 0) > 0">
-            <small>Lỗi CHẶN (Cổng 2)</small>
+            <small>Lỗi chặn</small>
             <strong>{{ snap.gate2?.blockerCount ?? 0 }}</strong>
           </div>
           <div class="s5-kpi">
-            <small>Trạng thái Cổng 3</small>
+            <small>Trạng thái duyệt</small>
             <strong style="font-size:15px;">{{ approvalLabel(snap.approval?.status) }}</strong>
           </div>
         </div>
@@ -286,19 +286,19 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
     <div class="s5-card">
       <div class="s5-tabs">
         <button type="button" class="s5-tab" [class.active]="activeTab() === 'B5'" (click)="activeTab.set('B5')">
-          1. Phân loại &amp; Hạch toán ({{ snapshot()?.summary?.totalEntries ?? 0 }})
+          Phân loại &amp; Hạch toán ({{ snapshot()?.summary?.totalEntries ?? 0 }})
         </button>
         <button type="button" class="s5-tab" [class.active]="activeTab() === 'GATE2'" (click)="openGate2()">
-          2. Cổng 2 · 13 Kiểm tra xây dựng
+          Kiểm tra đối chiếu
           @if ((snapshot()?.gate2?.blockerCount ?? 0) > 0) {
             <span class="pill blocked" style="margin-left:4px;">{{ snapshot()!.gate2!.blockerCount }} chặn</span>
           }
         </button>
         <button type="button" class="s5-tab" [class.active]="activeTab() === 'GATE3'" (click)="activeTab.set('GATE3')">
-          3. Cổng 3 · KTT Phê duyệt
+          Phê duyệt KTT
         </button>
         <button type="button" class="s5-tab" [class.active]="activeTab() === 'STEP6'" (click)="activeTab.set('STEP6')">
-          4. Bước 6 · Xuất AMIS &amp; VAT 4 tab
+          Xuất AMIS &amp; Bảng kê thuế
         </button>
       </div>
 
@@ -316,13 +316,13 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             </select>
             <select class="s5-select" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); page.set(1); filteredIds.set(null)">
               <option value="ALL">Mọi trạng thái</option>
-              <option value="BLOCKED">Chỉ xem lỗi CHẶN</option>
+              <option value="BLOCKED">Chỉ xem lỗi chặn</option>
               <option value="NEEDS_REVIEW">Chỉ xem cần rà soát</option>
               <option value="AUTO_MATCHED">Tự động đạt</option>
               <option value="MANUALLY_EDITED">Đã sửa tay</option>
             </select>
             @if (filteredIds()) {
-              <button type="button" class="s5-btn s5-btn-sm" (click)="filteredIds.set(null)">Bỏ lọc Cổng 2</button>
+              <button type="button" class="s5-btn s5-btn-sm" (click)="filteredIds.set(null)">Bỏ lọc kiểm tra</button>
             }
           </div>
         </div>
@@ -340,18 +340,18 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
               <label>TK Nợ <input class="s5-input" [(ngModel)]="editForm.debitAccount" placeholder="1541 / 1542 / 1543 / 6422 / KHT" /></label>
               <label>TK Có <input class="s5-input" [(ngModel)]="editForm.creditAccount" placeholder="331 / 5113 / 1121 / KHT" /></label>
               <label>TK Thuế <input class="s5-input" [(ngModel)]="editForm.vatAccount" placeholder="1331 / 33311" /></label>
-              <label>Mã đối tượng A2 <input class="s5-input" [(ngModel)]="editForm.partnerCode" /></label>
-              <label>Mã công trình A3 <input class="s5-input" [(ngModel)]="editForm.projectCode" /></label>
+              <label>Mã đối tượng <input class="s5-input" [(ngModel)]="editForm.partnerCode" /></label>
+              <label>Mã công trình <input class="s5-input" [(ngModel)]="editForm.projectCode" /></label>
               <label>Quý kê khai VAT <input class="s5-input" [(ngModel)]="editForm.declarationQuarter" placeholder="1..4 hoặc KKK" /></label>
               <label>HĐ liên quan (TT/ĐC) <input class="s5-input" [(ngModel)]="editForm.relatedInvoiceRef" /></label>
             </div>
             <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
               <div style="display:flex;gap:16px;flex-wrap:wrap;">
                 <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#6d28d9;font-weight:600;">
-                  <input type="checkbox" [(ngModel)]="editForm.isSharedVat" /> Gắn nhãn DC (Phân bổ VAT TH02)
+                  <input type="checkbox" [(ngModel)]="editForm.isSharedVat" /> Hóa đơn dùng chung (Phân bổ VAT)
                 </label>
                 <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#0f766e;font-weight:600;">
-                  <input type="checkbox" [(ngModel)]="editForm.saveAsRule" /> Lưu thành quy tắc A5 cho kỳ sau
+                  <input type="checkbox" [(ngModel)]="editForm.saveAsRule" /> Lưu thành quy tắc cho kỳ sau
                 </label>
               </div>
               <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy()" (click)="saveEdit()">Lưu định khoản</button>
@@ -366,8 +366,8 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
                 <th>Ngày</th>
                 <th>Nguồn / KK</th>
                 <th>Số CT &amp; Trạng thái HĐ</th>
-                <th>Đối tượng (A2)</th>
-                <th>Công trình (A3)</th>
+                <th>Đối tượng</th>
+                <th>Công trình</th>
                 <th>Nợ / Có</th>
                 <th class="num">Tổng tiền</th>
                 <th>Trạng thái</th>
@@ -426,7 +426,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
                   }
                 </tr>
               } @empty {
-                <tr><td [attr.colspan]="canWrite() ? 9 : 8" class="s5-empty">Chưa có chứng từ cho kỳ {{ month() }}/{{ year() }}. Bấm <strong>Chạy phân loại B5</strong>.</td></tr>
+                <tr><td [attr.colspan]="canWrite() ? 9 : 8" class="s5-empty">Chưa có chứng từ cho kỳ {{ month() }}/{{ year() }}. Bấm <strong>Chạy phân loại</strong>.</td></tr>
               }
             </tbody>
           </table>
@@ -451,7 +451,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
               <span style="color:#b45309;font-weight:600;">{{ g2.warningCount }} Cần kiểm tra</span> ·
               <span style="color:#b91c1c;font-weight:700;">{{ g2.blockerCount }} Chặn</span>
             </div>
-            <button type="button" class="s5-btn s5-btn-sm" [disabled]="busy()" (click)="refreshGate2()">Chạy lại 13 kiểm tra</button>
+            <button type="button" class="s5-btn s5-btn-sm" [disabled]="busy()" (click)="refreshGate2()">Chạy lại kiểm tra</button>
           </div>
           <div class="s5-table-wrap" style="margin-bottom:14px;">
             <table>
@@ -480,7 +480,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           </div>
 
           @if (g2.projectBreakdowns.length > 0) {
-            <h4 style="margin:6px 0 8px;font-size:13.5px;color:#334155;">Cơ cấu giá vốn theo công trình A3 (tham chiếu ~95% DT; NVL ~70%, NC ~20%, CPC ~10%)</h4>
+            <h4 style="margin:6px 0 8px;font-size:13.5px;color:#334155;">Cơ cấu giá vốn theo công trình (tham chiếu ~95% DT; NVL ~70%, NC ~20%, CPC ~10%)</h4>
             <div class="s5-table-wrap">
               <table>
                 <thead><tr><th>Mã CT</th><th>Tên công trình</th><th class="num">Doanh thu</th><th class="num">NVL (1541)</th><th class="num">NC (1542)</th><th class="num">CPC (1543)</th><th class="num">Tổng GV</th><th class="num">% GV/DT</th></tr></thead>
@@ -502,7 +502,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             </div>
           }
         } @else {
-          <div class="s5-empty">Chạy phân loại Bước 5 trước để hệ thống đánh giá 13 kiểm tra Cổng 2.</div>
+          <div class="s5-empty">Chạy phân loại trước để hệ thống đánh giá các chỉ tiêu kiểm tra đối chiếu.</div>
         }
       }
 
@@ -530,7 +530,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             </div>
 
             @if (!(snap.gate2?.canSubmit)) {
-              <div class="s5-banner err">Cổng 2 chưa đạt (còn {{ snap.gate2?.blockerCount ?? 0 }} lỗi CHẶN). Phải xử lý hết lỗi CHẶN trước khi trình/duyệt Cổng 3.</div>
+              <div class="s5-banner err">Chưa đạt kiểm tra đối chiếu (còn {{ snap.gate2?.blockerCount ?? 0 }} lỗi chặn). Phải xử lý hết lỗi chặn trước khi trình/duyệt.</div>
             }
 
             <div style="margin-top:12px;">
@@ -563,13 +563,13 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
         <div class="s5-export-grid">
           <div class="s5-export-card">
             <div>
-              <h4 style="margin:0 0 6px;">File tổng hợp VAT 4 tab</h4>
+              <h4 style="margin:0 0 6px;">Bảng kê &amp; Tổng hợp thuế GTGT</h4>
               <p style="margin:0;font-size:12.5px;color:#475569;">
-                <code>THL-Bang_ke_thue.xlsx</code> gồm 4 tab liên kết công thức: <strong>Đầu vào</strong>, <strong>Đầu ra</strong>, <strong>PB VAT (TH02)</strong> và <strong>THUẾ GTGT (VATTH)</strong>.
+                <code>THL-Bang_ke_thue.xlsx</code> gồm 4 tab liên kết công thức: <strong>Đầu vào</strong>, <strong>Đầu ra</strong>, <strong>PB VAT</strong> và <strong>THUẾ GTGT</strong>.
               </p>
             </div>
             <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy() || !(snapshot()?.entries?.length)" (click)="downloadVatWorkbook()">
-              <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Tải file VAT 4 tab
+              <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Tải bảng kê thuế GTGT
             </button>
           </div>
 
@@ -577,11 +577,11 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             <div>
               <h4 style="margin:0 0 6px;">Trọn bộ file nhập MISA AMIS (ZIP)</h4>
               <p style="margin:0;font-size:12.5px;color:#475569;">
-                Gồm File 0 đối chiếu + 13 kiểm tra, Phiếu thu/chi NH, Mua/Bán DV (kèm mã công trình A3), Chứng từ NVK (GV08/GV09), File 7 bổ sung AMIS (nếu có) và file VAT 4 tab.
+                Gồm file đối chiếu kiểm tra, Phiếu thu/chi NH, Mua/Bán DV (kèm mã công trình), Chứng từ NVK, danh mục bổ sung AMIS (nếu có) và bảng kê thuế GTGT.
               </p>
             </div>
             <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy() || !(snapshot()?.entries?.length)" (click)="downloadAmisZip()">
-              <i class="fa-solid fa-file-zipper" aria-hidden="true"></i> Tải trọn bộ ZIP Bước 6
+              <i class="fa-solid fa-file-zipper" aria-hidden="true"></i> Tải trọn bộ ZIP AMIS
             </button>
           </div>
 
@@ -589,7 +589,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             <div>
               <h4 style="margin:0 0 6px;">Lưu lên Google Drive</h4>
               <p style="margin:0;font-size:12.5px;color:#475569;">
-                Tự động đẩy toàn bộ file Bước 6 vào thư mục chuẩn <code>Bước 6 - File nhập AMIS/Năm {{ year() }}/Tháng {{ month() }}/</code> trên kho Drive của MST.
+                Tự động đẩy toàn bộ bộ file nhập AMIS &amp; bảng kê thuế kỳ <code>Năm {{ year() }}/Tháng {{ month() }}</code> lên kho Google Drive của MST.
               </p>
             </div>
             <button type="button" class="s5-btn" [disabled]="busy() || !canWrite() || !(snapshot()?.entries?.length)" (click)="publishDrive()">
@@ -720,7 +720,7 @@ export class Step5PanelComponent {
       );
       this.snapshot.set(snap);
     } catch (e: any) {
-      this.error.set(e?.error?.message || 'Không tải được dữ liệu Bước 5.');
+      this.error.set(e?.error?.message || 'Không tải được dữ liệu phân loại.');
     } finally {
       this.busy.set(false);
     }
@@ -764,8 +764,8 @@ export class Step5PanelComponent {
     this.notice.set(null);
 
     const batchTitle = targetMonths.length === 1
-      ? `Phân loại Bước 5 (T${String(targetMonths[0]).padStart(2, '0')}.${y})`
-      : `Phân loại Bước 5 (${targetMonths.length} tháng năm ${y})`;
+      ? `Phân loại & hạch toán (T${String(targetMonths[0]).padStart(2, '0')}.${y})`
+      : `Phân loại & hạch toán (${targetMonths.length} tháng năm ${y})`;
 
     this.uploadManager.runManagedBatch('STEP5', code, batchTitle, targetMonths.length, async ctx => {
       let totalEntries = 0;
@@ -847,7 +847,7 @@ export class Step5PanelComponent {
       );
       await this.load();
     } catch (e: any) {
-      this.error.set(e?.error?.message || 'Không chạy lại được kiểm tra Cổng 2.');
+      this.error.set(e?.error?.message || 'Không chạy lại được kiểm tra đối chiếu.');
     } finally {
       this.busy.set(false);
     }
@@ -882,7 +882,7 @@ export class Step5PanelComponent {
           params: { month: this.month(), year: this.year() }
         })
       );
-      this.notice.set(`Đã cập nhật định khoản ${ed.docNumber} và chạy lại 13 kiểm tra Cổng 2.`);
+      this.notice.set(`Đã cập nhật định khoản ${ed.docNumber} và chạy lại kiểm tra đối chiếu.`);
       this.editingEntry.set(null);
       await this.load();
     } catch (e: any) {
@@ -902,9 +902,9 @@ export class Step5PanelComponent {
         })
       );
       this.snapshot.set(snap);
-      this.notice.set(`Đã trình kỳ ${snap.periodKey} lên Kế toán trưởng phê duyệt (Cổng 3).`);
+      this.notice.set(`Đã trình kỳ ${snap.periodKey} lên Kế toán trưởng phê duyệt.`);
     } catch (e: any) {
-      this.error.set(e?.error?.message || 'Không thể trình duyệt Cổng 3.');
+      this.error.set(e?.error?.message || 'Không thể trình duyệt.');
     } finally {
       this.busy.set(false);
     }
@@ -923,7 +923,7 @@ export class Step5PanelComponent {
       this.gate3Note = '';
       this.notice.set(`Kế toán trưởng đã phê duyệt kỳ ${snap.periodKey}.`);
     } catch (e: any) {
-      this.error.set(e?.error?.message || 'Không thể phê duyệt Cổng 3.');
+      this.error.set(e?.error?.message || 'Không thể phê duyệt.');
     } finally {
       this.busy.set(false);
     }
@@ -942,7 +942,7 @@ export class Step5PanelComponent {
       this.gate3Note = '';
       this.notice.set(`Đã trả lại kỳ ${snap.periodKey} cho nhân viên rà soát.`);
     } catch (e: any) {
-      this.error.set(e?.error?.message || 'Không thể trả lại Cổng 3.');
+      this.error.set(e?.error?.message || 'Không thể trả lại kỳ này.');
     } finally {
       this.busy.set(false);
     }
@@ -982,7 +982,7 @@ export class Step5PanelComponent {
     const code = this.taxCode();
     const m = this.month();
     const y = this.year();
-    this.uploadManager.runManagedBatch('STEP5', code, `Đẩy bộ file Bước 6 lên Drive (T${String(m).padStart(2, '0')}.${y})`, 1, async ctx => {
+    this.uploadManager.runManagedBatch('STEP5', code, `Đẩy bộ file AMIS lên Drive (T${String(m).padStart(2, '0')}.${y})`, 1, async ctx => {
       ctx.updateMessage(`Đang tạo & tải bộ file AMIS lên Google Drive…`);
       const res = await firstValueFrom(
         this.http.post<{ message: string; driveArchived: boolean; fileNames?: string[] }>(this.endpoint('/publish-drive'), null, {

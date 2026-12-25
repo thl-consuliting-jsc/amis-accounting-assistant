@@ -283,7 +283,7 @@ interface ExtractResponse {
                     </datalist>
                   </label>
                   @if (isNewProject() && !(batch.length > 1 && isChild())) {
-                    <label class="cf-field">Tên công trình mới (tạo A3 khi duyệt)
+                    <label class="cf-field">Tên công trình mới
                       <input class="cf-input" [(ngModel)]="newProjectName" />
                     </label>
                   }

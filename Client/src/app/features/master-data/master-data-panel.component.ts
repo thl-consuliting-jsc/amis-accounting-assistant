@@ -180,21 +180,21 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
     <div class="md-card">
       <div class="md-head">
         <div>
-          <h3>Dữ liệu nền Nhóm A (A1 – A5) · MST {{ taxCode() }}</h3>
+          <h3>Dữ liệu nền · MST {{ taxCode() }}</h3>
         </div>
         <div class="md-actions">
           @if (canWrite()) {
             <select class="md-select" [(ngModel)]="uploadKind" [disabled]="busy()">
-              <option value="AUTO">Tự nhận diện tệp A1–A5</option>
-              <option value="A1_ACCOUNTS">A1 · Hệ thống tài khoản</option>
-              <option value="A2_CUSTOMERS">A2 · Khách hàng</option>
-              <option value="A2_SUPPLIERS">A2 · Nhà cung cấp</option>
-              <option value="A2_EMPLOYEES">A2 · Nhân viên</option>
-              <option value="A3_PROJECTS">A3 · Công trình / Vụ việc</option>
-              <option value="A4_BANKS">A4 · Tài khoản ngân hàng</option>
-              <option value="A4_FIXED_ASSETS">A4 · Sổ TSCĐ</option>
-              <option value="A5_RULES">A5 · Bảng quy tắc hạch toán</option>
-              <option value="A5_LEDGER_HISTORY">A5 · Sổ Nhật ký chung</option>
+              <option value="AUTO">Tự nhận diện tệp danh mục</option>
+              <option value="A1_ACCOUNTS">Hệ thống tài khoản</option>
+              <option value="A2_CUSTOMERS">Khách hàng</option>
+              <option value="A2_SUPPLIERS">Nhà cung cấp</option>
+              <option value="A2_EMPLOYEES">Nhân viên</option>
+              <option value="A3_PROJECTS">Công trình / Vụ việc</option>
+              <option value="A4_BANKS">Tài khoản ngân hàng</option>
+              <option value="A4_FIXED_ASSETS">Sổ TSCĐ</option>
+              <option value="A5_RULES">Bảng quy tắc hạch toán</option>
+              <option value="A5_LEDGER_HISTORY">Sổ Nhật ký chung</option>
             </select>
             <label class="md-btn md-btn-primary">
               <i class="fa-solid fa-file-excel" aria-hidden="true"></i>
@@ -239,22 +239,22 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
     <div class="md-card">
       <div class="md-tabs">
         <button type="button" class="md-tab" [class.active]="tab() === 'A1'" (click)="switchTab('A1')">
-          A1 · Tài khoản ({{ snapshot()?.accounts?.length ?? 0 }})
+          Tài khoản ({{ snapshot()?.accounts?.length ?? 0 }})
         </button>
         <button type="button" class="md-tab" [class.active]="tab() === 'A2'" (click)="switchTab('A2')">
-          A2 · Đối tượng ({{ snapshot()?.partners?.length ?? 0 }})
+          Đối tượng ({{ snapshot()?.partners?.length ?? 0 }})
         </button>
         <button type="button" class="md-tab" [class.active]="tab() === 'A3'" (click)="switchTab('A3')">
-          A3 · Công trình ({{ snapshot()?.projects?.length ?? 0 }})
+          Công trình ({{ snapshot()?.projects?.length ?? 0 }})
         </button>
         <button type="button" class="md-tab" [class.active]="tab() === 'A4'" (click)="switchTab('A4')">
-          A4 · Ngân hàng &amp; TSCĐ ({{ (snapshot()?.bankAccounts?.length ?? 0) + (snapshot()?.fixedAssets?.length ?? 0) }})
+          Ngân hàng &amp; TSCĐ ({{ (snapshot()?.bankAccounts?.length ?? 0) + (snapshot()?.fixedAssets?.length ?? 0) }})
         </button>
         <button type="button" class="md-tab" [class.active]="tab() === 'A5'" (click)="switchTab('A5')">
-          A5 · Quy tắc ({{ snapshot()?.rules?.length ?? 0 }})
+          Quy tắc hạch toán ({{ snapshot()?.rules?.length ?? 0 }})
         </button>
         <button type="button" class="md-tab" [class.active]="tab() === 'DELTA'" (click)="switchTab('DELTA')">
-          Lịch sử Delta AMIS ({{ snapshot()?.deltaHistory?.length ?? 0 }})
+          Lịch sử đồng bộ AMIS ({{ snapshot()?.deltaHistory?.length ?? 0 }})
         </button>
       </div>
 
@@ -292,7 +292,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
           }
           @if (canWrite() && tab() === 'A5') {
             <button type="button" class="md-btn md-btn-amber" [disabled]="busy()" (click)="seedDefaultRules()">Nạp bộ quy tắc mẫu THL</button>
-            <button type="button" class="md-btn" (click)="showAddForm.set(!showAddForm())">+ Thêm quy tắc A5</button>
+            <button type="button" class="md-btn" (click)="showAddForm.set(!showAddForm())">+ Thêm quy tắc</button>
           }
         </div>
       </div>
@@ -329,7 +329,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
           <input class="md-input" [(ngModel)]="newRule.debitAccount" placeholder="TK Nợ * (VD: 154)" />
           <input class="md-input" [(ngModel)]="newRule.creditAccount" placeholder="TK Có * (VD: 331)" />
           <input class="md-input" [(ngModel)]="newRule.keywords" placeholder="Từ khóa nhận diện" />
-          <button type="button" class="md-btn md-btn-primary" [disabled]="busy() || !newRule.transactionName.trim() || !newRule.debitAccount.trim() || !newRule.creditAccount.trim()" (click)="saveNewRule()">Lưu quy tắc A5</button>
+          <button type="button" class="md-btn md-btn-primary" [disabled]="busy() || !newRule.transactionName.trim() || !newRule.debitAccount.trim() || !newRule.creditAccount.trim()" (click)="saveNewRule()">Lưu quy tắc</button>
         </div>
       }
 
@@ -347,7 +347,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
                   <td><span class="pill" [class.synced]="a.syncStatus === 'SYNCED_AMIS'" [class.pending]="a.syncStatus !== 'SYNCED_AMIS'">{{ syncLabel(a.syncStatus) }}</span></td>
                 </tr>
               } @empty {
-                <tr><td colspan="5" class="md-empty">Chưa nạp A1 Hệ thống tài khoản. Hãy chọn file A1 xuất từ AMIS ở góc trên bên phải.</td></tr>
+                <tr><td colspan="5" class="md-empty">Chưa nạp hệ thống tài khoản. Hãy chọn tệp danh mục tài khoản xuất từ AMIS ở góc trên bên phải.</td></tr>
               }
             </tbody>
           </table>
@@ -369,7 +369,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
                   <td><span class="pill" [class.synced]="p.syncStatus === 'SYNCED_AMIS'" [class.pending]="p.syncStatus !== 'SYNCED_AMIS'">{{ syncLabel(p.syncStatus) }}</span></td>
                 </tr>
               } @empty {
-                <tr><td colspan="6" class="md-empty">Chưa có đối tượng phù hợp. Nạp file A2 (Khách hàng / NCC / Nhân viên) xuất từ AMIS.</td></tr>
+                <tr><td colspan="6" class="md-empty">Chưa có đối tượng phù hợp. Nạp tệp danh mục Khách hàng / Nhà cung cấp / Nhân viên xuất từ AMIS.</td></tr>
               }
             </tbody>
           </table>
@@ -390,7 +390,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
                   <td><span class="pill" [class.synced]="pr.syncStatus === 'SYNCED_AMIS'" [class.pending]="pr.syncStatus !== 'SYNCED_AMIS'">{{ syncLabel(pr.syncStatus) }}</span></td>
                 </tr>
               } @empty {
-                <tr><td colspan="5" class="md-empty">Chưa có danh mục công trình A3. Nạp file A3 xuất từ AMIS hoặc thêm mới.</td></tr>
+                <tr><td colspan="5" class="md-empty">Chưa có danh mục công trình. Nạp tệp công trình xuất từ AMIS hoặc thêm mới.</td></tr>
               }
             </tbody>
           </table>
@@ -411,7 +411,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
                   <td><span class="pill synced">{{ b.status }}</span></td>
                 </tr>
               } @empty {
-                <tr><td colspan="4" class="md-empty">Chưa nạp danh sách tài khoản ngân hàng A4.</td></tr>
+                <tr><td colspan="4" class="md-empty">Chưa nạp danh sách tài khoản ngân hàng.</td></tr>
               }
             </tbody>
           </table>
@@ -430,7 +430,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
                   <td>{{ fa.usefulLifeMonths }}</td>
                 </tr>
               } @empty {
-                <tr><td colspan="5" class="md-empty">Chưa nạp sổ tài sản cố định A4.</td></tr>
+                <tr><td colspan="5" class="md-empty">Chưa nạp sổ tài sản cố định.</td></tr>
               }
             </tbody>
           </table>
@@ -453,14 +453,14 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
                   <td style="max-width:280px;color:#475569;">{{ r.detectionHint || r.keywords || '—' }}</td>
                 </tr>
               } @empty {
-                <tr><td colspan="7" class="md-empty">Chưa có quy tắc A5. Bấm "Nạp bộ quy tắc mẫu THL" hoặc tải lên file A5_Bang_quy_tac_hach_toan.xlsx.</td></tr>
+                <tr><td colspan="7" class="md-empty">Chưa có quy tắc hạch toán. Bấm "Nạp bộ quy tắc mẫu THL" hoặc tải lên file bảng quy tắc Excel.</td></tr>
               }
             </tbody>
           </table>
         </div>
         @if ((snapshot()?.ledgerHints?.length ?? 0) > 0) {
           <p style="margin:10px 0 0;font-size:12.5px;color:#0f766e;">
-            Đã học <strong>{{ snapshot()!.ledgerHints.length }} mẫu định khoản lịch sử</strong> từ Sổ Nhật ký chung A5 để hỗ trợ Bước 5.
+            Đã học <strong>{{ snapshot()!.ledgerHints.length }} mẫu định khoản lịch sử</strong> từ Sổ Nhật ký chung.
           </p>
         }
       }
@@ -628,7 +628,7 @@ export class MasterDataPanelComponent {
       const snap = await firstValueFrom(this.http.get<MasterSnapshotDto>(this.endpoint()));
       this.snapshot.set(snap);
     } catch (e: any) {
-      this.error.set(e?.error?.message || 'Không tải được dữ liệu nền Nhóm A.');
+      this.error.set(e?.error?.message || 'Không tải được dữ liệu nền.');
     } finally {
       this.busy.set(false);
     }
@@ -645,7 +645,7 @@ export class MasterDataPanelComponent {
     this.notice.set(null);
     this.error.set(null);
 
-    this.uploadManager.runManagedBatch('MASTER_A', code, `Nạp dữ liệu nền Nhóm A (${files.length} tệp)`, files.length, async ctx => {
+    this.uploadManager.runManagedBatch('MASTER_A', code, `Nạp dữ liệu nền (${files.length} tệp)`, files.length, async ctx => {
       const details: string[] = [];
       let okCount = 0;
       let errCount = 0;
@@ -671,7 +671,7 @@ export class MasterDataPanelComponent {
       if (errCount === 0) {
         return {
           status: 'SUCCESS',
-          message: `Đã nạp thành công ${okCount}/${files.length} tệp Nhóm A.`,
+          message: `Đã nạp thành công ${okCount}/${files.length} tệp danh mục.`,
           detail: details.join('\n')
         };
       }
@@ -725,7 +725,7 @@ export class MasterDataPanelComponent {
       this.showAddForm.set(false);
       await this.reload();
     } catch (e: any) {
-      this.error.set(e?.error?.message || 'Không lưu được quy tắc A5.');
+      this.error.set(e?.error?.message || 'Không lưu được quy tắc.');
     } finally {
       this.busy.set(false);
     }

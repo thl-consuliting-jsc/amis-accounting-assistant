@@ -422,7 +422,7 @@ interface StagedBankFile {
                       </td>
                       <td class="mono">{{ rec.accountNumber || '—' }}</td>
                       <td style="font-weight:600;word-break:break-word;">{{ rec.fileName }}</td>
-                      <td class="muted">{{ rec.year ? ('Bước 2 · Năm ' + rec.year) : 'Bước 2' }}</td>
+                      <td class="muted">{{ rec.year ? ('Năm ' + rec.year) : '—' }}</td>
                       <td style="white-space:nowrap;color:#475569;">{{ formatBytes(rec.bytes) }}</td>
                       <td class="muted">{{ rec.uploadedBy || '—' }}</td>
                       <td style="white-space:nowrap;" class="muted">{{ rec.created | date:'dd/MM/yyyy HH:mm' }}</td>

@@ -22,7 +22,7 @@
       }
       @if (can('DRIVE:READ') || can('DRIVE:WRITE') || can('DRIVE:MANAGE') || can('EINVOICE:VIEW')) {
       <button type="button" data-tour="tab-bank" [class.active]="section() === 'BANK'" (click)="utilitiesMenuOpen.set(false); section.set('BANK')">
-        <i class="fa-solid fa-building-columns" aria-hidden="true"></i> Sao kê ngân hàng (Bước 2)
+        <i class="fa-solid fa-building-columns" aria-hidden="true"></i> Sao kê ngân hàng
       </button>
       }
       @if (canViewCombined()) {

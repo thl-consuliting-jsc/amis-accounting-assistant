@@ -242,7 +242,7 @@ export class OnboardingTourComponent implements OnDestroy {
       list.push(
         {
           icon: 'fa-solid fa-building-columns',
-          badge: 'Bước 2',
+          badge: 'Ngân hàng',
           title: 'Sao kê ngân hàng & Bóc tách giao dịch',
           targetHint: 'Mục “Sao kê ngân hàng” ở thanh bên trái',
           targetSelector: '[data-tour="tab-bank"]',
@@ -251,10 +251,10 @@ export class OnboardingTourComponent implements OnDestroy {
         },
         {
           icon: 'fa-solid fa-money-check-dollar',
-          badge: 'Bước 3 & 4',
+          badge: 'Hồ sơ & Hợp đồng',
           title: 'Bảng lương, BHXH & Hợp đồng, NT, QT',
           targetHint: 'Mục “Bảng lương, BHXH” & “Hợp đồng, NT, QT”',
-          targetSelector: '[title="Bước 3: Bảng lương, BHXH"]',
+          targetSelector: '[title="Bảng lương, BHXH"]',
           description: 'Quản lý tập trung hồ sơ lương, bảo hiểm, hợp đồng kinh tế, biên bản nghiệm thu và quyết toán. Mỗi tệp tải lên được tự phân loại, đổi tên theo chuẩn <MM>_<MST>_... và xem trước trực tiếp (PDF, Excel, ảnh, CSV).',
           tip: 'Bấm “Xem” trên từng dòng tệp để mở bản xem trước ngay trên trình duyệt mà không cần tải về máy.'
         },
