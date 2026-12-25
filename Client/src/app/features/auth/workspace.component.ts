@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, OnDestroy, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
@@ -71,6 +71,36 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     .vaults-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 12px; }
     .vault-item { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; background: #f8fafc; }
     button, a.top-btn, select.top-sel { border: 1px solid #c9dce3; border-radius: 8px; background: #fff; padding: 7px 12px; color: #075e61; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; }
+    .mst-picker { position: relative; display: inline-flex; align-items: stretch; border: 1px solid #c9dce3; border-radius: 8px; background: #fff; color: #075e61; transition: border-color .15s ease, box-shadow .15s ease; }
+    .mst-picker:hover { border-color: #94bac4; }
+    .mst-picker.open { border-color: #0f766e; box-shadow: 0 0 0 2px rgba(15, 118, 110, .14); }
+    .mst-picker-trigger { border: 0; border-radius: 7px 0 0 7px; background: transparent; padding: 6px 10px 6px 11px; color: #075e61; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+    .mst-picker-trigger:hover { background: #f0fdfa; }
+    .mst-picker-caret { font-size: 10.5px; color: #64748b; transition: transform .15s ease; }
+    .mst-picker.open .mst-picker-caret { transform: rotate(180deg); color: #0f766e; }
+    .mst-picker-sep { width: 1px; background: #dce7ec; margin: 5px 0; flex-shrink: 0; }
+    .mst-picker-pin { border: 0; border-radius: 0 7px 7px 0; background: transparent; padding: 6px 9px; color: #94a3b8; font-size: 12.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; transition: background .14s ease, color .14s ease; }
+    .mst-picker-pin:hover { background: #f1f5f9; color: #0f766e; }
+    .mst-picker-pin.pinned { background: #e6f4f1; color: #0f766e; font-weight: 700; }
+    .mst-picker-pin.pinned:hover { background: #ccfbf1; color: #0d5f59; }
+    .mst-picker-pin i { transform: rotate(35deg); transition: transform .14s ease; }
+    .mst-picker-pin.pinned i { transform: rotate(0deg); }
+    .mst-picker-menu { position: absolute; top: calc(100% + 6px); right: 0; min-width: 248px; max-width: 320px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; box-shadow: 0 12px 30px -6px rgba(15, 23, 42, .16), 0 4px 10px rgba(15, 23, 42, .06); padding: 5px; z-index: 90; display: flex; flex-direction: column; gap: 2px; }
+    .mst-menu-head { padding: 5px 8px 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
+    .mst-menu-row { display: flex; align-items: center; gap: 4px; border-radius: 7px; padding: 2px; transition: background .12s ease; }
+    .mst-menu-row:hover { background: #f1f5f9; }
+    .mst-menu-row.active { background: #e6f4f1; }
+    .mst-menu-select { flex: 1; min-width: 0; border: 0; background: transparent; padding: 6px 8px; border-radius: 6px; color: #0f172a; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; text-align: left; }
+    .mst-menu-row.active .mst-menu-select { color: #075e61; font-weight: 700; }
+    .mst-menu-check { width: 13px; font-size: 11.5px; color: #0f766e; flex-shrink: 0; text-align: center; }
+    .mst-menu-code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mst-menu-pin { border: 0; background: transparent; width: 28px; height: 28px; padding: 0; border-radius: 6px; color: #94a3b8; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background .12s ease, color .12s ease; }
+    .mst-menu-pin:hover { background: #e2e8f0; color: #0f766e; }
+    .mst-menu-pin.pinned { color: #0f766e; background: #ccfbf1; }
+    .mst-menu-pin.pinned:hover { background: #99f6e4; color: #0d5f59; }
+    .mst-menu-pin i { transform: rotate(35deg); }
+    .mst-menu-pin.pinned i { transform: rotate(0deg); }
+    .mst-menu-foot { margin-top: 3px; padding: 5px 8px 3px; border-top: 1px solid #e2e8f0; font-size: 11.5px; color: #64748b; display: flex; align-items: center; gap: 5px; }
     button.active-toggle { background: #0f766e; border-color: #0f766e; color: #fff; }
     .role-pill { padding: 3px 9px; border-radius: 999px; background: #e6f4f1; color: #075e61; font-size: 11.5px; font-weight: 700; }
     app-etax-workspace { flex: 1; min-height: 0; overflow: auto; }
@@ -114,7 +144,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     .panel-foot { border-top: 1px solid #e2e8f0; padding-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .panel-foot-actions { display: flex; align-items: center; gap: 10px; }
     .empty-note { font-size: 13px; color: #64748b; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; line-height: 1.5; }
-    .upl-dock { position: fixed; left: 20px; bottom: 20px; z-index: 1940; width: min(390px, calc(100vw - 28px)); display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+    .upl-dock { position: fixed; right: 20px; bottom: 76px; z-index: 1940; width: min(390px, calc(100vw - 28px)); display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
     .upl-card { pointer-events: auto; background: #fff; border: 1px solid #dbe5ee; border-radius: 14px; padding: 12px 14px; box-shadow: 0 12px 30px -6px rgba(15, 23, 42, .16), 0 3px 10px rgba(15, 23, 42, .06); font-size: 12.5px; color: #1e293b; display: flex; flex-direction: column; gap: 8px; }
     .upl-card.err { border-color: #fecaca; }
     .upl-card.ok { border-color: #bbf7d0; }
@@ -180,17 +210,65 @@ export { describeDriveCallbackResult } from './drive-callback.util';
       }
       @if (w) {
         @if (codes().length) {
-          <select class="top-sel" data-tour="mst-selector" aria-label="Mã số thuế" [value]="mst()" (change)="onTaxCodeChange($any($event.target).value)">
-            @for (code of codes(); track code) {
-              <option [value]="code">MST: {{ code }}{{ code === pinnedMst() ? ' ★' : '' }}</option>
+          <div class="mst-picker" [class.open]="mstMenuOpen()" data-tour="mst-selector">
+            <button
+              type="button"
+              class="mst-picker-trigger"
+              aria-label="Mã số thuế"
+              aria-haspopup="listbox"
+              [attr.aria-expanded]="mstMenuOpen()"
+              (click)="toggleMstMenu()">
+              <span>MST: {{ mst() }}</span>
+              <i class="fa-solid fa-chevron-down mst-picker-caret" aria-hidden="true"></i>
+            </button>
+            <span class="mst-picker-sep" aria-hidden="true"></span>
+            <button
+              type="button"
+              class="mst-picker-pin"
+              [class.pinned]="isCurrentMstPinned()"
+              [attr.aria-pressed]="isCurrentMstPinned()"
+              [title]="isCurrentMstPinned() ? 'Bỏ ghim MST mặc định khi đăng nhập' : 'Ghim MST này làm công ty mặc định khi đăng nhập'"
+              (click)="togglePinCurrentMst(!isCurrentMstPinned())">
+              <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+              <span>{{ isCurrentMstPinned() ? 'Đã ghim' : 'Ghim' }}</span>
+            </button>
+
+            @if (mstMenuOpen()) {
+              <div class="mst-picker-menu" role="listbox" aria-label="Danh sách mã số thuế">
+                <div class="mst-menu-head">Chọn công ty làm việc</div>
+                @for (code of codes(); track code) {
+                  <div class="mst-menu-row" [class.active]="code === mst()">
+                    <button
+                      type="button"
+                      class="mst-menu-select"
+                      role="option"
+                      [attr.aria-selected]="code === mst()"
+                      (click)="selectMstFromMenu(code)">
+                      <span class="mst-menu-check">
+                        @if (code === mst()) {
+                          <i class="fa-solid fa-check" aria-hidden="true"></i>
+                        }
+                      </span>
+                      <span class="mst-menu-code">MST: {{ code }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="mst-menu-pin"
+                      [class.pinned]="code === pinnedMst()"
+                      [title]="code === pinnedMst() ? 'Bỏ ghim MST mặc định' : 'Ghim MST này làm mặc định khi mở lại'"
+                      [attr.aria-label]="code === pinnedMst() ? 'Bỏ ghim MST ' + code : 'Ghim MST ' + code"
+                      (click)="onMenuPinClick(code, $event)">
+                      <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                }
+                <div class="mst-menu-foot">
+                  <i class="fa-solid fa-thumbtack" style="color:#0f766e;" aria-hidden="true"></i>
+                  <span>{{ pinnedMst() ? 'Mặc định khi tải lại: ' + pinnedMst() : 'Nhấn biểu tượng ghim để chọn mặc định' }}</span>
+                </div>
+              </div>
             }
-          </select>
-          <label
-            style="display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;font-size:12.5px;font-weight:600;color:#0f766e;cursor:pointer;white-space:nowrap;user-select:none;"
-            [title]="isCurrentMstPinned() ? 'Bỏ ghim MST mặc định khi đăng nhập' : 'Ghim MST này làm công ty mặc định khi đăng nhập'">
-            <input type="checkbox" [checked]="isCurrentMstPinned()" (change)="togglePinCurrentMst($any($event.target).checked)" style="margin:0;cursor:pointer;accent-color:#0f766e;" />
-            <span>{{ isCurrentMstPinned() ? 'Đã ghim' : 'Ghim' }}</span>
-          </label>
+          </div>
         }
         <button type="button" (click)="feedbackOpen.set(true)">Phản hồi</button>
         <button type="button" (click)="tourOpen.set(true)">Hướng dẫn</button>
@@ -707,6 +785,11 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   readonly uploadManager = inject(DriveUploadManagerService);
   readonly taskDetailModal = signal<{ label: string; message: string; detail: string } | null>(null);
 
+  private syncDockBodyClass(): void {
+    if (typeof document === 'undefined') return;
+    document.body.classList.toggle('has-upl-dock', this.uploadManager.tasks().length > 0);
+  }
+
   inspectTaskDetail(task: { label: string; message: string; detail?: string }): void {
     this.taskDetailModal.set({
       label: task.label,
@@ -718,7 +801,43 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   private readonly iam = inject(IamAdminService);
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
+  private readonly hostEl = inject(ElementRef<HTMLElement>);
   private readonly etaxView = viewChild(ETaxWorkspaceComponent);
+
+  readonly mstMenuOpen = signal(false);
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(ev: MouseEvent): void {
+    if (!this.mstMenuOpen()) return;
+    const target = ev.target as Node | null;
+    const picker = this.hostEl.nativeElement.querySelector('.mst-picker');
+    if (picker && target && !picker.contains(target)) {
+      this.mstMenuOpen.set(false);
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.mstMenuOpen()) {
+      this.mstMenuOpen.set(false);
+    }
+  }
+
+  constructor() {
+    effect(() => {
+      // Keep pinnedMst in sync whenever active org changes (initial load, reload, or org switch).
+      const orgId = this.access.current()?.orgId;
+      if (orgId) {
+        this.loadPinnedMstFromCache();
+      }
+    });
+    effect(() => {
+      const hasDock = this.uploadManager.tasks().length > 0;
+      if (typeof document !== 'undefined') {
+        document.body.classList.toggle('has-upl-dock', hasDock);
+      }
+    });
+  }
 
   readonly navConfirmOpen = signal(false);
   private pendingNavigation: (() => void) | null = null;
@@ -784,19 +903,39 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     }
   }
 
+  toggleMstMenu(): void {
+    this.mstMenuOpen.update(v => !v);
+  }
+
+  selectMstFromMenu(code: string): void {
+    this.mstMenuOpen.set(false);
+    this.onTaxCodeChange(code);
+  }
+
+  onMenuPinClick(code: string, ev: MouseEvent): void {
+    ev.stopPropagation();
+    this.togglePinMst(code, code !== this.pinnedMst());
+  }
+
   togglePinCurrentMst(pin: boolean): void {
     const cur = this.mst();
     if (!cur) return;
+    this.togglePinMst(cur, pin);
+  }
+
+  togglePinMst(code: string, pin: boolean): void {
+    if (!code) return;
     try {
       if (pin) {
-        localStorage.setItem(this.pinnedMstStorageKey(), cur);
-        this.pinnedMst.set(cur);
-        this.chosen.set(cur);
-        this.uploadManager.pushToast('DRIVE', cur, 'Ghim công ty mặc định', 'SUCCESS', `Đã ghim MST ${cur} làm mặc định khi đăng nhập.`);
+        localStorage.setItem(this.pinnedMstStorageKey(), code);
+        this.pinnedMst.set(code);
+        this.uploadManager.pushToast('DRIVE', code, 'Ghim công ty mặc định', 'SUCCESS', `Đã ghim MST ${code} làm mặc định khi đăng nhập.`);
       } else {
-        localStorage.removeItem(this.pinnedMstStorageKey());
-        this.pinnedMst.set('');
-        this.uploadManager.pushToast('DRIVE', cur, 'Ghim công ty mặc định', 'SUCCESS', `Đã bỏ ghim MST ${cur}.`);
+        if (this.pinnedMst() === code) {
+          localStorage.removeItem(this.pinnedMstStorageKey());
+          this.pinnedMst.set('');
+          this.uploadManager.pushToast('DRIVE', code, 'Ghim công ty mặc định', 'SUCCESS', `Đã bỏ ghim MST ${code}.`);
+        }
       }
     } catch {}
   }
@@ -885,6 +1024,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     window.addEventListener('beforeunload', this.onBeforeUnload);
     this.loadPinnedMstFromCache();
+    this.syncDockBodyClass();
     const w = this.access.current();
     if (w && this.router.url.startsWith('/admin/iam') && w.permissions.includes('IAM:MANAGE')) {
       const requestedTab = this.searchParams.get('tab') as AdminTab | null;
