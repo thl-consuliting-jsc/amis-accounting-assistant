@@ -28,9 +28,19 @@ interface Step5EntryDto {
   amisVoucherType: string;
   matchedRuleCode: string;
   matchOrigin: string;
-  status: 'AUTO_MATCHED' | 'NEEDS_REVIEW' | 'MANUALLY_EDITED';
+  status: 'AUTO_MATCHED' | 'NEEDS_REVIEW' | 'MANUALLY_EDITED' | 'BLOCKED';
   reviewReason: string;
   updatedAtUtc: string;
+  invoiceStatusCode: number;
+  invoiceStatusText: string;
+  declarationYear: string;
+  declarationQuarter: string;
+  relatedInvoiceRef: string;
+  relatedInvoiceDate: string;
+  isSharedVat: boolean;
+  excludeFromAmis: boolean;
+  vatRateText: string;
+  costBucket: string;
 }
 
 interface Step5MissingInvoiceAlertDto {
@@ -46,16 +56,59 @@ interface Step5MissingInvoiceAlertDto {
   reason: string;
 }
 
+interface Gate2CheckItemDto {
+  index: number;
+  code: string;
+  title: string;
+  criteria: string;
+  status: 'PASS' | 'WARNING' | 'BLOCKER';
+  affectedCount: number;
+  detail: string;
+  affectedEntryIds: string[];
+}
+
+interface ProjectCostBreakdownDto {
+  projectCode: string;
+  projectName: string;
+  revenue: number;
+  material1541: number;
+  labor1542: number;
+  overhead1543: number;
+  totalCost: number;
+  costToRevenuePct: number;
+}
+
+interface Gate2ReportDto {
+  passCount: number;
+  warningCount: number;
+  blockerCount: number;
+  canSubmit: boolean;
+  checks: Gate2CheckItemDto[];
+  projectBreakdowns: ProjectCostBreakdownDto[];
+  evaluatedAtUtc: string;
+}
+
+interface PeriodApprovalDto {
+  status: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
+  submittedBy?: string | null;
+  submittedAtUtc?: string | null;
+  reviewedBy?: string | null;
+  reviewedAtUtc?: string | null;
+  reviewNote?: string | null;
+}
+
 interface Step5SummaryDto {
   totalEntries: number;
   autoMatchedCount: number;
   needsReviewCount: number;
   manuallyEditedCount: number;
+  blockedCount: number;
   missingInvoicesCount: number;
   totalPurchaseAmount: number;
   totalSoldAmount: number;
   totalBankIn: number;
   totalBankOut: number;
+  sharedVatPoolAmount: number;
 }
 
 interface Step5PeriodSnapshotDto {
@@ -67,7 +120,11 @@ interface Step5PeriodSnapshotDto {
   entries: Step5EntryDto[];
   missingInvoices: Step5MissingInvoiceAlertDto[];
   generatedAtUtc?: string | null;
+  gate2?: Gate2ReportDto | null;
+  approval?: PeriodApprovalDto | null;
 }
+
+type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
 
 @Component({
   standalone: true,
@@ -85,14 +142,21 @@ interface Step5PeriodSnapshotDto {
     .s5-btn:disabled { opacity: .55; cursor: not-allowed; }
     .s5-btn-primary { background: #0f766e; border-color: #0f766e; color: #fff; }
     .s5-btn-primary:hover:not(:disabled) { background: #0d5f59; }
+    .s5-btn-danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
     .s5-btn-sm { padding: 5px 10px; font-size: 12px; }
-    .s5-input, .s5-select { padding: 7px 10px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; }
-    .s5-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin-top: 14px; }
+    .s5-input, .s5-select, .s5-textarea { padding: 7px 10px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; }
+    .s5-textarea { width: 100%; min-height: 70px; resize: vertical; }
+    .s5-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .s5-tab { padding: 8px 13px; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .s5-tab.active { background: #0f766e; border-color: #0f766e; color: #fff; }
+    .s5-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-top: 14px; }
     .s5-kpi { padding: 11px 14px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; }
     .s5-kpi small { display: block; color: #64748b; font-size: 12px; }
     .s5-kpi strong { display: block; margin-top: 3px; font-size: 18px; color: #0f172a; }
     .s5-kpi.warn { background: #fffbeb; border-color: #fde68a; }
     .s5-kpi.warn strong { color: #b45309; }
+    .s5-kpi.err { background: #fef2f2; border-color: #fecaca; }
+    .s5-kpi.err strong { color: #b91c1c; }
     .s5-kpi.ok { background: #ecfdf5; border-color: #a7f3d0; }
     .s5-kpi.ok strong { color: #047857; }
     .s5-banner { margin-top: 12px; padding: 10px 14px; border-radius: 10px; font-size: 13px; }
@@ -110,37 +174,36 @@ interface Step5PeriodSnapshotDto {
     .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
     .pill.auto { background: #dcfce7; color: #166534; }
     .pill.review { background: #fef3c7; color: #92400e; }
+    .pill.blocked { background: #fee2e2; color: #b91c1c; }
     .pill.manual { background: #e0f2fe; color: #075985; }
     .pill.src { background: #f1f5f9; color: #334155; }
+    .pill.dc { background: #ede9fe; color: #6d28d9; margin-left: 4px; }
     .s5-edit-box { margin-bottom: 14px; padding: 14px; border-radius: 10px; background: #f8fafc; border: 1px solid #cbd5e1; }
-    .s5-edit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 10px; }
+    .s5-edit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-top: 10px; }
     .s5-edit-grid label { font-size: 12px; font-weight: 600; color: #334155; display: flex; flex-direction: column; gap: 4px; }
+    .s5-export-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+    .s5-export-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; background: #f8fafc; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
     .s5-empty { text-align: center; color: #64748b; padding: 24px 12px; font-size: 13px; }
   `],
   template: `
     <div class="s5-card">
       <div class="s5-head">
         <div>
-          <h3>Bước 5 · Phân loại &amp; Hạch toán chứng từ · MST {{ taxCode() }}</h3>
+          <h3>Bước 5 &amp; 6 · Phân loại, Kiểm soát Cổng 2–3 &amp; Lập file AMIS · MST {{ taxCode() }}</h3>
           <p class="s5-sub">
-            Tổng hợp Hóa đơn (Bước 1), Sao kê ngân hàng (Bước 2), Hợp đồng/Công trình CFlow (Bước 4) &amp; Quy tắc A5 để định khoản trước khi sang Bước 6 lập file AMIS.
+            Tuân thủ đặc thù xây dựng TT133 (1541/1542/1543/1545), NĐ 254/2026 (giữ dòng HĐ thay thế KKK/KHT), 13 kiểm tra Cổng 2, duyệt KTT Cổng 3 và xuất bộ file AMIS + VAT 4 tab.
           </p>
         </div>
         <div class="s5-actions">
           <select class="s5-select" [ngModel]="month()" (ngModelChange)="changePeriod($event, year())" [disabled]="busy()">
-            @for (m of months; track m) {
-              <option [value]="m">Tháng {{ m }}</option>
-            }
+            @for (m of months; track m) { <option [value]="m">Tháng {{ m }}</option> }
           </select>
           <select class="s5-select" [ngModel]="year()" (ngModelChange)="changePeriod(month(), $event)" [disabled]="busy()">
-            @for (y of years; track y) {
-              <option [value]="y">Năm {{ y }}</option>
-            }
+            @for (y of years; track y) { <option [value]="y">Năm {{ y }}</option> }
           </select>
           @if (canWrite()) {
             <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy()" (click)="runClassification()">
-              <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
-              Chạy phân loại &amp; hạch toán
+              <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Chạy phân loại B5
             </button>
           }
           <button type="button" class="s5-btn" [disabled]="busy()" (click)="load()">
@@ -155,166 +218,343 @@ interface Step5PeriodSnapshotDto {
       @if (snapshot(); as snap) {
         <div class="s5-kpis">
           <div class="s5-kpi">
-            <small>Tổng chứng từ kỳ {{ snap.periodKey }}</small>
+            <small>Tổng chứng từ {{ snap.periodKey }}</small>
             <strong>{{ snap.summary.totalEntries }}</strong>
           </div>
           <div class="s5-kpi ok">
-            <small>Tự động đạt</small>
+            <small>Tự động / Đã sửa</small>
             <strong>{{ snap.summary.autoMatchedCount + snap.summary.manuallyEditedCount }}</strong>
           </div>
           <div class="s5-kpi" [class.warn]="snap.summary.needsReviewCount > 0">
             <small>Cần rà soát</small>
             <strong>{{ snap.summary.needsReviewCount }}</strong>
           </div>
-          <div class="s5-kpi" [class.warn]="snap.summary.missingInvoicesCount > 0">
-            <small>HĐ còn thiếu (theo CFlow)</small>
-            <strong>{{ snap.summary.missingInvoicesCount }}</strong>
+          <div class="s5-kpi" [class.err]="(snap.gate2?.blockerCount ?? 0) > 0">
+            <small>Lỗi CHẶN (Cổng 2)</small>
+            <strong>{{ snap.gate2?.blockerCount ?? 0 }}</strong>
           </div>
           <div class="s5-kpi">
-            <small>HĐ Mua vào / Bán ra</small>
-            <strong style="font-size:14px;">{{ formatMoney(snap.summary.totalPurchaseAmount) }} / {{ formatMoney(snap.summary.totalSoldAmount) }} đ</strong>
+            <small>Trạng thái Cổng 3</small>
+            <strong style="font-size:15px;">{{ approvalLabel(snap.approval?.status) }}</strong>
           </div>
         </div>
-
-        @if (snap.missingInvoices.length > 0) {
-          <div class="s5-banner warn">
-            <strong>Cảnh báo thiếu hóa đơn so với BBNT / ĐNTT (Bước 4):</strong>
-            <ul style="margin:6px 0 0 18px;padding:0;">
-              @for (al of snap.missingInvoices; track al.contractId + al.stageName) {
-                <li>
-                  HĐ <strong>{{ al.contractNo }}</strong> ({{ al.partnerName }}) · Công trình <span class="mono">{{ al.projectCode || '—' }}</span> ·
-                  {{ al.stageName }} ({{ al.docDate }}) · {{ formatMoney(al.expectedTotal) }} đ — {{ al.reason }}
-                </li>
-              }
-            </ul>
-          </div>
-        }
       }
     </div>
 
     <div class="s5-card">
-      <div class="s5-toolbar">
-        <div class="s5-actions">
-          <input type="text" class="s5-input" style="min-width:230px;" placeholder="Tìm số CT, đối tác, công trình, TK..."
-                 [ngModel]="query()" (ngModelChange)="query.set($event); page.set(1)" />
-          <select class="s5-select" [ngModel]="sourceFilter()" (ngModelChange)="sourceFilter.set($event); page.set(1)">
-            <option value="ALL">Tất cả nguồn chứng từ</option>
-            <option value="INVOICE_PURCHASE">HĐ Mua vào</option>
-            <option value="INVOICE_SOLD">HĐ Bán ra</option>
-            <option value="BANK_OUT">Ngân hàng · Chi tiền</option>
-            <option value="BANK_IN">Ngân hàng · Thu tiền</option>
-          </select>
-          <select class="s5-select" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); page.set(1)">
-            <option value="ALL">Mọi trạng thái</option>
-            <option value="NEEDS_REVIEW">Chỉ xem dòng cần rà</option>
-            <option value="AUTO_MATCHED">Tự động đạt</option>
-            <option value="MANUALLY_EDITED">Đã sửa tay</option>
-          </select>
-        </div>
-        @if (snapshot()?.generatedAtUtc) {
-          <small style="color:#64748b;">Chạy lần cuối: {{ snapshot()!.generatedAtUtc | date:'dd/MM/yyyy HH:mm' }}</small>
-        }
+      <div class="s5-tabs">
+        <button type="button" class="s5-tab" [class.active]="activeTab() === 'B5'" (click)="activeTab.set('B5')">
+          1. Phân loại &amp; Hạch toán ({{ snapshot()?.summary?.totalEntries ?? 0 }})
+        </button>
+        <button type="button" class="s5-tab" [class.active]="activeTab() === 'GATE2'" (click)="openGate2()">
+          2. Cổng 2 · 13 Kiểm tra xây dựng
+          @if ((snapshot()?.gate2?.blockerCount ?? 0) > 0) {
+            <span class="pill blocked" style="margin-left:4px;">{{ snapshot()!.gate2!.blockerCount }} chặn</span>
+          }
+        </button>
+        <button type="button" class="s5-tab" [class.active]="activeTab() === 'GATE3'" (click)="activeTab.set('GATE3')">
+          3. Cổng 3 · KTT Phê duyệt
+        </button>
+        <button type="button" class="s5-tab" [class.active]="activeTab() === 'STEP6'" (click)="activeTab.set('STEP6')">
+          4. Bước 6 · Xuất AMIS &amp; VAT 4 tab
+        </button>
       </div>
 
-      @if (editingEntry(); as ed) {
-        <div class="s5-edit-box">
-          <div class="s5-head">
-            <div>
-              <strong>Sửa định khoản · {{ ed.docNumber }} ({{ ed.docDate }})</strong>
-              <div style="font-size:12.5px;color:#475569;">{{ ed.partnerName }} — {{ formatMoney(ed.totalAmount) }} đ</div>
-            </div>
-            <button type="button" class="s5-btn s5-btn-sm" (click)="editingEntry.set(null)">Đóng</button>
-          </div>
-          <div class="s5-edit-grid">
-            <label>TK Nợ <input class="s5-input" [(ngModel)]="editForm.debitAccount" /></label>
-            <label>TK Có <input class="s5-input" [(ngModel)]="editForm.creditAccount" /></label>
-            <label>TK Thuế GTGT <input class="s5-input" [(ngModel)]="editForm.vatAccount" placeholder="1331 / 33311" /></label>
-            <label>Mã đối tượng A2 <input class="s5-input" [(ngModel)]="editForm.partnerCode" /></label>
-            <label>Mã công trình A3 <input class="s5-input" [(ngModel)]="editForm.projectCode" /></label>
-            <label>Loại CT AMIS <input class="s5-input" [(ngModel)]="editForm.amisVoucherType" /></label>
-          </div>
-          <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#0f766e;font-weight:600;">
-              <input type="checkbox" [(ngModel)]="editForm.saveAsRule" />
-              Lưu thành quy tắc A5 để tự động định khoản cho kỳ sau
-            </label>
-            <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy()" (click)="saveEdit()">Lưu định khoản</button>
+      @if (activeTab() === 'B5') {
+        <div class="s5-toolbar">
+          <div class="s5-actions">
+            <input type="text" class="s5-input" style="min-width:220px;" placeholder="Tìm số CT, đối tác, công trình, TK..."
+                   [ngModel]="query()" (ngModelChange)="query.set($event); page.set(1)" />
+            <select class="s5-select" [ngModel]="sourceFilter()" (ngModelChange)="sourceFilter.set($event); page.set(1)">
+              <option value="ALL">Tất cả nguồn</option>
+              <option value="INVOICE_PURCHASE">HĐ Mua vào</option>
+              <option value="INVOICE_SOLD">HĐ Bán ra</option>
+              <option value="BANK_OUT">NH · Chi tiền</option>
+              <option value="BANK_IN">NH · Thu tiền</option>
+            </select>
+            <select class="s5-select" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); page.set(1); filteredIds.set(null)">
+              <option value="ALL">Mọi trạng thái</option>
+              <option value="BLOCKED">Chỉ xem lỗi CHẶN</option>
+              <option value="NEEDS_REVIEW">Chỉ xem cần rà soát</option>
+              <option value="AUTO_MATCHED">Tự động đạt</option>
+              <option value="MANUALLY_EDITED">Đã sửa tay</option>
+            </select>
+            @if (filteredIds()) {
+              <button type="button" class="s5-btn s5-btn-sm" (click)="filteredIds.set(null)">Bỏ lọc Cổng 2</button>
+            }
           </div>
         </div>
+
+        @if (editingEntry(); as ed) {
+          <div class="s5-edit-box">
+            <div class="s5-head">
+              <div>
+                <strong>Sửa định khoản · {{ ed.docNumber }} ({{ ed.docDate }})</strong>
+                <div style="font-size:12.5px;color:#475569;">{{ ed.partnerName }} — {{ formatMoney(ed.totalAmount) }} đ</div>
+              </div>
+              <button type="button" class="s5-btn s5-btn-sm" (click)="editingEntry.set(null)">Đóng</button>
+            </div>
+            <div class="s5-edit-grid">
+              <label>TK Nợ <input class="s5-input" [(ngModel)]="editForm.debitAccount" placeholder="1541 / 1542 / 1543 / 6422 / KHT" /></label>
+              <label>TK Có <input class="s5-input" [(ngModel)]="editForm.creditAccount" placeholder="331 / 5113 / 1121 / KHT" /></label>
+              <label>TK Thuế <input class="s5-input" [(ngModel)]="editForm.vatAccount" placeholder="1331 / 33311" /></label>
+              <label>Mã đối tượng A2 <input class="s5-input" [(ngModel)]="editForm.partnerCode" /></label>
+              <label>Mã công trình A3 <input class="s5-input" [(ngModel)]="editForm.projectCode" /></label>
+              <label>Quý kê khai VAT <input class="s5-input" [(ngModel)]="editForm.declarationQuarter" placeholder="1..4 hoặc KKK" /></label>
+              <label>HĐ liên quan (TT/ĐC) <input class="s5-input" [(ngModel)]="editForm.relatedInvoiceRef" /></label>
+            </div>
+            <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <div style="display:flex;gap:16px;flex-wrap:wrap;">
+                <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#6d28d9;font-weight:600;">
+                  <input type="checkbox" [(ngModel)]="editForm.isSharedVat" /> Gắn nhãn DC (Phân bổ VAT TH02)
+                </label>
+                <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#0f766e;font-weight:600;">
+                  <input type="checkbox" [(ngModel)]="editForm.saveAsRule" /> Lưu thành quy tắc A5 cho kỳ sau
+                </label>
+              </div>
+              <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy()" (click)="saveEdit()">Lưu định khoản</button>
+            </div>
+          </div>
+        }
+
+        <div class="s5-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Ngày</th>
+                <th>Nguồn / KK</th>
+                <th>Số CT &amp; Trạng thái HĐ</th>
+                <th>Đối tượng (A2)</th>
+                <th>Công trình (A3)</th>
+                <th>Nợ / Có</th>
+                <th class="num">Tổng tiền</th>
+                <th>Trạng thái</th>
+                @if (canWrite()) { <th>Thao tác</th> }
+              </tr>
+            </thead>
+            <tbody>
+              @for (e of pagedEntries(); track e.entryId) {
+                <tr>
+                  <td style="white-space:nowrap;">{{ e.docDate }}</td>
+                  <td>
+                    <span class="pill src">{{ sourceLabel(e.sourceType) }}</span>
+                    @if (e.declarationQuarter) {
+                      <div style="margin-top:4px;font-size:11.5px;font-weight:600;" [style.color]="e.declarationQuarter === 'KKK' ? '#b91c1c' : '#475569'">
+                        KK: {{ e.declarationQuarter === 'KKK' ? 'KKK' : 'Q' + e.declarationQuarter + '/' + e.declarationYear }}
+                        @if (e.isSharedVat) { <span class="pill dc">DC</span> }
+                      </div>
+                    }
+                  </td>
+                  <td>
+                    <div class="mono">{{ e.docNumber }}</div>
+                    <div style="font-size:11.5px;color:#64748b;max-width:210px;">{{ e.invoiceStatusText || e.description }}</div>
+                    @if (e.relatedInvoiceRef) {
+                      <div style="font-size:11px;color:#0369a1;">Gốc: {{ e.relatedInvoiceRef }}</div>
+                    }
+                  </td>
+                  <td>
+                    <div><strong>{{ e.partnerName || '—' }}</strong></div>
+                    <div class="mono" style="font-size:12px;color:#475569;">
+                      {{ e.partnerCode || '—' }}
+                      @if (e.partnerPendingAmis) { <span style="color:#b45309;">(Mới)</span> }
+                    </div>
+                  </td>
+                  <td class="mono">{{ e.projectCode || '—' }}</td>
+                  <td>
+                    <div class="mono">{{ e.debitAccount }} / {{ e.creditAccount }}</div>
+                    @if (e.vatAccount) { <div class="mono" style="font-size:11.5px;color:#64748b;">VAT: {{ e.vatAccount }}</div> }
+                  </td>
+                  <td class="num"><strong>{{ formatMoney(e.totalAmount) }}</strong></td>
+                  <td>
+                    <span class="pill"
+                          [class.auto]="e.status === 'AUTO_MATCHED'"
+                          [class.review]="e.status === 'NEEDS_REVIEW'"
+                          [class.blocked]="e.status === 'BLOCKED'"
+                          [class.manual]="e.status === 'MANUALLY_EDITED'">
+                      {{ statusLabel(e.status) }}
+                    </span>
+                    @if (e.reviewReason) {
+                      <div style="font-size:11.5px;margin-top:3px;max-width:190px;" [style.color]="e.status === 'BLOCKED' ? '#b91c1c' : '#b45309'">
+                        {{ e.reviewReason }}
+                      </div>
+                    }
+                  </td>
+                  @if (canWrite()) {
+                    <td><button type="button" class="s5-btn s5-btn-sm" (click)="openEdit(e)">Sửa</button></td>
+                  }
+                </tr>
+              } @empty {
+                <tr><td [attr.colspan]="canWrite() ? 9 : 8" class="s5-empty">Chưa có chứng từ cho kỳ {{ month() }}/{{ year() }}. Bấm <strong>Chạy phân loại B5</strong>.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        @if (filteredEntries().length > 0) {
+          <app-pagination-bar
+            [total]="filteredEntries().length"
+            [page]="page()"
+            [pageSize]="pageSize()"
+            unit="chứng từ"
+            (pageChange)="page.set($event)"
+            (pageSizeChange)="pageSize.set($event); page.set(1)" />
+        }
       }
 
-      <div class="s5-table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Ngày</th>
-              <th>Nguồn</th>
-              <th>Số CT</th>
-              <th>Đối tượng (A2)</th>
-              <th>Công trình (A3)</th>
-              <th>Nợ / Có</th>
-              <th class="num">Tổng tiền</th>
-              <th>Trạng thái</th>
-              @if (canWrite()) { <th>Thao tác</th> }
-            </tr>
-          </thead>
-          <tbody>
-            @for (e of pagedEntries(); track e.entryId) {
-              <tr>
-                <td style="white-space:nowrap;">{{ e.docDate }}</td>
-                <td><span class="pill src">{{ sourceLabel(e.sourceType) }}</span></td>
-                <td>
-                  <div class="mono">{{ e.docNumber }}</div>
-                  <div style="font-size:12px;color:#64748b;max-width:220px;">{{ e.description }}</div>
-                </td>
-                <td>
-                  <div><strong>{{ e.partnerName || '—' }}</strong></div>
-                  <div class="mono" style="font-size:12px;color:#475569;">
-                    {{ e.partnerCode || 'Chưa có mã' }}
-                    @if (e.partnerPendingAmis) { <span style="color:#b45309;">(Mới · Delta)</span> }
-                  </div>
-                </td>
-                <td>
-                  <span class="mono">{{ e.projectCode || '—' }}</span>
-                </td>
-                <td>
-                  <div class="mono">{{ e.debitAccount }} / {{ e.creditAccount }}</div>
-                  @if (e.vatAccount) { <div class="mono" style="font-size:11.5px;color:#64748b;">VAT: {{ e.vatAccount }}</div> }
-                </td>
-                <td class="num"><strong>{{ formatMoney(e.totalAmount) }}</strong></td>
-                <td>
-                  <span class="pill" [class.auto]="e.status === 'AUTO_MATCHED'" [class.review]="e.status === 'NEEDS_REVIEW'" [class.manual]="e.status === 'MANUALLY_EDITED'">
-                    {{ statusLabel(e.status) }}
-                  </span>
-                  @if (e.reviewReason) {
-                    <div style="font-size:11.5px;color:#b45309;margin-top:3px;max-width:190px;">{{ e.reviewReason }}</div>
-                  }
-                </td>
-                @if (canWrite()) {
-                  <td>
-                    <button type="button" class="s5-btn s5-btn-sm" (click)="openEdit(e)">Sửa</button>
-                  </td>
+      @if (activeTab() === 'GATE2') {
+        @if (snapshot()?.gate2; as g2) {
+          <div class="s5-toolbar">
+            <div>
+              <strong>{{ g2.passCount }} Đạt</strong> ·
+              <span style="color:#b45309;font-weight:600;">{{ g2.warningCount }} Cần kiểm tra</span> ·
+              <span style="color:#b91c1c;font-weight:700;">{{ g2.blockerCount }} Chặn</span>
+            </div>
+            <button type="button" class="s5-btn s5-btn-sm" [disabled]="busy()" (click)="refreshGate2()">Chạy lại 13 kiểm tra</button>
+          </div>
+          <div class="s5-table-wrap" style="margin-bottom:14px;">
+            <table>
+              <thead><tr><th>#</th><th>Kiểm tra</th><th>Tiêu chí đúng</th><th>Tình trạng</th><th>Chi tiết</th><th>Xem dòng</th></tr></thead>
+              <tbody>
+                @for (c of g2.checks; track c.code) {
+                  <tr>
+                    <td class="mono">{{ c.index }}</td>
+                    <td><strong>{{ c.title }}</strong></td>
+                    <td style="font-size:12px;color:#475569;max-width:240px;">{{ c.criteria }}</td>
+                    <td>
+                      <span class="pill" [class.auto]="c.status === 'PASS'" [class.review]="c.status === 'WARNING'" [class.blocked]="c.status === 'BLOCKER'">
+                        {{ c.status === 'PASS' ? 'Đạt' : c.status === 'BLOCKER' ? 'Chặn' : 'Cần kiểm tra' }}
+                      </span>
+                    </td>
+                    <td style="font-size:12.5px;">{{ c.detail }}</td>
+                    <td>
+                      @if (c.affectedEntryIds.length > 0) {
+                        <button type="button" class="s5-btn s5-btn-sm" (click)="jumpToAffected(c.affectedEntryIds)">Lọc ({{ c.affectedEntryIds.length }})</button>
+                      }
+                    </td>
+                  </tr>
                 }
-              </tr>
-            } @empty {
-              <tr>
-                <td [attr.colspan]="canWrite() ? 9 : 8" class="s5-empty">
-                  Chưa có dữ liệu phân loại cho kỳ {{ month() }}/{{ year() }}. Bấm <strong>Chạy phân loại &amp; hạch toán</strong> ở góc trên bên phải để tổng hợp từ Bước 1–4.
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
+              </tbody>
+            </table>
+          </div>
 
-      @if (filteredEntries().length > 0) {
-        <app-pagination-bar
-          [total]="filteredEntries().length"
-          [page]="page()"
-          [pageSize]="pageSize()"
-          unit="chứng từ"
-          (pageChange)="page.set($event)"
-          (pageSizeChange)="pageSize.set($event); page.set(1)" />
+          @if (g2.projectBreakdowns.length > 0) {
+            <h4 style="margin:6px 0 8px;font-size:13.5px;color:#334155;">Cơ cấu giá vốn theo công trình A3 (tham chiếu ~95% DT; NVL ~70%, NC ~20%, CPC ~10%)</h4>
+            <div class="s5-table-wrap">
+              <table>
+                <thead><tr><th>Mã CT</th><th>Tên công trình</th><th class="num">Doanh thu</th><th class="num">NVL (1541)</th><th class="num">NC (1542)</th><th class="num">CPC (1543)</th><th class="num">Tổng GV</th><th class="num">% GV/DT</th></tr></thead>
+                <tbody>
+                  @for (b of g2.projectBreakdowns; track b.projectCode) {
+                    <tr>
+                      <td class="mono">{{ b.projectCode }}</td>
+                      <td>{{ b.projectName }}</td>
+                      <td class="num">{{ formatMoney(b.revenue) }}</td>
+                      <td class="num">{{ formatMoney(b.material1541) }}</td>
+                      <td class="num">{{ formatMoney(b.labor1542) }}</td>
+                      <td class="num">{{ formatMoney(b.overhead1543) }}</td>
+                      <td class="num"><strong>{{ formatMoney(b.totalCost) }}</strong></td>
+                      <td class="num" [style.color]="b.revenue > 0 && b.costToRevenuePct < 70 ? '#b45309' : '#047857'"><strong>{{ b.costToRevenuePct }}%</strong></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        } @else {
+          <div class="s5-empty">Chạy phân loại Bước 5 trước để hệ thống đánh giá 13 kiểm tra Cổng 2.</div>
+        }
+      }
+
+      @if (activeTab() === 'GATE3') {
+        @if (snapshot(); as snap) {
+          <div class="s5-edit-box">
+            <div class="s5-head">
+              <div>
+                <strong>Trạng thái hiện tại: {{ approvalLabel(snap.approval?.status) }}</strong>
+                @if (snap.approval?.submittedBy) {
+                  <div style="font-size:12.5px;color:#475569;margin-top:4px;">
+                    Người trình: {{ snap.approval!.submittedBy }} ({{ snap.approval!.submittedAtUtc | date:'dd/MM/yyyy HH:mm' }})
+                  </div>
+                }
+                @if (snap.approval?.reviewedBy) {
+                  <div style="font-size:12.5px;color:#475569;margin-top:2px;">
+                    KTT soát xét: {{ snap.approval!.reviewedBy }} ({{ snap.approval!.reviewedAtUtc | date:'dd/MM/yyyy HH:mm' }})
+                    @if (snap.approval!.reviewNote) { — <em>"{{ snap.approval!.reviewNote }}"</em> }
+                  </div>
+                }
+              </div>
+              <span class="pill" [class.auto]="snap.approval?.status === 'APPROVED'" [class.review]="snap.approval?.status === 'SUBMITTED'" [class.blocked]="snap.approval?.status === 'REJECTED'">
+                {{ approvalLabel(snap.approval?.status) }}
+              </span>
+            </div>
+
+            @if (!(snap.gate2?.canSubmit)) {
+              <div class="s5-banner err">Cổng 2 chưa đạt (còn {{ snap.gate2?.blockerCount ?? 0 }} lỗi CHẶN). Phải xử lý hết lỗi CHẶN trước khi trình/duyệt Cổng 3.</div>
+            }
+
+            <div style="margin-top:12px;">
+              @if (canWrite() && snap.approval?.status !== 'APPROVED') {
+                <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy() || !(snap.gate2?.canSubmit)" (click)="submitGate3()">
+                  Trình Kế toán trưởng duyệt
+                </button>
+              }
+            </div>
+
+            @if (canApprove()) {
+              <div style="margin-top:14px;padding-top:12px;border-top:1px dashed #cbd5e1;">
+                <label style="font-size:12.5px;font-weight:600;color:#334155;">Ghi chú của Kế toán trưởng:</label>
+                <textarea class="s5-textarea" style="margin-top:6px;" [(ngModel)]="gate3Note" placeholder="Nhập ghi chú phê duyệt hoặc lý do trả lại..."></textarea>
+                <div class="s5-actions" style="margin-top:10px;">
+                  <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy() || !(snap.gate2?.canSubmit)" (click)="approveGate3()">
+                    <i class="fa-solid fa-check-double" aria-hidden="true"></i> Phê duyệt kỳ {{ snap.periodKey }}
+                  </button>
+                  <button type="button" class="s5-btn s5-btn-danger" [disabled]="busy()" (click)="rejectGate3()">
+                    Trả lại nhân viên
+                  </button>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      }
+
+      @if (activeTab() === 'STEP6') {
+        <div class="s5-export-grid">
+          <div class="s5-export-card">
+            <div>
+              <h4 style="margin:0 0 6px;">File tổng hợp VAT 4 tab</h4>
+              <p style="margin:0;font-size:12.5px;color:#475569;">
+                <code>THL-Bang_ke_thue.xlsx</code> gồm 4 tab liên kết công thức: <strong>Đầu vào</strong>, <strong>Đầu ra</strong>, <strong>PB VAT (TH02)</strong> và <strong>THUẾ GTGT (VATTH)</strong>.
+              </p>
+            </div>
+            <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy() || !(snapshot()?.entries?.length)" (click)="downloadVatWorkbook()">
+              <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Tải file VAT 4 tab
+            </button>
+          </div>
+
+          <div class="s5-export-card">
+            <div>
+              <h4 style="margin:0 0 6px;">Trọn bộ file nhập MISA AMIS (ZIP)</h4>
+              <p style="margin:0;font-size:12.5px;color:#475569;">
+                Gồm File 0 đối chiếu + 13 kiểm tra, Phiếu thu/chi NH, Mua/Bán DV (kèm mã công trình A3), Chứng từ NVK (GV08/GV09), File 7 bổ sung AMIS (nếu có) và file VAT 4 tab.
+              </p>
+            </div>
+            <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy() || !(snapshot()?.entries?.length)" (click)="downloadAmisZip()">
+              <i class="fa-solid fa-file-zipper" aria-hidden="true"></i> Tải trọn bộ ZIP Bước 6
+            </button>
+          </div>
+
+          <div class="s5-export-card">
+            <div>
+              <h4 style="margin:0 0 6px;">Lưu lên Google Drive</h4>
+              <p style="margin:0;font-size:12.5px;color:#475569;">
+                Tự động đẩy toàn bộ file Bước 6 vào thư mục chuẩn <code>Bước 6 - File nhập AMIS/Năm {{ year() }}/Tháng {{ month() }}/</code> trên kho Drive của MST.
+              </p>
+            </div>
+            <button type="button" class="s5-btn" [disabled]="busy() || !canWrite() || !(snapshot()?.entries?.length)" (click)="publishDrive()">
+              <i class="fa-brands fa-google-drive" aria-hidden="true"></i> Đẩy lên Google Drive
+            </button>
+          </div>
+        </div>
       }
     </div>
   `
@@ -322,17 +562,20 @@ interface Step5PeriodSnapshotDto {
 export class Step5PanelComponent {
   readonly taxCode = input.required<string>();
   readonly canWrite = input<boolean>(false);
+  readonly canApprove = input<boolean>(false);
 
   private readonly http = inject(HttpClient);
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   readonly years = [2024, 2025, 2026, 2027];
 
+  readonly activeTab = signal<PanelTab>('B5');
   readonly month = signal(new Date().getMonth() + 1);
   readonly year = signal(new Date().getFullYear());
   readonly snapshot = signal<Step5PeriodSnapshotDto | null>(null);
   readonly query = signal('');
   readonly sourceFilter = signal('ALL');
   readonly statusFilter = signal('ALL');
+  readonly filteredIds = signal<string[] | null>(null);
   readonly page = signal(1);
   readonly pageSize = signal(20);
   readonly busy = signal(false);
@@ -340,6 +583,7 @@ export class Step5PanelComponent {
   readonly error = signal<string | null>(null);
   readonly editingEntry = signal<Step5EntryDto | null>(null);
 
+  gate3Note = '';
   editForm = {
     debitAccount: '',
     creditAccount: '',
@@ -349,6 +593,9 @@ export class Step5PanelComponent {
     projectCode: '',
     amisVoucherType: '',
     description: '',
+    declarationQuarter: '',
+    relatedInvoiceRef: '',
+    isSharedVat: false,
     saveAsRule: true
   };
 
@@ -356,7 +603,9 @@ export class Step5PanelComponent {
     const q = this.query().trim().toLowerCase();
     const sf = this.sourceFilter();
     const st = this.statusFilter();
+    const ids = this.filteredIds();
     return (this.snapshot()?.entries ?? []).filter(e => {
+      if (ids && !ids.includes(e.entryId)) return false;
       if (sf !== 'ALL' && e.sourceType !== sf) return false;
       if (st !== 'ALL' && e.status !== st) return false;
       if (!q) return true;
@@ -395,7 +644,23 @@ export class Step5PanelComponent {
     this.year.set(Number(y));
     this.page.set(1);
     this.editingEntry.set(null);
+    this.filteredIds.set(null);
     void this.load();
+  }
+
+  openGate2(): void {
+    this.activeTab.set('GATE2');
+    if (this.snapshot()?.entries?.length && !this.snapshot()?.gate2) {
+      void this.refreshGate2();
+    }
+  }
+
+  jumpToAffected(ids: string[]): void {
+    this.filteredIds.set(ids);
+    this.statusFilter.set('ALL');
+    this.sourceFilter.set('ALL');
+    this.page.set(1);
+    this.activeTab.set('B5');
   }
 
   async load(): Promise<void> {
@@ -429,10 +694,27 @@ export class Step5PanelComponent {
       this.snapshot.set(snap);
       this.page.set(1);
       this.notice.set(
-        `Đã phân loại ${snap.summary.totalEntries} chứng từ kỳ ${snap.periodKey}: ${snap.summary.autoMatchedCount + snap.summary.manuallyEditedCount} đạt tự động, ${snap.summary.needsReviewCount} cần rà soát.`
+        `Đã phân loại ${snap.summary.totalEntries} chứng từ kỳ ${snap.periodKey} · Cổng 2: ${snap.gate2?.passCount ?? 0} đạt, ${snap.gate2?.warningCount ?? 0} cần kiểm tra, ${snap.gate2?.blockerCount ?? 0} chặn.`
       );
     } catch (e: any) {
       this.error.set(e?.error?.message || 'Không chạy được phân loại Bước 5.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async refreshGate2(): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await firstValueFrom(
+        this.http.get<Gate2ReportDto>(this.endpoint('/checks'), {
+          params: { month: this.month(), year: this.year() }
+        })
+      );
+      await this.load();
+    } catch (e: any) {
+      this.error.set(e?.error?.message || 'Không chạy lại được kiểm tra Cổng 2.');
     } finally {
       this.busy.set(false);
     }
@@ -449,6 +731,9 @@ export class Step5PanelComponent {
       projectCode: entry.projectCode,
       amisVoucherType: entry.amisVoucherType,
       description: entry.description,
+      declarationQuarter: entry.declarationQuarter,
+      relatedInvoiceRef: entry.relatedInvoiceRef,
+      isSharedVat: entry.isSharedVat,
       saveAsRule: true
     };
   }
@@ -464,11 +749,7 @@ export class Step5PanelComponent {
           params: { month: this.month(), year: this.year() }
         })
       );
-      this.notice.set(
-        this.editForm.saveAsRule
-          ? `Đã cập nhật định khoản ${ed.docNumber} và lưu thành quy tắc A5 cho các kỳ sau.`
-          : `Đã cập nhật định khoản ${ed.docNumber}.`
-      );
+      this.notice.set(`Đã cập nhật định khoản ${ed.docNumber} và chạy lại 13 kiểm tra Cổng 2.`);
       this.editingEntry.set(null);
       await this.load();
     } catch (e: any) {
@@ -478,10 +759,114 @@ export class Step5PanelComponent {
     }
   }
 
+  async submitGate3(): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      const snap = await firstValueFrom(
+        this.http.post<Step5PeriodSnapshotDto>(this.endpoint('/submit'), null, {
+          params: { month: this.month(), year: this.year() }
+        })
+      );
+      this.snapshot.set(snap);
+      this.notice.set(`Đã trình kỳ ${snap.periodKey} lên Kế toán trưởng phê duyệt (Cổng 3).`);
+    } catch (e: any) {
+      this.error.set(e?.error?.message || 'Không thể trình duyệt Cổng 3.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async approveGate3(): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      const snap = await firstValueFrom(
+        this.http.post<Step5PeriodSnapshotDto>(this.endpoint('/approve'), { note: this.gate3Note }, {
+          params: { month: this.month(), year: this.year() }
+        })
+      );
+      this.snapshot.set(snap);
+      this.gate3Note = '';
+      this.notice.set(`Kế toán trưởng đã phê duyệt kỳ ${snap.periodKey}.`);
+    } catch (e: any) {
+      this.error.set(e?.error?.message || 'Không thể phê duyệt Cổng 3.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async rejectGate3(): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      const snap = await firstValueFrom(
+        this.http.post<Step5PeriodSnapshotDto>(this.endpoint('/reject'), { note: this.gate3Note }, {
+          params: { month: this.month(), year: this.year() }
+        })
+      );
+      this.snapshot.set(snap);
+      this.gate3Note = '';
+      this.notice.set(`Đã trả lại kỳ ${snap.periodKey} cho nhân viên rà soát.`);
+    } catch (e: any) {
+      this.error.set(e?.error?.message || 'Không thể trả lại Cổng 3.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async downloadVatWorkbook(): Promise<void> {
+    await this.downloadFile('/export-vat', `THL-Bang_ke_thue_${this.taxCode()}_T${String(this.month()).padStart(2, '0')}.${this.year()}.xlsx`);
+  }
+
+  async downloadAmisZip(): Promise<void> {
+    await this.downloadFile('/export-amis-zip', `Bo_File_AMIS_${this.taxCode()}_T${String(this.month()).padStart(2, '0')}.${this.year()}.zip`);
+  }
+
+  private async downloadFile(path: string, fileName: string): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      const blob = await firstValueFrom(
+        this.http.get(this.endpoint(path), {
+          params: { month: this.month(), year: this.year() },
+          responseType: 'blob'
+        })
+      );
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = fileName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (e: any) {
+      this.error.set(e?.error?.message || 'Không xuất được tệp.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async publishDrive(): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      const res = await firstValueFrom(
+        this.http.post<{ message: string; driveArchived: boolean }>(this.endpoint('/publish-drive'), null, {
+          params: { month: this.month(), year: this.year() }
+        })
+      );
+      if (res.driveArchived) this.notice.set(res.message);
+      else this.error.set(res.message);
+    } catch (e: any) {
+      this.error.set(e?.error?.message || 'Không đẩy được bộ file lên Google Drive.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
   sourceLabel(s: string): string {
     switch (s) {
-      case 'INVOICE_PURCHASE': return 'HĐ Mua vào';
-      case 'INVOICE_SOLD': return 'HĐ Bán ra';
+      case 'INVOICE_PURCHASE': return 'HĐ Mua';
+      case 'INVOICE_SOLD': return 'HĐ Bán';
       case 'BANK_OUT': return 'NH · Chi';
       case 'BANK_IN': return 'NH · Thu';
       default: return 'Lương';
@@ -490,9 +875,19 @@ export class Step5PanelComponent {
 
   statusLabel(s: string): string {
     switch (s) {
-      case 'AUTO_MATCHED': return 'Tự động đạt';
+      case 'AUTO_MATCHED': return 'Đạt';
       case 'MANUALLY_EDITED': return 'Đã sửa tay';
-      default: return 'Cần rà soát';
+      case 'BLOCKED': return 'Chặn';
+      default: return 'Cần rà';
+    }
+  }
+
+  approvalLabel(s?: string | null): string {
+    switch (s) {
+      case 'SUBMITTED': return 'Chờ KTT duyệt';
+      case 'APPROVED': return 'Đã phê duyệt';
+      case 'REJECTED': return 'Trả lại sửa';
+      default: return 'Bản nháp';
     }
   }
 

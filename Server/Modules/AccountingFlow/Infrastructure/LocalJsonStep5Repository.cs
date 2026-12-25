@@ -98,9 +98,11 @@ public sealed class LocalJsonStep5Repository : IStep5Repository
             AutoMatchedCount: entries.Count(e => e.Status == Step5EntryStatus.AutoMatched),
             NeedsReviewCount: entries.Count(e => e.Status == Step5EntryStatus.NeedsReview),
             ManuallyEditedCount: entries.Count(e => e.Status == Step5EntryStatus.ManuallyEdited),
+            BlockedCount: entries.Count(e => e.Status == Step5EntryStatus.Blocked),
             MissingInvoicesCount: missingInvoicesCount,
-            TotalPurchaseAmount: entries.Where(e => e.SourceType == Step5SourceType.InvoicePurchase).Sum(e => e.TotalAmount),
-            TotalSoldAmount: entries.Where(e => e.SourceType == Step5SourceType.InvoiceSold).Sum(e => e.TotalAmount),
+            TotalPurchaseAmount: entries.Where(e => e.SourceType == Step5SourceType.InvoicePurchase && !e.ExcludeFromAmis).Sum(e => e.TotalAmount),
+            TotalSoldAmount: entries.Where(e => e.SourceType == Step5SourceType.InvoiceSold && !e.ExcludeFromAmis).Sum(e => e.TotalAmount),
             TotalBankIn: entries.Where(e => e.SourceType == Step5SourceType.BankIn).Sum(e => e.TotalAmount),
-            TotalBankOut: entries.Where(e => e.SourceType == Step5SourceType.BankOut).Sum(e => e.TotalAmount));
+            TotalBankOut: entries.Where(e => e.SourceType == Step5SourceType.BankOut).Sum(e => e.TotalAmount),
+            SharedVatPoolAmount: entries.Where(e => e.SourceType == Step5SourceType.InvoicePurchase && e.IsSharedVat && !e.ExcludeFromAmis).Sum(e => e.VatAmount));
 }

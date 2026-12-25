@@ -28,10 +28,12 @@ public sealed class Step5ClassificationService(
             Month: month,
             Year: year,
             PeriodKey: $"T{month:D2}.{year:D4}",
-            Summary: new Step5SummaryDto(0, 0, 0, 0, 0, 0, 0, 0, 0),
+            Summary: new Step5SummaryDto(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
             Entries: [],
             MissingInvoices: [],
-            GeneratedAtUtc: null);
+            GeneratedAtUtc: null,
+            Gate2: null,
+            Approval: new PeriodApprovalDto(PeriodApprovalStatus.Draft, null, null, null, null, null));
     }
 
     public async Task<Step5PeriodSnapshotDto> RunClassificationAsync(
@@ -52,7 +54,6 @@ public sealed class Step5ClassificationService(
             .ToDictionary(e => e.EntryId, StringComparer.OrdinalIgnoreCase)
             ?? new Dictionary<string, Step5EntryDto>(StringComparer.OrdinalIgnoreCase);
 
-        // Fetch Step 1 (Invoices), Step 2 (Bank), Step 4 (CFlow Contracts/Milestones/Projects)
         var (purchaseInvoices, _) = await invoiceRepo.QueryInvoicesAsync(new InvoiceFilter
         {
             CompanyTaxCode = mst, InvoiceType = "PURCHASE", DateFrom = startDate, DateTo = endDate, Limit = 2000
@@ -72,8 +73,8 @@ public sealed class Step5ClassificationService(
         var now = DateTime.UtcNow;
         var entries = new List<Step5EntryDto>();
 
-        // 1. Classify Purchase Invoices (Step 1 PURCHASE)
-        foreach (var inv in purchaseInvoices.Where(i => i.Tthai is not (4 or 5 or 6)))
+        // 1. Giữ nguyên 1 dòng cho MỌI hóa đơn mua vào (bao gồm bị thay thế = KKK / KHT theo NĐ 254/2026)
+        foreach (var inv in purchaseInvoices)
         {
             var entryId = $"INV_P:{inv.Id}";
             if (manualOverrides.TryGetValue(entryId, out var manual))
@@ -84,8 +85,8 @@ public sealed class Step5ClassificationService(
             entries.Add(await BuildInvoiceEntryAsync(mst, entryId, Step5SourceType.InvoicePurchase, inv, master, links, contracts, projectLookup, now, ct));
         }
 
-        // 2. Classify Sold Invoices (Step 1 SOLD)
-        foreach (var inv in soldInvoices.Where(i => i.Tthai is not (4 or 5 or 6)))
+        // 2. Giữ nguyên 1 dòng cho MỌI hóa đơn bán ra
+        foreach (var inv in soldInvoices)
         {
             var entryId = $"INV_S:{inv.Id}";
             if (manualOverrides.TryGetValue(entryId, out var manual))
@@ -96,7 +97,7 @@ public sealed class Step5ClassificationService(
             entries.Add(await BuildInvoiceEntryAsync(mst, entryId, Step5SourceType.InvoiceSold, inv, master, links, contracts, projectLookup, now, ct));
         }
 
-        // 3. Classify Bank Transactions (Step 2)
+        // 3. Giao dịch sao kê ngân hàng
         foreach (var tx in bankTxs)
         {
             var isIn = tx.CreditAmount > 0m && tx.DebitAmount <= 0m;
@@ -110,7 +111,6 @@ public sealed class Step5ClassificationService(
             entries.Add(await BuildBankEntryAsync(mst, entryId, sourceType, tx, master, contracts, projectLookup, now, ct));
         }
 
-        // 4. Detect Missing Invoices vs Step 4 CFlow Approved Contracts / Milestones
         var missing = DetectMissingInvoices(startDate, endDate, contracts, milestones, purchaseInvoices, soldInvoices);
 
         var ordered = entries
@@ -118,6 +118,9 @@ public sealed class Step5ClassificationService(
             .ThenBy(e => e.SourceType, StringComparer.Ordinal)
             .ThenBy(e => e.DocNumber, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        var gate2 = Step5ValidationService.Evaluate(ordered, master, contracts, milestones, missing);
+        var approval = existingSnap?.Approval ?? new PeriodApprovalDto(PeriodApprovalStatus.Draft, null, null, null, null, null);
 
         var snap = new Step5PeriodSnapshotDto(
             CompanyTaxCode: mst,
@@ -127,10 +130,100 @@ public sealed class Step5ClassificationService(
             Summary: LocalJsonStep5Repository.RecomputeSummary(ordered, missing.Count),
             Entries: ordered,
             MissingInvoices: missing,
-            GeneratedAtUtc: now);
+            GeneratedAtUtc: now,
+            Gate2: gate2,
+            Approval: approval);
 
         await step5Repo.SaveSnapshotAsync(snap, ct);
         return snap;
+    }
+
+    public async Task<Gate2ReportDto> EvaluateGate2Async(string taxCode, int month, int year, CancellationToken ct = default)
+    {
+        var mst = taxCode.Trim();
+        var snap = await GetOrEmptyAsync(mst, month, year, ct);
+        var master = await masterRepo.GetSnapshotAsync(mst, ct);
+        var contracts = await cflowRepo.GetContractsAsync(mst, ct);
+        var milestones = await cflowRepo.GetMilestonesAsync(mst, null, ct);
+
+        var gate2 = Step5ValidationService.Evaluate(snap.Entries, master, contracts, milestones, snap.MissingInvoices);
+        if (snap.GeneratedAtUtc.HasValue)
+        {
+            await step5Repo.SaveSnapshotAsync(snap with { Gate2 = gate2 }, ct);
+        }
+        return gate2;
+    }
+
+    public async Task<Step5PeriodSnapshotDto> SubmitForApprovalAsync(string taxCode, int month, int year, string actor, CancellationToken ct = default)
+    {
+        var mst = taxCode.Trim();
+        var snap = await step5Repo.GetSnapshotAsync(mst, month, year, ct)
+            ?? throw new InvalidOperationException("Chưa có dữ liệu phân loại Bước 5 cho kỳ này.");
+
+        var gate2 = await EvaluateGate2Async(mst, month, year, ct);
+        if (!gate2.CanSubmit)
+            throw new InvalidOperationException($"Không thể trình Kế toán trưởng duyệt: còn {gate2.BlockerCount} lỗi CHẶN tại Cổng 2.");
+
+        var updated = snap with
+        {
+            Gate2 = gate2,
+            Approval = new PeriodApprovalDto(
+                Status: PeriodApprovalStatus.Submitted,
+                SubmittedBy: actor,
+                SubmittedAtUtc: DateTime.UtcNow,
+                ReviewedBy: null,
+                ReviewedAtUtc: null,
+                ReviewNote: null)
+        };
+        await step5Repo.SaveSnapshotAsync(updated, ct);
+        return updated;
+    }
+
+    public async Task<Step5PeriodSnapshotDto> ApprovePeriodAsync(string taxCode, int month, int year, string actor, string? note, CancellationToken ct = default)
+    {
+        var mst = taxCode.Trim();
+        var snap = await step5Repo.GetSnapshotAsync(mst, month, year, ct)
+            ?? throw new InvalidOperationException("Chưa có dữ liệu phân loại Bước 5 cho kỳ này.");
+
+        var gate2 = await EvaluateGate2Async(mst, month, year, ct);
+        if (!gate2.CanSubmit)
+            throw new InvalidOperationException($"Không thể phê duyệt: còn {gate2.BlockerCount} lỗi CHẶN tại Cổng 2.");
+
+        var cur = snap.Approval;
+        var updated = snap with
+        {
+            Gate2 = gate2,
+            Approval = new PeriodApprovalDto(
+                Status: PeriodApprovalStatus.Approved,
+                SubmittedBy: cur?.SubmittedBy ?? actor,
+                SubmittedAtUtc: cur?.SubmittedAtUtc ?? DateTime.UtcNow,
+                ReviewedBy: actor,
+                ReviewedAtUtc: DateTime.UtcNow,
+                ReviewNote: note?.Trim())
+        };
+        await step5Repo.SaveSnapshotAsync(updated, ct);
+        return updated;
+    }
+
+    public async Task<Step5PeriodSnapshotDto> RejectPeriodAsync(string taxCode, int month, int year, string actor, string? note, CancellationToken ct = default)
+    {
+        var mst = taxCode.Trim();
+        var snap = await step5Repo.GetSnapshotAsync(mst, month, year, ct)
+            ?? throw new InvalidOperationException("Chưa có dữ liệu phân loại Bước 5 cho kỳ này.");
+
+        var cur = snap.Approval;
+        var updated = snap with
+        {
+            Approval = new PeriodApprovalDto(
+                Status: PeriodApprovalStatus.Rejected,
+                SubmittedBy: cur?.SubmittedBy,
+                SubmittedAtUtc: cur?.SubmittedAtUtc,
+                ReviewedBy: actor,
+                ReviewedAtUtc: DateTime.UtcNow,
+                ReviewNote: string.IsNullOrWhiteSpace(note) ? "Trả lại nhân viên rà soát bổ sung." : note.Trim())
+        };
+        await step5Repo.SaveSnapshotAsync(updated, ct);
+        return updated;
     }
 
     public async Task<Step5EntryDto?> UpdateEntryAsync(
@@ -160,6 +253,17 @@ public sealed class Step5ClassificationService(
             var partnerName = req.PartnerName != null ? req.PartnerName.Trim() : cur.PartnerName;
             var voucherType = !string.IsNullOrWhiteSpace(req.AmisVoucherType) ? req.AmisVoucherType.Trim() : cur.AmisVoucherType;
             var desc = !string.IsNullOrWhiteSpace(req.Description) ? req.Description.Trim() : cur.Description;
+            var isShared = req.IsSharedVat ?? cur.IsSharedVat;
+            var declYear = !string.IsNullOrWhiteSpace(req.DeclarationYear) ? req.DeclarationYear.Trim() : cur.DeclarationYear;
+            var declQuarter = !string.IsNullOrWhiteSpace(req.DeclarationQuarter) ? req.DeclarationQuarter.Trim() : cur.DeclarationQuarter;
+            var relRef = req.RelatedInvoiceRef != null ? req.RelatedInvoiceRef.Trim() : cur.RelatedInvoiceRef;
+            var relDate = req.RelatedInvoiceDate != null ? req.RelatedInvoiceDate.Trim() : cur.RelatedInvoiceDate;
+            var costBucket = !string.IsNullOrWhiteSpace(req.CostBucket) ? req.CostBucket.Trim() : InferCostBucket(debit, credit);
+
+            bool isDirect632 = debit.StartsWith("632", StringComparison.Ordinal) &&
+                               (credit.StartsWith("331", StringComparison.Ordinal) || credit.StartsWith("152", StringComparison.Ordinal));
+            bool exclude = declQuarter.Equals("KKK", StringComparison.OrdinalIgnoreCase) ||
+                           debit.Equals("KHT", StringComparison.OrdinalIgnoreCase);
 
             return cur with
             {
@@ -172,14 +276,22 @@ public sealed class Step5ClassificationService(
                 ProjectName = projectName,
                 AmisVoucherType = voucherType,
                 Description = desc,
+                IsSharedVat = isShared,
+                DeclarationYear = declYear,
+                DeclarationQuarter = declQuarter,
+                RelatedInvoiceRef = relRef,
+                RelatedInvoiceDate = relDate,
+                ExcludeFromAmis = exclude,
+                CostBucket = costBucket,
                 MatchOrigin = "MANUAL",
-                Status = Step5EntryStatus.ManuallyEdited,
-                ReviewReason = "",
+                Status = isDirect632 ? Step5EntryStatus.Blocked : Step5EntryStatus.ManuallyEdited,
+                ReviewReason = isDirect632 ? "CHẶN: Không được ghi thẳng Nợ 632 đối ứng 331/152 (phải đi qua 154)." : "",
                 UpdatedAtUtc = DateTime.UtcNow
             };
         }, ct);
 
-        if (updated != null && req.SaveAsRule && !string.IsNullOrWhiteSpace(updated.DebitAccount) && !string.IsNullOrWhiteSpace(updated.CreditAccount))
+        if (updated != null && req.SaveAsRule && !string.IsNullOrWhiteSpace(updated.DebitAccount) &&
+            !string.IsNullOrWhiteSpace(updated.CreditAccount) && !updated.ExcludeFromAmis)
         {
             var keywords = !string.IsNullOrWhiteSpace(req.RuleKeywords)
                 ? req.RuleKeywords.Trim()
@@ -198,6 +310,8 @@ public sealed class Step5ClassificationService(
                 IsActive: true), ct);
         }
 
+        // Re-evaluate Gate 2 after every edit
+        await EvaluateGate2Async(mst, month, year, ct);
         return updated;
     }
 
@@ -218,14 +332,69 @@ public sealed class Step5ClassificationService(
         var partnerName = (isSold ? inv.Nmten : inv.Nbten)?.Trim() ?? "";
         var desiredKind = isSold ? MasterPartnerKind.Customer : MasterPartnerKind.Supplier;
 
-        var (partnerCode, pendingAmis) = await ResolveOrCreatePartnerAsync(
-            companyTaxCode, desiredKind, partnerTax, partnerName, master, ct);
+        var invDate = inv.Tdlap ?? DateTime.Today;
+        var invYear = invDate.Year.ToString();
+        var invQuarter = (((invDate.Month - 1) / 3) + 1).ToString();
+        var statusText = InvoiceStatusLabel(inv.Tthai);
+        var relRef = !string.IsNullOrWhiteSpace(inv.Khhdgoc) || inv.Shdgoc.HasValue
+            ? $"{inv.Khhdgoc}-{inv.Shdgoc}"
+            : "";
+
+        var preTax = Convert.ToDecimal(inv.Tgtcthue ?? 0);
+        var vat = Convert.ToDecimal(inv.Tgtthue ?? 0);
+        var total = Convert.ToDecimal(inv.Tgtttbso ?? (double)(preTax + vat));
+        var vatRateText = preTax > 0m ? $"{Math.Round(vat * 100m / preTax, 0)}%" : (vat == 0m ? "KCT" : "");
 
         var desc = isSold
             ? $"Bán hàng theo HĐ {inv.Khhdon}-{inv.Shdon} ({partnerName})"
             : $"Mua hàng/DV theo HĐ {inv.Khhdon}-{inv.Shdon} ({partnerName})";
 
-        // Project resolution: CFlow link -> CFlow contract by partner tax -> description text match
+        // NĐ 254/2026: HĐ bị thay thế (4) hoặc bị hủy (6) -> giữ nguyên dòng trên bảng kê, gán KKK & KHT
+        if (inv.Tthai is 4 or 6)
+        {
+            return new Step5EntryDto(
+                EntryId: entryId,
+                SourceType: sourceType,
+                SourceId: inv.Id,
+                DocDate: invDate.ToString("yyyy-MM-dd"),
+                DocNumber: $"{inv.Khhdon}-{inv.Shdon}",
+                Description: desc,
+                PartnerTaxCode: partnerTax,
+                PartnerName: partnerName,
+                PartnerCode: "",
+                PartnerPendingAmis: false,
+                ProjectCode: "",
+                ProjectName: "",
+                DebitAccount: "KHT",
+                CreditAccount: "KHT",
+                VatAccount: "",
+                PreTaxAmount: preTax,
+                VatAmount: vat,
+                TotalAmount: total,
+                AmisVoucherType: "Không hạch toán (KHT)",
+                MatchedRuleCode: "ND254",
+                MatchOrigin: "INV_REPLACED",
+                Status: Step5EntryStatus.AutoMatched,
+                ReviewReason: inv.Tthai == 4
+                    ? "HĐ bị thay thế — giữ trên bảng kê (KKK), không hạch toán AMIS (KHT)."
+                    : "HĐ đã hủy — giữ trên bảng kê (KKK), không hạch toán AMIS (KHT).",
+                UpdatedAtUtc: now,
+                InvoiceStatusCode: inv.Tthai,
+                InvoiceStatusText: statusText,
+                DeclarationYear: invYear,
+                DeclarationQuarter: "KKK",
+                RelatedInvoiceRef: relRef,
+                RelatedInvoiceDate: "",
+                IsSharedVat: false,
+                ExcludeFromAmis: true,
+                VatRateText: vatRateText,
+                CostBucket: "NONE");
+        }
+
+        var (partnerCode, pendingAmis) = await ResolveOrCreatePartnerAsync(
+            companyTaxCode, desiredKind, partnerTax, partnerName, master, ct);
+
+        // Project resolution: CFlow link -> CFlow contract by partner tax -> description text match (NEVER guess temporary codes)
         var projectCode = links.FirstOrDefault(l => l.SourceId == inv.Id)?.ProjectCode ?? "";
         if (string.IsNullOrEmpty(projectCode) && !string.IsNullOrEmpty(partnerTax))
         {
@@ -234,31 +403,37 @@ public sealed class Step5ClassificationService(
                 ?.ProjectCode ?? "";
         }
         if (string.IsNullOrEmpty(projectCode))
-            projectCode = MatchProjectFromText(desc + " " + inv.GhiChu, projectLookup);
+            projectCode = MatchProjectFromText($"{desc} {inv.GhiChu}", projectLookup);
 
         projectLookup.TryGetValue(projectCode, out var projectName);
 
         var (ruleCode, origin, debit, credit, voucher) = MatchRuleOrLedger(
-            sourceType, desc, partnerName, master.Rules, master.LedgerHints);
+            sourceType, $"{desc} {inv.GhiChu}", partnerName, master.Rules, master.LedgerHints);
 
-        var preTax = Convert.ToDecimal(inv.Tgtcthue ?? 0);
-        var vat = Convert.ToDecimal(inv.Tgtthue ?? 0);
-        var total = Convert.ToDecimal(inv.Tgtttbso ?? (double)(preTax + vat));
         var vatAcc = vat > 0m ? (isSold ? "33311" : "1331") : "";
+        bool isSharedVat = !isSold && debit.StartsWith("642", StringComparison.Ordinal) && vat > 0m;
+        bool isDirect632 = debit.StartsWith("632", StringComparison.Ordinal) &&
+                           (credit.StartsWith("331", StringComparison.Ordinal) || credit.StartsWith("152", StringComparison.Ordinal));
 
         var reasons = new List<string>();
+        if (isDirect632) reasons.Add("CHẶN: Không được ghi thẳng Nợ 632 đối ứng 331/152");
         if (string.IsNullOrEmpty(partnerCode)) reasons.Add("Thiếu mã đối tượng A2");
         if (pendingAmis) reasons.Add("Đối tượng mới (Chờ nhập AMIS)");
-        if ((debit is "154" or "5113") && string.IsNullOrEmpty(projectCode)) reasons.Add("Chưa gắn mã công trình A3");
+        if ((debit.StartsWith("154", StringComparison.Ordinal) || credit.StartsWith("5113", StringComparison.Ordinal)) && string.IsNullOrEmpty(projectCode))
+            reasons.Add("Chưa gắn mã công trình A3 (để dòng chờ KTT)");
+        if (inv.Tthai is 2 or 3 && !string.IsNullOrEmpty(relRef))
+            reasons.Add($"Tham chiếu HĐ gốc {relRef}");
         if (origin == "DEFAULT") reasons.Add("Chưa khớp quy tắc A5");
 
-        var status = reasons.Count == 0 ? Step5EntryStatus.AutoMatched : Step5EntryStatus.NeedsReview;
+        var status = isDirect632
+            ? Step5EntryStatus.Blocked
+            : (reasons.Count == 0 ? Step5EntryStatus.AutoMatched : Step5EntryStatus.NeedsReview);
 
         return new Step5EntryDto(
             EntryId: entryId,
             SourceType: sourceType,
             SourceId: inv.Id,
-            DocDate: (inv.Tdlap ?? DateTime.Today).ToString("yyyy-MM-dd"),
+            DocDate: invDate.ToString("yyyy-MM-dd"),
             DocNumber: $"{inv.Khhdon}-{inv.Shdon}",
             Description: desc,
             PartnerTaxCode: partnerTax,
@@ -278,7 +453,17 @@ public sealed class Step5ClassificationService(
             MatchOrigin: origin,
             Status: status,
             ReviewReason: string.Join(" · ", reasons),
-            UpdatedAtUtc: now);
+            UpdatedAtUtc: now,
+            InvoiceStatusCode: inv.Tthai,
+            InvoiceStatusText: statusText,
+            DeclarationYear: invYear,
+            DeclarationQuarter: invQuarter,
+            RelatedInvoiceRef: relRef,
+            RelatedInvoiceDate: "",
+            IsSharedVat: isSharedVat,
+            ExcludeFromAmis: false,
+            VatRateText: vatRateText,
+            CostBucket: InferCostBucket(debit, credit));
     }
 
     private async Task<Step5EntryDto> BuildBankEntryAsync(
@@ -357,7 +542,8 @@ public sealed class Step5ClassificationService(
             MatchOrigin: origin,
             Status: status,
             ReviewReason: string.Join(" · ", reasons),
-            UpdatedAtUtc: now);
+            UpdatedAtUtc: now,
+            CostBucket: InferCostBucket(debit, credit));
     }
 
     private async Task<(string PartnerCode, bool PendingAmis)> ResolveOrCreatePartnerAsync(
@@ -390,7 +576,6 @@ public sealed class Step5ClassificationService(
         if (string.IsNullOrEmpty(taxCode) && string.IsNullOrEmpty(name))
             return ("", false);
 
-        // Auto-create partner as PENDING_AMIS (Delta) so it will appear in File 7
         var created = await masterRepo.UpsertPartnerAsync(companyTaxCode, new UpsertPartnerRequest(
             Kind: kind,
             AmisCode: null,
@@ -469,6 +654,27 @@ public sealed class Step5ClassificationService(
         _ => "Chứng từ NVK"
     };
 
+    private static string InvoiceStatusLabel(int tthai) => tthai switch
+    {
+        2 => "Hóa đơn thay thế",
+        3 => "Hóa đơn điều chỉnh",
+        4 => "Hóa đơn bị thay thế",
+        5 => "Hóa đơn bị điều chỉnh",
+        6 => "Hóa đơn bị hủy",
+        _ => "Hóa đơn mới"
+    };
+
+    private static string InferCostBucket(string debit, string credit)
+    {
+        if (debit.StartsWith("1541", StringComparison.Ordinal)) return "MAT_1541";
+        if (debit.StartsWith("1542", StringComparison.Ordinal)) return "LABOR_1542";
+        if (debit.StartsWith("1543", StringComparison.Ordinal)) return "CPC_1543";
+        if (debit.StartsWith("1545", StringComparison.Ordinal)) return "WIP_1545";
+        if (debit.StartsWith("642", StringComparison.Ordinal)) return "OPEX_6422";
+        if (credit.StartsWith("511", StringComparison.Ordinal)) return "REV_511";
+        return "NONE";
+    }
+
     private static Dictionary<string, string> BuildProjectLookup(
         IReadOnlyList<MasterProjectDto> masterProjects,
         IReadOnlyList<ProjectRowDto> cflowProjects)
@@ -512,6 +718,7 @@ public sealed class Step5ClassificationService(
 
             var pool = c.Direction == "SALE" ? soldInvoices : purchaseInvoices;
             bool hasMatchingInvoice = pool.Any(inv =>
+                inv.Tthai is not (4 or 6) &&
                 ((c.Direction == "SALE" ? inv.Nmmst : inv.Nbmst) ?? "").Equals(c.PartnerTaxCode, StringComparison.OrdinalIgnoreCase) &&
                 Math.Abs(Convert.ToDecimal(inv.Tgtttbso ?? 0) - m.AcceptedTotal) <= 1000m);
 

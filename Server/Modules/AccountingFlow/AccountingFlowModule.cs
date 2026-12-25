@@ -10,6 +10,7 @@ public static class AccountingFlowModule
         services.AddSingleton<IStep5Repository>(_ =>
             new LocalJsonStep5Repository(config["AccountingFlow:LocalJsonPath"]));
         services.AddScoped<Step5ClassificationService>();
+        services.AddScoped<Step6ExportService>();
         return services;
     }
 }

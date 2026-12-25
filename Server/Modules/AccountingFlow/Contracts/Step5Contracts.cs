@@ -14,6 +14,22 @@ public static class Step5EntryStatus
     public const string AutoMatched = "AUTO_MATCHED";
     public const string NeedsReview = "NEEDS_REVIEW";
     public const string ManuallyEdited = "MANUALLY_EDITED";
+    public const string Blocked = "BLOCKED";
+}
+
+public static class GateCheckStatus
+{
+    public const string Pass = "PASS";
+    public const string Warning = "WARNING";
+    public const string Blocker = "BLOCKER";
+}
+
+public static class PeriodApprovalStatus
+{
+    public const string Draft = "DRAFT";
+    public const string Submitted = "SUBMITTED";
+    public const string Approved = "APPROVED";
+    public const string Rejected = "REJECTED";
 }
 
 public sealed record Step5EntryDto(
@@ -37,10 +53,21 @@ public sealed record Step5EntryDto(
     decimal TotalAmount,
     string AmisVoucherType,
     string MatchedRuleCode,
-    string MatchOrigin, // "RULE_A5" | "LEDGER_HINT" | "DEFAULT" | "MANUAL"
-    string Status,      // "AUTO_MATCHED" | "NEEDS_REVIEW" | "MANUALLY_EDITED"
+    string MatchOrigin, // "RULE_A5" | "LEDGER_HINT" | "DEFAULT" | "MANUAL" | "INV_REPLACED"
+    string Status,      // "AUTO_MATCHED" | "NEEDS_REVIEW" | "MANUALLY_EDITED" | "BLOCKED"
     string ReviewReason,
-    DateTime UpdatedAtUtc);
+    DateTime UpdatedAtUtc,
+    // --- Construction & NĐ 254/2026 extensions ---
+    int InvoiceStatusCode = 1,          // 1 Mới, 2 Thay thế, 3 Điều chỉnh, 4 Bị thay thế, 5 Bị điều chỉnh, 6 Bị hủy
+    string InvoiceStatusText = "",
+    string DeclarationYear = "",        // Cột A trên bảng kê VAT
+    string DeclarationQuarter = "",     // Cột B trên bảng kê VAT ("1".."4" hoặc "KKK")
+    string RelatedInvoiceRef = "",      // Số/ký hiệu HĐ gốc (nếu thay thế/điều chỉnh)
+    string RelatedInvoiceDate = "",     // Ngày HĐ gốc
+    bool IsSharedVat = false,           // Cờ "DC" đưa vào tab PB VAT (TH02)
+    bool ExcludeFromAmis = false,       // true với HĐ bị thay thế (KHT) hoặc bị hủy
+    string VatRateText = "",            // "8%", "10%", "KCT"...
+    string CostBucket = "");            // "MAT_1541" | "LABOR_1542" | "CPC_1543" | "WIP_1545" | "OPEX_6422" | "REV_511" | "NONE"
 
 public sealed record Step5MissingInvoiceAlertDto(
     string ContractId,
@@ -54,16 +81,55 @@ public sealed record Step5MissingInvoiceAlertDto(
     decimal ExpectedTotal,
     string Reason);
 
+public sealed record Gate2CheckItemDto(
+    int Index,
+    string Code,
+    string Title,
+    string Criteria,
+    string Status,          // "PASS" | "WARNING" | "BLOCKER"
+    int AffectedCount,
+    string Detail,
+    List<string> AffectedEntryIds);
+
+public sealed record ProjectCostBreakdownDto(
+    string ProjectCode,
+    string ProjectName,
+    decimal Revenue,
+    decimal Material1541,
+    decimal Labor1542,
+    decimal Overhead1543,
+    decimal TotalCost,
+    decimal CostToRevenuePct);
+
+public sealed record Gate2ReportDto(
+    int PassCount,
+    int WarningCount,
+    int BlockerCount,
+    bool CanSubmit,
+    List<Gate2CheckItemDto> Checks,
+    List<ProjectCostBreakdownDto> ProjectBreakdowns,
+    DateTime EvaluatedAtUtc);
+
+public sealed record PeriodApprovalDto(
+    string Status,          // "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED"
+    string? SubmittedBy,
+    DateTime? SubmittedAtUtc,
+    string? ReviewedBy,
+    DateTime? ReviewedAtUtc,
+    string? ReviewNote);
+
 public sealed record Step5SummaryDto(
     int TotalEntries,
     int AutoMatchedCount,
     int NeedsReviewCount,
     int ManuallyEditedCount,
+    int BlockedCount,
     int MissingInvoicesCount,
     decimal TotalPurchaseAmount,
     decimal TotalSoldAmount,
     decimal TotalBankIn,
-    decimal TotalBankOut);
+    decimal TotalBankOut,
+    decimal SharedVatPoolAmount = 0m);
 
 public sealed record Step5PeriodSnapshotDto(
     string CompanyTaxCode,
@@ -73,7 +139,9 @@ public sealed record Step5PeriodSnapshotDto(
     Step5SummaryDto Summary,
     List<Step5EntryDto> Entries,
     List<Step5MissingInvoiceAlertDto> MissingInvoices,
-    DateTime? GeneratedAtUtc);
+    DateTime? GeneratedAtUtc,
+    Gate2ReportDto? Gate2 = null,
+    PeriodApprovalDto? Approval = null);
 
 public sealed record UpdateStep5EntryRequest(
     string? DebitAccount,
@@ -86,4 +154,19 @@ public sealed record UpdateStep5EntryRequest(
     string? Description,
     bool SaveAsRule = false,
     string? RuleGroupName = null,
-    string? RuleKeywords = null);
+    string? RuleKeywords = null,
+    bool? IsSharedVat = null,
+    string? DeclarationYear = null,
+    string? DeclarationQuarter = null,
+    string? RelatedInvoiceRef = null,
+    string? RelatedInvoiceDate = null,
+    string? CostBucket = null);
+
+public sealed record Gate3ActionRequest(string? Note = null);
+
+public sealed record Step6PublishResultDto(
+    string PeriodKey,
+    int UploadedCount,
+    List<string> FileNames,
+    bool DriveArchived,
+    string? Message);

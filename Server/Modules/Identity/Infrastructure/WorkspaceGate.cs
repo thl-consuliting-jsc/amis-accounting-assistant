@@ -118,10 +118,12 @@ public sealed class WorkspaceGate(RequestDelegate next)
             if(!w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "", out var s5p)) return false;
             bool canReadS5 = s5p.Contains("DRIVE:READ") || s5p.Contains("DRIVE:WRITE") || s5p.Contains("DRIVE:MANAGE") || HasBusinessView(s5p);
             bool canWriteS5 = s5p.Contains("DRIVE:WRITE") || s5p.Contains("DRIVE:MANAGE") || s5p.Contains("EINVOICE:SYNC") || s5p.Contains("ETAX:SYNC");
+            bool canApproveGate3 = w.Role is "OWNER" or "CHIEF_ACCOUNTANT";
             return action.ActionName switch
             {
-                "GetPeriod" => read && canReadS5,
-                "RunClassification" or "UpdateEntry" => !read && canWriteS5,
+                "GetPeriod" or "GetGate2Checks" or "ExportVatWorkbook" or "ExportAmisZip" => read && canReadS5,
+                "RunClassification" or "UpdateEntry" or "SubmitForApproval" or "PublishToDrive" => !read && canWriteS5,
+                "ApprovePeriod" or "RejectPeriod" => !read && canApproveGate3,
                 _ => false
             };
         }

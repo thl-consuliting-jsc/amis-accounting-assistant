@@ -1,13 +1,21 @@
 using AmisAssistant.Server.Modules.AccountingFlow.Application;
 using AmisAssistant.Server.Modules.AccountingFlow.Contracts;
+using AmisAssistant.Server.Modules.Identity.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AmisAssistant.Server.Modules.AccountingFlow.Endpoints;
 
 [ApiController]
 [Route("api/accounting-flow/{taxCode}/step5")]
-public sealed class Step5Controller(Step5ClassificationService service) : ControllerBase
+public sealed class Step5Controller(
+    Step5ClassificationService service,
+    Step6ExportService exportService) : ControllerBase
 {
+    private Workspace Scope => (Workspace)HttpContext.Items[typeof(Workspace)]!;
+    private string Actor => (HttpContext.Items["actorEmail"] as string)
+        ?? (HttpContext.Items["actor"] as string)
+        ?? "unknown";
+
     [HttpGet]
     public async Task<IActionResult> GetPeriod(
         string taxCode,
@@ -15,9 +23,7 @@ public sealed class Step5Controller(Step5ClassificationService service) : Contro
         [FromQuery] int? year = null,
         CancellationToken ct = default)
     {
-        var now = DateTime.Now;
-        int m = month is >= 1 and <= 12 ? month.Value : now.Month;
-        int y = year is >= 2000 and <= 2100 ? year.Value : now.Year;
+        var (m, y) = ResolvePeriod(month, year);
         return Ok(await service.GetOrEmptyAsync(taxCode.Trim(), m, y, ct));
     }
 
@@ -29,9 +35,7 @@ public sealed class Step5Controller(Step5ClassificationService service) : Contro
         [FromQuery] bool preserveManualEdits = true,
         CancellationToken ct = default)
     {
-        var now = DateTime.Now;
-        int m = month is >= 1 and <= 12 ? month.Value : now.Month;
-        int y = year is >= 2000 and <= 2100 ? year.Value : now.Year;
+        var (m, y) = ResolvePeriod(month, year);
         return Ok(await service.RunClassificationAsync(taxCode.Trim(), m, y, preserveManualEdits, ct));
     }
 
@@ -49,5 +53,136 @@ public sealed class Step5Controller(Step5ClassificationService service) : Contro
         var updated = await service.UpdateEntryAsync(taxCode.Trim(), month, year, entryId, req, ct);
         if (updated == null) return NotFound(new { message = "Không tìm thấy dòng hạch toán trong kỳ." });
         return Ok(updated);
+    }
+
+    [HttpGet("checks")]
+    public async Task<IActionResult> GetGate2Checks(
+        string taxCode,
+        [FromQuery] int? month = null,
+        [FromQuery] int? year = null,
+        CancellationToken ct = default)
+    {
+        var (m, y) = ResolvePeriod(month, year);
+        return Ok(await service.EvaluateGate2Async(taxCode.Trim(), m, y, ct));
+    }
+
+    [HttpPost("submit")]
+    public async Task<IActionResult> SubmitForApproval(
+        string taxCode,
+        [FromQuery] int? month = null,
+        [FromQuery] int? year = null,
+        CancellationToken ct = default)
+    {
+        var (m, y) = ResolvePeriod(month, year);
+        try
+        {
+            return Ok(await service.SubmitForApprovalAsync(taxCode.Trim(), m, y, Actor, ct));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("approve")]
+    public async Task<IActionResult> ApprovePeriod(
+        string taxCode,
+        [FromQuery] int? month = null,
+        [FromQuery] int? year = null,
+        [FromBody] Gate3ActionRequest? req = null,
+        CancellationToken ct = default)
+    {
+        var (m, y) = ResolvePeriod(month, year);
+        try
+        {
+            return Ok(await service.ApprovePeriodAsync(taxCode.Trim(), m, y, Actor, req?.Note, ct));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("reject")]
+    public async Task<IActionResult> RejectPeriod(
+        string taxCode,
+        [FromQuery] int? month = null,
+        [FromQuery] int? year = null,
+        [FromBody] Gate3ActionRequest? req = null,
+        CancellationToken ct = default)
+    {
+        var (m, y) = ResolvePeriod(month, year);
+        try
+        {
+            return Ok(await service.RejectPeriodAsync(taxCode.Trim(), m, y, Actor, req?.Note, ct));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpGet("export-vat")]
+    public async Task<IActionResult> ExportVatWorkbook(
+        string taxCode,
+        [FromQuery] int? month = null,
+        [FromQuery] int? year = null,
+        CancellationToken ct = default)
+    {
+        var (m, y) = ResolvePeriod(month, year);
+        try
+        {
+            var (bytes, fileName) = await exportService.BuildVatWorkbookAsync(taxCode.Trim(), m, y, ct);
+            return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpGet("export-amis-zip")]
+    public async Task<IActionResult> ExportAmisZip(
+        string taxCode,
+        [FromQuery] int? month = null,
+        [FromQuery] int? year = null,
+        CancellationToken ct = default)
+    {
+        var (m, y) = ResolvePeriod(month, year);
+        try
+        {
+            var (zipBytes, zipName, _) = await exportService.BuildAmisPackageZipAsync(taxCode.Trim(), m, y, ct);
+            return File(zipBytes, "application/zip", zipName);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("publish-drive")]
+    public async Task<IActionResult> PublishToDrive(
+        string taxCode,
+        [FromQuery] int? month = null,
+        [FromQuery] int? year = null,
+        CancellationToken ct = default)
+    {
+        var (m, y) = ResolvePeriod(month, year);
+        try
+        {
+            return Ok(await exportService.PublishToDriveAsync(Scope.OrgId, taxCode.Trim(), m, y, ct));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    private static (int Month, int Year) ResolvePeriod(int? month, int? year)
+    {
+        var now = DateTime.Now;
+        int m = month is >= 1 and <= 12 ? month.Value : now.Month;
+        int y = year is >= 2000 and <= 2100 ? year.Value : now.Year;
+        return (m, y);
     }
 }

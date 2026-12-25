@@ -110,7 +110,8 @@
   @if (section() === 'STEP5') {
     <app-step5-panel
       [taxCode]="currentTaxCode()"
-      [canWrite]="can('DRIVE:WRITE') || can('DRIVE:MANAGE') || can('EINVOICE:SYNC') || can('ETAX:SYNC')" />
+      [canWrite]="can('DRIVE:WRITE') || can('DRIVE:MANAGE') || can('EINVOICE:SYNC') || can('ETAX:SYNC')"
+      [canApprove]="currentCompanyRole() === 'OWNER' || currentCompanyRole() === 'CHIEF_ACCOUNTANT'" />
   }
 
   @if (section() === 'MASTER_A') {
