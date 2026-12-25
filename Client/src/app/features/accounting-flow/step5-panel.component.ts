@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, ElementRef, HostListener, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
@@ -138,8 +138,10 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
     .s5-head h3 { margin: 0; font-size: 16px; font-weight: 700; color: #0f172a; }
     .s5-sub { margin: 4px 0 0; font-size: 13px; color: #64748b; }
     .s5-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .s5-btn { padding: 8px 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-    .s5-btn:hover:not(:disabled) { background: #f1f5f9; }
+    .s5-btn { padding: 8px 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background .14s ease, border-color .14s ease, box-shadow .14s ease; }
+    .s5-btn:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
+    .s5-btn:focus-visible { outline: none; border-color: #0f766e; box-shadow: 0 0 0 2px rgba(15,118,110,.18); }
+    .s5-btn.open { border-color: #0f766e; background: #f0fdfa; color: #0f766e; box-shadow: 0 0 0 2px rgba(15,118,110,.14); }
     .s5-btn:disabled { opacity: .55; cursor: not-allowed; }
     .s5-btn-primary { background: #0f766e; border-color: #0f766e; color: #fff; }
     .s5-btn-primary:hover:not(:disabled) { background: #0d5f59; }
@@ -186,14 +188,17 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
     .s5-export-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; background: #f8fafc; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
     .s5-empty { text-align: center; color: #64748b; padding: 24px 12px; font-size: 13px; }
     .s5-multi-wrap { position: relative; display: inline-block; }
-    .s5-multi-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 25; width: 290px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; box-shadow: 0 10px 25px rgba(15,23,42,.12); }
-    .s5-multi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 10px; }
-    .s5-multi-chk { display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: #334155; padding: 5px 6px; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; cursor: pointer; user-select: none; }
+    .s5-multi-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 300px; background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 12px; box-shadow: 0 14px 32px -8px rgba(15,23,42,.18), 0 4px 12px rgba(15,23,42,.06); }
+    .s5-multi-hint { margin: 2px 0 8px; font-size: 11.5px; color: #64748b; line-height: 1.4; }
+    .s5-multi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 10px; }
+    .s5-multi-chk { display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: #334155; padding: 5px 7px; border: 1px solid #e2e8f0; border-radius: 7px; background: #f8fafc; cursor: pointer; user-select: none; transition: background .12s ease, border-color .12s ease, color .12s ease; }
+    .s5-multi-chk:hover { border-color: #94a3b8; background: #f1f5f9; }
     .s5-multi-chk.checked { background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }
-    .s5-multi-chk input { margin: 0; cursor: pointer; }
-    .s5-multi-quick { display: flex; gap: 4px; flex-wrap: wrap; }
-    .s5-multi-quick button { padding: 3px 7px; font-size: 11.5px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-weight: 600; cursor: pointer; }
-    .s5-multi-quick button:hover { background: #f1f5f9; }
+    .s5-multi-chk.viewing:not(.checked) { border-color: #0f766e; background: #f0fdfa; color: #0f766e; }
+    .s5-multi-chk input { margin: 0; cursor: pointer; accent-color: #0f766e; }
+    .s5-multi-quick { display: flex; gap: 4px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid #e2e8f0; }
+    .s5-multi-quick button { padding: 4px 8px; font-size: 11.5px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-weight: 600; cursor: pointer; transition: background .12s ease, border-color .12s ease; }
+    .s5-multi-quick button:hover { background: #f1f5f9; border-color: #94a3b8; }
   `],
   template: `
     <div class="s5-card">
@@ -202,46 +207,45 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           <h3>Phân loại, Hạch toán &amp; Xuất dữ liệu AMIS · MST {{ taxCode() }}</h3>
         </div>
         <div class="s5-actions">
-          <select class="s5-select" [ngModel]="month()" (ngModelChange)="changePeriod($event, year())" [disabled]="busy()">
-            @for (m of months; track m) { <option [value]="m">Tháng {{ m }}</option> }
-          </select>
+          <div class="s5-multi-wrap">
+            <button type="button" class="s5-btn" [class.open]="showMultiMonth()" [disabled]="busy()" (click)="toggleMultiMonth()">
+              <i class="fa-regular fa-calendar-check" aria-hidden="true"></i>
+              <span>{{ monthPickerLabel() }}</span>
+              <i class="fa-solid fa-chevron-down" style="font-size:10px;color:#64748b;" aria-hidden="true"></i>
+            </button>
+            @if (showMultiMonth()) {
+              <div class="s5-multi-pop">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <strong style="font-size:12.5px;color:#0f172a;">Chọn tháng (Năm {{ year() }})</strong>
+                  <button type="button" class="s5-btn s5-btn-sm" style="padding:2px 7px;" (click)="showMultiMonth.set(false)">×</button>
+                </div>
+                <p class="s5-multi-hint">Tích 1 tháng để xem &amp; chạy, hoặc tích nhiều tháng để chạy hàng loạt.</p>
+                <div class="s5-multi-grid">
+                  @for (m of months; track m) {
+                    <label class="s5-multi-chk" [class.checked]="isMonthSelected(m)" [class.viewing]="selectedMonths().length === 0 && month() === m">
+                      <input type="checkbox" [checked]="isMonthSelected(m)" (change)="toggleMonthOption(m)" />
+                      T{{ m }}
+                    </label>
+                  }
+                </div>
+                <div class="s5-multi-quick">
+                  <button type="button" (click)="selectQuarter(1)">Q1</button>
+                  <button type="button" (click)="selectQuarter(2)">Q2</button>
+                  <button type="button" (click)="selectQuarter(3)">Q3</button>
+                  <button type="button" (click)="selectQuarter(4)">Q4</button>
+                  <button type="button" (click)="selectAllMonths()">Cả năm</button>
+                  <button type="button" (click)="clearSelectedMonths()">Bỏ chọn</button>
+                </div>
+              </div>
+            }
+          </div>
           <select class="s5-select" [ngModel]="year()" (ngModelChange)="changePeriod(month(), $event)" [disabled]="busy()">
             @for (y of years; track y) { <option [value]="y">Năm {{ y }}</option> }
           </select>
           @if (canWrite()) {
-            <div class="s5-multi-wrap">
-              <button type="button" class="s5-btn" [disabled]="busy()" (click)="toggleMultiMonth()">
-                <i class="fa-regular fa-calendar-check" aria-hidden="true"></i>
-                {{ selectedMonths().length > 0 ? 'Đã chọn ' + selectedMonths().length + ' tháng' : 'Chọn nhiều tháng' }}
-              </button>
-              @if (showMultiMonth()) {
-                <div class="s5-multi-pop">
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                    <strong style="font-size:12.5px;color:#0f172a;">Chọn tháng chạy (Năm {{ year() }})</strong>
-                    <button type="button" class="s5-btn s5-btn-sm" style="padding:2px 7px;" (click)="showMultiMonth.set(false)">×</button>
-                  </div>
-                  <div class="s5-multi-grid">
-                    @for (m of months; track m) {
-                      <label class="s5-multi-chk" [class.checked]="isMonthSelected(m)">
-                        <input type="checkbox" [checked]="isMonthSelected(m)" (change)="toggleMonthOption(m)" />
-                        T{{ m }}
-                      </label>
-                    }
-                  </div>
-                  <div class="s5-multi-quick">
-                    <button type="button" (click)="selectQuarter(1)">Q1</button>
-                    <button type="button" (click)="selectQuarter(2)">Q2</button>
-                    <button type="button" (click)="selectQuarter(3)">Q3</button>
-                    <button type="button" (click)="selectQuarter(4)">Q4</button>
-                    <button type="button" (click)="selectAllMonths()">Cả năm</button>
-                    <button type="button" (click)="clearSelectedMonths()">Bỏ chọn</button>
-                  </div>
-                </div>
-              }
-            </div>
             <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy()" (click)="runClassification()">
               <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
-              {{ selectedMonths().length > 1 ? 'Chạy phân loại (' + selectedMonths().length + ' tháng)' : selectedMonths().length === 1 ? 'Chạy phân loại (T' + selectedMonths()[0] + ')' : 'Chạy phân loại' }}
+              {{ selectedMonths().length > 1 ? 'Chạy phân loại (' + selectedMonths().length + ' tháng)' : selectedMonths().length === 1 ? 'Chạy phân loại (T' + selectedMonths()[0] + ')' : 'Chạy phân loại (T' + month() + ')' }}
             </button>
           }
           <button type="button" class="s5-btn" [disabled]="busy()" (click)="load()">
@@ -607,6 +611,7 @@ export class Step5PanelComponent {
   readonly canApprove = input<boolean>(false);
 
   private readonly http = inject(HttpClient);
+  private readonly hostEl = inject(ElementRef<HTMLElement>);
   private readonly uploadManager = inject(DriveUploadManagerService);
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   readonly years = [2024, 2025, 2026, 2027];
@@ -615,7 +620,20 @@ export class Step5PanelComponent {
   readonly month = signal(new Date().getMonth() + 1);
   readonly year = signal(new Date().getFullYear());
   readonly showMultiMonth = signal(false);
-  readonly selectedMonths = signal<number[]>([]);
+  readonly selectedMonths = signal<number[]>([new Date().getMonth() + 1]);
+
+  readonly monthPickerLabel = computed(() => {
+    const sel = this.selectedMonths();
+    if (sel.length === 0) return `Tháng ${this.month()}`;
+    if (sel.length === 1) return `Tháng ${sel[0]}`;
+    if (sel.length === 12) return 'Cả năm (12T)';
+    if (sel.length === 3 && sel[1] === sel[0] + 1 && sel[2] === sel[0] + 2 && (sel[0] - 1) % 3 === 0) {
+      const q = Math.floor((sel[0] - 1) / 3) + 1;
+      return `Quý ${q} (T${sel[0]}–T${sel[2]})`;
+    }
+    if (sel.length <= 3) return sel.map(m => `T${m}`).join(', ');
+    return `Đã chọn ${sel.length} tháng`;
+  });
   readonly snapshot = signal<Step5PeriodSnapshotDto | null>(null);
   readonly query = signal('');
   readonly sourceFilter = signal('ALL');
@@ -726,6 +744,15 @@ export class Step5PanelComponent {
     }
   }
 
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    if (!this.showMultiMonth()) return;
+    const wrap = this.hostEl.nativeElement.querySelector('.s5-multi-wrap');
+    if (wrap && !wrap.contains(event.target as Node)) {
+      this.showMultiMonth.set(false);
+    }
+  }
+
   toggleMultiMonth(): void {
     this.showMultiMonth.update(v => !v);
   }
@@ -738,6 +765,9 @@ export class Step5PanelComponent {
     const cur = this.selectedMonths();
     const next = cur.includes(m) ? cur.filter(x => x !== m) : [...cur, m].sort((a, b) => a - b);
     this.selectedMonths.set(next);
+    if (next.length === 1 && next[0] !== this.month()) {
+      this.changePeriod(next[0], this.year());
+    }
   }
 
   selectQuarter(q: number): void {

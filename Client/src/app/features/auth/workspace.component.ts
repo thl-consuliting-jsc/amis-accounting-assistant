@@ -71,36 +71,41 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     .vaults-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 12px; }
     .vault-item { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; background: #f8fafc; }
     button, a.top-btn, select.top-sel { border: 1px solid #c9dce3; border-radius: 8px; background: #fff; padding: 7px 12px; color: #075e61; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; }
-    .mst-picker { position: relative; display: inline-flex; align-items: stretch; border: 1px solid #c9dce3; border-radius: 8px; background: #fff; color: #075e61; transition: border-color .15s ease, box-shadow .15s ease; }
-    .mst-picker:hover { border-color: #94bac4; }
-    .mst-picker.open { border-color: #0f766e; box-shadow: 0 0 0 2px rgba(15, 118, 110, .14); }
-    .mst-picker-trigger { border: 0; border-radius: 7px 0 0 7px; background: transparent; padding: 6px 10px 6px 11px; color: #075e61; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
-    .mst-picker-trigger:hover { background: #f0fdfa; }
-    .mst-picker-caret { font-size: 10.5px; color: #64748b; transition: transform .15s ease; }
+    .mst-picker { position: relative; display: inline-flex; align-items: stretch; height: 34px; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: #075e61; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); transition: border-color .15s ease, box-shadow .15s ease; }
+    .mst-picker:hover { border-color: #94a3b8; }
+    .mst-picker.open { border-color: #0f766e; box-shadow: 0 0 0 3px rgba(15, 118, 110, .14); }
+    .mst-picker-trigger { border: 0; outline: none; border-radius: 8px 0 0 8px; background: transparent; padding: 0 10px 0 12px; color: #075e61; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; transition: background .14s ease; }
+    .mst-picker-trigger:hover { background: #f8fafc; }
+    .mst-picker-trigger:focus-visible { outline: none; box-shadow: inset 0 0 0 2px rgba(15, 118, 110, .35); }
+    .mst-picker-caret { font-size: 10px; color: #64748b; transition: transform .16s ease, color .16s ease; }
     .mst-picker.open .mst-picker-caret { transform: rotate(180deg); color: #0f766e; }
-    .mst-picker-sep { width: 1px; background: #dce7ec; margin: 5px 0; flex-shrink: 0; }
-    .mst-picker-pin { border: 0; border-radius: 0 7px 7px 0; background: transparent; padding: 6px 9px; color: #94a3b8; font-size: 12.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; transition: background .14s ease, color .14s ease; }
+    .mst-picker-sep { width: 1px; background: #e2e8f0; margin: 6px 0; flex-shrink: 0; transition: margin .14s ease, background .14s ease; }
+    .mst-picker-sep.pinned { margin: 0; background: #b8e1da; }
+    .mst-picker-pin { border: 0; outline: none; border-radius: 0 8px 8px 0; background: transparent; padding: 0 10px; color: #64748b; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; transition: background .14s ease, color .14s ease; }
     .mst-picker-pin:hover { background: #f1f5f9; color: #0f766e; }
-    .mst-picker-pin.pinned { background: #e6f4f1; color: #0f766e; font-weight: 700; }
-    .mst-picker-pin.pinned:hover { background: #ccfbf1; color: #0d5f59; }
-    .mst-picker-pin i { transform: rotate(35deg); transition: transform .14s ease; }
+    .mst-picker-pin:focus-visible { outline: none; box-shadow: inset 0 0 0 2px rgba(15, 118, 110, .35); }
+    .mst-picker-pin.pinned { background: #ecfdf5; color: #0f766e; font-weight: 600; }
+    .mst-picker-pin.pinned:hover { background: #d1fae5; color: #047857; }
+    .mst-picker-pin i { font-size: 11px; transform: rotate(35deg); transition: transform .15s ease; }
     .mst-picker-pin.pinned i { transform: rotate(0deg); }
-    .mst-picker-menu { position: absolute; top: calc(100% + 6px); right: 0; min-width: 248px; max-width: 320px; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; box-shadow: 0 12px 30px -6px rgba(15, 23, 42, .16), 0 4px 10px rgba(15, 23, 42, .06); padding: 5px; z-index: 90; display: flex; flex-direction: column; gap: 2px; }
-    .mst-menu-head { padding: 5px 8px 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #64748b; }
-    .mst-menu-row { display: flex; align-items: center; gap: 4px; border-radius: 7px; padding: 2px; transition: background .12s ease; }
+    .mst-picker-menu { position: absolute; top: calc(100% + 7px); right: 0; width: 266px; background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; box-shadow: 0 14px 32px -8px rgba(15, 23, 42, .16), 0 4px 12px rgba(15, 23, 42, .05); padding: 6px; z-index: 90; display: flex; flex-direction: column; gap: 2px; box-sizing: border-box; }
+    .mst-menu-head { padding: 5px 9px 6px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #64748b; }
+    .mst-menu-row { display: flex; align-items: center; gap: 4px; border-radius: 8px; padding: 2px; transition: background .12s ease; }
     .mst-menu-row:hover { background: #f1f5f9; }
-    .mst-menu-row.active { background: #e6f4f1; }
-    .mst-menu-select { flex: 1; min-width: 0; border: 0; background: transparent; padding: 6px 8px; border-radius: 6px; color: #0f172a; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; text-align: left; }
-    .mst-menu-row.active .mst-menu-select { color: #075e61; font-weight: 700; }
-    .mst-menu-check { width: 13px; font-size: 11.5px; color: #0f766e; flex-shrink: 0; text-align: center; }
+    .mst-menu-row.active { background: #ecfdf5; }
+    .mst-menu-select { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; padding: 6px 8px; border-radius: 6px; color: #0f172a; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; text-align: left; }
+    .mst-menu-select:focus-visible { outline: none; box-shadow: inset 0 0 0 2px rgba(15, 118, 110, .3); }
+    .mst-menu-row.active .mst-menu-select { color: #065f46; font-weight: 700; }
+    .mst-menu-check { width: 14px; font-size: 11px; color: #0f766e; flex-shrink: 0; text-align: center; }
     .mst-menu-code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .mst-menu-pin { border: 0; background: transparent; width: 28px; height: 28px; padding: 0; border-radius: 6px; color: #94a3b8; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background .12s ease, color .12s ease; }
+    .mst-menu-pin { border: 0; outline: none; background: transparent; width: 28px; height: 28px; padding: 0; border-radius: 7px; color: #94a3b8; font-size: 11.5px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background .12s ease, color .12s ease; }
     .mst-menu-pin:hover { background: #e2e8f0; color: #0f766e; }
+    .mst-menu-pin:focus-visible { outline: none; box-shadow: inset 0 0 0 2px rgba(15, 118, 110, .35); }
     .mst-menu-pin.pinned { color: #0f766e; background: #ccfbf1; }
     .mst-menu-pin.pinned:hover { background: #99f6e4; color: #0d5f59; }
-    .mst-menu-pin i { transform: rotate(35deg); }
+    .mst-menu-pin i { transform: rotate(35deg); transition: transform .14s ease; }
     .mst-menu-pin.pinned i { transform: rotate(0deg); }
-    .mst-menu-foot { margin-top: 3px; padding: 5px 8px 3px; border-top: 1px solid #e2e8f0; font-size: 11.5px; color: #64748b; display: flex; align-items: center; gap: 5px; }
+    .mst-menu-foot { margin-top: 4px; padding: 7px 9px 3px; border-top: 1px solid #e2e8f0; font-size: 11.5px; color: #64748b; display: flex; align-items: center; gap: 6px; }
     button.active-toggle { background: #0f766e; border-color: #0f766e; color: #fff; }
     .role-pill { padding: 3px 9px; border-radius: 999px; background: #e6f4f1; color: #075e61; font-size: 11.5px; font-weight: 700; }
     app-etax-workspace { flex: 1; min-height: 0; overflow: auto; }
@@ -221,7 +226,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
               <span>MST: {{ mst() }}</span>
               <i class="fa-solid fa-chevron-down mst-picker-caret" aria-hidden="true"></i>
             </button>
-            <span class="mst-picker-sep" aria-hidden="true"></span>
+            <span class="mst-picker-sep" [class.pinned]="isCurrentMstPinned()" aria-hidden="true"></span>
             <button
               type="button"
               class="mst-picker-pin"
