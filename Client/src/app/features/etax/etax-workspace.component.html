@@ -429,7 +429,7 @@
                             <div style="font-weight:600;">{{formatRetryStream(rq.stream)}}</div>
                             <div style="font-size:11.5px;color:#64748b;">{{rq.dateFrom | date:'dd/MM/yyyy'}} – {{rq.dateTo | date:'dd/MM/yyyy'}}@if (rq.invoiceCount > 0) { · {{rq.invoiceCount}} HĐ }</div>
                           </td>
-                          <td style="max-width:260px;overflow-wrap:anywhere;color:#475569;">{{rq.lastError}}</td>
+                          <td style="max-width:260px;min-width:180px;white-space:normal;overflow-wrap:anywhere;line-height:1.35;color:#475569;">{{rq.lastError}}</td>
                           <td>
                             @if (rq.status === 'RUNNING') {
                               <span style="color:#0f766e;font-weight:600;">Đang thử lại…</span>
