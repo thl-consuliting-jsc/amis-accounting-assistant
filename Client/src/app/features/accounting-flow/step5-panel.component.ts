@@ -4,6 +4,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
+import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { PaginationBarComponent } from '../../shared/pagination-bar.component';
 
 interface Step5EntryDto {
@@ -208,9 +209,6 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           </button>
         </div>
       </div>
-
-      @if (notice()) { <div class="s5-banner ok">{{ notice() }}</div> }
-      @if (error()) { <div class="s5-banner err">{{ error() }}</div> }
 
       @if (snapshot(); as snap) {
         <div class="s5-kpis">
@@ -562,6 +560,7 @@ export class Step5PanelComponent {
   readonly canApprove = input<boolean>(false);
 
   private readonly http = inject(HttpClient);
+  private readonly uploadManager = inject(DriveUploadManagerService);
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   readonly years = [2024, 2025, 2026, 2027];
 
@@ -679,25 +678,26 @@ export class Step5PanelComponent {
   }
 
   async runClassification(): Promise<void> {
-    this.busy.set(true);
-    this.error.set(null);
-    this.notice.set(null);
-    try {
+    const code = this.taxCode();
+    const m = this.month();
+    const y = this.year();
+    this.uploadManager.runManagedBatch('STEP5', code, `Phân loại Bước 5 (T${String(m).padStart(2, '0')}.${y})`, 1, async ctx => {
+      ctx.updateMessage(`Đang tổng hợp & phân loại chứng từ T${String(m).padStart(2, '0')}.${y}…`);
       const snap = await firstValueFrom(
         this.http.post<Step5PeriodSnapshotDto>(this.endpoint('/run'), null, {
-          params: { month: this.month(), year: this.year(), preserveManualEdits: true }
+          params: { month: m, year: y, preserveManualEdits: true }
         })
       );
+      if (ctx.isCancelled()) return { status: 'PARTIAL', message: 'Đã hủy tác vụ.' };
       this.snapshot.set(snap);
       this.page.set(1);
-      this.notice.set(
-        `Đã phân loại ${snap.summary.totalEntries} chứng từ kỳ ${snap.periodKey} · Cổng 2: ${snap.gate2?.passCount ?? 0} đạt, ${snap.gate2?.warningCount ?? 0} cần kiểm tra, ${snap.gate2?.blockerCount ?? 0} chặn.`
-      );
-    } catch (e: any) {
-      this.error.set(e?.error?.message || 'Không chạy được phân loại Bước 5.');
-    } finally {
-      this.busy.set(false);
-    }
+      const msg = `Đã phân loại ${snap.summary.totalEntries} chứng từ (${snap.gate2?.passCount ?? 0} đạt, ${snap.gate2?.warningCount ?? 0} cần rà, ${snap.gate2?.blockerCount ?? 0} chặn).`;
+      return {
+        status: (snap.gate2?.blockerCount ?? 0) > 0 ? 'PARTIAL' : 'SUCCESS',
+        message: msg,
+        detail: (snap.gate2?.checks ?? []).map(c => `[${c.status}] #${c.index} ${c.title}: ${c.detail}`).join('\n')
+      };
+    });
   }
 
   async refreshGate2(): Promise<void> {
@@ -843,21 +843,23 @@ export class Step5PanelComponent {
   }
 
   async publishDrive(): Promise<void> {
-    this.busy.set(true);
-    this.error.set(null);
-    try {
+    const code = this.taxCode();
+    const m = this.month();
+    const y = this.year();
+    this.uploadManager.runManagedBatch('STEP5', code, `Đẩy bộ file Bước 6 lên Drive (T${String(m).padStart(2, '0')}.${y})`, 1, async ctx => {
+      ctx.updateMessage(`Đang tạo & tải bộ file AMIS lên Google Drive…`);
       const res = await firstValueFrom(
-        this.http.post<{ message: string; driveArchived: boolean }>(this.endpoint('/publish-drive'), null, {
-          params: { month: this.month(), year: this.year() }
+        this.http.post<{ message: string; driveArchived: boolean; fileNames?: string[] }>(this.endpoint('/publish-drive'), null, {
+          params: { month: m, year: y }
         })
       );
-      if (res.driveArchived) this.notice.set(res.message);
-      else this.error.set(res.message);
-    } catch (e: any) {
-      this.error.set(e?.error?.message || 'Không đẩy được bộ file lên Google Drive.');
-    } finally {
-      this.busy.set(false);
-    }
+      if (ctx.isCancelled()) return { status: 'PARTIAL', message: 'Đã hủy đẩy tệp lên Drive.' };
+      return {
+        status: res.driveArchived ? 'SUCCESS' : 'ERROR',
+        message: res.message,
+        detail: res.fileNames?.join('\n') || res.message
+      };
+    });
   }
 
   sourceLabel(s: string): string {

@@ -8,7 +8,14 @@ public static class AccountingFlowModule
     public static IServiceCollection AddAccountingFlowModule(this IServiceCollection services, IConfiguration config)
     {
         services.AddSingleton<IStep5Repository>(_ =>
-            new LocalJsonStep5Repository(config["AccountingFlow:LocalJsonPath"]));
+        {
+            var pg = config.GetConnectionString("AccountingFlowPostgres");
+            if (string.IsNullOrWhiteSpace(pg))
+                pg = config.GetConnectionString("FdiEInvoicePostgres");
+            if (!string.IsNullOrWhiteSpace(pg))
+                return new PostgresStep5Repository(pg);
+            return new LocalJsonStep5Repository(config["AccountingFlow:LocalJsonPath"]);
+        });
         services.AddScoped<Step5ClassificationService>();
         services.AddScoped<Step6ExportService>();
         return services;

@@ -473,6 +473,8 @@ public sealed class LocalJsonMasterDataRepository : IMasterDataRepository
         return $"{prefix}{(max + 1):D5}";
     }
 
+    internal static List<MasterAccountingRuleDto> DefaultThlRulesStatic(DateTime now) => DefaultThlRules(now);
+
     private static List<MasterAccountingRuleDto> DefaultThlRules(DateTime now) =>
     [
         new("BH01", "Bán hàng", "Doanh thu dịch vụ / quyết toán công trình", "HĐ bán ra quyết toán, cung cấp dịch vụ", "Bán dịch vụ (DV)", "131", "5113", "Khách hàng", "QUYET TOAN, THI CONG, DICH VU", "Mẫu chuẩn TT133 xây dựng THL", true, true, now),
