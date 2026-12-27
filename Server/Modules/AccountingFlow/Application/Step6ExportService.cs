@@ -49,7 +49,7 @@ public sealed record SoftwareQuarterTotals(
     decimal Revenue511 = 0m,
     decimal Credit3331 = 0m);
 
-public sealed class Step6ExportService(
+public sealed partial class Step6ExportService(
     IStep5Repository step5Repo,
     IMasterDataRepository masterRepo,
     SqlIdentityRepository? identityRepo = null,
@@ -58,7 +58,8 @@ public sealed class Step6ExportService(
     IEInvoiceRepository? invoiceRepo = null,
     ITaxDocumentRepository? taxRepo = null,
     IBankStatementRepository? bankRepo = null,
-    Step5ClassificationService? classifier = null)
+    Step5ClassificationService? classifier = null,
+    IConfiguration? configuration = null)
 {
     private const int Step6FolderIndex = 5; // "Bước 6 - File nhập AMIS" in AccountingDrive.Steps
 
@@ -162,16 +163,19 @@ public sealed class Step6ExportService(
         var normalizedPeriodEntries = snap.Entries.Select(e => NormalizeLegacyEntry(e, year, month)).ToList();
         var active = normalizedPeriodEntries.Where(e => !e.ExcludeFromAmis).ToList();
 
+        var detail = await BuildAmisDetailsAsync(mst, year, month, active, ct);
         var (vatBytes, vatFileName) = await BuildVatWorkbookAsync(mst, month, year, ct);
 
         var files = new List<(string Name, byte[] Content)>
         {
             ($"0. Ghi_chu_doi_chieu_{periodTag}.xlsx", RenderControlNotesWorkbook(snap)),
-            ($"1. Phieu_thu_tien_gui_{periodTag}.xlsx", RenderBankVoucherWorkbook("Phieu thu tien gui", active.Where(e => e.SourceType == Step5SourceType.BankIn).ToList())),
-            ($"2. Phieu_chi_tien_gui_{periodTag}.xlsx", RenderBankVoucherWorkbook("Phieu chi tien gui", active.Where(e => e.SourceType == Step5SourceType.BankOut).ToList())),
-            ($"3. Mua_dich_vu_{periodTag}.xlsx", RenderInvoiceVoucherWorkbook("Mua dich vu", active.Where(e => e.SourceType == Step5SourceType.InvoicePurchase).ToList())),
+            ($"1. Phieu_thu_tien_gui_{periodTag}.xlsx", detail.Receipts),
+            ($"2. Phieu_chi_tien_gui_{periodTag}.xlsx", detail.Payments),
+            ($"3. Mua_dich_vu_{periodTag}.xlsx", detail.Purchases),
             ($"4. Ban_dich_vu_{periodTag}.xlsx", RenderInvoiceVoucherWorkbook("Ban dich vu", active.Where(e => e.SourceType == Step5SourceType.InvoiceSold).ToList())),
             ($"5. Chung_tu_NVK_{periodTag}.xlsx", RenderNvkWorkbook(snap)),
+            ($"6. Chuyen_tien_noi_bo_{periodTag}.xlsx", detail.Transfers),
+            ($"8. Ghi_tang_CCDC_{periodTag}.xlsx", detail.Tools),
             (vatFileName, vatBytes)
         };
 
