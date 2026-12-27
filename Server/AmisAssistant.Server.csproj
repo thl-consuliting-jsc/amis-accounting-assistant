@@ -36,6 +36,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>FdiEInvoiceTemplates\%(RecursiveDir)%(Filename)%(Extension)</TargetPath>
     </Content>
+    <EmbeddedResource Include="Services\Assistant\help-topics.json" LogicalName="help-topics.json" />
     <Content Include="CaptchaAi\predict.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

@@ -25,6 +25,62 @@ interface CardPosition {
   arrowLeft: number;
 }
 
+const ASSISTANT_STEP: TourStep = {
+  icon: 'fa-solid fa-wand-magic-sparkles',
+  badge: 'Khi cần giúp',
+  title: 'Không hiểu chỗ nào thì hỏi Trợ lý AI',
+  targetHint: 'Nút “Trợ lý AI” ở góc dưới bên phải',
+  targetSelector: '[data-tour="btn-assistant"], .ai-fab',
+  description: 'Gõ như đang nói chuyện, không dấu cũng được. Trợ lý chỉ từng bước và có nút mở đúng màn hình. Không biết hỏi gì thì mở “Câu hỏi thường gặp”.',
+  tip: 'Thử hỏi “màn này để làm gì?” ở bất kỳ màn hình nào.'
+};
+
+const HOME_STEPS: TourStep[] = [
+  {
+    icon: 'fa-solid fa-building', badge: 'Khởi đầu', title: 'Chọn đúng công ty',
+    targetHint: 'Ô MST trên thanh trên cùng', targetSelector: '[data-tour="mst-selector"]',
+    description: 'Mọi tài liệu và số liệu bên dưới thuộc về công ty đang chọn ở đây. Làm nhiều công ty thì đổi ở ô này.',
+    tip: 'Bấm biểu tượng ghim để lần sau web tự mở công ty đó.'
+  },
+  {
+    icon: 'fa-solid fa-list-check', badge: 'Việc cần làm', title: 'Web nói bạn còn thiếu gì',
+    targetHint: 'Ô việc cần làm', targetSelector: 'app-month-home .tasks',
+    description: 'Làm lần lượt từng dòng: gửi file còn thiếu, chạy phân loại, trả lời các khoản tiền web chưa rõ. Hết dòng là xong phần của bạn.',
+    tip: 'Tháng không trả lương hoặc không có sao kê thì bấm “Tháng này không có”.'
+  },
+  {
+    icon: 'fa-solid fa-arrow-up-from-bracket', badge: 'Gửi tài liệu', title: 'Thả tất cả file vào một chỗ',
+    targetHint: 'Ô “Thả tất cả tài liệu vào đây”', targetSelector: 'app-month-home .drop',
+    description: 'Sao kê, bảng lương, hợp đồng gửi lẫn lộn cũng được. Web đoán loại và tháng, bạn xem lại rồi mới lưu.',
+    tip: 'Chuyển màn hình khi đang gửi, web sẽ hỏi bạn ở lại, chạy nền hay hủy.'
+  },
+  {
+    icon: 'fa-solid fa-circle-question', badge: 'Khoản tiền chưa rõ', title: 'Trả lời nhiều khoản một lần',
+    targetHint: 'Nút “Trả lời” trong ô việc cần làm', targetSelector: 'app-month-home .tasks',
+    description: 'Các khoản web chưa rõ hiện thành bảng. Đánh dấu nhiều dòng rồi chọn một câu trả lời, hoặc nhận gợi ý của web. Chọn xong là lưu ngay.',
+    tip: 'Chọn nhầm thì bấm “Hoàn tác”. Không biết thì chọn “Nhờ kế toán xem giúp”.'
+  },
+  {
+    icon: 'fa-solid fa-table-cells', badge: 'Cả năm', title: 'Xem tình trạng 12 tháng',
+    targetHint: 'Bảng “Cả năm nhìn một lần”', targetSelector: 'app-month-home .grid',
+    description: 'Dấu ✓ là đã đủ, dấu ! là cần bạn làm, dấu … là web hoặc kế toán đang làm. Bấm vào tháng để xem việc của tháng đó.',
+    tip: 'Bấm tên dòng ở cột đầu để mở màn hình chi tiết.'
+  },
+  {
+    icon: 'fa-solid fa-file-export', badge: 'Kết quả', title: 'Tải file nhập MISA',
+    targetHint: 'Ô “File nhập MISA”', targetSelector: 'app-month-home .out',
+    description: 'Kế toán duyệt tháng nào thì tải được file của tháng đó. Có nhiều tháng đã duyệt thì tải chung một lần.',
+    tip: 'Nút bị mờ nghĩa là tháng đó chưa được duyệt.'
+  },
+  {
+    icon: 'fa-solid fa-table-columns', badge: 'Dành cho kế toán', title: 'Mở đầy đủ các bước nghiệp vụ',
+    targetHint: 'Nút “Chế độ kế toán”', targetSelector: '[data-tour="btn-mode"]',
+    description: 'Hóa đơn, tờ khai, sao kê, hợp đồng, phân loại và duyệt nằm ở chế độ này. Bấm lại để về Màn hình tổng quan.',
+    tip: 'Sang chế độ kế toán rồi bấm “Hướng dẫn” để xem hướng dẫn riêng của các bước đó.'
+  },
+  ASSISTANT_STEP
+];
+
 @Component({
   selector: 'app-onboarding-tour',
   standalone: true,
@@ -189,6 +245,8 @@ interface CardPosition {
 })
 export class OnboardingTourComponent implements OnDestroy {
   readonly open = input<boolean>(false);
+  /** Đang ở Màn hình tổng quan thì chỉ các phần của màn hình đó. */
+  readonly home = input<boolean>(false);
   readonly canManageIam = input<boolean>(false);
   readonly canUseDrive = input<boolean>(false);
   readonly closed = output<{ dontShowAgain: boolean }>();
@@ -208,6 +266,7 @@ export class OnboardingTourComponent implements OnDestroy {
   private readonly onViewportChange = () => this.measureAndPosition();
 
   readonly steps = computed<TourStep[]>(() => {
+    if (this.home()) return HOME_STEPS;
     const list: TourStep[] = [
       {
         icon: 'fa-solid fa-building',
@@ -247,16 +306,34 @@ export class OnboardingTourComponent implements OnDestroy {
           targetHint: 'Mục “Sao kê ngân hàng” ở thanh bên trái',
           targetSelector: '[data-tour="tab-bank"]',
           description: 'Kéo thả sao kê (.xlsx, .xls, .csv, .pdf) — hệ thống tự nhận diện ngân hàng, số tài khoản, kỳ và đổi tên chuẩn vào thư mục Năm YYYY, đồng thời bóc tách sổ chi tiết giao dịch và đối chiếu số dư.',
-          tip: 'Nếu đang tải tệp dở mà chuyển sang tab khác, hệ thống sẽ hỏi xác nhận cho phép chạy nền và tự động tải lại khi hoàn tất.'
+          tip: 'Đang chạy dở mà chuyển màn hình, web sẽ hỏi bạn ở lại, chạy nền hay hủy.'
         },
         {
           icon: 'fa-solid fa-money-check-dollar',
           badge: 'Hồ sơ & Hợp đồng',
           title: 'Bảng lương, BHXH & Hợp đồng, NT, QT',
-          targetHint: 'Mục “Bảng lương, BHXH” & “Hợp đồng, NT, QT”',
-          targetSelector: '[title="Bảng lương, BHXH"]',
-          description: 'Quản lý tập trung hồ sơ lương, bảo hiểm, hợp đồng kinh tế, biên bản nghiệm thu và quyết toán. Mỗi tệp tải lên được tự phân loại, đổi tên theo chuẩn <MM>_<MST>_... và xem trước trực tiếp (PDF, Excel, ảnh, CSV).',
-          tip: 'Bấm “Xem” trên từng dòng tệp để mở bản xem trước ngay trên trình duyệt mà không cần tải về máy.'
+          targetHint: 'Mục “Bảng lương, BHXH” và “Hợp đồng, NT, QT”',
+          targetSelector: '[title="Hồ sơ hợp đồng, nghiệm thu, quyết toán"]',
+          description: 'Chọn cùng lúc hợp đồng, phụ lục, nghiệm thu, đề nghị thanh toán. Web đọc PDF, điền sẵn số hợp đồng, đối tác, số tiền để bạn so với bản gốc rồi duyệt cả bộ.',
+          tip: 'Đang đọc PDF mà cần sang màn hình khác thì chọn “Chạy nền và chuyển”, quay lại vẫn còn kết quả.'
+        },
+        {
+          icon: 'fa-solid fa-layer-group',
+          badge: 'Hạch toán',
+          title: 'Phân loại, kiểm tra, duyệt và xuất MISA',
+          targetHint: 'Mục “Phân loại & hạch toán”',
+          targetSelector: '[title="Phân loại & hạch toán chứng từ"]',
+          description: 'Chọn một hoặc nhiều tháng rồi bấm “Chạy phân loại”. Sửa các dòng cần rà soát, xử lý hết lỗi chặn, trình duyệt, sau đó tải file nhập MISA và bảng kê thuế.',
+          tip: 'Lọc “Khách đã trả lời, chờ xử lý” để xem câu trả lời của khách. Sửa xong đánh dấu “Lưu thành quy tắc cho kỳ sau” để web tự làm lần tới.'
+        },
+        {
+          icon: 'fa-solid fa-database',
+          badge: 'Danh mục',
+          title: 'Dữ liệu nền lấy từ AMIS',
+          targetHint: 'Mục “Dữ liệu nền”',
+          targetSelector: '[title="Dữ liệu nền & Đồng bộ AMIS"]',
+          description: 'Nạp danh mục khách hàng, nhà cung cấp, công trình, tài khoản xuất từ AMIS để web điền đúng mã. Đối tượng mới phát sinh được gom thành file bổ sung để nhập ngược lên AMIS.',
+          tip: 'Nhập xong trên AMIS thì bấm “Xác nhận đã nhập AMIS” để kỳ sau không xuất trùng.'
         },
         {
           icon: 'fa-brands fa-google-drive',
@@ -283,13 +360,7 @@ export class OnboardingTourComponent implements OnDestroy {
     }
 
     list.push({
-      icon: 'fa-solid fa-wand-magic-sparkles',
-      badge: 'Hỗ trợ 24/7',
-      title: 'Hỏi đáp nhanh với Trợ lý AI',
-      targetHint: 'Nút “Trợ lý AI” ở góc dưới bên phải',
-      targetSelector: '[data-tour="btn-assistant"], .ai-fab',
-      description: 'Bất cứ lúc nào quên cách dùng hoặc gặp thắc mắc trong website, mở khung Trợ lý AI để hỏi trực tiếp. Bạn cũng có thể bấm nút “Hướng dẫn” trên thanh công cụ để xem lại các bước này.',
-      tip: 'Thử hỏi: “Cách liên kết Google Drive?” hoặc “Cách phân quyền nhân viên?”.'
+      ...ASSISTANT_STEP
     });
 
     return list;
@@ -334,7 +405,12 @@ export class OnboardingTourComponent implements OnDestroy {
 
   private scheduleMeasure(): void {
     if (this.repositionTimer) clearTimeout(this.repositionTimer);
-    this.repositionTimer = setTimeout(() => this.measureAndPosition(), 20);
+    this.repositionTimer = setTimeout(() => {
+      const el = document.querySelector(this.current().targetSelector);
+      const box = el?.getBoundingClientRect();
+      if (box && (box.top < 0 || box.bottom > window.innerHeight)) el!.scrollIntoView({ block: 'center' });
+      this.measureAndPosition();
+    }, 20);
   }
 
   private measureAndPosition(): void {

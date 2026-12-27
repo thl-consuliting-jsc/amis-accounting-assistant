@@ -110,7 +110,7 @@ try {
   });
   const shot = async name => process.env.SHOTS && page.screenshot({ path: path.join(process.env.SHOTS, name), fullPage: false });
 
-  await page.addInitScript(() => localStorage.setItem('thl.tour.hidden.test@example.com', '1'));
+  await page.addInitScript(() => { localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.tour.home.hidden.test@example.com', '1'); });
   await page.goto(`http://127.0.0.1:${app.address().port}/`);
   await page.getByRole('heading', { name: 'Tháng 4/2026 còn 3 việc cần bạn làm' }).waitFor();
   assert.equal(await page.locator('.ws-sidebar').count(), 0, 'Overview must not show the step sidebar');
@@ -182,7 +182,8 @@ try {
   await page.getByRole('checkbox', { name: /^Chọn cả/ }).check();
   await page.getByText('Đang chọn lẫn tiền vào và tiền ra').waitFor();
   await page.getByRole('button', { name: /^Chưa trả lời/ }).click();
-  assert.equal(await page.getByText(/^Đã chọn/).count(), 0, 'Changing the filter must drop the selection');
+  // Đổi bộ lọc phải bỏ các dòng đang chọn.
+  await page.getByText(/^Đã chọn/).waitFor({ state: 'hidden', timeout: 5000 });
   await shot('bang-3-da-tra-loi.png');
 
   await rows.nth(0).locator('select').selectOption({ label: 'Khác, tự ghi…' });

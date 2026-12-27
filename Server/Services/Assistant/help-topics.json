@@ -1,0 +1,1065 @@
+[
+  {
+    "id": "bat-dau",
+    "group": "Bắt đầu",
+    "question": "Mới dùng thì làm gì trước?",
+    "ask": [
+      "bắt đầu từ đâu",
+      "tôi là người mới",
+      "mới vào chưa biết làm gì",
+      "cách dùng web này",
+      "sử dụng như nào",
+      "quy trình hàng tháng gồm những bước gì",
+      "các bước làm một tháng",
+      "chưa hiểu cách dùng",
+      "lần đầu vào web",
+      "hằng tháng phải làm gì trên web",
+      "việc cần làm mỗi tháng"
+    ],
+    "answer": "Mỗi tháng làm lần lượt 4 việc:\n1. Chọn đúng công ty ở ô **MST** trên cùng.\n2. Ở **Màn hình tổng quan**, thả sao kê, bảng lương và hợp đồng vào ô **Thả tất cả tài liệu vào đây**, xem lại rồi bấm **Lưu**.\n3. Làm hết các dòng trong ô việc cần làm: bấm **Phân loại**, sau đó **Trả lời** các khoản tiền web chưa rõ.\n4. Kế toán kiểm tra và duyệt. Duyệt xong thì bấm **Tải tháng** để lấy file nhập MISA.",
+    "section": "HOME",
+    "next": [
+      "gui-tai-lieu",
+      "tra-loi-khoan-tien",
+      "tai-file-misa"
+    ]
+  },
+  {
+    "id": "hai-che-do",
+    "group": "Bắt đầu",
+    "question": "Màn hình tổng quan khác chế độ kế toán thế nào?",
+    "ask": [
+      "chế độ kế toán là gì",
+      "chuyển sang chế độ kế toán",
+      "màn hình đơn giản và màn hình đầy đủ",
+      "không thấy menu bên trái",
+      "mất thanh bên trái",
+      "quay lại màn hình tổng quan",
+      "tìm mục hóa đơn ở đâu",
+      "menu đâu rồi"
+    ],
+    "answer": "- **Màn hình tổng quan** dành cho người gửi tài liệu và trả lời câu hỏi: chỉ hiện việc cần làm.\n- **Chế độ kế toán** hiện đủ thanh bên trái: hóa đơn, tờ khai, sao kê, lương, hợp đồng, phân loại, dữ liệu nền.\n\nBấm nút **Chế độ kế toán** hoặc **Màn hình tổng quan** trên thanh trên cùng để đổi qua lại. Web nhớ lựa chọn cho lần sau.",
+    "section": "HOME",
+    "next": [
+      "bat-dau",
+      "doi-cong-ty"
+    ]
+  },
+  {
+    "id": "doi-cong-ty",
+    "group": "Bắt đầu",
+    "question": "Đổi sang công ty khác thế nào?",
+    "ask": [
+      "đổi mst",
+      "chuyển mã số thuế",
+      "chọn công ty khác",
+      "xem công ty khác",
+      "ghim công ty mặc định",
+      "nhiều công ty",
+      "tìm công ty",
+      "đổi công ty đang xem"
+    ],
+    "answer": "1. Bấm ô **MST** trên thanh trên cùng.\n2. Chọn mã số thuế trong danh sách.\n3. Muốn lần sau tự mở công ty đó thì bấm biểu tượng **ghim**.\n\nKhông thấy công ty cần tìm nghĩa là tài khoản chưa được cấp quyền, hãy nhờ chủ công ty cấp.",
+    "section": "",
+    "next": [
+      "doi-to-chuc",
+      "phan-quyen"
+    ]
+  },
+  {
+    "id": "doi-to-chuc",
+    "group": "Bắt đầu",
+    "question": "Đổi tổ chức thế nào?",
+    "ask": [
+      "chuyển tổ chức",
+      "sang tổ chức khác",
+      "đổi từ thl sang ama",
+      "tôi thuộc nhiều tổ chức"
+    ],
+    "answer": "Bấm **Đổi tổ chức** trên thanh trên cùng rồi chọn tổ chức. Nút này chỉ hiện khi tài khoản thuộc từ hai tổ chức trở lên.\n\nĐang có việc chạy dở thì nên chờ xong, vì đổi tổ chức sẽ ngắt các việc chạy trong trình duyệt.",
+    "section": "",
+    "next": [
+      "doi-cong-ty",
+      "chuyen-tab"
+    ]
+  },
+  {
+    "id": "gui-tai-lieu",
+    "group": "Màn hình tổng quan",
+    "question": "Gửi tài liệu ở đâu, gửi thế nào?",
+    "ask": [
+      "tải tài liệu lên",
+      "gửi file cho kế toán",
+      "thả file vào đâu",
+      "upload chứng từ",
+      "nộp sao kê bảng lương hợp đồng",
+      "gửi nhiều file một lúc",
+      "kéo thả file",
+      "đưa hồ sơ lên web",
+      "gửi lẫn lộn được không",
+      "gửi sao kê và bảng lương cho kế toán bấm vào đâu"
+    ],
+    "answer": "1. Ở **Màn hình tổng quan**, kéo tất cả file vào ô **Thả tất cả tài liệu vào đây**, hoặc bấm **Chọn nhiều file**. Gửi lẫn lộn cũng được.\n2. Web tự đoán loại tài liệu và tháng. File nào web chưa rõ thì bạn tự chọn loại.\n3. Kiểm tra lại rồi bấm **Lưu**. Trước khi bấm Lưu thì chưa có gì được gửi.\n\nNhận file Excel, CSV, PDF, Word và ảnh.",
+    "section": "HOME",
+    "next": [
+      "sua-loai-file",
+      "file-trung",
+      "thang-khong-co"
+    ]
+  },
+  {
+    "id": "sua-loai-file",
+    "group": "Màn hình tổng quan",
+    "question": "Web nhận sai loại tài liệu hoặc sai tháng thì sửa sao?",
+    "ask": [
+      "nhận nhầm file",
+      "sai tháng",
+      "chọn lại loại tài liệu",
+      "web đoán sai",
+      "đổi tháng của file",
+      "không nhận ra file",
+      "chưa lưu được vì cần chọn loại",
+      "web nhận file nhầm thành tháng khác",
+      "file tháng này bị nhận thành tháng khác"
+    ],
+    "answer": "Trước khi lưu, mỗi file có hai ô chọn: **loại tài liệu** và **tháng**. Chọn lại cho đúng, hoặc bấm **Bỏ** nếu gửi nhầm, rồi bấm **Lưu**.\n\nNút **Lưu** còn mờ nghĩa là vẫn có file chưa chọn loại hoặc bị trùng.",
+    "section": "HOME",
+    "next": [
+      "gui-tai-lieu",
+      "file-trung"
+    ]
+  },
+  {
+    "id": "file-trung",
+    "group": "Màn hình tổng quan",
+    "question": "Báo trùng loại và tháng là sao?",
+    "ask": [
+      "file bị trùng",
+      "trùng file",
+      "gửi lại file có ghi đè không",
+      "thay file cũ",
+      "gửi nhầm muốn gửi lại",
+      "đè file trước"
+    ],
+    "answer": "Hai file cùng loại và cùng tháng thì file sau sẽ đè file trước, nên web chặn lại để bạn chọn. Hãy **Bỏ** bớt một file, hoặc sửa lại loại hay tháng cho đúng.\n\nMuốn thay file đã gửi thì gửi file mới cùng loại, cùng tháng. Web sẽ ghi **Đã thay file cũ**.",
+    "section": "HOME",
+    "next": [
+      "sua-loai-file",
+      "gui-tai-lieu"
+    ]
+  },
+  {
+    "id": "thang-khong-co",
+    "group": "Màn hình tổng quan",
+    "question": "Tháng này không có sao kê hoặc bảng lương thì sao?",
+    "ask": [
+      "không phát sinh lương",
+      "không có bảng lương",
+      "không có sao kê",
+      "tháng này không có",
+      "bỏ qua việc",
+      "web cứ báo thiếu",
+      "báo thiếu tài liệu",
+      "không trả lương"
+    ],
+    "answer": "Trong ô việc cần làm, bấm **Tháng này không có** ở đúng dòng đó. Web sẽ không nhắc nữa.\n\nBấm nhầm thì chọn **Hoàn tác** ngay bên dưới.",
+    "section": "HOME",
+    "next": [
+      "gui-tai-lieu",
+      "y-nghia-bang-nam"
+    ]
+  },
+  {
+    "id": "y-nghia-bang-nam",
+    "group": "Màn hình tổng quan",
+    "question": "Các ô màu trong bảng cả năm nghĩa là gì?",
+    "ask": [
+      "dấu chấm than là gì",
+      "dấu tích xanh",
+      "dấu ba chấm",
+      "ô màu vàng",
+      "bảng 12 tháng",
+      "xem tình trạng cả năm",
+      "cần bạn làm nghĩa là gì",
+      "xem tháng khác"
+    ],
+    "answer": "- **✓** đã đủ.\n- **!** cần bạn làm.\n- **…** web hoặc kế toán đang làm.\n- **–** chưa có.\n\nBấm vào một tháng để xem việc của tháng đó. Bấm tên dòng ở cột đầu để mở màn hình chi tiết.",
+    "section": "HOME",
+    "next": [
+      "bat-dau",
+      "thang-khong-co"
+    ]
+  },
+  {
+    "id": "tai-file-misa",
+    "group": "Màn hình tổng quan",
+    "question": "Tải file nhập MISA ở đâu?",
+    "ask": [
+      "lấy file amis",
+      "tải file misa",
+      "xuất file nhập misa",
+      "nút tải tháng bị mờ",
+      "không tải được file misa",
+      "tải tất cả tháng đã duyệt",
+      "file zip amis",
+      "file import amis",
+      "xuất dữ liệu sang misa"
+    ],
+    "answer": "**Ở Màn hình tổng quan:** kéo xuống ô **File nhập MISA**, bấm **Tải tháng**. Có nhiều tháng đã duyệt thì bấm **Tải tất cả tháng đã duyệt**.\n**Ở Phân loại & hạch toán:** mở tab **Xuất AMIS & Bảng kê thuế**, bấm **Tải trọn bộ ZIP AMIS**.\n\nNút **Tải tháng** bị mờ nghĩa là tháng đó chưa được kế toán duyệt.",
+    "section": "STEP5",
+    "next": [
+      "duyet-ky",
+      "nhap-vao-misa",
+      "bang-ke-vat"
+    ]
+  },
+  {
+    "id": "tra-loi-khoan-tien",
+    "group": "Khoản tiền chưa rõ",
+    "question": "Trả lời các khoản tiền web hỏi thế nào?",
+    "ask": [
+      "khoản tiền chưa rõ",
+      "web muốn hỏi bạn",
+      "khoản này là gì",
+      "trả lời khoản tiền ngân hàng",
+      "giải thích giao dịch",
+      "chọn câu trả lời",
+      "không biết chọn gì",
+      "hỏi khoản thu chi"
+    ],
+    "answer": "1. Ở **Màn hình tổng quan**, bấm **Trả lời**.\n2. Mỗi dòng là một khoản tiền. Ở cột **Khoản này là gì**, chọn câu đúng.\n3. Không có câu nào hợp thì chọn **Khác, tự ghi…**. Không biết thì chọn **Nhờ kế toán xem giúp**.\n\nChọn xong là web lưu ngay. Câu trả lời chỉ để kế toán tham khảo, web không tự đổi sổ.",
+    "section": "HOME",
+    "next": [
+      "tra-loi-nhieu",
+      "goi-y-khoan-tien",
+      "luu-cau-tra-loi"
+    ]
+  },
+  {
+    "id": "tra-loi-nhieu",
+    "group": "Khoản tiền chưa rõ",
+    "question": "Trả lời nhiều khoản một lần được không?",
+    "ask": [
+      "chọn nhiều dòng",
+      "trả lời hàng loạt",
+      "trả lời cùng lúc nhiều khoản",
+      "cùng một đối tác",
+      "tích nhiều khoản",
+      "chọn tất cả khoản",
+      "đỡ phải chọn từng cái",
+      "lọc khoản tiền",
+      "tìm khoản tiền"
+    ],
+    "answer": "Được.\n- Đánh dấu các dòng cần trả lời, rồi chọn một câu ở thanh **Đã chọn … khoản, tất cả là**.\n- Bấm **Chọn … khoản cùng đối tác** để đánh dấu nhanh mọi khoản của một đối tác.\n- Dùng ô tìm và các nút **Chưa trả lời**, **Tiền vào**, **Tiền ra** để lọc trước.\n\nĐang chọn lẫn tiền vào và tiền ra thì chỉ nhờ kế toán được, hãy lọc một chiều trước.",
+    "section": "HOME",
+    "next": [
+      "goi-y-khoan-tien",
+      "luu-cau-tra-loi"
+    ]
+  },
+  {
+    "id": "goi-y-khoan-tien",
+    "group": "Khoản tiền chưa rõ",
+    "question": "Gợi ý của web lấy từ đâu, có tin được không?",
+    "ask": [
+      "nhận gợi ý",
+      "nhận cả gợi ý",
+      "nên xem lại là gì",
+      "nội dung giống tiền vay",
+      "web đoán",
+      "lần trước",
+      "gợi ý sai",
+      "đổi lại"
+    ],
+    "answer": "- **Gợi ý**: web đọc chữ trong nội dung chuyển khoản, ví dụ \"CHUYEN VAY\" là Tiền vay.\n- **Lần trước**: câu bạn đã trả lời cho cùng đối tác ở tháng trước.\n- **Nên xem lại**: câu đang chọn khác với nội dung chuyển khoản. Bấm **Đổi lại** nếu gợi ý đúng.\n\nGợi ý chỉ được ghi khi bạn bấm **Nhận**. Bạn là người biết rõ nhất, thấy sai thì chọn câu khác.",
+    "section": "HOME",
+    "next": [
+      "tra-loi-khoan-tien",
+      "luu-cau-tra-loi"
+    ]
+  },
+  {
+    "id": "luu-cau-tra-loi",
+    "group": "Khoản tiền chưa rõ",
+    "question": "Chọn xong có cần bấm lưu không, sửa lại thế nào?",
+    "ask": [
+      "không thấy nút lưu",
+      "đã lưu chưa",
+      "chỗ lưu ở đâu",
+      "sửa câu trả lời",
+      "bỏ câu trả lời",
+      "chọn nhầm",
+      "hoàn tác",
+      "trả lời sai",
+      "lưu câu trả lời"
+    ],
+    "answer": "Không cần. Chọn xong là web lưu, dòng đó hiện **✓ Đã lưu** kèm giờ.\n- Vừa chọn nhầm: bấm **Hoàn tác**.\n- Muốn sửa sau: mở nút **Đã trả lời**, chọn câu khác hoặc **Bỏ câu trả lời**.\n- Tự ghi ở mục **Khác** thì cần bấm **Lưu**.",
+    "section": "HOME",
+    "next": [
+      "tra-loi-khoan-tien",
+      "ke-toan-xem-cau-tra-loi"
+    ]
+  },
+  {
+    "id": "ke-toan-xem-cau-tra-loi",
+    "group": "Khoản tiền chưa rõ",
+    "question": "Kế toán xem câu trả lời của khách ở đâu?",
+    "ask": [
+      "khách đã trả lời",
+      "xác nhận câu trả lời",
+      "xử lý khoản khách trả lời",
+      "bấm đúng hay sửa",
+      "chờ xử lý"
+    ],
+    "answer": "1. Mở **Phân loại & hạch toán**, chọn tháng.\n2. Ở ô lọc trạng thái, chọn **Khách đã trả lời, chờ xử lý**.\n3. Bấm **Đúng** nếu định khoản đang có là phù hợp, hoặc **Sửa** để đổi tài khoản.\n\nCâu trả lời của khách không tự đổi tài khoản Nợ/Có. Kế toán là người quyết định.",
+    "section": "STEP5",
+    "next": [
+      "sua-dinh-khoan",
+      "duyet-ky"
+    ]
+  },
+  {
+    "id": "chay-phan-loai",
+    "group": "Phân loại, duyệt, xuất MISA",
+    "question": "Chạy phân loại thế nào?",
+    "ask": [
+      "phân loại chứng từ",
+      "chạy phân loại nhiều tháng",
+      "chạy lại phân loại",
+      "phân loại lại",
+      "hạch toán tự động",
+      "chưa có chứng từ cho kỳ",
+      "chạy phân loại cả năm",
+      "phân loại là gì"
+    ],
+    "answer": "Phân loại là web đọc hóa đơn, sao kê rồi gợi ý tài khoản Nợ/Có cho từng dòng.\n1. Mở **Phân loại & hạch toán**, bấm chọn một hoặc nhiều tháng.\n2. Bấm **Chạy phân loại**.\n\nNên chạy lại khi vừa gửi thêm tài liệu hoặc đồng bộ thêm hóa đơn. Dòng đã sửa tay và câu trả lời của khách vẫn được giữ.\nNgười dùng Màn hình tổng quan chỉ cần bấm **Phân loại** ở ô việc cần làm.",
+    "section": "STEP5",
+    "next": [
+      "sua-dinh-khoan",
+      "loi-chan",
+      "duyet-ky"
+    ]
+  },
+  {
+    "id": "sua-dinh-khoan",
+    "group": "Phân loại, duyệt, xuất MISA",
+    "question": "Sửa tài khoản Nợ, Có của một dòng thế nào?",
+    "ask": [
+      "sửa định khoản",
+      "đổi tài khoản hạch toán",
+      "sai tài khoản",
+      "web hạch toán sai",
+      "sửa nợ có",
+      "lưu thành quy tắc",
+      "sửa mã công trình",
+      "sửa mã đối tượng",
+      "chi phí ghi nhầm",
+      "nợ có bị ngược",
+      "chỉnh lại nợ có"
+    ],
+    "answer": "1. Ở **Phân loại & hạch toán**, tìm dòng cần sửa rồi bấm **Sửa**.\n2. Đổi **TK Nợ**, **TK Có**, mã đối tượng hoặc mã công trình.\n3. Muốn các kỳ sau tự làm theo thì đánh dấu **Lưu thành quy tắc cho kỳ sau**.\n4. Bấm **Lưu định khoản**.\n\nDòng đã đúng sẵn thì chỉ cần bấm **Đúng**.",
+    "section": "STEP5",
+    "next": [
+      "quy-tac-hach-toan",
+      "tai-khoan-hay-gap",
+      "loi-chan"
+    ]
+  },
+  {
+    "id": "loi-chan",
+    "group": "Phân loại, duyệt, xuất MISA",
+    "question": "Lỗi chặn là gì, xử lý sao để duyệt được?",
+    "ask": [
+      "còn lỗi chặn",
+      "kiểm tra đối chiếu",
+      "không trình duyệt được",
+      "không duyệt được",
+      "cần rà soát",
+      "14 tiêu chí kiểm tra",
+      "chưa đạt kiểm tra",
+      "xem dòng lỗi",
+      "khoản thu chi chưa rõ bị chặn"
+    ],
+    "answer": "Lỗi chặn là chỗ phải sửa xong mới được trình duyệt. **Cần kiểm tra** thì chỉ là nhắc.\n1. Mở tab **Kiểm tra đối chiếu**.\n2. Ở dòng **Chặn**, bấm **Lọc** để xem đúng các chứng từ liên quan.\n3. Bấm **Đúng** hoặc **Sửa** từng dòng, rồi **Chạy lại kiểm tra**.\n\nHay gặp: thiếu mã công trình, chi phí đi thẳng vào 632, khoản ngân hàng chưa được kế toán xác nhận.",
+    "section": "STEP5",
+    "next": [
+      "sua-dinh-khoan",
+      "duyet-ky",
+      "ma-cong-trinh"
+    ]
+  },
+  {
+    "id": "duyet-ky",
+    "group": "Phân loại, duyệt, xuất MISA",
+    "question": "Trình duyệt và phê duyệt tháng thế nào?",
+    "ask": [
+      "duyệt tháng",
+      "kế toán trưởng duyệt",
+      "ai được duyệt",
+      "trình kế toán trưởng",
+      "trả lại nhân viên",
+      "phê duyệt kỳ",
+      "chưa được duyệt"
+    ],
+    "answer": "1. Xử lý hết lỗi chặn ở tab **Kiểm tra đối chiếu**.\n2. Mở tab **Phê duyệt KTT**, bấm **Trình Kế toán trưởng duyệt**.\n3. Kế toán trưởng hoặc chủ công ty bấm **Phê duyệt kỳ**, hoặc **Trả lại nhân viên** kèm ghi chú.\n\nDuyệt áp dụng cho từng tháng đang xem.",
+    "section": "STEP5",
+    "next": [
+      "loi-chan",
+      "tai-file-misa"
+    ]
+  },
+  {
+    "id": "bang-ke-vat",
+    "group": "Phân loại, duyệt, xuất MISA",
+    "question": "Tải bảng kê thuế GTGT theo tháng hoặc quý?",
+    "ask": [
+      "bảng kê thuế",
+      "bảng kê vat",
+      "gộp quý",
+      "bảng kê cả năm",
+      "tổng hợp thuế gtgt",
+      "đầu vào đầu ra",
+      "kê khai thuế quý",
+      "phân bổ vat"
+    ],
+    "answer": "1. Mở **Phân loại & hạch toán**, đánh dấu các tháng cần gộp. Ba tháng là một quý, **Cả năm** là 12 tháng.\n2. Mở tab **Xuất AMIS & Bảng kê thuế**.\n3. Bấm **Tải bảng kê thuế**.\n\nFile Excel có 4 trang: thuế GTGT, phân bổ VAT, đầu vào, đầu ra.",
+    "section": "STEP5",
+    "next": [
+      "tai-file-misa",
+      "chay-phan-loai"
+    ]
+  },
+  {
+    "id": "nhap-vao-misa",
+    "group": "Phân loại, duyệt, xuất MISA",
+    "question": "Nhập file vừa tải vào MISA AMIS thế nào?",
+    "ask": [
+      "import vào amis",
+      "đưa file vào misa",
+      "trong file zip có gì",
+      "nhập excel vào misa",
+      "xác nhận đã nhập amis",
+      "danh mục bổ sung amis",
+      "chờ nhập amis"
+    ],
+    "answer": "1. Giải nén file ZIP. Trong đó có phiếu thu chi ngân hàng, mua bán dịch vụ, chứng từ nghiệp vụ khác và danh mục bổ sung nếu có.\n2. Trên AMIS, nhập **danh mục bổ sung trước**, sau đó mới nhập chứng từ bằng chức năng nhập từ Excel.\n3. Quay lại web, mở **Dữ liệu nền** và bấm **Xác nhận đã nhập AMIS** để kỳ sau không xuất trùng danh mục.\n\nNên nhập thử một tháng và đối chiếu số trước khi nhập nhiều tháng.",
+    "section": "MASTER_A",
+    "next": [
+      "tai-file-misa",
+      "danh-muc-nen"
+    ]
+  },
+  {
+    "id": "danh-muc-nen",
+    "group": "Phân loại, duyệt, xuất MISA",
+    "question": "Dữ liệu nền là gì, nạp danh mục từ AMIS thế nào?",
+    "ask": [
+      "nạp danh mục",
+      "khách hàng nhà cung cấp nhân viên",
+      "hệ thống tài khoản",
+      "danh mục công trình",
+      "nạp tệp excel amis",
+      "thêm đối tượng mới",
+      "sổ nhật ký chung",
+      "tài sản cố định",
+      "mã khách hàng"
+    ],
+    "answer": "Dữ liệu nền là danh mục lấy từ AMIS: tài khoản, khách hàng, nhà cung cấp, nhân viên, công trình, ngân hàng, tài sản. Có đủ thì web mới điền đúng mã.\n1. Trên AMIS, xuất danh mục ra Excel.\n2. Trên web, mở **Dữ liệu nền**, bấm **Nạp tệp Excel AMIS**. Để **Tự nhận diện tệp danh mục** là web tự biết loại.\n\nNạp thêm **Sổ Nhật ký chung** thì web học được cách định khoản cũ.",
+    "section": "MASTER_A",
+    "next": [
+      "quy-tac-hach-toan",
+      "ma-cong-trinh",
+      "nhap-vao-misa"
+    ]
+  },
+  {
+    "id": "quy-tac-hach-toan",
+    "group": "Phân loại, duyệt, xuất MISA",
+    "question": "Quy tắc hạch toán dùng để làm gì?",
+    "ask": [
+      "bảng quy tắc",
+      "thêm quy tắc",
+      "web tự hạch toán theo gì",
+      "dạy web hạch toán",
+      "nạp bộ quy tắc mẫu",
+      "tự động nhớ cách hạch toán"
+    ],
+    "answer": "Quy tắc cho web biết gặp dấu hiệu nào thì dùng tài khoản nào. Có hai cách thêm:\n- Khi sửa một dòng ở **Phân loại & hạch toán**, đánh dấu **Lưu thành quy tắc cho kỳ sau**.\n- Mở **Dữ liệu nền**, tab **Quy tắc hạch toán**, bấm **+ Thêm quy tắc** hoặc **Nạp bộ quy tắc mẫu THL**.\n\nThêm xong thì chạy lại phân loại để áp dụng.",
+    "section": "MASTER_A",
+    "next": [
+      "sua-dinh-khoan",
+      "chay-phan-loai"
+    ]
+  },
+  {
+    "id": "ma-cong-trinh",
+    "group": "Phân loại, duyệt, xuất MISA",
+    "question": "Thiếu mã công trình thì làm sao?",
+    "ask": [
+      "mã công trình",
+      "mã vụ việc",
+      "thêm công trình mới",
+      "công trình không có trong danh mục",
+      "gắn công trình cho hóa đơn"
+    ],
+    "answer": "1. Mở **Dữ liệu nền**, tab **Công trình**. Chưa có thì bấm **+ Thêm công trình mới**.\n2. Quay lại **Phân loại & hạch toán**, bấm **Sửa** ở dòng thiếu và chọn mã công trình.\n\nMã phải trùng với mã trên AMIS. Công trình mới sẽ có trong file bổ sung để nhập lên AMIS.",
+    "section": "MASTER_A",
+    "next": [
+      "danh-muc-nen",
+      "loi-chan"
+    ]
+  },
+  {
+    "id": "tai-khoan-hay-gap",
+    "group": "Phân loại, duyệt, xuất MISA",
+    "question": "Các số tài khoản 131, 331, 154, 632 nghĩa là gì?",
+    "ask": [
+      "tài khoản 131 là gì",
+      "331 là gì",
+      "1331 là gì",
+      "3331",
+      "154 là gì",
+      "632 là gì",
+      "511 là gì",
+      "1121 là gì",
+      "nợ có là gì",
+      "số tài khoản kế toán nghĩa là gì",
+      "giải thích tài khoản kế toán"
+    ],
+    "answer": "Vài tài khoản hay gặp:\n- **1121** tiền gửi ngân hàng, **1111** tiền mặt.\n- **131** phải thu khách hàng, **331** phải trả nhà cung cấp.\n- **1331** thuế GTGT đầu vào, **3331** thuế GTGT đầu ra.\n- **154** chi phí công trình đang làm dở, **632** giá vốn khi đã xong.\n- **511** doanh thu, **334** lương, **3383** bảo hiểm xã hội.\n\n**Nợ** và **Có** là hai bên của một bút toán, không có nghĩa là đang nợ ai. Trường hợp cụ thể nên hỏi kế toán phụ trách.",
+    "section": "STEP5",
+    "next": [
+      "sua-dinh-khoan",
+      "quy-tac-hach-toan"
+    ]
+  },
+  {
+    "id": "sao-ke",
+    "group": "Sao kê, lương, hợp đồng",
+    "question": "Nhập sao kê ngân hàng thế nào?",
+    "ask": [
+      "tải sao kê lên",
+      "sao kê vcb mb tcb bidv",
+      "nhập sao kê excel",
+      "sao kê pdf",
+      "đọc sao kê",
+      "xem giao dịch ngân hàng",
+      "sổ chi tiết giao dịch",
+      "gửi sao kê"
+    ],
+    "answer": "**Cách nhanh:** thả file vào **Màn hình tổng quan**.\n**Cách đầy đủ, dành cho kế toán:**\n1. Mở **Sao kê ngân hàng**, bấm **Nhập sao kê** và chọn file .xlsx, .xls, .csv hoặc .pdf.\n2. Kiểm tra ngân hàng, số tài khoản, kỳ web nhận ra.\n3. Bấm **Lưu lên Drive & DB**.\n\nTừng giao dịch hiện ở tab **Sổ chi tiết giao dịch**.",
+    "section": "BANK",
+    "next": [
+      "lech-so-du",
+      "chay-phan-loai",
+      "gui-tai-lieu"
+    ]
+  },
+  {
+    "id": "lech-so-du",
+    "group": "Sao kê, lương, hợp đồng",
+    "question": "Sao kê báo lệch số dư thì xử lý sao?",
+    "ask": [
+      "lệch số dư",
+      "không khớp số dư",
+      "khớp số dư là gì",
+      "số dư cuối kỳ sai",
+      "thiếu giao dịch",
+      "chênh lệch sao kê"
+    ],
+    "answer": "Web lấy đầu kỳ cộng thu trừ chi, rồi so với số dư cuối trên sao kê. Lệch thường vì:\n- Thiếu một kỳ sao kê ở giữa. Nhập bổ sung kỳ đó.\n- File tải từ ngân hàng bị cắt bớt dòng. Tải lại bản đủ, nên dùng Excel thay cho PDF.\n- Cùng một kỳ bị nhập hai lần dưới hai file.\n\nMở **Sổ chi tiết giao dịch**, lọc theo số tài khoản và tháng để tìm chỗ lệch.",
+    "section": "BANK",
+    "next": [
+      "sao-ke",
+      "phan-hoi"
+    ]
+  },
+  {
+    "id": "luong-bhxh",
+    "group": "Sao kê, lương, hợp đồng",
+    "question": "Gửi bảng lương, BHXH, chấm công ở đâu?",
+    "ask": [
+      "bảng lương",
+      "bảo hiểm xã hội",
+      "chấm công",
+      "c12",
+      "thuế tncn",
+      "hồ sơ lương",
+      "nộp bảng lương"
+    ],
+    "answer": "Thả vào **Màn hình tổng quan**, hoặc mở **Bảng lương, BHXH** và bấm **Tải tài liệu**.\n\nWeb nhận bảng lương, BHXH, chấm công, khấu trừ thuế TNCN và thông báo C12, rồi tự đổi tên và lưu theo năm trên Drive. Tháng không trả lương thì bấm **Tháng này không có** ở Màn hình tổng quan.",
+    "section": "STEP3",
+    "next": [
+      "thang-khong-co",
+      "gui-tai-lieu"
+    ]
+  },
+  {
+    "id": "hop-dong",
+    "group": "Sao kê, lương, hợp đồng",
+    "question": "Đọc và duyệt hợp đồng PDF thế nào?",
+    "ask": [
+      "hợp đồng",
+      "phụ lục hợp đồng",
+      "biên bản nghiệm thu",
+      "đề nghị thanh toán",
+      "quyết toán",
+      "đọc pdf hợp đồng",
+      "hợp đồng scan",
+      "duyệt cả bộ hồ sơ",
+      "nhiều pdf",
+      "hợp đồng nghiệm thu quyết toán"
+    ],
+    "answer": "1. Mở **Hợp đồng, NT, QT**, bấm **Chọn một hoặc nhiều PDF**. Hợp đồng, phụ lục, nghiệm thu, đề nghị thanh toán của cùng một việc nên chọn chung một lần.\n2. Web đọc xong sẽ điền sẵn số hợp đồng, đối tác, số tiền. So với bản gốc hiện bên cạnh và sửa chỗ sai.\n3. Đánh dấu **Đã đối chiếu bản gốc và các cảnh báo**, rồi bấm **Duyệt & Lưu** hoặc **Duyệt cả bộ**.\n\nBản scan mờ dễ đọc sai số tiền, hãy xem kỹ.",
+    "section": "STEP4",
+    "next": [
+      "chuyen-tab",
+      "cong-trinh-lai-lo",
+      "ma-cong-trinh"
+    ]
+  },
+  {
+    "id": "cong-trinh-lai-lo",
+    "group": "Sao kê, lương, hợp đồng",
+    "question": "Xem doanh thu, giá vốn từng công trình ở đâu?",
+    "ask": [
+      "lãi lỗ công trình",
+      "doanh thu giá vốn",
+      "lợi nhuận công trình",
+      "theo dõi công trình",
+      "cơ cấu giá vốn"
+    ],
+    "answer": "Mở **Hợp đồng, NT, QT**, chọn tab **Doanh thu - Giá vốn**. Bảng này cho biết doanh thu, chi phí vật liệu, nhân công, chi phí chung, thuê ngoài và lợi nhuận của từng công trình.\n\nSố liệu chỉ đủ khi hợp đồng đã được duyệt và hóa đơn đã gắn mã công trình.",
+    "section": "STEP4",
+    "next": [
+      "hop-dong",
+      "ma-cong-trinh"
+    ]
+  },
+  {
+    "id": "xem-truoc",
+    "group": "Sao kê, lương, hợp đồng",
+    "question": "Xem file trên web mà không tải về được không?",
+    "ask": [
+      "xem trước tệp",
+      "mở file xem",
+      "xem pdf excel trực tiếp",
+      "preview",
+      "tải file gốc về"
+    ],
+    "answer": "Được. Ở **Sao kê ngân hàng** và **Bảng lương, BHXH**, bấm **Xem** ở dòng file. Web mở được PDF, Excel, CSV, ảnh và văn bản.\n\nTrong khung xem có nút tải về máy.",
+    "section": "",
+    "next": [
+      "kho-drive",
+      "sao-ke"
+    ]
+  },
+  {
+    "id": "dong-bo-hoa-don",
+    "group": "Hóa đơn và thuế",
+    "question": "Lấy hóa đơn từ cổng thuế thế nào?",
+    "ask": [
+      "đồng bộ hóa đơn",
+      "tải hóa đơn điện tử",
+      "lấy hóa đơn mua vào bán ra",
+      "đồng bộ gdt",
+      "hóa đơn máy tính tiền",
+      "thiếu hóa đơn",
+      "không thấy hóa đơn",
+      "cập nhật hóa đơn mới"
+    ],
+    "answer": "1. Mở **Hóa đơn điện tử**, bấm **Đồng bộ GDT**.\n2. Chọn khoảng ngày cần lấy rồi chạy.\n3. Tiến độ hiện ở góc dưới. Bạn có thể sang màn hình khác, web sẽ hỏi có chạy nền không.\n\nWeb lấy cả hóa đơn thường và hóa đơn máy tính tiền, và đánh dấu hóa đơn điều chỉnh, thay thế, hủy. Thiếu hóa đơn thì kiểm tra lại khoảng ngày và đồng bộ lại.",
+    "section": "INVOICES",
+    "next": [
+      "loi-dong-bo",
+      "lich-dong-bo",
+      "xuat-hoa-don"
+    ]
+  },
+  {
+    "id": "xuat-hoa-don",
+    "group": "Hóa đơn và thuế",
+    "question": "Xuất Excel, PDF hoặc XML hóa đơn thế nào?",
+    "ask": [
+      "xuất bảng kê hóa đơn",
+      "in hóa đơn",
+      "xuất excel hóa đơn",
+      "tải xml",
+      "pdf gộp",
+      "xuất hóa đơn bán ra",
+      "tải hóa đơn về máy",
+      "excel hóa đơn mua vào"
+    ],
+    "answer": "1. Mở **Hóa đơn điện tử**, chọn **Bán ra** hoặc **Mua vào**.\n2. Lọc theo ngày, đối tác hoặc trạng thái.\n3. Bấm **Xuất Excel & HĐ** rồi chọn loại: bảng kê tổng hợp, chi tiết từng dòng hàng, XML, HTML hoặc PDF gộp để in.",
+    "section": "INVOICES",
+    "next": [
+      "nhap-xml",
+      "bang-ke-vat"
+    ]
+  },
+  {
+    "id": "nhap-xml",
+    "group": "Hóa đơn và thuế",
+    "question": "Có sẵn file XML hoặc ZIP thì đưa vào thế nào?",
+    "ask": [
+      "nhập xml",
+      "nhập zip hóa đơn",
+      "import xml",
+      "đưa hóa đơn có sẵn vào"
+    ],
+    "answer": "Mở **Hóa đơn điện tử**, bấm **Nhập XML / ZIP** và chọn file. Chọn được nhiều file cùng lúc.\n\nKhông thấy nút này nghĩa là tài khoản chưa có quyền nhập hóa đơn.",
+    "section": "INVOICES",
+    "next": [
+      "dong-bo-hoa-don",
+      "phan-quyen"
+    ]
+  },
+  {
+    "id": "dong-bo-to-khai",
+    "group": "Hóa đơn và thuế",
+    "question": "Lấy tờ khai và giấy nộp tiền thế nào?",
+    "ask": [
+      "đồng bộ tờ khai",
+      "giấy nộp tiền",
+      "thuế điện tử",
+      "dịch vụ công",
+      "gnt",
+      "tờ khai thuế",
+      "lấy tờ khai",
+      "đồng bộ thuế có cảnh báo"
+    ],
+    "answer": "1. Mở **Tờ khai, giấy nộp tiền**, bấm **Đồng bộ thuế điện tử**.\n2. Nhập thông tin và mã xác nhận web yêu cầu, chọn kỳ rồi chạy.\n3. Kết quả nằm ở ba tab: **Tờ khai (Dịch vụ công)**, **Tờ khai (Thuế điện tử)**, **Giấy nộp tiền**.\n\nCó cảnh báo nghĩa là đã lấy được phần lớn, còn vài mục cần chạy lại. Việc này chưa hủy giữa chừng được, nhưng chạy nền được.",
+    "section": "TAX",
+    "next": [
+      "loi-dong-bo",
+      "lich-dong-bo",
+      "chuyen-tab"
+    ]
+  },
+  {
+    "id": "lich-dong-bo",
+    "group": "Hóa đơn và thuế",
+    "question": "Cài cho web tự đồng bộ hằng ngày thế nào?",
+    "ask": [
+      "lịch đồng bộ",
+      "đồng bộ tự động",
+      "cài đặt lịch",
+      "hẹn giờ đồng bộ",
+      "lịch sử đồng bộ",
+      "tự động lấy hóa đơn mỗi ngày",
+      "xem đã đồng bộ chưa"
+    ],
+    "answer": "1. Mở **Lịch đồng bộ**, bấm **Cài đặt lịch**.\n2. Chọn khung giờ chạy hằng ngày rồi lưu.\n\nMỗi lần chạy, web quét lùi thêm 15 ngày để không sót chứng từ đến muộn. Tab **Lịch sử đồng bộ** cho biết lần nào đủ, lần nào thiếu.",
+    "section": "SCHEDULES",
+    "next": [
+      "loi-dong-bo",
+      "dong-bo-hoa-don"
+    ]
+  },
+  {
+    "id": "loi-dong-bo",
+    "group": "Hóa đơn và thuế",
+    "question": "Đồng bộ báo lỗi 429, 401 hoặc hết phiên thì sao?",
+    "ask": [
+      "lỗi 429",
+      "lỗi 401",
+      "phiên hết hạn",
+      "token hết hạn",
+      "chạy bù",
+      "hàng đợi",
+      "đồng bộ bị lỗi",
+      "không tải được xml",
+      "dse_processorid",
+      "partial",
+      "chờ kết nối lại",
+      "cổng thuế quá tải",
+      "đồng bộ thất bại"
+    ],
+    "answer": "- **429** hoặc thiếu XML: cổng thuế đang giới hạn tốc độ. Web tự xếp vào hàng đợi chạy bù và thử lại, bạn không cần làm gì.\n- **401** hoặc hết phiên: web tạm dừng để bảo vệ tài khoản thuế. Bấm đồng bộ và đăng nhập lại cổng thuế, phần còn thiếu sẽ chạy tiếp.\n\nMuốn chạy ngay thì mở **Lịch đồng bộ**, bấm **Chạy bù ngay**.",
+    "section": "SCHEDULES",
+    "next": [
+      "lich-dong-bo",
+      "phan-hoi"
+    ]
+  },
+  {
+    "id": "nha-cung-cap",
+    "group": "Hóa đơn và thuế",
+    "question": "Kiểm tra nhà cung cấp có rủi ro không?",
+    "ask": [
+      "nhà cung cấp rủi ro",
+      "kiểm tra mst đối tác",
+      "ngừng hoạt động",
+      "bỏ địa chỉ kinh doanh",
+      "công ty ma",
+      "hóa đơn không hợp lệ",
+      "bỏ trốn"
+    ],
+    "answer": "1. Mở **Hóa đơn điện tử**, chọn **Kiểm tra nhà cung cấp**.\n2. Bấm **Trích xuất từ HĐ** để lấy danh sách từ hóa đơn, rồi bấm **Kiểm tra MST**.\n3. Lọc trạng thái **Rủi ro / Ngừng HĐ** để xem đối tác cần lưu ý trước khi kê khai.",
+    "section": "INVOICES",
+    "next": [
+      "dong-bo-hoa-don"
+    ]
+  },
+  {
+    "id": "chuyen-tab",
+    "group": "Kho Drive và dữ liệu",
+    "question": "Đang chạy dở mà chuyển sang màn hình khác thì có mất không?",
+    "ask": [
+      "chạy nền",
+      "chuyển tab",
+      "đang tải dở",
+      "hủy việc đang chạy",
+      "ở lại trang này",
+      "đóng web khi đang chạy",
+      "còn việc đang chạy dở",
+      "dừng đồng bộ",
+      "có bị ngắt không",
+      "hộp hỏi khi chuyển trang"
+    ],
+    "answer": "Không mất. Web sẽ hỏi bạn chọn một trong ba:\n- **Chạy nền và chuyển**: việc vẫn chạy, tiến độ ở góc dưới bên phải. Quay lại vẫn còn kết quả.\n- **Ở lại trang này**: chờ cho xong.\n- **Hủy việc và chuyển**: dừng hẳn. Phần đã lưu trước đó vẫn còn.\n\n**Đừng đăng xuất, đóng trình duyệt hoặc tải lại trang** khi đang gửi hay đọc file, vì việc đó sẽ bị ngắt.",
+    "section": "",
+    "next": [
+      "gui-tai-lieu",
+      "dong-bo-hoa-don",
+      "hop-dong"
+    ]
+  },
+  {
+    "id": "kho-drive",
+    "group": "Kho Drive và dữ liệu",
+    "question": "Liên kết kho Google Drive thế nào?",
+    "ask": [
+      "liên kết drive",
+      "gắn kho drive",
+      "kết nối google drive",
+      "đổi gmail kho",
+      "lưu file ở đâu",
+      "chưa có kho"
+    ],
+    "answer": "1. Mở **Kho Google Drive**.\n2. Bấm **Liên kết hoặc đổi Gmail kho** và đăng nhập Gmail làm chủ kho.\n\nKho cần còn trống ít nhất **10 GB**. Một kho dùng chung được cho nhiều MST. Chỉ người có quyền quản lý kho mới liên kết được.",
+    "section": "DRIVE",
+    "next": [
+      "thu-muc-drive",
+      "dung-luong-drive"
+    ]
+  },
+  {
+    "id": "thu-muc-drive",
+    "group": "Kho Drive và dữ liệu",
+    "question": "File nằm ở thư mục nào trên Drive?",
+    "ask": [
+      "thư mục drive",
+      "cấu trúc thư mục",
+      "thư mục theo năm",
+      "tên file trên drive",
+      "tìm file đã gửi",
+      "quy tắc đặt tên",
+      "file của tôi ở đâu"
+    ],
+    "answer": "Mỗi công ty có một thư mục riêng tên theo MST. Bên trong chia theo từng bước, rồi đến **Năm YYYY**. Tên file bắt đầu bằng hai số của tháng, ví dụ **04_** là tháng 4.\n\nĐừng tự đổi tên hoặc chuyển thư mục web đã tạo, web có thể không tìm lại được file.",
+    "section": "DRIVE",
+    "next": [
+      "kho-drive",
+      "xem-truoc"
+    ]
+  },
+  {
+    "id": "dung-luong-drive",
+    "group": "Kho Drive và dữ liệu",
+    "question": "Kho Drive báo hết dung lượng hoặc cần liên kết lại?",
+    "ask": [
+      "dung lượng drive",
+      "hết dung lượng",
+      "10 gb",
+      "kiểm tra dung lượng",
+      "cần liên kết lại",
+      "không truy cập được kho",
+      "token drive",
+      "kho bị lỗi",
+      "ổ drive bị đầy",
+      "drive đầy"
+    ],
+    "answer": "- **Hết dung lượng:** xóa bớt file trong Gmail chủ kho, hoặc đổi sang Gmail còn trống trên 10 GB.\n- **Cần liên kết lại hoặc không truy cập được kho:** chủ kho mở **Kho Google Drive**, bấm **Liên kết hoặc đổi Gmail kho** và đăng nhập đúng Gmail cũ.",
+    "section": "DRIVE",
+    "next": [
+      "kho-drive",
+      "phan-hoi"
+    ]
+  },
+  {
+    "id": "may-khac",
+    "group": "Kho Drive và dữ liệu",
+    "question": "Đăng nhập ở máy khác có thấy dữ liệu không?",
+    "ask": [
+      "dùng máy khác",
+      "đổi máy tính",
+      "dữ liệu lưu ở đâu",
+      "lưu ở ổ c",
+      "nhiều người dùng chung",
+      "người khác có thấy không",
+      "pglite",
+      "mất dữ liệu khi đổi máy",
+      "gói đồng bộ"
+    ],
+    "answer": "Có, miễn là cùng tổ chức và được cấp quyền công ty đó.\n- Tài liệu, phân loại, câu trả lời và trạng thái duyệt nằm trên máy chủ và Google Drive.\n- Danh sách hóa đơn, tờ khai được lưu thêm một bản trong trình duyệt để tìm nhanh. Máy mới sẽ tự tải bản chung từ Drive.\n\nMáy mới chưa thấy hóa đơn thì chờ tải xong hoặc bấm **Đồng bộ GDT**. Cuộc trò chuyện với trợ lý không được lưu lại.",
+    "section": "",
+    "next": [
+      "kho-drive",
+      "dong-bo-hoa-don"
+    ]
+  },
+  {
+    "id": "phan-quyen",
+    "group": "Tài khoản và phân quyền",
+    "question": "Cấp quyền, phân công nhân viên thế nào?",
+    "ask": [
+      "phân quyền",
+      "thêm nhân viên",
+      "mời thành viên",
+      "gán mst cho nhân viên",
+      "chia nhóm",
+      "vai trò",
+      "quản trị tài khoản",
+      "không có quyền",
+      "thiếu quyền",
+      "cấp quyền xem",
+      "tài khoản chỉ được xem"
+    ],
+    "answer": "Dành cho chủ công ty:\n1. Mở **Quản trị tài khoản**, vào phần thành viên.\n2. Người đã đăng nhập: bấm **Duyệt & Phân quyền**. Người chưa có: nhập Gmail ở **Mời thành viên mới**.\n3. Chọn vai trò và đúng các MST được làm, rồi lưu.\n\nBạn là nhân viên mà thiếu quyền thì nhắn chủ công ty làm giúp các bước trên.",
+    "section": "IAM",
+    "next": [
+      "cho-duyet",
+      "xoa-tai-khoan"
+    ]
+  },
+  {
+    "id": "cho-duyet",
+    "group": "Tài khoản và phân quyền",
+    "question": "Tài khoản mới đang chờ duyệt thì làm sao?",
+    "ask": [
+      "chờ duyệt",
+      "không thấy tài khoản mới",
+      "mới đăng ký",
+      "chưa được duyệt",
+      "đăng nhập xong không vào được",
+      "duyệt nhân viên mới"
+    ],
+    "answer": "- **Người chờ duyệt:** nhắn chủ công ty duyệt, sau đó bấm **Kiểm tra lại quyền**.\n- **Chủ công ty:** mở **Quản trị tài khoản**, tài khoản chờ duyệt nằm đầu danh sách thành viên. Bấm **Duyệt & Phân quyền**, chọn vai trò và MST rồi lưu.\n\nKhông thấy tên thì hỏi lại xem người đó đã đăng nhập đúng Gmail và chọn đúng tổ chức chưa.",
+    "section": "IAM",
+    "next": [
+      "phan-quyen"
+    ]
+  },
+  {
+    "id": "xoa-tai-khoan",
+    "group": "Tài khoản và phân quyền",
+    "question": "Xóa thành viên, công ty hoặc kho Drive thế nào?",
+    "ask": [
+      "xóa tài khoản",
+      "xóa nhân viên",
+      "xóa mst",
+      "xóa công ty",
+      "xóa kho drive",
+      "nhân viên nghỉ việc",
+      "thu hồi quyền",
+      "gỡ kho"
+    ],
+    "answer": "Chỉ chủ công ty làm được. Mở **Quản trị tài khoản**, chọn mục thành viên, doanh nghiệp hoặc kho, rồi bấm **Xóa** và xác nhận.\n\nNhân viên nghỉ việc nên **thu hồi quyền** thay vì xóa, để giữ lịch sử. Hãy kiểm tra kỹ trước khi xóa công ty hoặc kho.",
+    "section": "IAM",
+    "next": [
+      "phan-quyen"
+    ]
+  },
+  {
+    "id": "phan-hoi",
+    "group": "Gặp lỗi, cần giúp",
+    "question": "Báo lỗi hoặc nhờ kỹ thuật giúp ở đâu?",
+    "ask": [
+      "báo lỗi",
+      "góp ý",
+      "phản hồi",
+      "liên hệ hỗ trợ",
+      "gặp người thật",
+      "gửi ảnh chụp màn hình",
+      "dán ảnh ctrl v",
+      "nhờ kỹ thuật",
+      "gọi hỗ trợ",
+      "web bị lỗi",
+      "web lỗi thì báo cho ai",
+      "gặp lỗi thì gọi ai",
+      "nhắn cho kỹ thuật"
+    ],
+    "answer": "1. Bấm **Phản hồi** trên thanh trên cùng.\n2. Ghi bạn đang làm gì và web báo gì.\n3. Chụp màn hình bằng **Win + Shift + S**, rồi bấm **Ctrl + V** ngay trong hộp để dán ảnh. Tối đa 5 file, mỗi file 10 MB.\n\nĐừng gửi mật khẩu trong phản hồi.",
+    "section": "FEEDBACK",
+    "next": [
+      "tai-lai-web",
+      "loi-dong-bo"
+    ]
+  },
+  {
+    "id": "tai-lai-web",
+    "group": "Gặp lỗi, cần giúp",
+    "question": "Web chậm, trắng trang hoặc chưa thấy tính năng mới?",
+    "ask": [
+      "web bị lag",
+      "trang trắng",
+      "giao diện cũ",
+      "không thấy cập nhật",
+      "xóa cache",
+      "tải lại trang",
+      "ctrl f5",
+      "web chậm",
+      "bị văng đăng nhập",
+      "nút không bấm được",
+      "màn hình trắng không hiện gì",
+      "màn hình bị đơ",
+      "web không chạy"
+    ],
+    "answer": "1. Kiểm tra góc dưới xem còn việc nào đang chạy không, có thì chờ xong.\n2. Bấm **Ctrl + F5** để tải lại bản mới nhất.\n3. Vẫn lỗi thì **Đăng xuất** rồi đăng nhập lại.\n\nChưa được nữa thì gửi **Phản hồi** kèm ảnh chụp màn hình.",
+    "section": "FEEDBACK",
+    "next": [
+      "phan-hoi",
+      "chuyen-tab"
+    ]
+  },
+  {
+    "id": "xem-huong-dan",
+    "group": "Gặp lỗi, cần giúp",
+    "question": "Xem lại hướng dẫn từng bước ở đâu?",
+    "ask": [
+      "mở hướng dẫn",
+      "xem lại hướng dẫn",
+      "tour",
+      "chỉ từng nút",
+      "hướng dẫn sử dụng"
+    ],
+    "answer": "Bấm **Hướng dẫn** trên thanh trên cùng. Web sẽ chỉ vào từng nút trên màn hình đang mở: ở Màn hình tổng quan là phần gửi tài liệu và trả lời, ở Chế độ kế toán là từng bước nghiệp vụ.",
+    "section": "TOUR",
+    "next": [
+      "bat-dau",
+      "hai-che-do"
+    ]
+  },
+  {
+    "id": "an-toan",
+    "group": "Gặp lỗi, cần giúp",
+    "question": "Trợ lý trả lời dựa vào đâu, có xem dữ liệu của tôi không?",
+    "ask": [
+      "trợ lý là ai",
+      "bạn là ai",
+      "bạn làm được gì",
+      "trợ lý có đọc dữ liệu không",
+      "hỏi được những gì",
+      "bảo mật",
+      "có phải ai không",
+      "trợ lý xem số liệu"
+    ],
+    "answer": "Mình trả lời từ bộ hướng dẫn của web này, nên chỉ rành cách dùng web. Mình **không mở** hóa đơn, sao kê hay sổ sách của công ty.\n\nCâu nào chưa có trong hướng dẫn, mình sẽ nói rõ và đưa nút gửi cho đội kỹ thuật. Đừng gõ mật khẩu vào đây.",
+    "section": "",
+    "next": [
+      "bat-dau",
+      "phan-hoi"
+    ]
+  }
+]

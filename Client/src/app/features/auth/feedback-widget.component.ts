@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, OnDestroy, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 
@@ -233,6 +233,8 @@ export class FeedbackModalComponent implements OnInit, OnDestroy {
   private readonly http = inject(HttpClient);
   readonly open = input<boolean>(false);
   readonly activeTaxCode = input<string>('');
+  /** Câu hỏi trợ lý chưa trả lời được, điền sẵn để người dùng khỏi gõ lại. */
+  readonly draft = input<string>('');
   readonly closed = output<void>();
 
   readonly tab = signal<'send' | 'inbox'>('send');
@@ -248,6 +250,16 @@ export class FeedbackModalComponent implements OnInit, OnDestroy {
   readonly loadingInbox = signal(false);
   readonly items = signal<FeedbackItem[]>([]);
   readonly newCount = computed(() => this.items().filter(i => i.status === 'NEW').length);
+
+  constructor() {
+    effect(() => {
+      const draft = this.draft();
+      if (!this.open() || !draft) return;
+      this.tab.set('send');
+      this.category.set('SUPPORT');
+      this.message.set(draft);
+    });
+  }
 
   async ngOnInit(): Promise<void> {
     try {

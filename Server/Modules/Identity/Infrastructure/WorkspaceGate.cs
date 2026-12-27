@@ -207,7 +207,7 @@ public sealed class WorkspaceGate(RequestDelegate next)
             return w.Permissions.Contains("IAM:MANAGE");
         }
         if (action.ControllerName == "Assistant")
-            return HttpMethods.IsPost(req.Method) && action.ActionName == "Ask";
+            return action.ActionName == "Ask" && HttpMethods.IsPost(req.Method) || action.ActionName == "Topics" && read;
         if (action.ControllerName == "Feedback")
             return action.ActionName is "CheckAccess" or "Submit" or "List" or "DownloadFile" or "UpdateStatus";
         if (action.ControllerName == "SystemArchitecture")

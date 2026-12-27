@@ -1,100 +1,154 @@
-import { Component, ElementRef, ViewChild, inject, input, output, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { Component, ElementRef, ViewChild, computed, inject, input, output, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
+
+type Mode = 'kb' | 'choose' | 'none' | 'chat' | 'llm';
+
+interface Reply { answer: string; mode: Mode; suggestions: string[]; section: string; }
 
 interface ChatMsg {
   role: 'user' | 'assistant';
   text: string;
-  mode?: string;
+  mode?: Mode;
+  section?: string;
+  /** Câu hỏi đưa ra để bấm khi trợ lý chưa chắc ý. */
+  choices?: string[];
+  /** Câu người dùng đã hỏi, để gửi cho kỹ thuật khi trả lời chưa đúng. */
+  asked?: string;
+  rejected?: boolean;
+  related?: string[];
 }
+
+interface Topic { group: string; question: string; answer: string; section: string; suggestions: string[]; }
+
+const SECTION_NAMES: Record<string, string> = {
+  HOME: 'Màn hình tổng quan', INVOICES: 'Hóa đơn điện tử', TAX: 'Tờ khai, giấy nộp tiền', BANK: 'Sao kê ngân hàng', STEP3: 'Bảng lương, BHXH',
+  STEP4: 'Hợp đồng, NT, QT', STEP5: 'Phân loại & hạch toán', MASTER_A: 'Dữ liệu nền', SCHEDULES: 'Lịch đồng bộ', DRIVE: 'Kho Google Drive', IAM: 'Quản trị tài khoản'
+};
+const HELLO = 'Chào bạn! Bạn đang vướng ở đâu? Cứ gõ như đang nói chuyện, không dấu cũng được. Chưa biết hỏi gì thì mở **Câu hỏi thường gặp**.';
+const STARTERS = ['Màn này để làm gì?', 'Mới dùng thì làm gì trước?', 'Gửi tài liệu ở đâu, gửi thế nào?', 'Trả lời các khoản tiền web hỏi thế nào?'];
 
 @Component({
   selector: 'app-assistant-widget',
   standalone: true,
   styles: [`
-    .ai-fab { position: fixed; right: 20px; bottom: 20px; z-index: 1100; border: 0; border-radius: 999px; background: linear-gradient(135deg, #064e52, #0f766e); color: #fff; padding: 11px 16px; font-size: 13.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 10px 26px rgba(7, 94, 97, .32); transition: transform .15s ease, box-shadow .15s ease; }
-    .ai-fab:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgba(7, 94, 97, .4); }
-    .ai-panel { position: fixed; right: 20px; bottom: 72px; z-index: 1100; width: min(390px, calc(100vw - 28px)); height: min(540px, calc(100vh - 110px)); background: #fff; border: 1px solid #cbd5e1; border-radius: 16px; box-shadow: 0 20px 50px rgba(15, 23, 42, .22); display: flex; flex-direction: column; overflow: hidden; animation: aiIn .16s ease-out; }
-    @keyframes aiIn { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
-    .ai-head { background: linear-gradient(135deg, #064e52, #0f766e); color: #fff; padding: 13px 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .ai-head-left { display: flex; align-items: center; gap: 9px; }
-    .ai-head strong { display: block; font-size: 14px; line-height: 1.2; }
-    .ai-head span { display: block; font-size: 11px; opacity: .85; }
-    .ai-head-actions { display: flex; gap: 4px; }
-    .ai-icon-btn { background: rgba(255,255,255,.16); border: 0; color: #fff; border-radius: 8px; padding: 5px 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    button { font: inherit; }
+    .ai-fab { position: fixed; right: 20px; bottom: 20px; z-index: 1100; border: 0; border-radius: 999px; background: #0f766e; color: #fff; padding: 11px 16px; font-size: 13.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 8px 22px rgba(7, 94, 97, .3); }
+    .ai-fab:hover { background: #0d5f59; }
+    .ai-panel { position: fixed; right: 20px; bottom: 72px; z-index: 1100; width: min(410px, calc(100vw - 28px)); height: min(600px, calc(100dvh - 96px)); background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; box-shadow: 0 20px 50px rgba(15, 23, 42, .22); display: flex; flex-direction: column; overflow: hidden; }
+    .ai-head { background: #075e61; color: #fff; padding: 12px 14px 0; }
+    .ai-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ai-title strong { font-size: 15px; }
+    .ai-icon-btn { background: rgba(255,255,255,.16); border: 0; color: #fff; border-radius: 7px; padding: 5px 9px; font-size: 12.5px; font-weight: 600; cursor: pointer; margin-left: 4px; }
     .ai-icon-btn:hover { background: rgba(255,255,255,.28); }
-    .ai-messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: #f8fafc; }
-    .ai-msg { max-width: 88%; padding: 9px 12px; border-radius: 12px; font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
-    .ai-msg.user { align-self: flex-end; background: #0f766e; color: #fff; border-bottom-right-radius: 4px; }
-    .ai-msg.assistant { align-self: flex-start; background: #fff; color: #1e293b; border: 1px solid #e2e8f0; border-bottom-left-radius: 4px; }
-    .ai-msg code { background: #f1f5f9; color: #0f766e; padding: 1px 5px; border-radius: 5px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-    .ai-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; border-top: 1px solid #e2e8f0; background: #fff; }
-    .ai-chip { border: 1px solid #c9dce3; background: #f0fdfa; color: #075e61; border-radius: 999px; padding: 4px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+    .ai-tabs { display: flex; gap: 4px; margin-top: 10px; }
+    .ai-tabs button { border: 0; background: transparent; color: #d5ebe9; padding: 8px 12px; font-size: 13px; font-weight: 600; border-radius: 8px 8px 0 0; cursor: pointer; }
+    .ai-tabs button[aria-pressed="true"] { background: #fff; color: #075e61; }
+    .ai-body { flex: 1; overflow-y: auto; padding: 14px; background: #f8fafc; }
+    .ai-messages { display: flex; flex-direction: column; gap: 10px; }
+    .ai-msg { max-width: 92%; padding: 10px 12px; border-radius: 11px; font-size: 13.5px; line-height: 1.55; word-break: break-word; }
+    .ai-msg.user { align-self: flex-end; background: #0f766e; color: #fff; white-space: pre-wrap; }
+    .ai-msg.assistant { align-self: flex-start; background: #fff; color: #1e293b; border: 1px solid #dfe7ee; }
+    .ai-answer { white-space: pre-line; }
+    .ai-choices { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+    .ai-choices button, .faq-q { text-align: left; border: 1px solid #b9d3d6; background: #fff; color: #075e61; border-radius: 9px; padding: 9px 11px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+    .ai-choices button:hover, .faq-q:hover { background: #eef8f7; }
+    .ai-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; }
+    .ai-open { border: 0; background: #0f766e; color: #fff; border-radius: 8px; padding: 7px 11px; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .ai-link { border: 0; background: none; padding: 4px 0; color: #475569; font-size: 12.5px; text-decoration: underline; cursor: pointer; }
+    .ai-mode { font-size: 12px; color: #64748b; margin-top: 6px; }
+    .ai-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 12px; border-top: 1px solid #e2e8f0; max-height: 116px; overflow-y: auto; }
+    .ai-chip { border: 1px solid #c9dce3; background: #f0fdfa; color: #075e61; border-radius: 8px; padding: 5px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left; }
     .ai-chip:hover { background: #ccfbf1; }
-    .ai-form { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid #e2e8f0; background: #fff; }
-    .ai-input { flex: 1; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 11px; font-size: 13px; outline: none; color: #0f172a; }
-    .ai-input:focus { border-color: #0f766e; box-shadow: 0 0 0 2px rgba(15, 118, 110, .14); }
-    .ai-send { border: 0; background: #0f766e; color: #fff; border-radius: 10px; padding: 8px 13px; font-size: 13px; font-weight: 700; cursor: pointer; }
-    .ai-send:disabled { opacity: .5; cursor: not-allowed; }
-    .ai-mode { font-size: 10.5px; color: #64748b; margin-top: 4px; }
+    .ai-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #e2e8f0; }
+    .ai-input { flex: 1; min-width: 0; border: 1px solid #94a3b8; border-radius: 9px; padding: 9px 11px; font: inherit; font-size: 14px; color: #0f172a; box-sizing: border-box; }
+    .ai-send { border: 0; background: #0f766e; color: #fff; border-radius: 9px; padding: 8px 14px; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid #14b8a6; outline-offset: 1px; }
+    .faq-find { width: 100%; margin-bottom: 10px; }
+    details { background: #fff; border: 1px solid #dfe7ee; border-radius: 10px; margin-bottom: 8px; }
+    summary { padding: 11px 12px; font-size: 14px; font-weight: 700; color: #0f172a; cursor: pointer; }
+    summary small { font-weight: 500; color: #64748b; }
+    .faq-list { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 10px; }
   `],
   template: `
     @if (open()) {
-      <section class="ai-panel" role="dialog" aria-label="Trợ lý AI hướng dẫn sử dụng">
+      <section class="ai-panel" role="dialog" aria-label="Trợ lý AI hướng dẫn sử dụng" (keydown.escape)="open.set(false)">
         <div class="ai-head">
-          <div class="ai-head-left">
-            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+          <div class="ai-title">
+            <strong>Trợ lý AI</strong>
             <div>
-              <strong>Trợ lý AI THL</strong>
-              <span>Hỏi mọi thao tác trong website</span>
+              <button type="button" class="ai-icon-btn" title="Web chỉ vào từng nút trên màn hình" (click)="open.set(false); openTour.emit()">Chỉ từng nút</button>
+              <button type="button" class="ai-icon-btn" aria-label="Thu gọn" (click)="open.set(false)">×</button>
             </div>
           </div>
-          <div class="ai-head-actions">
-            <button type="button" class="ai-icon-btn" title="Xem hướng dẫn từng bước" (click)="openTour.emit()">Hướng dẫn</button>
-            <button type="button" class="ai-icon-btn" title="Xóa hội thoại" (click)="clear()">Xóa</button>
-            <button type="button" class="ai-icon-btn" aria-label="Thu gọn" (click)="open.set(false)">×</button>
+          <div class="ai-tabs">
+            <button type="button" [attr.aria-pressed]="view() === 'CHAT'" (click)="view.set('CHAT'); scrollToEnd()">Hỏi đáp</button>
+            <button type="button" [attr.aria-pressed]="view() === 'FAQ'" (click)="showFaq()">Câu hỏi thường gặp</button>
           </div>
         </div>
 
-        <div class="ai-messages" #scrollBox>
-          @for (m of messages(); track $index) {
-            <div class="ai-msg" [class.user]="m.role === 'user'" [class.assistant]="m.role === 'assistant'">
-              @if (m.role === 'assistant') {
-                <div [innerHTML]="formatMessage(m.text)"></div>
-              } @else {
-                <div>{{ m.text }}</div>
+        @if (view() === 'CHAT') {
+          <div class="ai-body" #scrollBox>
+            <div class="ai-messages" aria-live="polite">
+              @for (m of messages(); track $index) {
+                <div class="ai-msg {{ m.role }}">
+                  @if (m.role === 'user') { {{ m.text }} } @else {
+                    <div class="ai-answer" [innerHTML]="format(m.text)"></div>
+                    @if (m.choices?.length) {
+                      <div class="ai-choices">
+                        @for (c of m.choices; track c) { <button type="button" [disabled]="busy()" (click)="send(c)">{{ c }}</button> }
+                      </div>
+                    }
+                    @if (m.mode === 'llm') { <div class="ai-mode">AI trực tuyến trả lời dựa trên hướng dẫn, bạn nên kiểm tra lại.</div> }
+                    @if (m.asked) {
+                      <div class="ai-tools">
+                        @if (canOpen(m.section)) { <button type="button" class="ai-open" (click)="go(m.section!)">Mở {{ names[m.section!] }}</button> }
+                        @if (m.section === 'TOUR') { <button type="button" class="ai-open" (click)="open.set(false); openTour.emit()">Chỉ từng nút</button> }
+                        @if (m.section === 'FEEDBACK' || m.mode === 'choose' || m.rejected) {
+                          <button type="button" class="ai-link" (click)="report(m.asked)">Gửi câu này cho kỹ thuật</button>
+                        } @else {
+                          <button type="button" class="ai-link" [disabled]="busy()" (click)="reject($index)">Chưa đúng ý tôi</button>
+                        }
+                      </div>
+                    }
+                  }
+                </div>
               }
-              @if (m.role === 'assistant' && m.mode === 'llm') {
-                <div class="ai-mode">Trả lời bằng AI trực tuyến</div>
-              }
+              @if (busy()) { <div class="ai-msg assistant">Đang tìm…</div> }
+            </div>
+          </div>
+          @if (suggestions().length) {
+            <div class="ai-chips" aria-label="Câu hỏi liên quan">
+              @for (s of suggestions(); track s) { <button type="button" class="ai-chip" [disabled]="busy()" (click)="send(s)">{{ s }}</button> }
             </div>
           }
-          @if (busy()) {
-            <div class="ai-msg assistant" style="opacity:.7;">Đang trả lời...</div>
-          }
-        </div>
-
-        <div class="ai-chips">
-          @for (s of suggestions(); track s) {
-            <button type="button" class="ai-chip" [disabled]="busy()" (click)="send(s)">{{ s }}</button>
-          }
-        </div>
-
-        <form class="ai-form" (submit)="$event.preventDefault(); send(draft())">
-          <input
-            type="text"
-            class="ai-input"
-            placeholder="Nhập câu hỏi của bạn..."
-            [value]="draft()"
-            [disabled]="busy()"
-            (input)="draft.set($any($event.target).value)" />
-          <button type="submit" class="ai-send" [disabled]="busy() || !draft().trim()">Gửi</button>
-        </form>
+          <form class="ai-form" (submit)="$event.preventDefault(); send(draft())">
+            <input type="text" class="ai-input" maxlength="1000" placeholder="Ví dụ: gửi sao kê ở đâu" aria-label="Câu hỏi của bạn" [value]="draft()" (input)="draft.set($any($event.target).value)" />
+            <button type="submit" class="ai-send" [disabled]="busy() || !draft().trim()">Hỏi</button>
+          </form>
+        } @else {
+          <div class="ai-body">
+            @if (faqError()) {
+              <p role="alert">Chưa tải được danh sách. <button type="button" class="ai-link" (click)="showFaq()">Tải lại</button></p>
+            } @else {
+              <input type="search" class="ai-input faq-find" placeholder="Tìm trong câu hỏi" aria-label="Tìm trong câu hỏi thường gặp" [value]="find()" (input)="find.set($any($event.target).value)" />
+              @for (g of groups(); track g.name) {
+                <details [open]="!!find().trim()">
+                  <summary>{{ g.name }} <small>{{ g.topics.length }} câu</small></summary>
+                  <div class="faq-list">
+                    @for (t of g.topics; track t.question) { <button type="button" class="faq-q" (click)="show(t)">{{ t.question }}</button> }
+                  </div>
+                </details>
+              } @empty { <p>{{ topics().length ? 'Không có câu nào khớp. Thử hỏi ở mục Hỏi đáp.' : 'Đang tải…' }}</p> }
+            }
+          </div>
+        }
       </section>
     }
 
-    <button type="button" class="ai-fab" data-tour="btn-assistant" (click)="open.set(!open())">
+    <button type="button" class="ai-fab" data-tour="btn-assistant" [attr.aria-expanded]="open()" (click)="open.set(!open())">
       <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
       <span>{{ open() ? 'Ẩn Trợ lý AI' : 'Trợ lý AI' }}</span>
     </button>
@@ -102,92 +156,118 @@ interface ChatMsg {
 })
 export class AssistantWidgetComponent {
   private readonly http = inject(HttpClient);
-  readonly activeTaxCode = input<string>('');
+  readonly screen = input<string>('');
+  /** Các màn hình tài khoản này mở được. */
+  readonly sections = input<string[]>([]);
   readonly openTour = output<void>();
+  readonly openSection = output<string>();
+  readonly openFeedback = output<string>();
 
   @ViewChild('scrollBox') private scrollBox?: ElementRef<HTMLDivElement>;
 
+  readonly names = SECTION_NAMES;
   readonly open = signal(false);
+  readonly view = signal<'CHAT' | 'FAQ'>('CHAT');
   readonly busy = signal(false);
   readonly draft = signal('');
-  readonly suggestions = signal<string[]>([
-    'Cách tải sao kê ngân hàng & xem trước tệp?',
-    'Tải tệp lên Drive chạy nền hoạt động sao?',
-    'Cấu trúc thư mục Google Drive theo năm?',
-    'Cách đồng bộ hóa đơn điện tử?'
-  ]);
-  readonly messages = signal<ChatMsg[]>([
-    {
-      role: 'assistant',
-      text: 'Xin chào! Bạn muốn hỏi gì về cách sử dụng website (Hóa đơn, Tờ khai, Sao kê ngân hàng, Bảng lương/BHXH, Hợp đồng, Xem trước tệp, Kho Google Drive, Tải chạy nền, Phân quyền…)? Cứ gõ tự nhiên, mình sẵn sàng hỗ trợ.'
-    }
-  ]);
+  readonly suggestions = signal<string[]>(STARTERS);
+  readonly messages = signal<ChatMsg[]>([{ role: 'assistant', text: HELLO }]);
 
-  clear(): void {
-    this.messages.set([
-      {
-        role: 'assistant',
-        text: 'Đã làm mới cuộc trò chuyện. Bạn cần hỗ trợ gì tiếp theo?'
-      }
-    ]);
+  readonly topics = signal<Topic[]>([]);
+  readonly faqError = signal(false);
+  readonly find = signal('');
+  readonly groups = computed(() => {
+    const words = plain(this.find()).split(' ').filter(Boolean);
+    const groups = new Map<string, Topic[]>();
+    for (const t of this.topics()) {
+      const text = plain(`${t.question} ${t.answer}`);
+      if (words.every(w => text.includes(w))) groups.set(t.group, [...(groups.get(t.group) ?? []), t]);
+    }
+    return [...groups].map(([name, topics]) => ({ name, topics }));
+  });
+
+  canOpen(section?: string): boolean {
+    return !!section && section !== this.screen() && this.sections().includes(section);
   }
 
-  formatMessage(raw: string): string {
-    const escaped = (raw || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-    return escaped
-      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-      .replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+  go(section: string): void {
+    // Trên điện thoại khung trò chuyện che gần hết màn hình vừa mở.
+    if (window.innerWidth < 768) this.open.set(false);
+    this.openSection.emit(section);
+  }
+
+  report(asked: string): void {
+    this.open.set(false);
+    this.openFeedback.emit(`Tôi hỏi Trợ lý AI nhưng chưa có câu trả lời phù hợp:\n"${asked}"`);
+  }
+
+  reject(index: number): void {
+    const asked = this.messages()[index].asked!;
+    this.messages.update(list => [
+      ...list.map((m, i) => i === index ? { ...m, rejected: true } : m),
+      { role: 'assistant', text: 'Bạn chọn câu gần ý nhất nhé. Không có câu nào đúng thì gửi cho kỹ thuật.', choices: this.messages()[index].related, asked, mode: 'choose' }
+    ]);
+    this.suggestions.set([]);
+    this.scrollToEnd();
+  }
+
+  async showFaq(): Promise<void> {
+    this.view.set('FAQ');
+    if (this.topics().length) return;
+    this.faqError.set(false);
+    try {
+      this.topics.set(await firstValueFrom(this.http.get<Topic[]>(apiBaseUrl() + '/assistant/topics')));
+    } catch {
+      this.faqError.set(true);
+    }
+  }
+
+  show(t: Topic): void {
+    this.view.set('CHAT');
+    this.messages.update(list => [...list, { role: 'user', text: t.question }]);
+    this.receive({ answer: t.answer, mode: 'kb', suggestions: t.suggestions, section: t.section }, t.question);
   }
 
   async send(raw: string): Promise<void> {
-    const question = (raw || '').trim();
+    const question = raw.trim();
     if (!question || this.busy()) return;
-    const history = this.messages()
-      .slice(-6)
-      .map(m => ({ role: m.role, text: m.text }));
+    const history = this.messages().slice(-6).map(m => ({ role: m.role, text: m.text.slice(0, 500) }));
     this.draft.set('');
     this.messages.update(list => [...list, { role: 'user', text: question }]);
-    this.scrollToBottom();
     this.busy.set(true);
+    this.scrollToEnd();
     try {
-      const res = await firstValueFrom(
-        this.http.post<{ answer: string; mode: string; suggestions?: string[] }>(
-          apiBaseUrl() + '/assistant/ask',
-          {
-            question,
-            currentPage: location.pathname,
-            activeTaxCode: this.activeTaxCode(),
-            history
-          }
-        )
-      );
-      if (res.suggestions?.length) this.suggestions.set(res.suggestions);
-      this.messages.update(list => [
-        ...list,
-        { role: 'assistant', text: res.answer || '', mode: res.mode }
-      ]);
+      this.receive(await firstValueFrom(this.http.post<Reply>(apiBaseUrl() + '/assistant/ask', { question, screen: this.screen(), history })), question);
     } catch (e: any) {
-      this.messages.update(list => [
-        ...list,
-        {
-          role: 'assistant',
-          text: e?.error?.message || 'Chưa kết nối được Trợ lý AI. Vui lòng thử lại sau.'
-        }
-      ]);
+      this.draft.set(question);
+      this.messages.update(list => [...list, { role: 'assistant', text: e?.error?.message || 'Chưa kết nối được Trợ lý AI. Câu hỏi vẫn còn trong ô nhập, bạn bấm Hỏi lại.' }]);
     } finally {
       this.busy.set(false);
-      this.scrollToBottom();
+      this.scrollToEnd();
     }
   }
 
-  private scrollToBottom(): void {
+  private receive(r: Reply, asked: string): void {
+    const choose = r.mode === 'choose';
+    this.messages.update(list => [...list, { role: 'assistant', text: r.answer, mode: r.mode, section: r.section, choices: choose ? r.suggestions : undefined, related: r.suggestions, asked: r.mode === 'chat' ? undefined : asked }]);
+    this.suggestions.set(choose ? [] : r.suggestions);
+    this.scrollToEnd();
+  }
+
+  format(raw: string): string {
+    return raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/^- /gm, '• ');
+  }
+
+  /** Câu trả lời dài thì cho thấy từ đầu, không nhảy xuống cuối. */
+  scrollToEnd(): void {
     setTimeout(() => {
-      const el = this.scrollBox?.nativeElement;
-      if (el) el.scrollTop = el.scrollHeight;
+      const box = this.scrollBox?.nativeElement;
+      const mine = box?.querySelectorAll<HTMLElement>('.ai-msg.user');
+      const last = mine?.[mine.length - 1];
+      if (box) box.scrollTop += last ? last.getBoundingClientRect().top - box.getBoundingClientRect().top - 8 : 0;
     }, 30);
   }
 }
+
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();

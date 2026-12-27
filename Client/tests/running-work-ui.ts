@@ -49,7 +49,7 @@ try {
     if (p.endsWith('/bank/' + mst + '/statements/overview') || p.endsWith('/training/stats') || p.endsWith('/step5')) return route.fulfill({ json: null });
     return route.fulfill({ json: [] });
   });
-  await page.addInitScript(() => { localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.home.mode', '0'); });
+  await page.addInitScript(() => { localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.tour.home.hidden.test@example.com', '1'); localStorage.setItem('thl.home.mode', '0'); });
   const nav = name => page.locator('.ws-sidebar').getByRole('button', { name }).click();
   const dialog = page.getByRole('dialog', { name: /Còn việc đang chạy dở|Việc đang chạy sẽ bị ngắt/ });
   const background = () => dialog.getByRole('button', { name: 'Chạy nền và chuyển' }).click();

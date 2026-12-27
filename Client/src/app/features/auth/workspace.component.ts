@@ -278,11 +278,11 @@ export { describeDriveCallbackResult } from './drive-callback.util';
           </div>
         }
         @if (mst()) {
-          <button type="button" (click)="homeShown() ? leaveHome() : openHome()">
+          <button type="button" data-tour="btn-mode" (click)="homeShown() ? leaveHome() : openHome()">
             {{ homeShown() ? 'Chế độ kế toán' : 'Màn hình tổng quan' }}
           </button>
         }
-        <button type="button" (click)="feedbackOpen.set(true)">Phản hồi</button>
+        <button type="button" (click)="openFeedback()">Phản hồi</button>
         <button type="button" (click)="openTour()">Hướng dẫn</button>
         <span class="role-pill">{{ roleNames[w.role] || w.role }}</span>
       }
@@ -793,14 +793,19 @@ export { describeDriveCallbackResult } from './drive-callback.util';
 
       <app-onboarding-tour
         [open]="tourOpen()"
+        [home]="homeShown()"
         [canManageIam]="w.permissions.includes('IAM:MANAGE')"
         [canUseDrive]="hasDrive()"
         (closed)="onTourClosed($event)" />
       <app-assistant-widget
-        [activeTaxCode]="mst() || ''"
+        [screen]="assistantScreen()"
+        [sections]="assistantSections()"
+        (openSection)="openFromAssistant($event)"
+        (openFeedback)="openFeedback($event)"
         (openTour)="openTour()" />
       <app-feedback-modal
         [open]="feedbackOpen()"
+        [draft]="feedbackDraft()"
         [activeTaxCode]="mst() || ''"
         (closed)="feedbackOpen.set(false)" />
     }
@@ -990,10 +995,12 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   readonly message = signal('');
   readonly tourOpen = signal(false);
   readonly feedbackOpen = signal(false);
+  readonly feedbackDraft = signal('');
 
+  /** Hai màn hình có hướng dẫn riêng nên nhớ riêng. */
   private tourStorageKey(): string {
     const email = (this.access.email || 'anon').trim().toLowerCase();
-    return `thl.tour.hidden.${email}`;
+    return `thl.tour.${this.homeShown() ? 'home.' : ''}hidden.${email}`;
   }
 
   onTourClosed(ev: { dontShowAgain: boolean }): void {
@@ -1070,8 +1077,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     } else if (this.outcome && w && this.hasDrive()) {
       void this.toggleDrive(w.orgId);
     }
-    // Hướng dẫn chỉ vào thanh điều hướng từng bước, không có ở màn hình tổng quan.
-    if (w && !this.homeShown()) {
+    if (w) {
       try {
         if (localStorage.getItem(this.tourStorageKey()) !== '1') {
           this.tourOpen.set(true);
@@ -1195,8 +1201,38 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   }
 
   openTour(): void {
-    if (this.homeShown()) this.leaveHome();
     this.tourOpen.set(true);
+  }
+
+  openFeedback(draft = ''): void {
+    this.feedbackDraft.set(draft);
+    this.feedbackOpen.set(true);
+  }
+
+  /** Màn hình đang mở, để trợ lý hiểu "màn này". */
+  readonly assistantScreen = computed(() =>
+    this.iamOpen() ? 'IAM' : this.drive() ? 'DRIVE' : this.homeShown() ? 'HOME' : this.activeSection() as string);
+
+  /** Chỉ đưa nút mở những màn hình tài khoản này vào được. */
+  readonly assistantSections = computed(() => {
+    const invoices = this.canMst('EINVOICE:VIEW');
+    const files = invoices || ['DRIVE:READ', 'DRIVE:WRITE', 'DRIVE:MANAGE'].some(p => this.canMst(p));
+    return [
+      ...(this.mst() ? ['HOME'] : []),
+      ...(invoices ? ['INVOICES'] : []),
+      ...(this.canMst('ETAX:VIEW') || this.canMst('GNT:VIEW') ? ['TAX'] : []),
+      ...(files ? ['BANK', 'STEP3', 'STEP4', 'STEP5', 'MASTER_A'] : []),
+      ...(this.canCombinedMst() ? ['SCHEDULES'] : []),
+      ...(this.hasDrive() ? ['DRIVE'] : []),
+      ...(this.access.current()?.permissions.includes('IAM:MANAGE') ? ['IAM'] : [])
+    ];
+  });
+
+  openFromAssistant(section: string): void {
+    if (section === 'HOME') this.openHome();
+    else if (section === 'DRIVE') void this.openDrive(this.access.current()!.orgId);
+    else if (section === 'IAM') this.openIam();
+    else this.openFromHome(section);
   }
 
   leaveHome(): void {
