@@ -51,6 +51,160 @@ public class MonthlyInvoiceDriveTests
     }
 
     [Fact]
+    public async Task AnnualSummaryWorkbooksMirrorBothFdiTypesWithOverviewFullYearAndTwelveMonths()
+    {
+        const string mst = "0111192875";
+        var uploaded = new Dictionary<string, (string Name, byte[] Bytes)>();
+
+        await MonthlyInvoiceDrive.WriteAnnualSummariesAsync(
+            mst,
+            new DateTime(2023, 3, 1),
+            new DateTime(2023, 3, 31),
+            filter =>
+            {
+                Assert.Equal(new DateTime(2023, 1, 1), filter.DateFrom);
+                Assert.Equal(new DateTime(2023, 12, 31), filter.DateTo);
+                var rows = new List<FdiInvoiceEntity>();
+                if (filter.InvoiceType == "SOLD")
+                {
+                    rows.Add(new FdiInvoiceEntity
+                    {
+                        CompanyTaxCode = mst, InvoiceType = "SOLD", Nbmst = mst,
+                        Khmshdon = 1, Khhdon = "C23TAA", Shdon = 1,
+                        Tdlap = new DateTime(2023, 1, 15),
+                        Nbten = "Cong ty A", Nmten = "Khach 1",
+                        Tgtcthue = 10_000_000, Tgtthue = 1_000_000, Tgtttbso = 11_000_000,
+                        Tthai = 1, Ttxly = 5,
+                        Lines =
+                        [
+                            new()
+                            {
+                                Ten = "San pham A", Dvtinh = "Cai", Sluong = 2, Dgia = 5_000_000,
+                                Thtien = 10_000_000, Tthue = 1_000_000, Tsuat = 10, Tchat = 1
+                            }
+                        ]
+                    });
+                    rows.Add(new FdiInvoiceEntity
+                    {
+                        CompanyTaxCode = mst, InvoiceType = "SOLD", Nbmst = mst,
+                        Khmshdon = 1, Khhdon = "C23TAA", Shdon = 2,
+                        Tdlap = new DateTime(2023, 1, 20),
+                        Nbten = "Cong ty A", Nmten = "Khach 2",
+                        Tgtcthue = 5_000_000, Tgtthue = 500_000, Tgtttbso = 5_500_000,
+                        Tthai = 6, Ttxly = 5,
+                        Lines =
+                        [
+                            new()
+                            {
+                                Ten = "San pham B", Dvtinh = "Cai", Sluong = 1, Dgia = 5_000_000,
+                                Thtien = 5_000_000, Tthue = 500_000, Tsuat = 10, Tchat = 1
+                            }
+                        ]
+                    });
+                    rows.Add(new FdiInvoiceEntity
+                    {
+                        CompanyTaxCode = mst, InvoiceType = "SOLD", Nbmst = mst,
+                        Khmshdon = 1, Khhdon = "C23TAA", Shdon = 10,
+                        Tdlap = new DateTime(2023, 12, 10),
+                        Nbten = "Cong ty A", Nmten = "Khach 12",
+                        Tgtcthue = 20_000_000, Tgtthue = 2_000_000, Tgtttbso = 22_000_000,
+                        Tthai = 1, Ttxly = 5,
+                        Lines =
+                        [
+                            new()
+                            {
+                                Ten = "Dich vu C", Dvtinh = "Goi", Sluong = 1, Dgia = 20_000_000,
+                                Thtien = 20_000_000, Tthue = 2_000_000, Tsuat = 10, Tchat = 1
+                            }
+                        ]
+                    });
+                }
+                return Task.FromResult(rows);
+            },
+            async (direction, key, name, stream) =>
+            {
+                using var copy = new MemoryStream();
+                await stream.CopyToAsync(copy);
+                uploaded[key] = (name, copy.ToArray());
+            });
+
+        // 2 directions (SOLD + PURCHASE) x 2 file types (summary + detail lines) = 4 annual files
+        Assert.Equal(4, uploaded.Count);
+        Assert.Equal($"00_{mst}_HDCTBanRa 01-01-2023_31-12-2023.xlsx", uploaded[$"{mst}-2023-SOLD-annual-summary"].Name);
+        Assert.Equal("00_Chi_tiet_HD_ban_ra_theo_tung_san_pham_01-01-2023_31-12-2023.xlsx", uploaded[$"{mst}-2023-SOLD-annual-lines"].Name);
+        Assert.Equal($"00_{mst}_HDCTMuaVao 01-01-2023_31-12-2023.xlsx", uploaded[$"{mst}-2023-PURCHASE-annual-summary"].Name);
+        Assert.Equal("00_Chi_tiet_HD_mua_vao_theo_tung_san_pham_01-01-2023_31-12-2023.xlsx", uploaded[$"{mst}-2023-PURCHASE-annual-lines"].Name);
+
+        // 1) Verify annual SUMMARY workbook (HDCTBanRa)
+        using (var wb = new XLWorkbook(new MemoryStream(uploaded[$"{mst}-2023-SOLD-annual-summary"].Bytes)))
+        {
+            Assert.Equal(14, wb.Worksheets.Count);
+            Assert.Equal("Tổng hợp năm 2023", wb.Worksheet(1).Name);
+            Assert.Equal("Danh sách hóa đơn", wb.Worksheet(2).Name);
+            Assert.Equal("Tháng 01", wb.Worksheet(3).Name);
+            Assert.Equal("Tháng 12", wb.Worksheet(14).Name);
+
+            var overview = wb.Worksheet("Tổng hợp năm 2023");
+            Assert.Equal(2, overview.Cell(6, 2).GetValue<int>());
+            Assert.Equal(1, overview.Cell(6, 3).GetValue<int>());
+            Assert.Equal(1, overview.Cell(6, 4).GetValue<int>());
+            Assert.Equal(16_500_000d, overview.Cell(6, 9).GetDouble());
+            Assert.Equal(0, overview.Cell(10, 2).GetValue<int>());
+            Assert.Equal(0d, overview.Cell(10, 9).GetDouble());
+            Assert.Equal(1, overview.Cell(17, 2).GetValue<int>());
+            Assert.Equal(22_000_000d, overview.Cell(17, 9).GetDouble());
+            Assert.Equal(3, overview.Cell(18, 2).GetValue<int>());
+            Assert.Equal(38_500_000d, overview.Cell(18, 9).GetDouble());
+            Assert.Equal(16_500_000d, overview.Cell(22, 9).GetDouble());
+            Assert.Equal(22_000_000d, overview.Cell(25, 9).GetDouble());
+
+            var fullYear = wb.Worksheet("Danh sách hóa đơn");
+            Assert.True(fullYear.AutoFilter.IsEnabled);
+            Assert.Equal("Khach 1", fullYear.Cell(7, 9).GetString());
+            Assert.Equal("Khach 2", fullYear.Cell(8, 9).GetString());
+            Assert.Equal("Khach 12", fullYear.Cell(9, 9).GetString());
+
+            var jan = wb.Worksheet("Tháng 01");
+            Assert.Equal("Khach 1", jan.Cell(7, 9).GetString());
+            Assert.Equal("Khach 2", jan.Cell(8, 9).GetString());
+        }
+
+        // 2) Verify annual DETAIL workbook (Chi_tiet_HD_ban_ra_theo_tung_san_pham)
+        using (var wb = new XLWorkbook(new MemoryStream(uploaded[$"{mst}-2023-SOLD-annual-lines"].Bytes)))
+        {
+            Assert.Equal(14, wb.Worksheets.Count);
+            Assert.Equal("Tổng hợp năm 2023", wb.Worksheet(1).Name);
+            Assert.Equal("Invoices", wb.Worksheet(2).Name);
+            Assert.Equal("Tháng 01", wb.Worksheet(3).Name);
+            Assert.Equal("Tháng 12", wb.Worksheet(14).Name);
+
+            var overview = wb.Worksheet("Tổng hợp năm 2023");
+            // Tháng 01: 2 invoices, 2 line items
+            Assert.Equal(2, overview.Cell(6, 2).GetValue<int>());
+            Assert.Equal(2, overview.Cell(6, 3).GetValue<int>());
+            // Tháng 12: 1 invoice, 1 line item, 22,000,000 VND after tax
+            Assert.Equal(1, overview.Cell(17, 2).GetValue<int>());
+            Assert.Equal(1, overview.Cell(17, 3).GetValue<int>());
+            Assert.Equal(22_000_000d, overview.Cell(17, 6).GetDouble());
+            // Annual total: 3 invoices, 3 line items
+            Assert.Equal(3, overview.Cell(18, 2).GetValue<int>());
+            Assert.Equal(3, overview.Cell(18, 3).GetValue<int>());
+
+            var fullYear = wb.Worksheet("Invoices");
+            Assert.True(fullYear.AutoFilter.IsEnabled);
+            var text = fullYear.CellsUsed().Select(c => c.GetString()).ToArray();
+            Assert.Contains("San pham A", text);
+            Assert.Contains("San pham B", text);
+            Assert.Contains("Dich vu C", text);
+
+            var dec = wb.Worksheet("Tháng 12");
+            var decText = dec.CellsUsed().Select(c => c.GetString()).ToArray();
+            Assert.Contains("Dich vu C", decText);
+            Assert.DoesNotContain("San pham A", decText);
+        }
+    }
+
+    [Fact]
     public async Task RepeatedDriveWriteUsesPatchAndKeepsFolders()
     {
         var fake = new DriveFake();
@@ -79,6 +233,10 @@ public class MonthlyInvoiceDriveTests
         Assert.Equal(2025, y25);
         Assert.True(MonthlyInvoiceDrive.TryExtractYearFromKey("0000000001-202601-SOLD-summary", out var y26));
         Assert.Equal(2026, y26);
+        Assert.True(MonthlyInvoiceDrive.TryExtractYearFromKey("0000000001-2023-SOLD-annual-summary", out var y23s));
+        Assert.Equal(2023, y23s);
+        Assert.True(MonthlyInvoiceDrive.TryExtractYearFromKey("0000000001-2023-SOLD-annual-lines", out var y23l));
+        Assert.Equal(2023, y23l);
 
         var f25a = await client.EnsureChildFolderAsync("test", folders.Sold, $"Năm {y25}", default);
         var f25b = await client.EnsureChildFolderAsync("test", folders.Sold, $"Năm {y25}", default);

@@ -45,7 +45,7 @@ public sealed class MonthlyInvoiceDrive(SqlIdentityRepository? identity = null, 
                         soldMig.SkippedManual + purchaseMig.SkippedManual);
                 }
                 stage = "excel";
-                await WriteMonthsAsync(mst, from, to, read, async (direction, key, name, data) =>
+                async Task UploadWorkbookAsync(string direction, string key, string name, Stream data)
                 {
                     var baseFolder = direction == "SOLD" ? folders.Sold : folders.Purchase;
                     var yearMap = direction == "SOLD" ? soldYearFolders : purchaseYearFolders;
@@ -63,7 +63,10 @@ public sealed class MonthlyInvoiceDrive(SqlIdentityRepository? identity = null, 
                     await storage.PutWorkbookAsync(token, targetFolder, key, name, data, ct);
                     uploaded++;
                     stage = "excel";
-                }, enrich);
+                }
+
+                await WriteMonthsAsync(mst, from, to, read, UploadWorkbookAsync, enrich);
+                await WriteAnnualSummariesAsync(mst, from, to, read, UploadWorkbookAsync, enrich);
             }, ct);
             logger?.LogInformation("Monthly Drive {Mst} {From:yyyy-MM} to {To:yyyy-MM}, linked={Linked}, uploaded={Uploaded}",
                 mst, from, to, linked, uploaded);
@@ -139,6 +142,45 @@ public sealed class MonthlyInvoiceDrive(SqlIdentityRepository? identity = null, 
                         var kind = name.StartsWith("Chi_tiet_", StringComparison.Ordinal) ? "lines" : "summary";
                         await using var stream = File.OpenRead(file);
                         await put(direction, $"{mst}-{month:yyyyMM}-{direction}-{kind}", $"{month:MM}_{name}", stream);
+                    }
+                }
+                finally { temp.Delete(true); }
+            }
+        }
+    }
+
+    public static async Task WriteAnnualSummariesAsync(string mst, DateTime from, DateTime to,
+        Func<InvoiceFilter, Task<List<FdiInvoiceEntity>>> read,
+        Func<string, string, string, Stream, Task> put,
+        Func<string, List<FdiInvoiceEntity>, Task<List<FdiInvoiceDto>>>? enrich = null)
+    {
+        var excel = new FdiExcelExportService();
+        for (int year = from.Year; year <= to.Year; year++)
+        {
+            var yearStart = new DateTime(year, 1, 1);
+            var yearEnd = new DateTime(year, 12, 31);
+            foreach (var direction in new[] { "SOLD", "PURCHASE" })
+            {
+                var rows = await read(new InvoiceFilter
+                {
+                    CompanyTaxCode = mst,
+                    InvoiceType = direction,
+                    DateFrom = yearStart,
+                    DateTo = yearEnd,
+                    Limit = 1000
+                });
+                var dtos = enrich == null ? rows.Select(x => x.ToDto()) : await enrich(direction, rows);
+                var invoices = FdiExportPreparation.Prepare(dtos, mst, direction, yearStart, yearEnd);
+                var temp = Directory.CreateTempSubdirectory("thl-annual-");
+                try
+                {
+                    var files = excel.ExportAnnualInvoiceType(invoices, mst, direction, year, temp.FullName);
+                    foreach (var file in files.CreatedFiles)
+                    {
+                        var name = Path.GetFileName(file);
+                        var kind = name.Contains("Chi_tiet_", StringComparison.Ordinal) ? "annual-lines" : "annual-summary";
+                        await using var stream = File.OpenRead(file);
+                        await put(direction, $"{mst}-{year:0000}-{direction}-{kind}", name, stream);
                     }
                 }
                 finally { temp.Delete(true); }

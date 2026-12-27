@@ -540,7 +540,7 @@ public sealed class FdiSuiteService
             var driveWarning = await _monthlyDrive.PublishAsync(taxCode, request.From, request.To,
                 filter => ReadAllAsync(filter, true), CancellationToken.None,
                 (direction, rows) => PrepareExportRowsAsync(taxCode, direction, rows));
-            detailed.Warnings.Insert(0, driveWarning ?? $"OK Drive đã cập nhật bảng kê tháng {request.From:MM/yyyy}–{request.To:MM/yyyy}.");
+            detailed.Warnings.Insert(0, driveWarning ?? $"OK Drive đã cập nhật bảng kê tháng {request.From:MM/yyyy}–{request.To:MM/yyyy} và file tổng hợp năm.");
         }
         // The job supports PARTIAL, but PostgreSQL SyncHistoryStatus only supports ERROR for failures.
         bool hasError = detailed.Warnings.Any(x => !x.StartsWith("OK ", StringComparison.OrdinalIgnoreCase));
