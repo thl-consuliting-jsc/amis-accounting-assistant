@@ -210,7 +210,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           <div class="s5-multi-wrap">
             <button type="button" class="s5-btn" [class.open]="showMultiMonth()" [disabled]="busy()" (click)="toggleMultiMonth()">
               <i class="fa-regular fa-calendar-check" aria-hidden="true"></i>
-              <span>{{ monthPickerLabel() }}</span>
+              <span>{{ monthPickerLabel() }}{{ selectedMonths().length > 1 ? ' · đang xem T' + month() : '' }}</span>
               <i class="fa-solid fa-chevron-down" style="font-size:10px;color:#64748b;" aria-hidden="true"></i>
             </button>
             @if (showMultiMonth()) {
@@ -219,10 +219,10 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
                   <strong style="font-size:12.5px;color:#0f172a;">Chọn tháng (Năm {{ year() }})</strong>
                   <button type="button" class="s5-btn s5-btn-sm" style="padding:2px 7px;" (click)="showMultiMonth.set(false)">×</button>
                 </div>
-                <p class="s5-multi-hint">Tích 1 tháng để xem &amp; chạy, hoặc tích nhiều tháng để chạy hàng loạt.</p>
+                <p class="s5-multi-hint">Tích nhiều tháng để chạy phân loại hàng loạt. Duyệt và xuất file áp dụng cho tháng đang xem (T{{ month() }}).</p>
                 <div class="s5-multi-grid">
                   @for (m of months; track m) {
-                    <label class="s5-multi-chk" [class.checked]="isMonthSelected(m)" [class.viewing]="selectedMonths().length === 0 && month() === m">
+                    <label class="s5-multi-chk" [class.checked]="isMonthSelected(m)" [class.viewing]="month() === m">
                       <input type="checkbox" [checked]="isMonthSelected(m)" (change)="toggleMonthOption(m)" />
                       T{{ m }}
                     </label>
@@ -728,19 +728,20 @@ export class Step5PanelComponent {
 
   async load(): Promise<void> {
     if (!this.taxCode()) return;
+    const code = this.taxCode(), month = this.month(), year = this.year();
+    // Months can be ticked while loading, so ignore a reply for a period no longer viewed.
+    const current = () => code === this.taxCode() && month === this.month() && year === this.year();
     this.busy.set(true);
     this.error.set(null);
     try {
       const snap = await firstValueFrom(
-        this.http.get<Step5PeriodSnapshotDto>(this.endpoint(), {
-          params: { month: this.month(), year: this.year() }
-        })
+        this.http.get<Step5PeriodSnapshotDto>(this.endpoint(), { params: { month, year } })
       );
-      this.snapshot.set(snap);
+      if (current()) this.snapshot.set(snap);
     } catch (e: any) {
-      this.error.set(e?.error?.message || 'Không tải được dữ liệu phân loại.');
+      if (current()) this.error.set(e?.error?.message || 'Không tải được dữ liệu phân loại.');
     } finally {
-      this.busy.set(false);
+      if (current()) this.busy.set(false);
     }
   }
 
@@ -764,19 +765,24 @@ export class Step5PanelComponent {
   toggleMonthOption(m: number): void {
     const cur = this.selectedMonths();
     const next = cur.includes(m) ? cur.filter(x => x !== m) : [...cur, m].sort((a, b) => a - b);
-    this.selectedMonths.set(next);
-    if (next.length === 1 && next[0] !== this.month()) {
-      this.changePeriod(next[0], this.year());
+    this.selectMonths(next);
+  }
+
+  /** The viewed month drives approval and export, so it must stay inside the selection. */
+  private selectMonths(months: number[]): void {
+    this.selectedMonths.set(months);
+    if (months.length > 0 && !months.includes(this.month())) {
+      this.changePeriod(months[0], this.year());
     }
   }
 
   selectQuarter(q: number): void {
     const start = (q - 1) * 3 + 1;
-    this.selectedMonths.set([start, start + 1, start + 2]);
+    this.selectMonths([start, start + 1, start + 2]);
   }
 
   selectAllMonths(): void {
-    this.selectedMonths.set([...this.months]);
+    this.selectMonths([...this.months]);
   }
 
   clearSelectedMonths(): void {
