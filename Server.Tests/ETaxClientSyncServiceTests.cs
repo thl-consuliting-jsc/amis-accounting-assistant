@@ -416,8 +416,8 @@ public sealed class ETaxClientSyncServiceTests
     public async Task SqlServerMasterSchemaRepositoryAutoCreatesDatabaseAndGeneratesPostgresDiffWhenMasterAltered()
     {
         string testDbName = "HUNG_DB4_TEST_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-        string localMasterCs = $"Server=(localdb)\\MSSQLLocalDB;Initial Catalog=master;Trusted_Connection=True;TrustServerCertificate=True;Connect Timeout=5;";
-        string testDbCs = $"Server=(localdb)\\MSSQLLocalDB;Initial Catalog={testDbName};Trusted_Connection=True;TrustServerCertificate=True;Connect Timeout=5;";
+        string localMasterCs = $"Server=(localdb)\\MSSQLLocalDB;Initial Catalog=master;Trusted_Connection=True;TrustServerCertificate=True;Connect Timeout=60;";
+        string testDbCs = $"Server=(localdb)\\MSSQLLocalDB;Initial Catalog={testDbName};Trusted_Connection=True;TrustServerCertificate=True;Connect Timeout=60;";
 
         try
         {
