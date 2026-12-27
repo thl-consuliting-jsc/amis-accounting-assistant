@@ -34,7 +34,13 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     .brand-mark { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, #075e61 0%, #0f766e 100%); color: #fff; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; letter-spacing: .03em; flex-shrink: 0; }
     .ws-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
     .ws-sidebar { width: 256px; flex-shrink: 0; background: #fff; border-right: 1px solid #d8e3eb; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; padding: 10px 8px 18px; gap: 6px; transition: width .18s ease; }
-    .ws-sidebar.collapsed { width: 64px; padding: 10px 6px 18px; }
+    @media (min-width: 901px) {
+      .ws-sidebar.collapsed { width: 64px; padding: 10px 6px 18px; }
+      .ws-sidebar.collapsed .sb-group-toggle { display: none; }
+      .ws-sidebar.collapsed .sb-tree { margin-left: 0; padding-left: 0; border-left: 0; }
+      .ws-sidebar.collapsed .sb-item { justify-content: center; padding: 10px 0; }
+      .ws-sidebar.collapsed .sb-label { display: none; }
+    }
     .sb-group { display: flex; flex-direction: column; gap: 2px; }
     .sb-group-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 8px; border: 0; background: transparent; color: #334155; font-size: 12.5px; font-weight: 700; cursor: pointer; text-align: left; }
     .sb-group-toggle:hover { background: #f1f5f9; color: #0f172a; }
@@ -42,27 +48,56 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     .sb-group-toggle .sb-grp-ico { width: 16px; text-align: center; font-size: 13px; color: #0f766e; flex-shrink: 0; }
     .sb-group-toggle .sb-grp-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sb-group-toggle .sb-chevron { font-size: 11px; color: #64748b; transition: transform .15s ease; }
-    .ws-sidebar.collapsed .sb-group-toggle { display: none; }
     .sb-tree { display: flex; flex-direction: column; gap: 2px; margin-left: 14px; padding-left: 10px; border-left: 1.5px solid #e2e8f0; }
-    .ws-sidebar.collapsed .sb-tree { margin-left: 0; padding-left: 0; border-left: 0; }
     .sb-item { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; border: 0; background: transparent; color: #334155; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; text-align: left; box-sizing: border-box; transition: background .14s ease, color .14s ease; }
     .sb-item:hover:not(.active) { background: #f1f5f9; color: #0f172a; }
     .sb-item.active { background: #e6f4f1; color: #075e61; }
     .sb-item .sb-ico { width: 18px; text-align: center; font-size: 13.5px; flex-shrink: 0; color: #64748b; }
     .sb-item.active .sb-ico { color: #0f766e; }
     .sb-item .sb-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ws-sidebar.collapsed .sb-item { justify-content: center; padding: 10px 0; }
-    .ws-sidebar.collapsed .sb-label { display: none; }
     .sb-divider { height: 1px; background: #e2e8f0; margin: 4px 8px; }
     .ws-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding-bottom: 88px; }
-    @media (max-width: 900px) {
-      .ws-body { flex-direction: column; }
-      .ws-sidebar, .ws-sidebar.collapsed { width: 100%; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid #d8e3eb; padding: 8px 10px; gap: 6px; overflow-x: auto; overflow-y: hidden; }
-      .sb-group { flex-direction: row; align-items: center; gap: 4px; }
-      .sb-group-title, .sb-divider { display: none; }
-      .sb-item { width: auto; white-space: nowrap; padding: 7px 10px; }
-      .ws-sidebar.collapsed .sb-label { display: inline; }
+    /* Màn thuế tự cuộn và đã tự chừa chỗ cho nút Trợ lý AI. */
+    .ws-main:has(> app-etax-workspace) { padding-bottom: 0; }
+    .hd-extra { display: contents; }
+    /* Tên công ty dài thì rút gọn, để các nút không rớt xuống hàng hai. */
+    .brand-left { flex: 1 1 0; }
+    button.brand-btn { min-width: 0; }
+    .brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hd-more-btn, .nav-backdrop { display: none; }
+    .hd-email { font-size: 13px; color: #334155; }
+    @keyframes navIn { from { transform: translateX(-100%); } }
+    /* Đầu trang chật thì các nút phụ gom vào nút ⋯. */
+    @media (max-width: 1200px) {
+      .hd-more-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; }
+      .hd-extra { display: none; }
+      .hd-extra.open { display: flex; flex-direction: column; align-items: stretch; gap: 8px; position: absolute; top: calc(100% + 4px); right: 10px; width: min(260px, calc(100vw - 20px)); box-sizing: border-box; max-height: calc(100dvh - 80px); overflow-y: auto; padding: 12px; background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; box-shadow: 0 14px 32px -8px rgba(15, 23, 42, .25); }
+      .hd-extra .role-pill { align-self: flex-start; }
+      .hd-email { overflow-wrap: anywhere; }
     }
+    /* Màn hẹp: thanh điều hướng là ngăn kéo mở bằng nút ☰. */
+    @media (max-width: 900px) {
+      header { gap: 8px; padding: 8px 10px; }
+      .ws-sidebar { display: none; position: fixed; inset: 0 auto 0 0; z-index: 1201; width: min(290px, 86vw); box-shadow: 0 0 40px rgba(15, 23, 42, .3); }
+      .ws-sidebar.open { display: flex; animation: navIn .18s ease; }
+      .ws-sidebar .sb-item { padding: 11px 10px; font-size: 14px; }
+      .nav-backdrop { display: block; position: fixed; inset: 0; z-index: 1200; border: 0; border-radius: 0; padding: 0; background: rgba(15, 23, 42, .45); }
+      .drive-hub { padding: 12px; }
+      article.state-card { padding: 18px 16px; }
+    }
+    @media (max-width: 640px) {
+      .brand-name, .mst-picker > .mst-picker-sep, .mst-picker > .mst-picker-pin { display: none; }
+      header { gap: 6px; }
+      header [data-tour="btn-mode"]::first-letter { text-transform: uppercase; }
+      button.brand-btn { padding: 4px 2px; }
+      .mst-picker-trigger { border-radius: 8px; }
+      .pending-wrap { padding: 20px 12px 40px; }
+      .onboard-panel { padding: 18px 14px; }
+      .onboard-intro h1 { font-size: 23px; }
+    }
+    @media (max-width: 345px) { .sidebar-toggle-btn + .brand-btn { display: none; } }
+    @media (max-width: 420px) { header .mode-word, header .mst-word { display: none; } .mst-picker-menu { right: auto; left: 50%; transform: translateX(-50%); } }
+    @media (prefers-reduced-motion: reduce) { .ws-sidebar.open { animation: none; } }
     article.state-card { margin: 6vh auto; background: #fff; padding: 24px 28px; border: 1px solid #d8e3eb; border-radius: 12px; max-width: min(640px, 92%); }
     .drive-hub { width: 100%; max-width: 1180px; margin: 0 auto; padding: 20px; box-sizing: border-box; }
     .drive-hub-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
@@ -207,14 +242,11 @@ export { describeDriveCallbackResult } from './drive-callback.util';
             <i class="fa-solid fa-bars" aria-hidden="true"></i>
           </button>
         }
-        <button type="button" class="brand-btn" (click)="goHome()" title="Quay về trang chủ">
+        <button type="button" class="brand-btn" (click)="goHome()" [title]="(w?.orgName || 'THL Consulting') + ' · Quay về trang chủ'" aria-label="Quay về trang chủ">
           <span class="brand-mark" aria-hidden="true">THL</span>
-          <span>{{ w?.orgName || 'THL Consulting' }} · Trợ lý kế toán</span>
+          <span class="brand-name">{{ w?.orgName || 'THL Consulting' }} · Trợ lý kế toán</span>
         </button>
       </div>
-      @if (access.list().length > 1) {
-        <button type="button" (click)="change()">Đổi tổ chức</button>
-      }
       @if (w) {
         @if (codes().length) {
           <div class="mst-picker" [class.open]="mstMenuOpen()" data-tour="mst-selector">
@@ -225,7 +257,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
               aria-haspopup="listbox"
               [attr.aria-expanded]="mstMenuOpen()"
               (click)="toggleMstMenu()">
-              <span>MST: {{ mst() }}</span>
+              <span><span class="mst-word">MST: </span>{{ mst() }}</span>
               <i class="fa-solid fa-chevron-down mst-picker-caret" aria-hidden="true"></i>
             </button>
             <span class="mst-picker-sep" [class.pinned]="isCurrentMstPinned()" aria-hidden="true"></span>
@@ -279,15 +311,25 @@ export { describeDriveCallbackResult } from './drive-callback.util';
         }
         @if (mst()) {
           <button type="button" data-tour="btn-mode" (click)="homeShown() ? leaveHome() : openHome()">
-            {{ homeShown() ? 'Chế độ kế toán' : 'Màn hình tổng quan' }}
+            <span class="mode-word">{{ homeShown() ? 'Chế độ ' : 'Màn hình ' }}</span>{{ homeShown() ? 'kế toán' : 'tổng quan' }}
           </button>
         }
+      }
+      <button type="button" class="hd-more-btn" aria-label="Thêm lựa chọn" [attr.aria-expanded]="moreOpen()" (click)="moreOpen.set(!moreOpen())">
+        <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+      </button>
+      <div class="hd-extra" [class.open]="moreOpen()" (click)="moreOpen.set(false)">
+      @if (access.list().length > 1) {
+        <button type="button" (click)="change()">Đổi tổ chức</button>
+      }
+      @if (w) {
         <button type="button" (click)="openFeedback()">Phản hồi</button>
         <button type="button" (click)="openTour()">Hướng dẫn</button>
         <span class="role-pill">{{ roleNames[w.role] || w.role }}</span>
       }
-      <span style="font-size:13px;color:#334155;">{{ access.email }}</span>
+      <span class="hd-email">{{ access.email }}</span>
       <button type="button" (click)="logout()">Đăng xuất</button>
+      </div>
     </header>
 
     @if (!w) {
@@ -412,7 +454,8 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     } @else {
       <div class="ws-body">
         @if (!homeShown()) {
-        <aside class="ws-sidebar" [class.collapsed]="sidebarCollapsed()" aria-label="Điều hướng phân hệ">
+        @if (navOpen()) { <button type="button" class="nav-backdrop" aria-label="Đóng thanh điều hướng" (click)="navOpen.set(false)"></button> }
+        <aside class="ws-sidebar" [class.collapsed]="sidebarCollapsed()" [class.open]="navOpen()" aria-label="Điều hướng phân hệ" (click)="onNavClick($event)">
           @if (mst()) {
             <div class="sb-group">
               <button type="button" class="sb-group-toggle" (click)="toggleGroup('monthly')" [attr.aria-expanded]="groupOpen().monthly">
@@ -836,9 +879,17 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   private readonly etaxView = viewChild(ETaxWorkspaceComponent);
 
   readonly mstMenuOpen = signal(false);
+  /** Chỉ dùng ở màn hẹp: ngăn kéo điều hướng và menu nút phụ. */
+  readonly navOpen = signal(false);
+  readonly moreOpen = signal(false);
+
+  onNavClick(ev: Event): void {
+    if ((ev.target as HTMLElement).closest('.sb-item')) this.navOpen.set(false);
+  }
 
   @HostListener('document:click', ['$event'])
   onDocumentClick(ev: MouseEvent): void {
+    if (this.moreOpen() && !(ev.target as HTMLElement).closest?.('.hd-extra, .hd-more-btn')) this.moreOpen.set(false);
     if (!this.mstMenuOpen()) return;
     const target = ev.target as Node | null;
     const picker = this.hostEl.nativeElement.querySelector('.mst-picker');
@@ -849,6 +900,8 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
 
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
+    this.navOpen.set(false);
+    this.moreOpen.set(false);
     if (this.mstMenuOpen()) {
       this.mstMenuOpen.set(false);
     }
@@ -1244,6 +1297,10 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   }
 
   toggleSidebar(): void {
+    if (window.matchMedia('(max-width: 900px)').matches) {
+      this.navOpen.update(open => !open);
+      return;
+    }
     const next = !this.sidebarCollapsed();
     this.sidebarCollapsed.set(next);
     try {

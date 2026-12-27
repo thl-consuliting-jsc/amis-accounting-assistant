@@ -36,6 +36,7 @@ const STARTERS = ['Màn này để làm gì?', 'Mới dùng thì làm gì trư�
     button { font: inherit; }
     .ai-fab { position: fixed; right: 20px; bottom: 20px; z-index: 1100; border: 0; border-radius: 999px; background: #0f766e; color: #fff; padding: 11px 16px; font-size: 13.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 8px 22px rgba(7, 94, 97, .3); }
     .ai-fab:hover { background: #0d5f59; }
+    @media (max-width: 640px), (max-height: 480px) { .ai-fab { right: 12px; bottom: 12px; width: 46px; height: 46px; padding: 0; justify-content: center; } .ai-fab .ai-fab-text { display: none; } }
     .ai-panel { position: fixed; right: 20px; bottom: 72px; z-index: 1100; width: min(410px, calc(100vw - 28px)); height: min(600px, calc(100dvh - 96px)); background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; box-shadow: 0 20px 50px rgba(15, 23, 42, .22); display: flex; flex-direction: column; overflow: hidden; }
     .ai-head { background: #075e61; color: #fff; padding: 12px 14px 0; }
     .ai-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -148,9 +149,9 @@ const STARTERS = ['Màn này để làm gì?', 'Mới dùng thì làm gì trư�
       </section>
     }
 
-    <button type="button" class="ai-fab" data-tour="btn-assistant" [attr.aria-expanded]="open()" (click)="open.set(!open())">
+    <button type="button" class="ai-fab" data-tour="btn-assistant" [attr.aria-label]="open() ? 'Ẩn Trợ lý AI' : 'Trợ lý AI'" [attr.aria-expanded]="open()" (click)="open.set(!open())">
       <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
-      <span>{{ open() ? 'Ẩn Trợ lý AI' : 'Trợ lý AI' }}</span>
+      <span class="ai-fab-text">{{ open() ? 'Ẩn Trợ lý AI' : 'Trợ lý AI' }}</span>
     </button>
   `
 })

@@ -144,6 +144,8 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
   styles: [`
     :host { display: block; width: 100%; padding-bottom: 88px; }
     .md-card { background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    .md-input, .md-select { max-width: 100%; box-sizing: border-box; }
+    @media (max-width: 640px) { .md-card { padding: 12px 10px; } }
     .md-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .md-head h3 { margin: 0; font-size: 16px; font-weight: 700; color: #0f172a; }
     .md-sub { margin: 4px 0 0; font-size: 13px; color: #64748b; }
@@ -170,6 +172,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
     th, td { padding: 9px 11px; border-bottom: 1px solid #e2e8f0; text-align: left; }
     th { background: #f8fafc; color: #64748b; font-weight: 600; white-space: nowrap; }
     tr:last-child td { border-bottom: 0; }
+    @media (max-width: 1100px) { .md-table-wrap > table { min-width: 860px; } }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
     .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
     .pill.synced { background: #dcfce7; color: #166534; }

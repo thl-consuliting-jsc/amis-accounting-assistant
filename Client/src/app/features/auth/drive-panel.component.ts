@@ -70,9 +70,11 @@ const DRIVE_FOLDERS = [
     th, td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; text-align: left; }
     th { background: #f8fafc; color: #64748b; font-weight: 600; white-space: nowrap; }
     tr:last-child td { border-bottom: 0; }
+    @media (max-width: 900px) { .dp-table-wrap > table { min-width: 780px; } }
     .dp-cat-tag { display: inline-block; padding: 2px 8px; border-radius: 6px; background: #f1f5f9; color: #334155; font-size: 11.5px; font-weight: 600; }
-    @media (max-width: 860px) {
-      .dp-grid { grid-template-columns: 1fr; }
+    .dp-select, .dp-input, .dp-dropzone input { max-width: 100%; box-sizing: border-box; }
+    @media (max-width: 1100px) {
+      .dp-grid { grid-template-columns: minmax(0, 1fr); }
     }
   `],
   template: `

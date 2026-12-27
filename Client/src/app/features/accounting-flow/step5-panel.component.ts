@@ -142,6 +142,8 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
   styles: [`
     :host { display: block; width: 100%; padding-bottom: 88px; }
     .s5-card { background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    .s5-input, .s5-select { max-width: 100%; box-sizing: border-box; }
+    @media (max-width: 640px) { .s5-card { padding: 12px 10px; } }
     .s5-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .s5-head h3 { margin: 0; font-size: 16px; font-weight: 700; color: #0f172a; }
     .s5-sub { margin: 4px 0 0; font-size: 13px; color: #64748b; }
@@ -161,6 +163,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
     .s5-tab { padding: 8px 13px; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; font-size: 13px; font-weight: 600; cursor: pointer; }
     .s5-tab.active { background: #0f766e; border-color: #0f766e; color: #fff; }
     .s5-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-top: 14px; }
+    @media (max-width: 640px) { .s5-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
     .s5-kpi { padding: 11px 14px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; }
     .s5-kpi small { display: block; color: #64748b; font-size: 12px; }
     .s5-kpi strong { display: block; margin-top: 3px; font-size: 18px; color: #0f172a; }
@@ -180,6 +183,12 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
     th, td { padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
     th { background: #f8fafc; color: #64748b; font-weight: 600; white-space: nowrap; }
     tr:last-child td { border-bottom: 0; }
+    /* Màn hẹp: bảng cuộn ngang, cột nút bấm luôn nằm trong tầm nhìn. */
+    @media (max-width: 1100px) {
+      .s5-table-wrap > table { min-width: 940px; }
+      .s5-table-wrap th:last-child, .s5-table-wrap td:last-child:not([colspan]) { position: sticky; right: 0; box-shadow: -1px 0 0 #e2e8f0; }
+      .s5-table-wrap td:last-child:not([colspan]) { background: #fff; }
+    }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
     .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }

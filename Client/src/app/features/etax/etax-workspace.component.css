@@ -13,7 +13,7 @@
 .inv-chk-bar-title { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .inv-chk-meta { font-size: 12px; opacity: .82; }
 .inv-chk-toggle { border: 1px solid currentColor; background: rgba(255,255,255,.7); color: inherit; border-radius: 6px; padding: 3px 9px; font-size: 11.5px; font-weight: 600; cursor: pointer; }
-.inv-chk-list { list-style: none; margin: 8px 0 2px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 6px 14px; }
+.inv-chk-list { list-style: none; margin: 8px 0 2px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 6px 14px; }
 .inv-chk-list li { display: flex; align-items: flex-start; gap: 6px; line-height: 1.4; }
 .inv-chk-list li i { margin-top: 3px; flex-shrink: 0; }
 .inv-chk-list li.ok { color: #166534; }
@@ -666,7 +666,7 @@ tr.selected-row td { background: #effaf8; }
 
 .kpi-strip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
   gap: 14px;
   padding: 12px 20px 0;
   margin-bottom: 2px;
@@ -695,7 +695,7 @@ tr.selected-row td { background: #effaf8; }
   font-weight: 800;
   color: #0f172a;
   letter-spacing: -.01em;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .kpi-card.highlight {
   background: #ffffff;
@@ -707,7 +707,7 @@ tr.selected-row td { background: #effaf8; }
 
 .month-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
   gap: 12px;
 }
 .month-card {
@@ -738,9 +738,8 @@ tr.selected-row td { background: #effaf8; }
   display: grid;
   gap: 3px;
 }
-@media (max-width: 960px) {
-  .month-grid { grid-template-columns: repeat(2, 1fr); }
-}
+.overview-split { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .overview-split { grid-template-columns: minmax(0, 1fr); } }
 
 /* ==================== ADD COMPANY & ACCOUNTS MODAL ==================== */
 .add-company-modal {
@@ -1326,4 +1325,16 @@ body.has-upl-dock .sync-toast-stack {
 }
 .spt-stop-btn:hover {
   background: #fee2e2 !important;
+}
+
+/* Màn hẹp. Để cuối tệp để đè các luật phía trên. */
+@media (max-width: 720px) {
+  .subtab-strip, .filter-grid, .quick-period-bar, .kpi-strip { padding-left: 12px; padding-right: 12px; }
+  .table-scroll, .chart-card { margin-left: 12px; margin-right: 12px; }
+  .pager { padding: 12px; }
+  .chart-card { grid-template-columns: minmax(0, 1fr); }
+  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kpi-card { padding: 10px; }
+  .kpi-card strong { font-size: 15px; }
+  .kpi-icon { display: none; }
 }

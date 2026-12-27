@@ -151,8 +151,8 @@ interface StagedStepFile {
     .page-btn.active { background: #0d9488; border-color: #0d9488; color: #fff; font-weight: 700; }
     .page-btn:disabled { opacity: .45; cursor: not-allowed; }
 
-    @media (max-width: 900px) { .kpi-strip { grid-template-columns: 1fr; } }
-    @media (max-width: 640px) { .pager { padding: 12px 16px 18px; } }
+    @media (max-width: 640px) { .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .kpi-icon { display: none; } .kpi-text strong { font-size: 15px; } }
+    @media (max-width: 640px) { .pager { padding: 12px 16px 18px; } .panel-wrap, .subtab-strip, .kpi-strip { padding-left: 12px; padding-right: 12px; } }
   `],
   template: `
     <!-- Thanh tab con + nút hành động (cùng form với Hóa đơn / Tờ khai / Sao kê) -->

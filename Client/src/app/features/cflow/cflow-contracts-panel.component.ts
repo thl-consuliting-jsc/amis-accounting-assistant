@@ -134,6 +134,7 @@ interface ExtractResponse {
     .cf-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
     .cf-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: #0f172a; }
     .cf-btn { padding: 7px 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .cf-btn { max-width: 100%; overflow-wrap: anywhere; text-align: left; }
     .cf-btn:hover:not(:disabled) { background: #f1f5f9; }
     .cf-btn:disabled { opacity: .55; cursor: not-allowed; }
     .cf-btn-primary { background: #0f766e; border-color: #0f766e; color: #fff; }
@@ -159,6 +160,7 @@ interface ExtractResponse {
     th, td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: middle; }
     th { background: #f8fafc; color: #475569; font-weight: 600; white-space: nowrap; font-size: 11.5px; }
     tr:last-child td { border-bottom: 0; }
+    @media (max-width: 1100px) { .cf-table-wrap > table { min-width: 1040px; } }
     .cf-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .cf-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #e0f2fe; color: #0369a1; }
     .cf-pill.ok { background: #dcfce7; color: #166534; }
@@ -167,7 +169,8 @@ interface ExtractResponse {
     .cf-kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; background: #f8fafc; }
     .cf-kpi small { display: block; font-size: 11.5px; color: #64748b; }
     .cf-kpi strong { font-size: 18px; color: #0f172a; }
-    @media (max-width: 960px) { .cf-split { grid-template-columns: 1fr; } .cf-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 960px) { .cf-split { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 640px) { .cf-card { padding: 12px 10px; } .cf-grid { grid-template-columns: minmax(0, 1fr); } .cf-pdf-box { height: 60dvh; } }
   `],
   template: `
     <div class="cf-shell">
@@ -254,8 +257,8 @@ interface ExtractResponse {
           @if (selectedFileName() && !extracting()) {
             <div class="cf-split">
               <div class="cf-pdf-box">
-                <div style="padding:8px 12px;border-bottom:1px solid #dbe5ee;font-size:12px;font-weight:600;display:flex;justify-content:space-between;">
-                  <span>{{ selectedFileName() }}</span>
+                <div style="padding:8px 12px;border-bottom:1px solid #dbe5ee;font-size:12px;font-weight:600;display:flex;justify-content:space-between;gap:8px;">
+                  <span style="min-width:0;overflow-wrap:anywhere;">{{ selectedFileName() }}</span>
                   <span class="cf-pill">{{ form.engineUsed }}</span>
                 </div>
                 @if (previewUrl()) {

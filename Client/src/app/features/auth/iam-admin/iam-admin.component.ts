@@ -67,7 +67,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
     .b-pending { background: #fef3c7; color: #b45309; }
     .b-revoked { background: #fee2e2; color: #b91c1c; }
     input[type="text"], input[type="email"], input[type="date"], select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; background: #fff; color: #0f172a; }
-    .vault-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 12px; }
+    .vault-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; margin-top: 12px; }
     .vault-card { border: 1px solid #dbe5ee; border-radius: 11px; padding: 14px 16px; background: #f8fafc; }
     .bar-track { height: 8px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin: 8px 0; }
     .bar-fill { height: 100%; background: #0f766e; border-radius: 999px; }
@@ -106,12 +106,15 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
     .options button:focus-visible { outline: 2px solid #157bbb; outline-offset: -3px; }
     .drawer-actions [role=alert] { width: 100%; color: #a41d2e; }
     @media (max-width: 720px) {
+      .card > table { min-width: 720px; }
       .iam-body { grid-template-columns: 1fr; }
       .iam-sidebar { flex-direction: row; overflow: auto; white-space: nowrap; min-width: 0; }
-      .iam-main, .drawer-body, .drawer-title, .drawer-actions { padding: 12px; }
+      .iam-shell.embedded .iam-main, .iam-main, .drawer-body, .drawer-title, .drawer-actions { padding: 12px; }
       .perm { grid-template-columns: 1fr; padding: 10px; }
       .drawer-actions .btn { padding: 9px; }
       .fields { grid-template-columns: 1fr; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .kpi-grid + * , .kpi-grid .card + .card { margin-top: 0; }
       .check-grid { grid-template-columns: 1fr; }
     }
   `],
@@ -493,7 +496,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                   <button type="button" class="btn btn-sm" (click)="editingTeam.set(null)">Đóng</button>
                 </div>
 
-                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px;">
                   <div>
                     <strong style="font-size:13px;">1. Chọn thành viên thuộc nhóm:</strong>
                     <div class="check-grid">

@@ -193,7 +193,7 @@ interface StagedBankFile {
     .thl-alert { padding: 10px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 600; border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .thl-alert.err { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
 
-    .acc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+    .acc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; }
     .acc-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
     .acc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid #f1f5f9; }
     .acc-title { font-size: 14px; font-weight: 700; color: #0f172a; }
@@ -252,7 +252,10 @@ interface StagedBankFile {
 
     @media (max-width: 1100px) { .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 640px) {
-      .kpi-strip { grid-template-columns: 1fr; }
+      .kpi-strip { gap: 8px; padding-left: 12px; padding-right: 12px; }
+      .kpi-icon { display: none; }
+      .kpi-text strong { font-size: 15px; white-space: normal; overflow-wrap: anywhere; }
+      .panel-wrap, .subtab-strip { padding-left: 12px; padding-right: 12px; }
       .acc-rows { grid-template-columns: 1fr; }
       .pager { padding: 12px 16px 18px; }
     }

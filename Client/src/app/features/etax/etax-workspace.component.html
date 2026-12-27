@@ -1040,7 +1040,7 @@
             }
           </div>
 
-          <div class="kpi-strip" style="padding:0;grid-template-columns:repeat(5,minmax(130px,1fr));margin-bottom:14px;">
+          <div class="kpi-strip" style="padding:0;margin-bottom:14px;">
             <div class="kpi-card"><small>Hóa đơn Bán ra</small><strong style="color:#0369a1">{{co.soldCount}} HĐ</strong><small>{{format(co.soldTotal)}} đ (Thường {{co.soldRegularCount}} - MTT {{co.soldScoCount}})</small></div>
             <div class="kpi-card"><small>Hóa đơn Mua vào</small><strong style="color:#15803d">{{co.purchaseCount}} HĐ</strong><small>{{format(co.purchaseTotal)}} đ (Thường {{co.purchaseRegularCount}} - MTT {{co.purchaseScoCount}})</small></div>
             <div class="kpi-card"><small>XML gốc &amp; Dòng hàng</small><strong style="color:#b45309">{{co.missingXmlCount === 0 ? 'Đủ 100%' : 'Thiếu ' + co.missingXmlCount + ' HĐ'}}</strong><small>Thiếu {{co.missingXmlCount}} XML</small></div>
@@ -1049,7 +1049,7 @@
           </div>
         }
 
-        <div style="display:grid;grid-template-columns:2fr 1fr;gap:14px;align-items:start;">
+        <div class="overview-split">
           <div>
             <h4 style="margin-bottom:10px">Bản đồ khối lượng dữ liệu 12 tháng — Năm {{overviewYear}}</h4>
             <div class="month-grid">
