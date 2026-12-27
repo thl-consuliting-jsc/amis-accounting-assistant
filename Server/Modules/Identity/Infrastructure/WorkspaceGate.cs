@@ -88,6 +88,7 @@ public sealed class WorkspaceGate(RequestDelegate next)
         }
         ctx.Items[typeof(Workspace)] = w;
         ctx.Items["actor"] = user.GoogleSub;
+        ctx.Items["actorEmail"] = user.Email;
         try { await next(ctx); }
         catch(Exception ex) when((action.ControllerName=="Drive" || action.ControllerName=="BankStatements") && !ctx.Response.HasStarted && ex is not OperationCanceledException)
         {
@@ -122,7 +123,7 @@ public sealed class WorkspaceGate(RequestDelegate next)
             return action.ActionName switch
             {
                 "GetPeriod" or "GetGate2Checks" or "ExportVatWorkbook" or "ExportAmisZip" => read && canReadS5,
-                "RunClassification" or "UpdateEntry" or "SubmitForApproval" or "PublishToDrive" => !read && canWriteS5,
+                "RunClassification" or "UpdateEntry" or "ConfirmEntry" or "SubmitForApproval" or "PublishToDrive" => !read && canWriteS5,
                 "ApprovePeriod" or "RejectPeriod" => !read && canApproveGate3,
                 _ => false
             };

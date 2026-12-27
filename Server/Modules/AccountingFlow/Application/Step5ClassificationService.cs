@@ -52,10 +52,6 @@ public sealed class Step5ClassificationService(
         var master = await masterRepo.GetSnapshotAsync(mst, ct);
         var previousSnap = await step5Repo.GetSnapshotAsync(mst, month, year, ct);
         var existingSnap = preserveManualEdits ? previousSnap : null;
-        var answers = previousSnap?.Entries
-            .Where(e => !string.IsNullOrEmpty(e.CustomerAnswer))
-            .ToDictionary(e => e.EntryId, e => e.CustomerAnswer, StringComparer.OrdinalIgnoreCase)
-            ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var manualOverrides = existingSnap?.Entries
             .Where(e => e.Status == Step5EntryStatus.ManuallyEdited)
             .ToDictionary(e => e.EntryId, StringComparer.OrdinalIgnoreCase)
@@ -117,134 +113,152 @@ public sealed class Step5ClassificationService(
         }
 
         // 3. Giao dịch sao kê ngân hàng
+        var paidInvoices = allPurchasePool.ToLookup(i => i.Shdon);
+        var collectedInvoices = allSoldPool.ToLookup(i => i.Shdon);
         foreach (var tx in bankTxs)
         {
             var isIn = tx.CreditAmount > 0m && tx.DebitAmount <= 0m;
-            var sourceType = isIn ? Step5SourceType.BankIn : Step5SourceType.BankOut;
-            var entryId = $"BANK:{tx.Id}";
-            if (manualOverrides.TryGetValue(entryId, out var manual))
-            {
-                entries.Add(manual);
-                continue;
-            }
-            entries.Add(await BuildBankEntryAsync(mst, entryId, sourceType, tx, master, contracts, projectLookup, now, ct));
+            entries.Add(await BuildBankEntryAsync(mst, $"BANK:{tx.Id}", isIn ? Step5SourceType.BankIn : Step5SourceType.BankOut, tx, master,
+                contracts, projectLookup, isIn ? collectedInvoices : paidInvoices, now, ct));
         }
 
         var missing = DetectMissingInvoices(startDate, endDate, contracts, milestones, purchaseInvoices, soldInvoices);
 
-        var ordered = entries
-            .Select(e => answers.TryGetValue(e.EntryId, out var answer) ? MonthOverviewService.WithAnswer(e, answer) : e)
-            .OrderBy(e => e.DocDate, StringComparer.Ordinal)
-            .ThenBy(e => e.SourceType, StringComparer.Ordinal)
-            .ThenBy(e => e.DocNumber, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        // Chạy phân loại mất vài giây. Lấy lại bản mới nhất lúc ghi để không đè câu trả lời hay dòng vừa sửa trong lúc đó.
+        var saved = await step5Repo.UpdateSnapshotAsync(mst, month, year, latest =>
+        {
+            var ordered = CarryOver(entries, latest, preserveManualEdits)
+                .OrderBy(e => e.DocDate, StringComparer.Ordinal)
+                .ThenBy(e => e.SourceType, StringComparer.Ordinal)
+                .ThenBy(e => e.DocNumber, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            return new Step5PeriodSnapshotDto(
+                CompanyTaxCode: mst,
+                Month: month,
+                Year: year,
+                PeriodKey: $"T{month:D2}.{year:D4}",
+                Summary: LocalJsonStep5Repository.RecomputeSummary(ordered, missing.Count),
+                Entries: ordered,
+                MissingInvoices: missing,
+                GeneratedAtUtc: now,
+                Gate2: Step5ValidationService.Evaluate(ordered, master, contracts, milestones, missing),
+                Approval: (preserveManualEdits ? latest?.Approval : null)
+                    ?? new PeriodApprovalDto(PeriodApprovalStatus.Draft, null, null, null, null, null));
+        }, ct);
+        return saved!;
+    }
 
-        var gate2 = Step5ValidationService.Evaluate(ordered, master, contracts, milestones, missing);
-        var approval = existingSnap?.Approval ?? new PeriodApprovalDto(PeriodApprovalStatus.Draft, null, null, null, null, null);
+    /// <summary>Giữ dòng kế toán đã sửa, xác nhận của kế toán và câu trả lời của khách khi phân loại lại.</summary>
+    private static IEnumerable<Step5EntryDto> CarryOver(List<Step5EntryDto> fresh, Step5PeriodSnapshotDto? latest, bool preserveManualEdits)
+    {
+        if (latest == null) return fresh;
+        static bool IsBank(Step5EntryDto e) => e.SourceType is Step5SourceType.BankIn or Step5SourceType.BankOut;
+        var bank = BankEntryMatcher.Match(fresh.Where(IsBank).ToList(), latest.Entries.Where(e => IsBank(e) &&
+            (e.Status == Step5EntryStatus.ManuallyEdited || e.CustomerAnswer.Length > 0 || e.ConfirmedBy.Length > 0)));
+        var manualInvoices = latest.Entries.Where(e => !IsBank(e) && e.Status == Step5EntryStatus.ManuallyEdited)
+            .ToDictionary(e => e.EntryId, StringComparer.OrdinalIgnoreCase);
 
-        var snap = new Step5PeriodSnapshotDto(
-            CompanyTaxCode: mst,
-            Month: month,
-            Year: year,
-            PeriodKey: $"T{month:D2}.{year:D4}",
-            Summary: LocalJsonStep5Repository.RecomputeSummary(ordered, missing.Count),
-            Entries: ordered,
-            MissingInvoices: missing,
-            GeneratedAtUtc: now,
-            Gate2: gate2,
-            Approval: approval);
+        return fresh.Select(e =>
+        {
+            if (!IsBank(e)) return preserveManualEdits && manualInvoices.TryGetValue(e.EntryId, out var edited) ? edited : e;
+            if (!bank.TryGetValue(e.EntryId, out var old)) return e;
+            if (preserveManualEdits && old.Status == Step5EntryStatus.ManuallyEdited)
+                return old with { EntryId = e.EntryId, SourceId = e.SourceId, BankKey = e.BankKey };
+            if (preserveManualEdits && old.ConfirmedBy.Length > 0 && (old.DebitAccount, old.CreditAccount) == (e.DebitAccount, e.CreditAccount))
+                e = Confirmed(e, old.ConfirmedBy);
+            return old.CustomerAnswer.Length > 0
+                ? MonthOverviewService.WithAnswer(e, old.CustomerAnswer, old.AnsweredBy, old.AnsweredAtUtc)
+                : e;
+        });
+    }
 
-        await step5Repo.SaveSnapshotAsync(snap, ct);
-        return snap;
+    private static Step5EntryDto Confirmed(Step5EntryDto e, string actor) =>
+        e with { Status = Step5EntryStatus.AutoMatched, ReviewReason = "", ConfirmedBy = actor };
+
+    /// <summary>
+    /// Kế toán bấm "Đúng" khi định khoản web đề xuất đã đúng. Khác với sửa tay: không đổi MatchOrigin,
+    /// để bộ xuất AMIS vẫn tự chọn TK 112 con, tách phí thẻ và ghép chuyển tiền nội bộ.
+    /// </summary>
+    public async Task<Step5EntryDto?> ConfirmEntryAsync(string taxCode, int month, int year, string entryId, string actor, CancellationToken ct = default)
+    {
+        var mst = taxCode.Trim();
+        var updated = await step5Repo.UpdateEntryAsync(mst, month, year, entryId, cur => cur.Status == Step5EntryStatus.NeedsReview
+            ? Confirmed(cur, actor) with { UpdatedAtUtc = DateTime.UtcNow }
+            : cur, ct);
+        if (updated != null) await EvaluateGate2Async(mst, month, year, ct);
+        return updated;
     }
 
     public async Task<Gate2ReportDto> EvaluateGate2Async(string taxCode, int month, int year, CancellationToken ct = default)
     {
         var mst = taxCode.Trim();
-        var snap = await GetOrEmptyAsync(mst, month, year, ct);
+        var evaluate = await PrepareGate2Async(mst, ct);
+        var saved = await step5Repo.UpdateSnapshotAsync(mst, month, year,
+            snap => snap?.GeneratedAtUtc == null ? null : snap with { Gate2 = evaluate(snap) }, ct);
+        return saved?.Gate2 ?? evaluate(await GetOrEmptyAsync(mst, month, year, ct));
+    }
+
+    private async Task<Func<Step5PeriodSnapshotDto, Gate2ReportDto>> PrepareGate2Async(string mst, CancellationToken ct)
+    {
         var master = await masterRepo.GetSnapshotAsync(mst, ct);
         var contracts = await cflowRepo.GetContractsAsync(mst, ct);
         var milestones = await cflowRepo.GetMilestonesAsync(mst, null, ct);
-
-        var gate2 = Step5ValidationService.Evaluate(snap.Entries, master, contracts, milestones, snap.MissingInvoices);
-        if (snap.GeneratedAtUtc.HasValue)
-        {
-            await step5Repo.SaveSnapshotAsync(snap with { Gate2 = gate2 }, ct);
-        }
-        return gate2;
+        return snap => Step5ValidationService.Evaluate(snap.Entries, master, contracts, milestones, snap.MissingInvoices);
     }
+
+    private const string NoData = "Chưa có dữ liệu phân loại Bước 5 cho kỳ này.";
 
     public async Task<Step5PeriodSnapshotDto> SubmitForApprovalAsync(string taxCode, int month, int year, string actor, CancellationToken ct = default)
     {
         var mst = taxCode.Trim();
-        var snap = await step5Repo.GetSnapshotAsync(mst, month, year, ct)
-            ?? throw new InvalidOperationException("Chưa có dữ liệu phân loại Bước 5 cho kỳ này.");
-
-        var gate2 = await EvaluateGate2Async(mst, month, year, ct);
-        if (!gate2.CanSubmit)
-            throw new InvalidOperationException($"Không thể trình Kế toán trưởng duyệt: còn {gate2.BlockerCount} lỗi CHẶN tại Cổng 2.");
-
-        var updated = snap with
+        var evaluate = await PrepareGate2Async(mst, ct);
+        return (await step5Repo.UpdateSnapshotAsync(mst, month, year, snap =>
         {
-            Gate2 = gate2,
-            Approval = new PeriodApprovalDto(
-                Status: PeriodApprovalStatus.Submitted,
-                SubmittedBy: actor,
-                SubmittedAtUtc: DateTime.UtcNow,
-                ReviewedBy: null,
-                ReviewedAtUtc: null,
-                ReviewNote: null)
-        };
-        await step5Repo.SaveSnapshotAsync(updated, ct);
-        return updated;
+            if (snap == null) throw new InvalidOperationException(NoData);
+            var gate2 = evaluate(snap);
+            if (!gate2.CanSubmit)
+                throw new InvalidOperationException($"Không thể trình Kế toán trưởng duyệt: {BlockedBy(gate2)}");
+            return snap with
+            {
+                Gate2 = gate2,
+                Approval = new PeriodApprovalDto(PeriodApprovalStatus.Submitted, actor, DateTime.UtcNow, null, null, null)
+            };
+        }, ct))!;
     }
 
     public async Task<Step5PeriodSnapshotDto> ApprovePeriodAsync(string taxCode, int month, int year, string actor, string? note, CancellationToken ct = default)
     {
         var mst = taxCode.Trim();
-        var snap = await step5Repo.GetSnapshotAsync(mst, month, year, ct)
-            ?? throw new InvalidOperationException("Chưa có dữ liệu phân loại Bước 5 cho kỳ này.");
-
-        var gate2 = await EvaluateGate2Async(mst, month, year, ct);
-        if (!gate2.CanSubmit)
-            throw new InvalidOperationException($"Không thể phê duyệt: còn {gate2.BlockerCount} lỗi CHẶN tại Cổng 2.");
-
-        var cur = snap.Approval;
-        var updated = snap with
+        var evaluate = await PrepareGate2Async(mst, ct);
+        return (await step5Repo.UpdateSnapshotAsync(mst, month, year, snap =>
         {
-            Gate2 = gate2,
-            Approval = new PeriodApprovalDto(
-                Status: PeriodApprovalStatus.Approved,
-                SubmittedBy: cur?.SubmittedBy ?? actor,
-                SubmittedAtUtc: cur?.SubmittedAtUtc ?? DateTime.UtcNow,
-                ReviewedBy: actor,
-                ReviewedAtUtc: DateTime.UtcNow,
-                ReviewNote: note?.Trim())
-        };
-        await step5Repo.SaveSnapshotAsync(updated, ct);
-        return updated;
+            if (snap == null) throw new InvalidOperationException(NoData);
+            var gate2 = evaluate(snap);
+            if (!gate2.CanSubmit)
+                throw new InvalidOperationException($"Không thể phê duyệt: {BlockedBy(gate2)}");
+            return snap with
+            {
+                Gate2 = gate2,
+                Approval = new PeriodApprovalDto(PeriodApprovalStatus.Approved, snap.Approval?.SubmittedBy ?? actor,
+                    snap.Approval?.SubmittedAtUtc ?? DateTime.UtcNow, actor, DateTime.UtcNow, note?.Trim())
+            };
+        }, ct))!;
     }
 
-    public async Task<Step5PeriodSnapshotDto> RejectPeriodAsync(string taxCode, int month, int year, string actor, string? note, CancellationToken ct = default)
+    private static string BlockedBy(Gate2ReportDto gate2)
     {
-        var mst = taxCode.Trim();
-        var snap = await step5Repo.GetSnapshotAsync(mst, month, year, ct)
-            ?? throw new InvalidOperationException("Chưa có dữ liệu phân loại Bước 5 cho kỳ này.");
-
-        var cur = snap.Approval;
-        var updated = snap with
-        {
-            Approval = new PeriodApprovalDto(
-                Status: PeriodApprovalStatus.Rejected,
-                SubmittedBy: cur?.SubmittedBy,
-                SubmittedAtUtc: cur?.SubmittedAtUtc,
-                ReviewedBy: actor,
-                ReviewedAtUtc: DateTime.UtcNow,
-                ReviewNote: string.IsNullOrWhiteSpace(note) ? "Trả lại nhân viên rà soát bổ sung." : note.Trim())
-        };
-        await step5Repo.SaveSnapshotAsync(updated, ct);
-        return updated;
+        var blockers = gate2.Checks.Where(c => c.Status == GateCheckStatus.Blocker).Select(c => c.Detail).ToList();
+        return blockers.Count == 0 ? "kỳ này chưa có chứng từ nào." : $"còn {blockers.Count} lỗi CHẶN tại Cổng 2. {string.Join(" ", blockers)}";
     }
+
+    public async Task<Step5PeriodSnapshotDto> RejectPeriodAsync(string taxCode, int month, int year, string actor, string? note, CancellationToken ct = default) =>
+        (await step5Repo.UpdateSnapshotAsync(taxCode.Trim(), month, year, snap => snap == null
+            ? throw new InvalidOperationException(NoData)
+            : snap with
+            {
+                Approval = new PeriodApprovalDto(PeriodApprovalStatus.Rejected, snap.Approval?.SubmittedBy, snap.Approval?.SubmittedAtUtc,
+                    actor, DateTime.UtcNow, string.IsNullOrWhiteSpace(note) ? "Trả lại nhân viên rà soát bổ sung." : note.Trim())
+            }, ct))!;
 
     public async Task<Step5EntryDto?> UpdateEntryAsync(
         string taxCode,
@@ -544,6 +558,7 @@ public sealed class Step5ClassificationService(
         MasterSnapshotDto master,
         IReadOnlyList<ContractRowDto> contracts,
         Dictionary<string, string> projectLookup,
+        ILookup<int, FdiInvoiceEntity> invoicesByNo,
         DateTime now,
         CancellationToken ct)
     {
@@ -551,6 +566,17 @@ public sealed class Step5ClassificationService(
         var amount = isIn ? tx.CreditAmount : tx.DebitAmount;
         var partnerTax = tx.CounterpartyTaxCode?.Trim() ?? "";
         var partnerName = tx.CounterpartyName?.Trim() ?? "";
+
+        var (ruleCode, origin, debit, credit, voucher) = MatchRuleOrLedger(
+            sourceType, tx.Description, partnerName, partnerTax, master.Rules, master.LedgerHints);
+
+        // Nội dung ghi rõ số hóa đơn, trùng cả tiền lẫn đối tác: chắc chắn là thanh toán hóa đơn đó.
+        if (origin == "DEFAULT" && BankEntryMatcher.FindPaidInvoice(tx, isIn, invoicesByNo) is { } paid)
+        {
+            (ruleCode, origin) = ($"HD_{paid.Shdon}", "BUILTIN");
+            partnerTax = (isIn ? paid.Nmmst : paid.Nbmst)?.Trim() ?? partnerTax;
+            partnerName = (isIn ? paid.Nmten : paid.Nbten)?.Trim() ?? partnerName;
+        }
 
         string partnerCode = "";
         bool pendingAmis = false;
@@ -564,9 +590,6 @@ public sealed class Step5ClassificationService(
                 master,
                 ct);
         }
-
-        var (ruleCode, origin, debit, credit, voucher) = MatchRuleOrLedger(
-            sourceType, tx.Description, partnerName, partnerTax, master.Rules, master.LedgerHints);
 
         if (!string.IsNullOrWhiteSpace(tx.DebitGlAccount)) debit = AmisMasterExcelParser.SanitizeRuleAccountCode(tx.DebitGlAccount, debit);
         if (!string.IsNullOrWhiteSpace(tx.CreditGlAccount)) credit = AmisMasterExcelParser.SanitizeRuleAccountCode(tx.CreditGlAccount, credit);
@@ -584,13 +607,14 @@ public sealed class Step5ClassificationService(
 
         var reasons = new List<string>();
         if (origin == "DEFAULT") reasons.Add("Chưa khớp quy tắc hạch toán");
-        if ((debit is "131" or "331" || credit is "131" or "331") && string.IsNullOrEmpty(partnerCode))
+        if (BuiltInBankReasons.TryGetValue(ruleCode, out var guess)) reasons.Add(guess);
+        if (ruleCode != InternalTransferCode && (debit is "131" or "331" || credit is "131" or "331") && string.IsNullOrEmpty(partnerCode))
             reasons.Add("Thiếu mã đối tượng công nợ");
         if (pendingAmis) reasons.Add("Đối tượng mới (Chờ nhập AMIS)");
 
         var status = reasons.Count == 0 ? Step5EntryStatus.AutoMatched : Step5EntryStatus.NeedsReview;
 
-        return new Step5EntryDto(
+        var entry = new Step5EntryDto(
             EntryId: entryId,
             SourceType: sourceType,
             SourceId: tx.Id,
@@ -617,6 +641,7 @@ public sealed class Step5ClassificationService(
             UpdatedAtUtc: now,
             CostBucket: InferCostBucket(debit, credit),
             IsContractorTax: isContractorTax);
+        return entry with { BankKey = BankEntryMatcher.KeyOf(entry) };
     }
 
     private async Task<(string PartnerCode, bool PendingAmis)> ResolveOrCreatePartnerAsync(
@@ -783,8 +808,31 @@ public sealed class Step5ClassificationService(
             if (ContainsAnyPhrase(combined, "DOANH THU", "DICH VU", "NGHIEM THU", "QUYET TOAN"))
                 return ("AUTO_5113", "BUILTIN", "131", "5113", "Bán dịch vụ (DV)");
         }
+        else
+        {
+            var (debit, credit, voucher) = DefaultAccountTuple(sourceType);
+            if (ContainsAnyPhrase(normDesc, "CHUYEN TIEN NOI BO", "CHUYEN KHOAN NOI BO", "CHUYEN NOI BO", "CTNB"))
+                return (InternalTransferCode, "BUILTIN", debit, credit, voucher);
+            if (sourceType == Step5SourceType.BankOut)
+            {
+                if (ContainsAnyPhrase(normPartner, "BAO HIEM XA HOI", "BHXH") || normDesc.StartsWith("+BHXH+", StringComparison.Ordinal))
+                    return ("AUTO_BHXH", "BUILTIN", "3383", credit, voucher);
+                if (ContainsAnyPhrase(normDesc, "RT NOP QUY", "RUT TIEN NOP QUY", "RUT TIEN MAT", "RUT TIEN VE QUY", "RUT TM NOP QUY"))
+                    return ("AUTO_RUT_QUY", "BUILTIN", "1111", credit, voucher);
+            }
+        }
         return null;
     }
+
+    private const string InternalTransferCode = "AUTO_NOI_BO";
+
+    /// <summary>Web nhận ra loại giao dịch nên không hỏi khách nữa, nhưng vẫn để kế toán xác nhận.</summary>
+    private static readonly Dictionary<string, string> BuiltInBankReasons = new()
+    {
+        [InternalTransferCode] = "Chuyển tiền nội bộ, web tự ghép hai đầu khi xuất AMIS",
+        ["AUTO_BHXH"] = "Web nhận là nộp BHXH, kế toán xác nhận",
+        ["AUTO_RUT_QUY"] = "Web nhận là rút tiền nộp quỹ, kế toán xác nhận"
+    };
 
     private static bool ContainsWholePhrase(string haystack, string phrase)
     {

@@ -15,6 +15,7 @@ public sealed class MonthOverviewController(MonthOverviewService service, IMonth
 
     private Workspace Scope => (Workspace)HttpContext.Items[typeof(Workspace)]!;
     private string Actor => HttpContext.Items["actor"] as string ?? "unknown";
+    private string Email => HttpContext.Items["actorEmail"] as string ?? Actor;
 
     [HttpGet]
     public async Task<IActionResult> GetYear(string taxCode, [FromQuery] int year, CancellationToken ct) =>
@@ -51,8 +52,8 @@ public sealed class MonthOverviewController(MonthOverviewService service, IMonth
         if (!ValidPeriod(year, month)) return BadRequest(new { message = "Tháng không hợp lệ." });
         try
         {
-            return await service.AnswerAsync(taxCode, month, year, req, ct)
-                ? NoContent()
+            return await service.AnswerAsync(taxCode, month, year, req, Email, ct) is { } saved
+                ? Ok(saved)
                 : NotFound(new { message = "Khoản tiền này không còn cần trả lời. Hãy tải lại trang." });
         }
         catch (InvalidOperationException ex)

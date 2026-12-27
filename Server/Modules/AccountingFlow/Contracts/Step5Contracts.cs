@@ -78,7 +78,11 @@ public sealed record Step5EntryDto(
     decimal OriginalPreTax = 0m,        // Doanh thu / tiền hàng nguyên tệ (USD)
     decimal OriginalVat = 0m,           // Tiền thuế nguyên tệ (USD)
     bool IsContractorTax = false,       // Giao dịch thẻ quốc tế / Thuế nhà thầu (MOTO)
-    string CustomerAnswer = "");        // Câu trả lời của người dùng về khoản tiền chưa rõ (không tự đổi tài khoản)
+    string CustomerAnswer = "",         // Câu trả lời của người dùng về khoản tiền chưa rõ (không tự đổi tài khoản)
+    string AnsweredBy = "",
+    DateTime? AnsweredAtUtc = null,
+    string BankKey = "",                // Dấu nhận ra giao dịch theo nội dung, không đổi khi gửi lại sao kê
+    string ConfirmedBy = "");           // Kế toán xác nhận định khoản web đề xuất là đúng
 
 public sealed record Step5MissingInvoiceAlertDto(
     string ContractId,

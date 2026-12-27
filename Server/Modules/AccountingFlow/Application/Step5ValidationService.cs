@@ -239,6 +239,22 @@ public static class Step5ValidationService
                 : "Phát hiện doanh thu không chịu thuế (5153) nhưng chưa có hóa đơn đầu vào gắn cờ DC.",
             []));
 
+        // 14. Khoản thu chi chưa rõ: để nguyên là vào sổ theo mặc định 331/131, nên phải có người quyết định
+        var unconfirmed = activeEntries.Where(e => (e.SourceType is Step5SourceType.BankIn or Step5SourceType.BankOut) &&
+            e.Status == Step5EntryStatus.NeedsReview && (e.MatchOrigin is "DEFAULT" or "BUILTIN")).ToList();
+        var unclear = unconfirmed.Where(e => e.MatchOrigin == "DEFAULT").ToList();
+        checks.Add(new Gate2CheckItemDto(
+            14, "XD14_UNCLEAR_BANK", "Khoản thu chi chưa rõ",
+            "Mỗi khoản tiền web chưa rõ phải được kế toán bấm Đúng hoặc Sửa định khoản.",
+            unclear.Count > 0 ? GateCheckStatus.Blocker : unconfirmed.Count > 0 ? GateCheckStatus.Warning : GateCheckStatus.Pass,
+            unclear.Count > 0 ? unclear.Count : unconfirmed.Count,
+            unclear.Count > 0
+                ? $"{unclear.Count} khoản thu chi chưa rõ, đang ghi tạm 331 hoặc 131. Bấm Đúng hoặc Sửa từng khoản."
+                : unconfirmed.Count > 0
+                    ? $"{unconfirmed.Count} khoản web tự nhận ra, kế toán nên xem lại."
+                    : "Mọi khoản thu chi đã rõ định khoản.",
+            (unclear.Count > 0 ? unclear : unconfirmed).Select(e => e.EntryId).ToList()));
+
         int passCount = checks.Count(c => c.Status == GateCheckStatus.Pass);
         int warnCount = checks.Count(c => c.Status == GateCheckStatus.Warning);
         int blockerCount = checks.Count(c => c.Status == GateCheckStatus.Blocker);

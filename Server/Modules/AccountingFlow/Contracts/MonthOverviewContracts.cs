@@ -51,9 +51,12 @@ public sealed record MoneyQuestionDto(
     decimal Amount,
     string PartnerName,
     string Description,
-    string Answer);
+    string Answer,
+    string Suggestion,      // Câu đã trả lời gần nhất cho cùng đối tác, chỉ để gợi ý
+    string AnsweredBy,
+    DateTime? AnsweredAtUtc);
 
-public sealed record MoneyAnswerRequest(string EntryId, string? Answer);
+public sealed record MoneyAnswerRequest(string EntryId, string? Answer, decimal? Amount = null);
 
 public sealed record MonthSkipRequest(string Row, bool Skipped);
 

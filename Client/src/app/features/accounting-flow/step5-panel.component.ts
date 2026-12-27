@@ -42,6 +42,10 @@ interface Step5EntryDto {
   excludeFromAmis: boolean;
   vatRateText: string;
   costBucket: string;
+  customerAnswer?: string;
+  answeredBy?: string;
+  answeredAtUtc?: string | null;
+  confirmedBy?: string;
 }
 
 interface Step5MissingInvoiceAlertDto {
@@ -322,6 +326,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
               <option value="ALL">Mọi trạng thái</option>
               <option value="BLOCKED">Chỉ xem lỗi chặn</option>
               <option value="NEEDS_REVIEW">Chỉ xem cần rà soát</option>
+              <option value="ANSWERED">Khách đã trả lời, chờ xử lý</option>
               <option value="AUTO_MATCHED">Tự động đạt</option>
               <option value="MANUALLY_EDITED">Đã sửa tay</option>
             </select>
@@ -424,9 +429,21 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
                         {{ e.reviewReason }}
                       </div>
                     }
+                    @if (e.customerAnswer && e.answeredBy) {
+                      <div style="font-size:11.5px;color:#475569;max-width:190px;overflow-wrap:anywhere;">{{ e.answeredBy }}, {{ e.answeredAtUtc | date:'dd/MM HH:mm' }}</div>
+                    }
+                    @if (e.confirmedBy) {
+                      <div style="font-size:11.5px;color:#475569;max-width:190px;overflow-wrap:anywhere;">Xác nhận: {{ e.confirmedBy }}</div>
+                    }
                   </td>
                   @if (canWrite()) {
-                    <td><button type="button" class="s5-btn s5-btn-sm" (click)="openEdit(e)">Sửa</button></td>
+                    <td style="white-space:nowrap;">
+                      @if (canConfirm(e)) {
+                        <button type="button" class="s5-btn s5-btn-sm s5-btn-primary" style="margin-right:6px;" [disabled]="busy()" (click)="confirmEntry(e)"
+                                title="Định khoản đang hiện là đúng" [attr.aria-label]="'Xác nhận đúng định khoản ' + e.docNumber">Đúng</button>
+                      }
+                      <button type="button" class="s5-btn s5-btn-sm" (click)="openEdit(e)">Sửa</button>
+                    </td>
                   }
                 </tr>
               } @empty {
@@ -670,7 +687,7 @@ export class Step5PanelComponent {
     return (this.snapshot()?.entries ?? []).filter(e => {
       if (ids && !ids.includes(e.entryId)) return false;
       if (sf !== 'ALL' && e.sourceType !== sf) return false;
-      if (st !== 'ALL' && e.status !== st) return false;
+      if (st === 'ANSWERED' ? !e.customerAnswer || e.status !== 'NEEDS_REVIEW' : st !== 'ALL' && e.status !== st) return false;
       if (!q) return true;
       return (
         e.docNumber.toLowerCase().includes(q) ||
@@ -905,6 +922,28 @@ export class Step5PanelComponent {
       isSharedVat: entry.isSharedVat,
       saveAsRule: true
     };
+  }
+
+  canConfirm(e: Step5EntryDto): boolean {
+    return e.status === 'NEEDS_REVIEW' && e.sourceType.startsWith('BANK_') && ['DEFAULT', 'BUILTIN'].includes(e.matchOrigin);
+  }
+
+  async confirmEntry(e: Step5EntryDto): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await firstValueFrom(
+        this.http.post<Step5EntryDto>(this.endpoint(`/entries/${encodeURIComponent(e.entryId)}/confirm`), null, {
+          params: { month: this.month(), year: this.year() }
+        })
+      );
+      this.notice.set(`Đã xác nhận ${e.docNumber}: ${e.debitAccount} / ${e.creditAccount}.`);
+      await this.load();
+    } catch (err: any) {
+      this.error.set(err?.error?.message || 'Không xác nhận được. Hãy thử lại.');
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   async saveEdit(): Promise<void> {

@@ -18,7 +18,7 @@ await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
 
 const mst = '0123456789';
-const state = { bank: false, payroll: false, skipped: false, classified: false, approved: false, answers: {}, uploads: [], runs: 0 };
+const state = { bank: false, payroll: false, skipped: false, classified: false, approved: false, answers: {}, confirmed: [], uploads: [], runs: 0 };
 const questions = [
   { entryId: 'BANK:a:1', isIncome: false, date: '2026-04-08', amount: 12500000, partnerName: 'Công ty Vật tư Mẫu', description: 'thanh toan dot 2' },
   { entryId: 'BANK:a:2', isIncome: false, date: '2026-04-15', amount: 6000000, partnerName: 'Trần Văn B', description: 'chuyen tien' },
@@ -79,9 +79,20 @@ try {
       if (url.pathname.includes('/STEP3/')) state.payroll = true;
       return route.fulfill({ json: { total: items.length, succeeded: items.length, failed: 0, items: items.map(() => ({ success: true, updatedExisting: false })) } });
     }
+    if (at('/confirm')) { state.confirmed.push(decodeURIComponent(url.pathname)); return route.fulfill({ json: {} }); }
+    if (at('/step5')) {
+      const entry = (id, answer) => ({ entryId: id, sourceType: 'BANK_OUT', sourceId: id, docDate: '2026-04-08', docNumber: 'UNC-' + id.slice(-1), description: 'chuyen tien', partnerTaxCode: '', partnerName: 'Công ty Mẫu', partnerCode: 'NCC1', partnerPendingAmis: false, projectCode: '', projectName: '', debitAccount: '331', creditAccount: '1121', vatAccount: '', preTaxAmount: 100, vatAmount: 0, totalAmount: 100, amisVoucherType: '', matchedRuleCode: '', matchOrigin: 'DEFAULT', status: 'NEEDS_REVIEW', reviewReason: 'Chưa khớp quy tắc hạch toán' + (answer ? ' · Khách trả lời: ' + answer : ''), relatedInvoiceRef: '', declarationQuarter: '', customerAnswer: answer, answeredBy: answer ? 'khach@example.com' : '', answeredAtUtc: answer ? '2026-05-02T03:00:00Z' : null });
+      return route.fulfill({ json: { companyTaxCode: mst, month: 4, year: 2026, periodKey: 'T04.2026', summary: { totalEntries: 2 }, entries: [entry('BANK:a:1', 'Lương'), entry('BANK:a:2', '')], missingInvoices: [], generatedAtUtc: '2026-05-01T00:00:00Z', gate2: null, approval: { status: 'DRAFT' } } });
+    }
     if (at('/step5/run')) { state.runs++; return route.fulfill({ json: {} }); }
-    if (at('/overview/questions')) return route.fulfill({ json: questions.map(q => ({ ...q, answer: state.answers[q.entryId] ?? '' })) });
-    if (at('/overview/answers')) { const b = req.postDataJSON(); state.answers[b.entryId] = b.answer; return route.fulfill({ status: 204 }); }
+    if (at('/overview/questions')) return route.fulfill({ json: questions.map(q => ({ ...q, answer: state.answers[q.entryId] ?? '', suggestion: q.entryId === 'BANK:a:2' ? 'Tạm ứng' : '', answeredBy: '', answeredAtUtc: null })) });
+    if (at('/overview/answers')) { 
+      const b = req.postDataJSON();
+      const q = questions.find(x => x.entryId === b.entryId);
+      assert.equal(b.amount, q.amount, 'The server checks the amount so an answer cannot land on another transaction');
+      if (b.answer) state.answers[b.entryId] = b.answer; else delete state.answers[b.entryId];
+      return route.fulfill({ json: { ...q, answer: b.answer, suggestion: '', answeredBy: b.answer ? 'test@example.com' : '', answeredAtUtc: b.answer ? '2026-05-02T03:00:00Z' : null } });
+    }
     if (at('/overview/skips')) { state.skipped = req.postDataJSON().skipped; return route.fulfill({ status: 204 }); }
     if (at('/step5/export-amis-zip')) return route.fulfill({ body: Buffer.from('PK'), contentType: 'application/zip' });
     return route.fulfill({ json: [] });
@@ -115,14 +126,23 @@ try {
   await page.getByRole('heading', { name: 'Đã lưu 4 file' }).waitFor();
   assert.deepEqual(state.uploads.map(u => u.items.length), [1, 1, 2]);
   assert.notEqual(state.uploads[2].items[0].partner, state.uploads[2].items[1].partner);
+  await page.getByText('Web đã phân loại xong tháng 4').waitFor();
   assert.equal(state.runs, 1, 'A new statement must be classified once');
   console.log('PASS thả file, chặn trùng, lưu và tự phân loại');
 
   await page.getByRole('button', { name: 'Trả lời khoản tiền chưa rõ' }).click();
   await page.getByRole('heading', { name: 'Còn 3 khoản tiền web muốn hỏi bạn' }).waitFor();
   await page.getByText('Chuyển 12.500.000 đ cho Công ty Vật tư Mẫu, ngày 08/04').waitFor();
-  await page.getByRole('button', { name: 'Mua hàng, vật tư' }).first().click();
+  await page.getByRole('button', { name: 'Mua hàng, đã có hóa đơn' }).first().click();
   await page.getByRole('heading', { name: 'Còn 2 khoản' }).waitFor();
+  await page.getByText('Đã lưu 1/3 khoản').waitFor();
+  await page.getByText('✓ Đã lưu 10:00 02/05, test@example.com').waitFor();
+  await page.getByRole('button', { name: 'Chọn lại như vậy' }).click();
+  await page.getByText('Đã lưu 2/3 khoản').waitFor();
+  assert.equal(state.answers['BANK:a:2'], 'Tạm ứng');
+  await page.getByRole('button', { name: 'Bỏ chọn' }).nth(1).click();
+  await page.getByText('Đã lưu 1/3 khoản').waitFor();
+  assert.ok(!('BANK:a:2' in state.answers));
   await shot('that-3-hoi-khoan-tien.png');
   await page.getByRole('button', { name: 'Khác' }).first().waitFor();
   await page.locator('.question').nth(1).getByRole('button', { name: 'Khác' }).click();
@@ -131,8 +151,8 @@ try {
   await page.getByRole('heading', { name: 'Còn 1 khoản' }).waitFor();
   await page.locator('.question').nth(2).getByRole('button', { name: 'Nhờ kế toán xem giúp' }).click();
   await page.getByRole('heading', { name: 'Bạn đã trả lời hết' }).waitFor();
-  assert.deepEqual(Object.values(state.answers), ['Mua hàng, vật tư', 'tiền thuê xe', 'Nhờ kế toán xem giúp']);
-  await page.getByRole('button', { name: 'Về tổng quan' }).click();
+  assert.deepEqual(Object.values(state.answers), ['Mua hàng, đã có hóa đơn', 'tiền thuê xe', 'Nhờ kế toán xem giúp']);
+  await page.getByRole('button', { name: 'Xong, về tổng quan' }).click();
   await page.getByRole('heading', { name: 'Tháng 4/2026: phần của bạn đã xong' }).waitFor();
   console.log('PASS trả lời khoản tiền');
 
@@ -159,6 +179,20 @@ try {
   await page.getByRole('button', { name: 'Màn hình tổng quan' }).click();
   await page.locator('app-month-home h1').waitFor();
   console.log('PASS đổi qua lại chế độ kế toán, nhớ lựa chọn');
+
+  await page.getByRole('button', { name: 'Phân loại, hạch toán' }).click();
+  const panel = page.locator('app-step5-panel');
+  await panel.getByText('UNC-2').waitFor();
+  await panel.locator('select').filter({ hasText: 'Khách đã trả lời' }).selectOption('ANSWERED');
+  await panel.getByText('UNC-2').waitFor({ state: 'detached' });
+  await panel.getByText('khach@example.com, 02/05 10:00').waitFor();
+  await shot('that-5-ke-toan-xac-nhan.png');
+  await panel.getByRole('button', { name: 'Xác nhận đúng định khoản UNC-1' }).click();
+  await panel.getByText('Đã xác nhận UNC-1: 331 / 1121.').waitFor();
+  assert.deepEqual(state.confirmed.map(x => x.split('/').at(-2)), ['BANK:a:1']);
+  await page.getByRole('button', { name: 'Màn hình tổng quan' }).click();
+  await page.locator('app-month-home h1').waitFor();
+  console.log('PASS kế toán lọc câu trả lời và xác nhận');
 
   rights.splice(rights.indexOf('DRIVE:WRITE'), 1);
   state.answers = {};

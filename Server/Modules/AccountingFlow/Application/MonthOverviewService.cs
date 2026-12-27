@@ -5,6 +5,7 @@ using AmisAssistant.Server.Modules.Bank.Contracts;
 using AmisAssistant.Server.Modules.Bank.Domain;
 using AmisAssistant.Server.Modules.Bank.Infrastructure;
 using AmisAssistant.Server.Modules.Identity.Infrastructure;
+using AmisAssistant.Server.Modules.MasterDataV2.Application;
 using FdiEInvoice.Core.Models;
 using FdiEInvoice.Core.Services;
 
@@ -30,6 +31,7 @@ public sealed partial class MonthOverviewService(
     SqlIdentityRepository identityRepo)
 {
     public const string AnswerPrefix = "Khách trả lời: ";
+    public const string AskAccountant = "Nhờ kế toán xem giúp";
 
     public async Task<YearOverviewDto> GetAsync(Guid orgId, string taxCode, int year, CancellationToken ct)
     {
@@ -182,32 +184,63 @@ public sealed partial class MonthOverviewService(
 
     public async Task<List<MoneyQuestionDto>> GetQuestionsAsync(string taxCode, int month, int year, CancellationToken ct)
     {
-        var snap = await step5Repo.GetSnapshotAsync(taxCode.Trim(), month, year, ct);
-        return snap == null ? [] : snap.Entries.Where(IsQuestion).Select(e => new MoneyQuestionDto(
-            e.EntryId, e.SourceType == Step5SourceType.BankIn, e.DocDate, e.TotalAmount, e.PartnerName, e.Description, e.CustomerAnswer)).ToList();
-    }
-
-    /// <summary>Ghi câu trả lời kèm dòng tiền. Không đổi tài khoản Nợ/Có: kế toán quyết định ở Bước 5.</summary>
-    public async Task<bool> AnswerAsync(string taxCode, int month, int year, MoneyAnswerRequest req, CancellationToken ct)
-    {
         var mst = taxCode.Trim();
         var snap = await step5Repo.GetSnapshotAsync(mst, month, year, ct);
-        if (snap == null) return false;
-        if (snap.Approval?.Status is PeriodApprovalStatus.Approved or PeriodApprovalStatus.Submitted)
-            throw new InvalidOperationException("Kế toán đã chốt tháng này nên không sửa được câu trả lời.");
-        var answer = Regex.Replace(req.Answer ?? "", @"[\s·]+", " ").Trim();
-        if (answer.Length > 200) throw new InvalidOperationException("Câu trả lời dài quá 200 ký tự.");
-        if (!snap.Entries.Any(e => e.EntryId.Equals(req.EntryId, StringComparison.OrdinalIgnoreCase) && IsQuestion(e))) return false;
-        return await step5Repo.UpdateEntryAsync(mst, month, year, req.EntryId,
-            e => IsQuestion(e) ? WithAnswer(e, answer) : e, ct) != null;
+        if (snap == null) return [];
+        var questions = snap.Entries.Where(IsQuestion).ToList();
+
+        // Gợi ý câu đã trả lời gần nhất cho cùng đối tác. Người dùng vẫn phải bấm chọn.
+        var earlier = new Dictionary<(bool, string), string>();
+        var need = questions.Where(e => e.CustomerAnswer.Length == 0).Select(PartnerKey).Where(k => k.Item2.Length > 0).ToHashSet();
+        for (var back = 0; back <= 6 && need.Count > 0; back++)
+        {
+            var period = new DateTime(year, month, 1).AddMonths(-back);
+            var source = back == 0 ? snap : await step5Repo.GetSnapshotAsync(mst, period.Month, period.Year, ct);
+            foreach (var e in (source?.Entries ?? []).Where(e => e.CustomerAnswer.Length > 0 && e.CustomerAnswer != AskAccountant).OrderByDescending(e => e.AnsweredAtUtc))
+                if (need.Remove(PartnerKey(e))) earlier[PartnerKey(e)] = e.CustomerAnswer;
+        }
+        return questions.Select(e => ToQuestion(e, e.CustomerAnswer.Length == 0 ? earlier.GetValueOrDefault(PartnerKey(e), "") : "")).ToList();
     }
 
-    public static Step5EntryDto WithAnswer(Step5EntryDto entry, string answer)
+    private static (bool, string) PartnerKey(Step5EntryDto e) =>
+        (e.SourceType == Step5SourceType.BankIn, AmisMasterExcelParser.Norm(e.PartnerName));
+
+    private static MoneyQuestionDto ToQuestion(Step5EntryDto e, string suggestion = "") => new(
+        e.EntryId, e.SourceType == Step5SourceType.BankIn, e.DocDate, e.TotalAmount, e.PartnerName, e.Description,
+        e.CustomerAnswer, suggestion, e.AnsweredBy, e.AnsweredAtUtc);
+
+    /// <summary>Ghi câu trả lời kèm dòng tiền, để trống là bỏ chọn. Không đổi tài khoản Nợ/Có: kế toán quyết định ở Bước 5.</summary>
+    public async Task<MoneyQuestionDto?> AnswerAsync(string taxCode, int month, int year, MoneyAnswerRequest req, string actor, CancellationToken ct)
+    {
+        var answer = Regex.Replace(req.Answer ?? "", @"[\s·]+", " ").Trim();
+        if (answer.Length > 200) throw new InvalidOperationException("Câu trả lời dài quá 200 ký tự.");
+        Step5EntryDto? updated = null;
+        await step5Repo.UpdateSnapshotAsync(taxCode.Trim(), month, year, snap =>
+        {
+            var idx = snap?.Entries.FindIndex(e => e.EntryId.Equals(req.EntryId, StringComparison.OrdinalIgnoreCase) && IsQuestion(e)) ?? -1;
+            if (idx < 0) return null;
+            if (snap!.Approval?.Status is PeriodApprovalStatus.Approved or PeriodApprovalStatus.Submitted)
+                throw new InvalidOperationException("Kế toán đã chốt tháng này nên không sửa được câu trả lời.");
+            // Web đọc lại sao kê giữa lúc người dùng đang xem thì mã dòng có thể đã trỏ sang khoản khác.
+            if (req.Amount is { } amount && amount != snap.Entries[idx].TotalAmount) return null;
+            snap.Entries[idx] = updated = WithAnswer(snap.Entries[idx], answer, actor, DateTime.UtcNow);
+            return snap;
+        }, ct);
+        return updated == null ? null : ToQuestion(updated);
+    }
+
+    public static Step5EntryDto WithAnswer(Step5EntryDto entry, string answer, string actor = "", DateTime? at = null)
     {
         var reasons = entry.ReviewReason.Split(" · ", StringSplitOptions.RemoveEmptyEntries)
             .Where(r => !r.StartsWith(AnswerPrefix, StringComparison.Ordinal)).ToList();
         if (answer.Length > 0 && entry.Status == Step5EntryStatus.NeedsReview) reasons.Add(AnswerPrefix + answer);
-        return entry with { CustomerAnswer = answer, ReviewReason = string.Join(" · ", reasons) };
+        return entry with
+        {
+            CustomerAnswer = answer,
+            AnsweredBy = answer.Length > 0 ? actor : "",
+            AnsweredAtUtc = answer.Length > 0 ? at : null,
+            ReviewReason = string.Join(" · ", reasons)
+        };
     }
 
     private static bool IsQuestion(Step5EntryDto e) =>

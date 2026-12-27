@@ -157,12 +157,29 @@
     </div>
   } @else {
     <h1>{{ openQuestions() ? 'Còn ' + openQuestions() + ' khoản tiền web muốn hỏi bạn' : 'Bạn đã trả lời hết' }}</h1>
-    <p class="sub">Tháng {{ month() }}/{{ year() }}. Chọn là lưu ngay. Kế toán xem câu trả lời rồi mới ghi sổ.</p>
+    <p class="sub">Tháng {{ month() }}/{{ year() }}. Bấm một ô là web lưu ngay, không cần nút Lưu. Kế toán xem câu trả lời rồi mới ghi sổ.</p>
+    @if (questions().length) {
+      <div class="progress">
+        <progress [value]="answeredCount()" [max]="questions().length" aria-label="Số khoản đã trả lời"></progress>
+        <span role="status">Đã lưu {{ answeredCount() }}/{{ questions().length }} khoản</span>
+      </div>
+    }
     <section class="card">
       @for (q of shownQuestions(); track q.entryId) {
         <div class="question">
-          <b>{{ q.isIncome ? 'Nhận' : 'Chuyển' }} {{ money(q.amount) }} đ{{ q.partnerName ? (q.isIncome ? ' từ ' : ' cho ') + q.partnerName : '' }}, ngày {{ q.date | date: 'dd/MM' }}</b>
+          <div class="question-head"><b>{{ q.isIncome ? 'Nhận' : 'Chuyển' }} {{ money(q.amount) }} đ{{ q.partnerName ? (q.isIncome ? ' từ ' : ' cho ') + q.partnerName : '' }}, ngày {{ q.date | date: 'dd/MM' }}</b>
+            @if (savingAnswer() === q.entryId) { <span class="saving">Đang lưu…</span> }
+            @else if (q.answer) {
+              <span class="saved">✓ Đã lưu{{ q.answeredAtUtc ? ' ' + (q.answeredAtUtc | date: 'HH:mm dd/MM') : '' }}{{ q.answeredBy ? ', ' + q.answeredBy : '' }}</span>
+              @if (canWrite()) { <button type="button" class="link" [disabled]="!!savingAnswer()" (click)="answer(q, '')">Bỏ chọn</button> }
+            }
+          </div>
           <p>Nội dung: {{ q.description || 'không ghi' }}</p>
+          @if (q.suggestion && !q.answer) {
+            <p class="suggest">Lần trước với đối tác này bạn chọn “{{ q.suggestion }}”.
+              @if (canWrite()) { <button type="button" class="link" [disabled]="!!savingAnswer()" (click)="answer(q, q.suggestion)">Chọn lại như vậy</button> }
+            </p>
+          }
           <div class="options" role="group" [attr.aria-label]="'Khoản này là gì'">
             @for (o of optionsFor(q); track o) {
               <button type="button" [class.on]="q.answer === o" [attr.aria-pressed]="q.answer === o" [disabled]="!canWrite() || savingAnswer() === q.entryId" (click)="answer(q, o)">{{ o }}</button>
@@ -182,6 +199,9 @@
         <div class="more"><button type="button" class="link" (click)="questionLimit.set(questionLimit() + 10)">Xem thêm {{ questions().length - questionLimit() }} khoản</button></div>
       }
     </section>
-    <div class="actions"><button type="button" class="btn" (click)="showOverview()">Về tổng quan</button></div>
+    <div class="actions">
+      @if (openQuestions() && questions().length) { <span class="later">Chưa rõ khoản nào thì để lại, lần sau trả lời tiếp.</span> }
+      <button type="button" class="btn" [disabled]="!!savingAnswer()" (click)="showOverview()">{{ openQuestions() ? 'Về tổng quan' : 'Xong, về tổng quan' }}</button>
+    </div>
   }
 </div>

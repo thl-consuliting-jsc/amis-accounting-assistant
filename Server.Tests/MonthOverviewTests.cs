@@ -129,7 +129,7 @@ public sealed class MonthOverviewTests
 
             var first = Assert.Single((await service.RunClassificationAsync(Mst, 4, 2026)).Entries);
             Assert.Equal(("DEFAULT", Step5EntryStatus.NeedsReview), (first.MatchOrigin, first.Status));
-            await step5.UpdateEntryAsync(Mst, 4, 2026, first.EntryId, e => MonthOverviewService.WithAnswer(e, "Lương"));
+            await ((IStep5Repository)step5).UpdateEntryAsync(Mst, 4, 2026, first.EntryId, e => MonthOverviewService.WithAnswer(e, "Lương"));
 
             var again = Assert.Single((await service.RunClassificationAsync(Mst, 4, 2026, preserveManualEdits)).Entries);
             Assert.Equal("Lương", again.CustomerAnswer);
@@ -175,5 +175,168 @@ public sealed class MonthOverviewTests
         var a = DocumentIntakeClassifier.Inspect(Mst, "Hop dong 01 ABC.pdf", [1], 2026, 4);
         var b = DocumentIntakeClassifier.Inspect(Mst, "Hop dong 02 ABC.pdf", [1], 2026, 4);
         Assert.NotEqual(a.Partner, b.Partner);
+    }
+
+    private static BankTransactionRowDto Tx(int row, decimal paid, decimal received, string text, string partner = "") =>
+        new($"ST1:{row:00000}", "ST1", Mst, "111122223333", new DateTime(2026, 4, 8, 0, 0, 0, DateTimeKind.Utc), null, "", paid, received, null,
+            "VND", text, partner, "", "", "", "UNMATCHED", "", "", "{}", "TEST", Stamp, Stamp);
+
+    private sealed class Flow : IDisposable
+    {
+        private readonly string _dir = Directory.CreateTempSubdirectory("money-questions-").FullName;
+        public LocalJsonStep5Repository Step5 { get; }
+        public LocalJsonFdiRepository Invoices { get; }
+        public Step5ClassificationService Service { get; }
+        public MonthOverviewService Overview { get; }
+        private readonly LocalJsonBankStatementRepository _bank;
+
+        public Flow()
+        {
+            Step5 = new(Path.Combine(_dir, "step5.json"));
+            Invoices = new(Path.Combine(_dir, "etax.json"));
+            _bank = new(Path.Combine(_dir, "bank.json"));
+            Service = new(Step5, new LocalJsonMasterDataRepository(Path.Combine(_dir, "master.json")), Invoices, _bank,
+                new LocalJsonCFlowRepository(Path.Combine(_dir, "cflow.json")));
+            Overview = new(Step5, _bank, null!, null!, null!);
+        }
+
+        public Task Upload(params BankTransactionRowDto[] rows) =>
+            _bank.UpsertStatementPackageAsync(Account("VCB"), Statement("VCB", 4) with { Id = "ST1" }, rows.ToList());
+        public Task<Step5PeriodSnapshotDto> Run() => Service.RunClassificationAsync(Mst, 4, 2026);
+        public Task<MoneyQuestionDto?> Answer(string id, string answer, decimal? amount = null) =>
+            Overview.AnswerAsync(Mst, 4, 2026, new(id, answer, amount), "khach@test.vn", default);
+        public void Dispose() => Directory.Delete(_dir, true);
+    }
+
+    [Fact]
+    public async Task ReuploadingAStatementWithAnExtraRowKeepsEveryDecisionOnItsOwnTransaction()
+    {
+        using var f = new Flow();
+        await f.Upload(Tx(1, 100, 0, "khoan mot", "A"), Tx(2, 200, 0, "khoan hai"), Tx(3, 300, 0, "khoan ba", "B"), Tx(4, 400, 0, "khoan bon", "C"));
+        await f.Run();
+        await f.Answer("BANK:ST1:00002", "Tạm ứng");
+        await f.Service.UpdateEntryAsync(Mst, 4, 2026, "BANK:ST1:00003", new("3383", null, null, null, null, null, null, "dien giai ke toan viet lai"));
+        await f.Service.ConfirmEntryAsync(Mst, 4, 2026, "BANK:ST1:00004", "ketoan@test.vn");
+
+        await f.Upload(Tx(1, 50, 0, "dong moi"), Tx(2, 100, 0, "khoan mot", "A"), Tx(3, 200, 0, "khoan hai"), Tx(4, 300, 0, "khoan ba", "B"), Tx(5, 400, 0, "khoan bon", "C"));
+        var after = (await f.Run()).Entries.OrderBy(e => e.EntryId).ToList();
+
+        Assert.Equal([50m, 100m, 200m, 300m, 400m], after.Select(e => e.TotalAmount)); // không mất, không trùng
+        Assert.All(after, e => Assert.Equal($"BANK:{e.SourceId}", e.EntryId));
+        Assert.Equal(["", "", "Tạm ứng", "", ""], after.Select(e => e.CustomerAnswer));
+        Assert.Equal("khach@test.vn", after[2].AnsweredBy);
+        Assert.Equal((Step5EntryStatus.ManuallyEdited, "3383"), (after[3].Status, after[3].DebitAccount));
+        Assert.Equal((Step5EntryStatus.AutoMatched, "ketoan@test.vn"), (after[4].Status, after[4].ConfirmedBy));
+        Assert.Equal(2, after.Count(e => e.ConfirmedBy != "" || e.Status == Step5EntryStatus.ManuallyEdited));
+    }
+
+    [Fact]
+    public async Task EntriesSavedBeforeBankKeysExistedStillFindTheirTransaction()
+    {
+        using var f = new Flow();
+        await f.Upload(Tx(1, 100, 0, "khoan mot"), Tx(2, 200, 0, "khoan hai"));
+        await f.Run();
+        await f.Answer("BANK:ST1:00001", "Lương");
+        await f.Service.UpdateEntryAsync(Mst, 4, 2026, "BANK:ST1:00002", new("3383", null, null, null, null, null, null, "da viet lai"));
+        await f.Step5.UpdateSnapshotAsync(Mst, 4, 2026, s => s! with { Entries = s.Entries.Select(e => e with { BankKey = "" }).ToList() });
+
+        await f.Upload(Tx(1, 50, 0, "dong moi"), Tx(2, 100, 0, "khoan mot"), Tx(3, 200, 0, "khoan hai"));
+        var after = (await f.Run()).Entries.OrderBy(e => e.EntryId).ToList();
+        Assert.Equal([50m, 100m, 200m], after.Select(e => e.TotalAmount));
+        Assert.Equal("Lương", after[1].CustomerAnswer);
+        Assert.Equal("3383", after[2].DebitAccount);
+    }
+
+    [Fact]
+    public async Task UnclearMoneyBlocksApprovalUntilTheAccountantDecides()
+    {
+        using var f = new Flow();
+        await f.Upload(Tx(1, 100, 0, "khoan la", "A"));
+        await f.Run();
+        await f.Answer("BANK:ST1:00001", "Lương"); // khách trả lời chưa phải là kế toán đã quyết
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => f.Service.ApprovePeriodAsync(Mst, 4, 2026, "ktt", null));
+        Assert.Contains("1 khoản thu chi chưa rõ", error.Message);
+
+        var confirmed = await f.Service.ConfirmEntryAsync(Mst, 4, 2026, "BANK:ST1:00001", "ketoan@test.vn");
+        Assert.Equal("DEFAULT", confirmed!.MatchOrigin); // giữ nguyên để bộ xuất AMIS vẫn tự chọn TK 112 con
+        var approved = await f.Service.ApprovePeriodAsync(Mst, 4, 2026, "ktt", null);
+        Assert.Equal((PeriodApprovalStatus.Approved, 0), (approved.Approval!.Status, approved.Summary.NeedsReviewCount));
+        Assert.Null(await f.Answer("BANK:ST1:00001", "Tạm ứng"));
+    }
+
+    [Fact]
+    public async Task RecognisesInsuranceCashInternalTransfersAndExactInvoicePayments()
+    {
+        using var f = new Flow();
+        await f.Invoices.UpsertInvoicesAsync(Mst, [new FdiInvoiceEntity
+        {
+            Id = "hd1261", CompanyTaxCode = Mst, InvoiceType = "PURCHASE", Shdon = 1261, Tdlap = new DateTime(2026, 3, 20),
+            Nbten = "CÔNG TY CỔ PHẦN THƯƠNG MẠI VÀ DỊCH VỤ CƯỜNG QUỐC", Nbmst = "0100000001", Tgtttbso = 31278974, Dvtte = "VND"
+        }]);
+        await f.Upload(
+            Tx(1, 1920000, 0, "+BHXH+103+00+TIG136I+00109+dong BHX H T07", "BAO HIEM XA HOI CO SO THANH XUAN"),
+            Tx(2, 10000000, 0, "RT NOP QUY"),
+            Tx(3, 31278974, 0, "TP TT CUONG QUOC HOA DON 1261", "CTY CP TMAI VA DICH VU CUONG QUOC"),
+            Tx(4, 31278974, 0, "TT HOA DON 1261", "CTY TNHH KHAC HAN"),
+            Tx(5, 30000000, 0, "TT MOT PHAN HOA DON 1261", "CTY CP TMAI VA DICH VU CUONG QUOC"),
+            Tx(6, 5000000, 0, "Chuyen tien noi bo"));
+        var rows = (await f.Run()).Entries.OrderBy(e => e.EntryId).ToList();
+
+        Assert.Equal(["3383", "1111", "331", "331", "331", "331"], rows.Select(e => e.DebitAccount));
+        Assert.All(rows, e => Assert.Equal("1121", e.CreditAccount));
+        Assert.Equal(("HD_1261", "0100000001"), (rows[2].MatchedRuleCode, rows[2].PartnerTaxCode));
+        Assert.Equal([4, 5], (await f.Overview.GetQuestionsAsync(Mst, 4, 2026, default)).Select(q => int.Parse(q.EntryId[^5..])).Order());
+        Assert.Contains("kế toán xác nhận", rows[0].ReviewReason);
+    }
+
+    [Fact]
+    public async Task AnswersCanBeClearedSuggestedAndNeverLandOnADifferentAmount()
+    {
+        using var f = new Flow();
+        await f.Upload(Tx(1, 100, 0, "dot 1", "Tran Van B"), Tx(2, 200, 0, "dot 2", "TRẦN VĂN B"), Tx(3, 0, 300, "tra lai", "Tran Van B"));
+        await f.Run();
+        Assert.Null(await f.Answer("BANK:ST1:00001", "Lương", 999));
+        var saved = await f.Answer("BANK:ST1:00001", "Lương", 100);
+        Assert.Equal(("Lương", "khach@test.vn"), (saved!.Answer, saved.AnsweredBy));
+        Assert.NotNull(saved.AnsweredAtUtc);
+
+        var questions = (await f.Overview.GetQuestionsAsync(Mst, 4, 2026, default)).OrderBy(q => q.EntryId).ToList();
+        Assert.Equal(["", "Lương", ""], questions.Select(q => q.Suggestion)); // tiền vào không lấy gợi ý của tiền ra
+
+        var cleared = await f.Answer("BANK:ST1:00001", "", 100);
+        Assert.Equal(("", "", (DateTime?)null), (cleared!.Answer, cleared.AnsweredBy, cleared.AnsweredAtUtc));
+    }
+
+    /// <summary>Giả lập khách bấm trả lời đúng lúc máy chủ sắp ghi kết quả phân loại.</summary>
+    private sealed class AnswerArrivesDuringRun(IStep5Repository inner) : IStep5Repository
+    {
+        public bool Armed { get; set; }
+        public Task<Step5PeriodSnapshotDto?> GetSnapshotAsync(string mst, int month, int year, CancellationToken ct = default) => inner.GetSnapshotAsync(mst, month, year, ct);
+        public Task SaveSnapshotAsync(Step5PeriodSnapshotDto snapshot, CancellationToken ct = default) => inner.SaveSnapshotAsync(snapshot, ct);
+        public async Task<Step5PeriodSnapshotDto?> UpdateSnapshotAsync(string mst, int month, int year,
+            Func<Step5PeriodSnapshotDto?, Step5PeriodSnapshotDto?> updater, CancellationToken ct = default)
+        {
+            if (Armed) await inner.UpdateEntryAsync(mst, month, year, "BANK:ST1:00001", e => MonthOverviewService.WithAnswer(e, "Lương", "khach@test.vn"), ct);
+            Armed = false;
+            return await inner.UpdateSnapshotAsync(mst, month, year, updater, ct);
+        }
+    }
+
+    [Fact]
+    public async Task AnAnswerSavedWhileReclassifyingIsNotOverwritten()
+    {
+        var dir = Directory.CreateTempSubdirectory("answer-race-").FullName;
+        try
+        {
+            var step5 = new AnswerArrivesDuringRun(new LocalJsonStep5Repository(Path.Combine(dir, "step5.json")));
+            var bank = new LocalJsonBankStatementRepository(Path.Combine(dir, "bank.json"));
+            await bank.UpsertStatementPackageAsync(Account("VCB"), Statement("VCB", 4) with { Id = "ST1" }, [Tx(1, 100, 0, "khoan la")]);
+            var service = new Step5ClassificationService(step5, new LocalJsonMasterDataRepository(Path.Combine(dir, "master.json")),
+                new LocalJsonFdiRepository(Path.Combine(dir, "etax.json")), bank, new LocalJsonCFlowRepository(Path.Combine(dir, "cflow.json")));
+            await service.RunClassificationAsync(Mst, 4, 2026);
+            step5.Armed = true;
+            Assert.Equal("Lương", Assert.Single((await service.RunClassificationAsync(Mst, 4, 2026)).Entries).CustomerAnswer);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 }

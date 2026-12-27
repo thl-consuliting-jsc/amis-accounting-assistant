@@ -55,6 +55,15 @@ public sealed class Step5Controller(
         return Ok(updated);
     }
 
+    [HttpPost("entries/{entryId}/confirm")]
+    public async Task<IActionResult> ConfirmEntry(string taxCode, string entryId, [FromQuery] int month, [FromQuery] int year, CancellationToken ct = default)
+    {
+        if (month is < 1 or > 12 || year is < 2000 or > 2100)
+            return BadRequest(new { message = "Kỳ kế toán (tháng/năm) không hợp lệ." });
+        var updated = await service.ConfirmEntryAsync(taxCode.Trim(), month, year, entryId, Actor, ct);
+        return updated == null ? NotFound(new { message = "Không tìm thấy dòng hạch toán trong kỳ." }) : Ok(updated);
+    }
+
     [HttpGet("checks")]
     public async Task<IActionResult> GetGate2Checks(
         string taxCode,

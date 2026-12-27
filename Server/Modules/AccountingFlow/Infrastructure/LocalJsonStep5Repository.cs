@@ -64,12 +64,11 @@ public sealed class LocalJsonStep5Repository : IStep5Repository
         finally { _gate.Release(); }
     }
 
-    public async Task<Step5EntryDto?> UpdateEntryAsync(
+    public async Task<Step5PeriodSnapshotDto?> UpdateSnapshotAsync(
         string companyTaxCode,
         int month,
         int year,
-        string entryId,
-        Func<Step5EntryDto, Step5EntryDto> updater,
+        Func<Step5PeriodSnapshotDto?, Step5PeriodSnapshotDto?> updater,
         CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct);
@@ -77,17 +76,11 @@ public sealed class LocalJsonStep5Repository : IStep5Repository
         {
             var root = await LoadAsync(ct);
             var key = Key(companyTaxCode, month, year);
-            if (!root.Periods.TryGetValue(key, out var snap)) return null;
-
-            var idx = snap.Entries.FindIndex(e => e.EntryId.Equals(entryId, StringComparison.OrdinalIgnoreCase));
-            if (idx < 0) return null;
-
-            var updated = updater(snap.Entries[idx]);
-            snap.Entries[idx] = updated;
-            var newSummary = RecomputeSummary(snap.Entries, snap.MissingInvoices.Count);
-            root.Periods[key] = snap with { Summary = newSummary };
+            var next = updater(root.Periods.GetValueOrDefault(key));
+            if (next == null) return null;
+            root.Periods[key] = next;
             await SaveRootAsync(root, ct);
-            return updated;
+            return next;
         }
         finally { _gate.Release(); }
     }

@@ -5,7 +5,7 @@ using Npgsql;
 namespace AmisAssistant.Server.Modules.AccountingFlow.Infrastructure;
 
 /// <summary>
-/// Lưu trữ kết quả phân loại Bước 5, 13 kiểm tra Cổng 2 và duyệt Cổng 3 trên PostgreSQL
+/// Lưu trữ kết quả phân loại Bước 5, các kiểm tra Cổng 2 và duyệt Cổng 3 trên PostgreSQL
 /// (schema accounting_flow.*) cùng kết nối FdiEInvoicePostgres với phân hệ ETax.
 /// </summary>
 public sealed class PostgresStep5Repository(string connectionString) : IStep5Repository
@@ -75,12 +75,11 @@ public sealed class PostgresStep5Repository(string connectionString) : IStep5Rep
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    public async Task<Step5EntryDto?> UpdateEntryAsync(
+    public async Task<Step5PeriodSnapshotDto?> UpdateSnapshotAsync(
         string companyTaxCode,
         int month,
         int year,
-        string entryId,
-        Func<Step5EntryDto, Step5EntryDto> updater,
+        Func<Step5PeriodSnapshotDto?, Step5PeriodSnapshotDto?> updater,
         CancellationToken ct = default)
     {
         await EnsureSchemaAsync(ct);
@@ -98,34 +97,27 @@ public sealed class PostgresStep5Repository(string connectionString) : IStep5Rep
             select.Parameters.AddWithValue("@m", month);
             raw = await select.ExecuteScalarAsync(ct) as string;
         }
-        if (string.IsNullOrWhiteSpace(raw)) return null;
 
-        var snap = JsonSerializer.Deserialize<Step5PeriodSnapshotDto>(raw, JsonOpts);
-        if (snap == null) return null;
-
-        var idx = snap.Entries.FindIndex(e => e.EntryId.Equals(entryId, StringComparison.OrdinalIgnoreCase));
-        if (idx < 0) return null;
-
-        var updated = updater(snap.Entries[idx]);
-        snap.Entries[idx] = updated;
-        var nextSnap = snap with { Summary = LocalJsonStep5Repository.RecomputeSummary(snap.Entries, snap.MissingInvoices.Count) };
+        var next = updater(string.IsNullOrWhiteSpace(raw) ? null : JsonSerializer.Deserialize<Step5PeriodSnapshotDto>(raw, JsonOpts));
+        if (next == null) return null;
 
         await using (var save = conn.CreateCommand())
         {
             save.Transaction = tx;
             save.CommandText = """
-                UPDATE accounting_flow.step5_periods
-                SET payload_json = @json::jsonb, updated_at = NOW()
-                WHERE company_tax_code = @mst AND year = @y AND month = @m;
+                INSERT INTO accounting_flow.step5_periods (company_tax_code, year, month, payload_json, updated_at)
+                VALUES (@mst, @y, @m, @json::jsonb, NOW())
+                ON CONFLICT (company_tax_code, year, month)
+                DO UPDATE SET payload_json = EXCLUDED.payload_json, updated_at = NOW();
                 """;
             save.Parameters.AddWithValue("@mst", companyTaxCode.Trim());
             save.Parameters.AddWithValue("@y", year);
             save.Parameters.AddWithValue("@m", month);
-            save.Parameters.AddWithValue("@json", JsonSerializer.Serialize(nextSnap, JsonOpts));
+            save.Parameters.AddWithValue("@json", JsonSerializer.Serialize(next, JsonOpts));
             await save.ExecuteNonQueryAsync(ct);
         }
 
         await tx.CommitAsync(ct);
-        return updated;
+        return next;
     }
 }

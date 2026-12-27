@@ -11,7 +11,7 @@ interface MonthCell { status: CellStatus; text: string; detail: string; }
 interface MonthTask { row: string; action: 'UPLOAD' | 'ANSWER' | 'CLASSIFY'; title: string; detail: string; canSkip: boolean; }
 interface MonthOverview { month: number; ended: boolean; cells: Record<string, MonthCell>; tasks: MonthTask[]; approvalStatus: string; }
 interface YearOverview { taxCode: string; companyName: string; year: number; focusMonth: number; months: MonthOverview[]; }
-interface MoneyQuestion { entryId: string; isIncome: boolean; date: string; amount: number; partnerName: string; description: string; answer: string; }
+interface MoneyQuestion { entryId: string; isIncome: boolean; date: string; amount: number; partnerName: string; description: string; answer: string; suggestion: string; answeredBy: string; answeredAtUtc: string | null; }
 type DocKind = 'BANK' | 'STEP3' | 'STEP4' | 'UNKNOWN';
 interface IntakeResult {
   fileName: string; kind: DocKind; docType: string; bankCode: string; accountNumber: string;
@@ -72,8 +72,11 @@ export class MonthHomeComponent {
   readonly rows = ROWS;
   readonly docChoices = DOC_CHOICES;
   readonly askAccountant = ASK_ACCOUNTANT;
-  readonly outOptions = ['Mua hàng, vật tư', 'Trả nợ hóa đơn cũ', 'Lương', 'Tạm ứng', 'Trả tiền vay'];
-  readonly inOptions = ['Khách trả tiền hàng', 'Tiền vay', 'Góp vốn', 'Hoàn tiền'];
+  readonly outOptions = [
+    'Mua hàng, đã có hóa đơn', 'Mua hàng, chưa có hóa đơn', 'Trả thầu phụ, nhân công', 'Lương', 'Tạm ứng',
+    'Nộp BHXH', 'Nộp thuế', 'Rút tiền nộp quỹ', 'Trả tiền vay', 'Phí ngân hàng'
+  ];
+  readonly inOptions = ['Khách trả tiền hàng', 'Khách ứng trước', 'Tiền vay', 'Góp vốn', 'Hoàn tiền'];
   readonly thisYear = new Date().getFullYear();
   readonly years = [this.thisYear, this.thisYear - 1, this.thisYear - 2];
 
@@ -140,6 +143,7 @@ export class MonthHomeComponent {
     return dup;
   });
   readonly openQuestions = computed(() => this.questions().filter(q => !q.answer).length);
+  readonly answeredCount = computed(() => this.questions().length - this.openQuestions());
   readonly shownQuestions = computed(() => this.questions().slice(0, this.questionLimit()));
 
   private nextId = 1;
@@ -405,12 +409,12 @@ export class MonthHomeComponent {
 
   async answer(q: MoneyQuestion, value: string): Promise<void> {
     const text = value.trim();
-    if (!text || !this.canWrite() || this.savingAnswer()) return;
+    if (text === q.answer || !this.canWrite() || this.savingAnswer()) return;
     this.savingAnswer.set(q.entryId);
     this.error.set('');
     try {
-      await firstValueFrom(this.http.put(this.url('/answers'), { entryId: q.entryId, answer: text }, { params: { year: this.year(), month: this.month() } }));
-      this.questions.update(list => list.map(x => x.entryId === q.entryId ? { ...x, answer: text } : x));
+      const saved = await firstValueFrom(this.http.put<MoneyQuestion>(this.url('/answers'), { entryId: q.entryId, answer: text, amount: q.amount }, { params: { year: this.year(), month: this.month() } }));
+      this.questions.update(list => list.map(x => x.entryId === q.entryId ? { ...saved, suggestion: x.suggestion } : x));
       this.otherOpen.update(({ [q.entryId]: _, ...rest }) => rest);
     } catch (e) {
       this.fail(e, 'Chưa lưu được câu trả lời. Hãy thử lại.');
