@@ -7,6 +7,7 @@
     "build": "ng build",
     "build:ci": "ng build --configuration production",
     "test:drive-ui": "node tests/drive-ui.ts",
+    "test:home-ui": "node tests/home-ui.ts",
     "watch": "ng build --watch --configuration development",
     "tauri": "tauri"
   },

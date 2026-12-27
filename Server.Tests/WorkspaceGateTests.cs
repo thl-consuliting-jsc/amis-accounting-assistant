@@ -66,6 +66,27 @@ public class WorkspaceGateTests
     }
 
     [Fact]
+    public void OverviewIsReadableByViewersButOnlyDriveWritersCanChangeIt()
+    {
+        bool Run(string action, string verb, string mst = "1234567890")
+        {
+            var req = new DefaultHttpContext().Request;
+            req.Method = verb;
+            req.RouteValues["taxCode"] = mst;
+            return WorkspaceGate.Allows(access, req, new ControllerActionDescriptor { ControllerName = "MonthOverview", ActionName = action });
+        }
+        Assert.True(Run("GetYear", "GET"));
+        Assert.False(Run("GetYear", "GET", "9876543210"));
+        Assert.False(Run("SaveAnswer", "PUT"));
+        Assert.False(Run("InspectFiles", "POST"));
+        access.Companies["1234567890"].Add("DRIVE:WRITE");
+        Assert.True(Run("SaveAnswer", "PUT"));
+        Assert.True(Run("InspectFiles", "POST"));
+        Assert.True(Run("SaveSkip", "PUT"));
+        Assert.False(Run("SaveSkip", "PUT", "9876543210"));
+    }
+
+    [Fact]
     public void SeparatesDriveFromAdministration()
     {
         access.Permissions.Add("DRIVE:MANAGE");

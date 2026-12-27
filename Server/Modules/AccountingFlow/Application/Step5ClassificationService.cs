@@ -50,7 +50,12 @@ public sealed class Step5ClassificationService(
         var endDate = startDate.AddMonths(1).AddDays(-1);
 
         var master = await masterRepo.GetSnapshotAsync(mst, ct);
-        var existingSnap = preserveManualEdits ? await step5Repo.GetSnapshotAsync(mst, month, year, ct) : null;
+        var previousSnap = await step5Repo.GetSnapshotAsync(mst, month, year, ct);
+        var existingSnap = preserveManualEdits ? previousSnap : null;
+        var answers = previousSnap?.Entries
+            .Where(e => !string.IsNullOrEmpty(e.CustomerAnswer))
+            .ToDictionary(e => e.EntryId, e => e.CustomerAnswer, StringComparer.OrdinalIgnoreCase)
+            ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var manualOverrides = existingSnap?.Entries
             .Where(e => e.Status == Step5EntryStatus.ManuallyEdited)
             .ToDictionary(e => e.EntryId, StringComparer.OrdinalIgnoreCase)
@@ -128,6 +133,7 @@ public sealed class Step5ClassificationService(
         var missing = DetectMissingInvoices(startDate, endDate, contracts, milestones, purchaseInvoices, soldInvoices);
 
         var ordered = entries
+            .Select(e => answers.TryGetValue(e.EntryId, out var answer) ? MonthOverviewService.WithAnswer(e, answer) : e)
             .OrderBy(e => e.DocDate, StringComparer.Ordinal)
             .ThenBy(e => e.SourceType, StringComparer.Ordinal)
             .ThenBy(e => e.DocNumber, StringComparer.OrdinalIgnoreCase)

@@ -77,7 +77,8 @@ public sealed record Step5EntryDto(
     decimal OriginalTotal = 0m,         // Tổng tiền nguyên tệ (USD)
     decimal OriginalPreTax = 0m,        // Doanh thu / tiền hàng nguyên tệ (USD)
     decimal OriginalVat = 0m,           // Tiền thuế nguyên tệ (USD)
-    bool IsContractorTax = false);      // Giao dịch thẻ quốc tế / Thuế nhà thầu (MOTO)
+    bool IsContractorTax = false,       // Giao dịch thẻ quốc tế / Thuế nhà thầu (MOTO)
+    string CustomerAnswer = "");        // Câu trả lời của người dùng về khoản tiền chưa rõ (không tự đổi tài khoản)
 
 public sealed record Step5MissingInvoiceAlertDto(
     string ContractId,

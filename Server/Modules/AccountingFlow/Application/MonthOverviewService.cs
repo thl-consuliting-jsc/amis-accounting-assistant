@@ -1,0 +1,256 @@
+using System.Text.RegularExpressions;
+using AmisAssistant.Server.Modules.AccountingFlow.Contracts;
+using AmisAssistant.Server.Modules.AccountingFlow.Infrastructure;
+using AmisAssistant.Server.Modules.Bank.Contracts;
+using AmisAssistant.Server.Modules.Bank.Domain;
+using AmisAssistant.Server.Modules.Bank.Infrastructure;
+using AmisAssistant.Server.Modules.Identity.Infrastructure;
+using FdiEInvoice.Core.Models;
+using FdiEInvoice.Core.Services;
+
+namespace AmisAssistant.Server.Modules.AccountingFlow.Application;
+
+public sealed record MonthOverviewInput(
+    int Year,
+    DateTime Today,
+    IReadOnlyList<SyncScheduleEntity> Schedules,
+    IReadOnlyList<SyncCoverageEntry> Coverage,
+    IReadOnlyList<BankAccountRowDto> Accounts,
+    IReadOnlyList<BankStatementRowDto> Statements,
+    IReadOnlyList<string> PayrollFiles,
+    IReadOnlyList<string> ContractFiles,
+    IReadOnlyDictionary<int, Step5PeriodSnapshotDto> Periods,
+    IReadOnlySet<(int Month, string Row)> Skips);
+
+public sealed partial class MonthOverviewService(
+    IStep5Repository step5Repo,
+    IBankStatementRepository bankRepo,
+    ISyncScheduleRepository scheduleRepo,
+    IMonthSkipRepository skipRepo,
+    SqlIdentityRepository identityRepo)
+{
+    public const string AnswerPrefix = "Khách trả lời: ";
+
+    public async Task<YearOverviewDto> GetAsync(Guid orgId, string taxCode, int year, CancellationToken ct)
+    {
+        var mst = taxCode.Trim();
+        var today = DateTime.UtcNow.AddHours(7).Date;
+        var periods = new Dictionary<int, Step5PeriodSnapshotDto>();
+        for (var m = 1; m <= 12 && new DateTime(year, m, 1) <= today; m++)
+        {
+            var snap = await step5Repo.GetSnapshotAsync(mst, m, year, ct);
+            if (snap != null) periods[m] = snap;
+        }
+
+        var months = Build(new MonthOverviewInput(
+            year,
+            today,
+            await scheduleRepo.GetSchedulesAsync(mst),
+            await scheduleRepo.GetCoverageAsync(mst),
+            await bankRepo.GetAccountsAsync(mst, ct),
+            await bankRepo.GetStatementsAsync(mst, null, null, ct),
+            (await identityRepo.Documents(orgId, mst, ct, "03_BangLuong_BHXH")).Select(d => d.Name).ToList(),
+            (await identityRepo.Documents(orgId, mst, ct, "04_HoSoHopDong")).Select(d => d.Name).ToList(),
+            periods,
+            await skipRepo.GetAsync(mst, year, ct)));
+
+        // Mở vào tháng gần nhất đã kết thúc; kế toán luôn làm sau khi hết tháng.
+        var focus = months.LastOrDefault(m => m.Ended)?.Month ?? 1;
+        var name = await identityRepo.GetCompanyNameAsync(orgId, mst, ct);
+        return new YearOverviewDto(mst, name ?? "", year, focus, months);
+    }
+
+    public static List<MonthOverviewDto> Build(MonthOverviewInput x)
+    {
+        var invoiceStreams = EnabledStreams(x, s => s.GetEnabledInvoiceStreams(),
+            [FdiSyncStreamConstants.PurchaseRegular, FdiSyncStreamConstants.SoldRegular]);
+        var taxStreams = EnabledStreams(x, s => s.GetEnabledTaxStreams(), FdiSyncStreamConstants.AllTaxStreams);
+        var payroll = x.PayrollFiles.Where(f => f.Contains("_BangLuong", StringComparison.OrdinalIgnoreCase)).Select(Period).ToHashSet();
+        var contracts = x.ContractFiles.Select(Period).ToLookup(p => p);
+
+        // Công ty mới dùng web từ giữa năm thì không đòi tài liệu các tháng trước đó.
+        var started = Enumerable.Range(1, 12).FirstOrDefault(m =>
+            x.Periods.ContainsKey(m) || payroll.Contains((x.Year, m)) || contracts.Contains((x.Year, m)) ||
+            x.Statements.Any(s => Covers(s, x.Year, m)) ||
+            x.Coverage.Any(c => c.DateFrom.Date <= Last(x.Year, m) && c.DateTo.Date >= new DateTime(x.Year, m, 1)));
+
+        var result = new List<MonthOverviewDto>(12);
+        for (var m = 1; m <= 12; m++)
+        {
+            var ended = Last(x.Year, m) < x.Today;
+            x.Periods.TryGetValue(m, out var snap);
+            var approval = snap?.Approval?.Status ?? PeriodApprovalStatus.Draft;
+            var cells = new Dictionary<string, MonthCellDto>();
+            var tasks = new List<MonthTaskDto>();
+            if (!ended || started == 0 || m < started)
+            {
+                var blank = new MonthCellDto(MonthCellStatus.None, "–", ended ? "Chưa có dữ liệu trên web" : "Chưa đến");
+                foreach (var row in new[] { MonthRow.Invoice, MonthRow.Tax, MonthRow.Bank, MonthRow.Payroll, MonthRow.Contract, MonthRow.Classify, MonthRow.Amis })
+                    cells[row] = blank;
+                result.Add(new MonthOverviewDto(m, ended, cells, tasks, approval));
+                continue;
+            }
+
+            var closed = approval is PeriodApprovalStatus.Approved or PeriodApprovalStatus.Submitted;
+            var invoicesDone = Covered(x.Coverage, invoiceStreams, x.Year, m);
+            cells[MonthRow.Invoice] = invoicesDone
+                ? new(MonthCellStatus.Ok, "✓", "Web đã lấy đủ hóa đơn của tháng")
+                : new(MonthCellStatus.Wait, "Đang lấy", "Web chưa lấy xong hóa đơn của tháng");
+            cells[MonthRow.Tax] = Covered(x.Coverage, taxStreams, x.Year, m)
+                ? new(MonthCellStatus.Ok, "✓", "Web đã tra đủ tờ khai và giấy nộp tiền")
+                : new(MonthCellStatus.Wait, "Đang lấy", "Web chưa tra xong tờ khai của tháng");
+
+            // Chỉ đòi sao kê của tài khoản đã từng gửi trong hoặc trước tháng này.
+            var expected = x.Accounts.Where(a => a.IsActive && x.Statements.Any(s => s.BankAccountId == a.Id && s.PeriodFrom <= Last(x.Year, m))).ToList();
+            var missing = expected.Where(a => !x.Statements.Any(s => s.BankAccountId == a.Id && Covers(s, x.Year, m))).ToList();
+            var bankSkipped = x.Skips.Contains((m, MonthRow.Bank));
+            if (bankSkipped && (expected.Count == 0 || missing.Count > 0))
+                cells[MonthRow.Bank] = new(MonthCellStatus.Ok, "Không có", "Đã báo không có thêm sao kê tháng này");
+            else if (expected.Count > 0 && missing.Count == 0)
+                cells[MonthRow.Bank] = new(MonthCellStatus.Ok, "✓", $"Đủ sao kê {expected.Count} tài khoản");
+            else if (closed)
+                cells[MonthRow.Bank] = new(MonthCellStatus.Wait, "Thiếu", "Kỳ đã chốt khi chưa đủ sao kê");
+            else
+            {
+                cells[MonthRow.Bank] = new(MonthCellStatus.Todo,
+                    expected.Count == missing.Count ? "Thiếu" : $"{expected.Count - missing.Count}/{expected.Count}", "Còn thiếu sao kê");
+                if (expected.Count == 0)
+                    tasks.Add(new(MonthRow.Bank, MonthTaskAction.Upload, $"Gửi sao kê ngân hàng tháng {m}", "Tải bản Excel từ ngân hàng để web đọc được giao dịch.", true));
+                foreach (var a in missing)
+                {
+                    var tail = a.AccountNumber.Length >= 4 && a.AccountNumber.All(char.IsDigit) ? $" (số tài khoản cuối {a.AccountNumber[^4..]})" : "";
+                    tasks.Add(new(MonthRow.Bank, MonthTaskAction.Upload,
+                        $"Gửi sao kê {BankStatementClassifier.GetBankShortName(a.BankCode)} tháng {m}{tail}",
+                        expected.Count > missing.Count ? $"Đã có {expected.Count - missing.Count}/{expected.Count} tài khoản." : "Tải bản Excel từ ngân hàng để web đọc được giao dịch.", true));
+                }
+            }
+
+            if (payroll.Contains((x.Year, m)))
+                cells[MonthRow.Payroll] = new(MonthCellStatus.Ok, "✓", "Đã có bảng lương");
+            else if (x.Skips.Contains((m, MonthRow.Payroll)))
+                cells[MonthRow.Payroll] = new(MonthCellStatus.Ok, "Không có", "Đã báo tháng này không có bảng lương");
+            else if (closed)
+                cells[MonthRow.Payroll] = new(MonthCellStatus.Wait, "Thiếu", "Kỳ đã chốt khi chưa có bảng lương");
+            else
+            {
+                cells[MonthRow.Payroll] = new(MonthCellStatus.Todo, "Thiếu", "Chưa có bảng lương");
+                tasks.Add(new(MonthRow.Payroll, MonthTaskAction.Upload, $"Gửi bảng lương tháng {m}", "File Excel hoặc PDF đều được.", true));
+            }
+
+            var contractCount = contracts[(x.Year, m)].Count();
+            cells[MonthRow.Contract] = contractCount > 0
+                ? new(MonthCellStatus.Ok, contractCount.ToString(), $"Đã có {contractCount} hồ sơ")
+                : new(MonthCellStatus.None, "–", "Không có hồ sơ nào. Tháng nào phát sinh mới cần gửi.");
+
+            var questions = snap == null ? 0 : OpenQuestions(snap).Count();
+            var stale = snap?.GeneratedAtUtc is { } generated &&
+                        x.Statements.Any(s => Covers(s, x.Year, m) && Utc(s.UpdatedAtUtc) > Utc(generated));
+            var hasInput = invoicesDone || x.Statements.Any(s => Covers(s, x.Year, m));
+            if (closed)
+                cells[MonthRow.Classify] = new(MonthCellStatus.Ok, "✓", "Đã phân loại xong");
+            else if (snap?.GeneratedAtUtc == null || stale)
+            {
+                cells[MonthRow.Classify] = hasInput
+                    ? new(MonthCellStatus.Todo, "Cần chạy", stale ? "Có sao kê mới, cần phân loại lại" : "Chưa phân loại")
+                    : new(MonthCellStatus.None, "–", "Chưa có dữ liệu để phân loại");
+                if (hasInput)
+                    tasks.Add(new(MonthRow.Classify, MonthTaskAction.Classify, $"Cho web phân loại tháng {m}",
+                        stale ? "Vừa có thêm sao kê. Web đọc lại và giữ nguyên những dòng kế toán đã sửa." : "Web tự ghép hóa đơn với giao dịch ngân hàng."));
+            }
+            else if (questions > 0)
+            {
+                cells[MonthRow.Classify] = new(MonthCellStatus.Todo, $"Hỏi {questions}", $"{questions} khoản tiền chưa rõ");
+                tasks.Add(new(MonthRow.Classify, MonthTaskAction.Answer, $"Trả lời {questions} khoản tiền chưa rõ", "Web chưa biết các khoản này thu, chi cho việc gì."));
+            }
+            else
+            {
+                var review = snap.Summary.NeedsReviewCount + snap.Summary.BlockedCount;
+                cells[MonthRow.Classify] = review > 0
+                    ? new(MonthCellStatus.Wait, "Kế toán", $"Kế toán đang kiểm tra {review} dòng")
+                    : new(MonthCellStatus.Ok, "✓", "Đã phân loại xong");
+            }
+
+            cells[MonthRow.Amis] = approval == PeriodApprovalStatus.Approved
+                ? new(MonthCellStatus.Ok, "✓", "Kế toán đã duyệt, tải được file")
+                : tasks.Count == 0
+                    ? new(MonthCellStatus.Wait, "Chờ duyệt", "Chờ kế toán duyệt")
+                    : new(MonthCellStatus.None, "–", "Có sau khi xong các việc cần làm và kế toán duyệt");
+            result.Add(new MonthOverviewDto(m, ended, cells, tasks, approval));
+        }
+        return result;
+    }
+
+    public async Task<List<MoneyQuestionDto>> GetQuestionsAsync(string taxCode, int month, int year, CancellationToken ct)
+    {
+        var snap = await step5Repo.GetSnapshotAsync(taxCode.Trim(), month, year, ct);
+        return snap == null ? [] : snap.Entries.Where(IsQuestion).Select(e => new MoneyQuestionDto(
+            e.EntryId, e.SourceType == Step5SourceType.BankIn, e.DocDate, e.TotalAmount, e.PartnerName, e.Description, e.CustomerAnswer)).ToList();
+    }
+
+    /// <summary>Ghi câu trả lời kèm dòng tiền. Không đổi tài khoản Nợ/Có: kế toán quyết định ở Bước 5.</summary>
+    public async Task<bool> AnswerAsync(string taxCode, int month, int year, MoneyAnswerRequest req, CancellationToken ct)
+    {
+        var mst = taxCode.Trim();
+        var snap = await step5Repo.GetSnapshotAsync(mst, month, year, ct);
+        if (snap == null) return false;
+        if (snap.Approval?.Status is PeriodApprovalStatus.Approved or PeriodApprovalStatus.Submitted)
+            throw new InvalidOperationException("Kế toán đã chốt tháng này nên không sửa được câu trả lời.");
+        var answer = Regex.Replace(req.Answer ?? "", @"[\s·]+", " ").Trim();
+        if (answer.Length > 200) throw new InvalidOperationException("Câu trả lời dài quá 200 ký tự.");
+        if (!snap.Entries.Any(e => e.EntryId.Equals(req.EntryId, StringComparison.OrdinalIgnoreCase) && IsQuestion(e))) return false;
+        return await step5Repo.UpdateEntryAsync(mst, month, year, req.EntryId,
+            e => IsQuestion(e) ? WithAnswer(e, answer) : e, ct) != null;
+    }
+
+    public static Step5EntryDto WithAnswer(Step5EntryDto entry, string answer)
+    {
+        var reasons = entry.ReviewReason.Split(" · ", StringSplitOptions.RemoveEmptyEntries)
+            .Where(r => !r.StartsWith(AnswerPrefix, StringComparison.Ordinal)).ToList();
+        if (answer.Length > 0 && entry.Status == Step5EntryStatus.NeedsReview) reasons.Add(AnswerPrefix + answer);
+        return entry with { CustomerAnswer = answer, ReviewReason = string.Join(" · ", reasons) };
+    }
+
+    private static bool IsQuestion(Step5EntryDto e) =>
+        e.SourceType is Step5SourceType.BankOut or Step5SourceType.BankIn &&
+        e.Status == Step5EntryStatus.NeedsReview && e.MatchOrigin == "DEFAULT";
+
+    private static IEnumerable<Step5EntryDto> OpenQuestions(Step5PeriodSnapshotDto snap) =>
+        snap.Entries.Where(e => IsQuestion(e) && string.IsNullOrEmpty(e.CustomerAnswer));
+
+    private static List<string> EnabledStreams(MonthOverviewInput x, Func<SyncScheduleEntity, List<string>> pick, string[] fallback)
+    {
+        var enabled = x.Schedules.Where(s => s.Enabled).SelectMany(pick).Distinct().ToList();
+        return enabled.Count > 0 ? enabled : [.. fallback];
+    }
+
+    private static bool Covered(IReadOnlyList<SyncCoverageEntry> coverage, List<string> streams, int year, int month) =>
+        streams.All(stream =>
+        {
+            var next = new DateTime(year, month, 1);
+            foreach (var c in coverage
+                         .Where(c => c.Status == "COMPLETED" && c.Stream.Equals(stream, StringComparison.OrdinalIgnoreCase))
+                         .OrderBy(c => c.DateFrom))
+            {
+                if (c.DateFrom.Date > next) break;
+                if (c.DateTo.Date >= next) next = c.DateTo.Date.AddDays(1);
+            }
+            return next > Last(year, month);
+        });
+
+    private static bool Covers(BankStatementRowDto s, int year, int month) =>
+        (s.PeriodFrom ?? s.PeriodTo) is { } from && from.Date <= Last(year, month) &&
+        (s.PeriodTo ?? from).Date >= new DateTime(year, month, 1);
+
+    private static DateTime Last(int year, int month) => new(year, month, DateTime.DaysInMonth(year, month));
+
+    private static DateTime Utc(DateTime t) => t.Kind == DateTimeKind.Local ? t.ToUniversalTime() : DateTime.SpecifyKind(t, DateTimeKind.Utc);
+
+    private static (int Year, int Month) Period(string fileName)
+    {
+        var m = StoredPeriodRegex().Match(fileName);
+        return m.Success ? (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value)) : (0, 0);
+    }
+
+    [GeneratedRegex(@"_(20\d{2})(0[1-9]|1[0-2])\.[^.]+$")]
+    private static partial Regex StoredPeriodRegex();
+}

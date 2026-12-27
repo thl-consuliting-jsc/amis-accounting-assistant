@@ -127,6 +127,17 @@ public sealed class WorkspaceGate(RequestDelegate next)
                 _ => false
             };
         }
+        if(action.ControllerName=="MonthOverview")
+        {
+            if(!w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "", out var ovp)) return false;
+            bool canWriteOverview = ovp.Contains("DRIVE:WRITE") || ovp.Contains("DRIVE:MANAGE");
+            return action.ActionName switch
+            {
+                "GetYear" or "GetQuestions" => read && (ovp.Contains("DRIVE:READ") || canWriteOverview || HasBusinessView(ovp)),
+                "InspectFiles" or "SaveAnswer" or "SaveSkip" => !read && canWriteOverview,
+                _ => false
+            };
+        }
         if(action.ControllerName=="MasterData")
         {
             if(!w.Companies.TryGetValue(req.RouteValues["taxCode"]?.ToString() ?? "", out var mp)) return false;

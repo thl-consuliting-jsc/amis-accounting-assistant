@@ -16,6 +16,16 @@ public static class AccountingFlowModule
                 return new PostgresStep5Repository(pg);
             return new LocalJsonStep5Repository(config["AccountingFlow:LocalJsonPath"]);
         });
+        services.AddSingleton<IMonthSkipRepository>(_ =>
+        {
+            var pg = config.GetConnectionString("AccountingFlowPostgres");
+            if (string.IsNullOrWhiteSpace(pg))
+                pg = config.GetConnectionString("FdiEInvoicePostgres");
+            return string.IsNullOrWhiteSpace(pg)
+                ? new LocalJsonMonthSkipRepository(config["AccountingFlow:MonthSkipsPath"])
+                : new PostgresMonthSkipRepository(pg);
+        });
+        services.AddScoped<MonthOverviewService>();
         services.AddScoped<Step5ClassificationService>();
         services.AddScoped<Step6ExportService>();
         return services;

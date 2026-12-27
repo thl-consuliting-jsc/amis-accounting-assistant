@@ -9,6 +9,7 @@ import { DriveVaultSummaryDto, IamAdminService } from '../../core/auth/iam-admin
 import { Access } from '../../core/auth/workspace';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { ETaxWorkspaceComponent } from '../etax/etax-workspace.component';
+import { MonthHomeComponent } from '../home/month-home.component';
 import { AssistantWidgetComponent } from './assistant-widget.component';
 import { describeDriveCallbackResult } from './drive-callback.util';
 import { DrivePanelComponent } from './drive-panel.component';
@@ -20,7 +21,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
 
 @Component({
   standalone: true,
-  imports: [CommonModule, RouterLink, ETaxWorkspaceComponent, DrivePanelComponent, IamAdminComponent, OnboardingTourComponent, AssistantWidgetComponent, FeedbackModalComponent],
+  imports: [CommonModule, RouterLink, ETaxWorkspaceComponent, MonthHomeComponent, DrivePanelComponent, IamAdminComponent, OnboardingTourComponent, AssistantWidgetComponent, FeedbackModalComponent],
   styles: [`
     :host { display: flex; flex-direction: column; height: 100dvh; background: #f4f7fa; color: #153249; font: 14px system-ui, -apple-system, sans-serif; overflow: hidden; }
     header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff; border-bottom: 1px solid #d8e3eb; padding: 9px 16px; position: sticky; top: 0; z-index: 25; flex-shrink: 0; }
@@ -195,7 +196,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     @let w = access.current();
     <header>
       <div class="brand-left">
-        @if (w) {
+        @if (w && !homeShown()) {
           <button
             type="button"
             class="sidebar-toggle-btn"
@@ -275,8 +276,13 @@ export { describeDriveCallbackResult } from './drive-callback.util';
             }
           </div>
         }
+        @if (mst()) {
+          <button type="button" (click)="homeShown() ? leaveHome() : openHome()">
+            {{ homeShown() ? 'Chế độ kế toán' : 'Màn hình tổng quan' }}
+          </button>
+        }
         <button type="button" (click)="feedbackOpen.set(true)">Phản hồi</button>
-        <button type="button" (click)="tourOpen.set(true)">Hướng dẫn</button>
+        <button type="button" (click)="openTour()">Hướng dẫn</button>
         <span class="role-pill">{{ roleNames[w.role] || w.role }}</span>
       }
       <span style="font-size:13px;color:#334155;">{{ access.email }}</span>
@@ -404,6 +410,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
       }
     } @else {
       <div class="ws-body">
+        @if (!homeShown()) {
         <aside class="ws-sidebar" [class.collapsed]="sidebarCollapsed()" aria-label="Điều hướng phân hệ">
           @if (mst()) {
             <div class="sb-group">
@@ -569,6 +576,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
             </div>
           }
         </aside>
+        }
 
         <div class="ws-main">
           @if (iamOpen() && w.permissions.includes('IAM:MANAGE')) {
@@ -635,6 +643,11 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                 </section>
               }
             </div>
+          } @else if (homeShown()) {
+            <app-month-home
+              [taxCode]="mst()!"
+              [canWrite]="canMst('DRIVE:WRITE') || canMst('DRIVE:MANAGE')"
+              (openSection)="openFromHome($event)" />
           } @else if (mst()) {
             @for (code of [mst()]; track code) {
               <app-etax-workspace
@@ -777,7 +790,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
         (closed)="onTourClosed($event)" />
       <app-assistant-widget
         [activeTaxCode]="mst() || ''"
-        (openTour)="tourOpen.set(true)" />
+        (openTour)="openTour()" />
       <app-feedback-modal
         [open]="feedbackOpen()"
         [activeTaxCode]="mst() || ''"
@@ -888,6 +901,9 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     if (list.includes(this.pinnedMst())) return this.pinnedMst();
     return list[0];
   });
+  private readonly homeMode = signal(this.readHomePref());
+  /** Màn hình tổng quan cho người dùng cuối; tắt đi là về từng bước như trước. */
+  readonly homeShown = computed(() => this.homeMode() && !this.drive() && !this.iamOpen() && !!this.mst());
   readonly isCurrentMstPinned = computed(() => {
     const cur = this.mst();
     return Boolean(cur && cur === this.pinnedMst());
@@ -1042,7 +1058,8 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     } else if (this.outcome && w && this.hasDrive()) {
       void this.toggleDrive(w.orgId);
     }
-    if (w) {
+    // Hướng dẫn chỉ vào thanh điều hướng từng bước, không có ở màn hình tổng quan.
+    if (w && !this.homeShown()) {
       try {
         if (localStorage.getItem(this.tourStorageKey()) !== '1') {
           this.tourOpen.set(true);
@@ -1138,6 +1155,42 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     }
   }
 
+  private readHomePref(): boolean {
+    try {
+      return localStorage.getItem('thl.home.mode') !== '0';
+    } catch {
+      return true;
+    }
+  }
+
+  private setHomeMode(on: boolean): void {
+    this.homeMode.set(on);
+    try {
+      localStorage.setItem('thl.home.mode', on ? '1' : '0');
+    } catch {}
+  }
+
+  openHome(): void {
+    this.guardNavigation(() => {
+      this.drive.set(false);
+      this.iamOpen.set(false);
+      this.setHomeMode(true);
+    });
+  }
+
+  openTour(): void {
+    if (this.homeShown()) this.leaveHome();
+    this.tourOpen.set(true);
+  }
+
+  leaveHome(): void {
+    this.openSection(this.canMst('EINVOICE:VIEW') ? 'INVOICES' : 'TAX');
+  }
+
+  openFromHome(section: string): void {
+    this.openSection(section as Parameters<WorkspaceComponent['openSection']>[0]);
+  }
+
   toggleSidebar(): void {
     const next = !this.sidebarCollapsed();
     this.sidebarCollapsed.set(next);
@@ -1158,9 +1211,10 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   }
 
   openSection(target: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'STEP5' | 'MASTER_A' | 'SCHEDULES' | 'OVERVIEW'): void {
-    if (!this.drive() && !this.iamOpen() && this.activeSection() === target) return;
+    if (!this.homeShown() && !this.drive() && !this.iamOpen() && this.activeSection() === target) return;
     this.guardNavigation(() => {
-      const wasOther = this.drive() || this.iamOpen();
+      const wasOther = this.homeShown() || this.drive() || this.iamOpen();
+      this.setHomeMode(false);
       this.drive.set(false);
       this.iamOpen.set(false);
       this.activeSection.set(target);
@@ -1196,7 +1250,10 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
       return;
     }
     this.guardNavigation(() => {
-      if (this.mst()) {
+      if (this.homeMode()) {
+        this.drive.set(false);
+        this.iamOpen.set(false);
+      } else if (this.mst()) {
         const homeTarget: 'INVOICES' | 'TAX' = this.canMst('EINVOICE:VIEW') ? 'INVOICES' : 'TAX';
         const wasOther = this.drive() || this.iamOpen();
         this.drive.set(false);

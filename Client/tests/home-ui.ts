@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+
+// Chạy sau `npm run build`. Đặt SHOTS=<thư mục> để lưu ảnh màn hình.
+const root = path.resolve('dist/amt-chat-internal/browser');
+const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const app = http.createServer((req, res) => {
+  const filename = path.resolve(root, '.' + decodeURIComponent(new URL(req.url, 'http://localhost').pathname));
+  if (filename !== root && !filename.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
+  const target = fs.existsSync(filename) && fs.statSync(filename).isFile() ? filename : path.join(root, 'index.html');
+  res.writeHead(200, { 'content-type': mime[path.extname(target)] ?? 'application/octet-stream' });
+  fs.createReadStream(target).pipe(res);
+});
+await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
+const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
+
+const mst = '0123456789';
+const state = { bank: false, payroll: false, skipped: false, classified: false, approved: false, answers: {}, uploads: [], runs: 0 };
+const questions = [
+  { entryId: 'BANK:a:1', isIncome: false, date: '2026-04-08', amount: 12500000, partnerName: 'Công ty Vật tư Mẫu', description: 'thanh toan dot 2' },
+  { entryId: 'BANK:a:2', isIncome: false, date: '2026-04-15', amount: 6000000, partnerName: 'Trần Văn B', description: 'chuyen tien' },
+  { entryId: 'BANK:a:3', isIncome: true, date: '2026-04-22', amount: 20000000, partnerName: '', description: 'nop tien' }
+];
+const cell = (status, text) => ({ status, text, detail: text });
+function overview(year) {
+  const months = [];
+  for (let m = 1; m <= 12; m++) {
+    const keys = ['INVOICE', 'TAX', 'BANK', 'PAYROLL', 'CONTRACT', 'CLASSIFY', 'AMIS'];
+    const cells = Object.fromEntries(keys.map(k => [k, m < 4 ? cell('OK', '✓') : cell('NONE', '–')]));
+    const tasks = [];
+    if (m === 4) {
+      cells.INVOICE = cells.TAX = cell('OK', '✓');
+      cells.CONTRACT = cell('OK', '3');
+      cells.BANK = state.bank ? cell('OK', '✓') : cell('TODO', '2/3');
+      if (!state.bank) tasks.push({ row: 'BANK', action: 'UPLOAD', title: 'Gửi sao kê Vietcombank tháng 4 (số tài khoản cuối 3333)', detail: 'Đã có 2/3 tài khoản.', canSkip: true });
+      cells.PAYROLL = state.payroll ? cell('OK', '✓') : state.skipped ? cell('OK', 'Không có') : cell('TODO', 'Thiếu');
+      if (!state.payroll && !state.skipped) tasks.push({ row: 'PAYROLL', action: 'UPLOAD', title: 'Gửi bảng lương tháng 4', detail: 'File Excel hoặc PDF đều được.', canSkip: true });
+      const open = questions.filter(q => !state.answers[q.entryId]).length;
+      cells.CLASSIFY = open ? cell('TODO', `Hỏi ${open}`) : cell('WAIT', 'Kế toán');
+      if (open) tasks.push({ row: 'CLASSIFY', action: 'ANSWER', title: `Trả lời ${open} khoản tiền chưa rõ`, detail: 'Web chưa biết các khoản này thu, chi cho việc gì.', canSkip: false });
+      if (!tasks.length) cells.AMIS = cell('WAIT', 'Chờ duyệt');
+    }
+    months.push({ month: m, ended: m <= 4, cells, tasks, approvalStatus: m < 4 || (m === 4 && state.approved) ? 'APPROVED' : 'DRAFT' });
+  }
+  return { taxCode: mst, companyName: 'Công ty TNHH Minh Họa', year, focusMonth: 4, months };
+}
+
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1.5 });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const rights = ['DRIVE:READ', 'DRIVE:WRITE', 'EINVOICE:VIEW', 'ETAX:VIEW', 'GNT:VIEW'];
+  const workspace = { orgId: '11111111-1111-4111-8111-111111111111', orgName: 'Công ty mẫu', role: 'ACCOUNTANT', permissions: [], companies: { [mst]: rights } };
+  await page.route('**/api/**', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const at = suffix => url.pathname.endsWith(suffix);
+    if (at('/identity/workspaces')) return route.fulfill({ json: { email: 'test@example.com', workspaces: [workspace] } });
+    if (at(`/accounting-flow/${mst}/overview`)) return route.fulfill({ json: overview(Number(url.searchParams.get('year'))) });
+    if (at('/overview/inspect')) {
+      assert.equal(url.searchParams.get('month'), '4');
+      const names = [...req.postDataBuffer().toString('utf8').matchAll(/filename="([^"]+)"/g)].map(x => x[1]);
+      return route.fulfill({ json: names.map(fileName => {
+        const base = { fileName, docType: '', bankCode: '', accountNumber: '', partner: '', year: 2026, month: 4, monthFound: true, note: '' };
+        if (/saoke/.test(fileName)) return { ...base, kind: 'BANK', bankCode: 'VCB', accountNumber: '111122223333' };
+        if (/luong/i.test(fileName)) return { ...base, kind: 'STEP3', docType: 'BangLuong' };
+        if (/HD-/.test(fileName)) return { ...base, kind: 'STEP4', docType: 'HDKT', partner: 'HD_018', monthFound: false };
+        return { ...base, kind: 'UNKNOWN', monthFound: false, note: 'Web chưa nhận ra loại tài liệu này.' };
+      }) });
+    }
+    if (at('/upload')) {
+      const body = req.postDataBuffer().toString('utf8');
+      const items = JSON.parse(body.match(/name="overridesJson"\r\n\r\n(.*?)\r\n/s)[1]);
+      state.uploads.push({ path: url.pathname, items });
+      if (url.pathname.includes('/bank/')) state.bank = true;
+      if (url.pathname.includes('/STEP3/')) state.payroll = true;
+      return route.fulfill({ json: { total: items.length, succeeded: items.length, failed: 0, items: items.map(() => ({ success: true, updatedExisting: false })) } });
+    }
+    if (at('/step5/run')) { state.runs++; return route.fulfill({ json: {} }); }
+    if (at('/overview/questions')) return route.fulfill({ json: questions.map(q => ({ ...q, answer: state.answers[q.entryId] ?? '' })) });
+    if (at('/overview/answers')) { const b = req.postDataJSON(); state.answers[b.entryId] = b.answer; return route.fulfill({ status: 204 }); }
+    if (at('/overview/skips')) { state.skipped = req.postDataJSON().skipped; return route.fulfill({ status: 204 }); }
+    if (at('/step5/export-amis-zip')) return route.fulfill({ body: Buffer.from('PK'), contentType: 'application/zip' });
+    return route.fulfill({ json: [] });
+  });
+  const shot = async name => process.env.SHOTS && page.screenshot({ path: path.join(process.env.SHOTS, name), fullPage: false });
+
+  await page.addInitScript(() => localStorage.setItem('thl.tour.hidden.test@example.com', '1'));
+  await page.goto(`http://127.0.0.1:${app.address().port}/`);
+  await page.getByRole('heading', { name: 'Tháng 4/2026 còn 3 việc cần bạn làm' }).waitFor();
+  assert.equal(await page.locator('.ws-sidebar').count(), 0, 'Overview must not show the step sidebar');
+  assert.ok(await page.getByRole('button', { name: 'Tải tháng 4' }).isDisabled(), 'Unapproved month must not be downloadable');
+  await shot('that-1-tong-quan.png');
+
+  await page.getByRole('button', { name: 'Tháng này không có' }).nth(1).click();
+  await page.getByRole('heading', { name: 'còn 2 việc' }).waitFor();
+  await page.getByRole('button', { name: 'Hoàn tác' }).click();
+  await page.getByRole('heading', { name: 'còn 3 việc' }).waitFor();
+  console.log('PASS báo không có và hoàn tác');
+
+  const file = name => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from('x') });
+  await page.locator('app-month-home input[type=file]').setInputFiles(['VCB_saoke_042026.xlsx', 'Bang luong T4.xlsx', 'Bang luong T4 (1).xlsx', 'HD-018 thi cong.pdf', 'scan0032.pdf'].map(file));
+  await page.getByRole('heading', { name: 'còn 1 file cần bạn chọn loại' }).waitFor();
+  assert.equal(state.uploads.length, 0, 'Reading files must not store them');
+  await shot('that-2-sau-khi-tha-file.png');
+  const save = page.getByRole('button', { name: /^Lưu \d+ file$/ });
+  await page.getByLabel('Loại tài liệu của scan0032.pdf').selectOption({ label: 'Biên bản nghiệm thu' });
+  await page.getByText('Trùng loại và tháng').waitFor();
+  assert.ok(await save.isDisabled(), 'Files that would overwrite each other must block saving');
+  await page.getByRole('button', { name: 'Bỏ Bang luong T4 (1).xlsx' }).click();
+  await save.click();
+  await page.getByRole('heading', { name: 'Đã lưu 4 file' }).waitFor();
+  assert.deepEqual(state.uploads.map(u => u.items.length), [1, 1, 2]);
+  assert.notEqual(state.uploads[2].items[0].partner, state.uploads[2].items[1].partner);
+  assert.equal(state.runs, 1, 'A new statement must be classified once');
+  console.log('PASS thả file, chặn trùng, lưu và tự phân loại');
+
+  await page.getByRole('button', { name: 'Trả lời khoản tiền chưa rõ' }).click();
+  await page.getByRole('heading', { name: 'Còn 3 khoản tiền web muốn hỏi bạn' }).waitFor();
+  await page.getByText('Chuyển 12.500.000 đ cho Công ty Vật tư Mẫu, ngày 08/04').waitFor();
+  await page.getByRole('button', { name: 'Mua hàng, vật tư' }).first().click();
+  await page.getByRole('heading', { name: 'Còn 2 khoản' }).waitFor();
+  await shot('that-3-hoi-khoan-tien.png');
+  await page.getByRole('button', { name: 'Khác' }).first().waitFor();
+  await page.locator('.question').nth(1).getByRole('button', { name: 'Khác' }).click();
+  await page.getByPlaceholder('Ví dụ: tiền thuê văn phòng').fill('tiền thuê xe');
+  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await page.getByRole('heading', { name: 'Còn 1 khoản' }).waitFor();
+  await page.locator('.question').nth(2).getByRole('button', { name: 'Nhờ kế toán xem giúp' }).click();
+  await page.getByRole('heading', { name: 'Bạn đã trả lời hết' }).waitFor();
+  assert.deepEqual(Object.values(state.answers), ['Mua hàng, vật tư', 'tiền thuê xe', 'Nhờ kế toán xem giúp']);
+  await page.getByRole('button', { name: 'Về tổng quan' }).click();
+  await page.getByRole('heading', { name: 'Tháng 4/2026: phần của bạn đã xong' }).waitFor();
+  console.log('PASS trả lời khoản tiền');
+
+  state.approved = true;
+  await page.reload();
+  await page.getByRole('heading', { name: 'Tháng 4/2026 đã xong' }).waitFor();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Tải tháng 4' }).click()]);
+  assert.equal(download.suggestedFilename(), `Bo_File_AMIS_${mst}_T04.2026.zip`);
+  await page.getByRole('button', { name: 'Xem tháng 5' }).click();
+  await page.getByRole('heading', { name: 'Tháng 5/2026 chưa kết thúc' }).waitFor();
+  console.log('PASS tải file tháng đã duyệt');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Xem tháng 4' }).click();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Phone layout must not scroll sideways');
+  await shot('that-4-dien-thoai.png');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
+  await page.getByRole('button', { name: 'Sao kê ngân hàng' }).click();
+  await page.locator('app-bank-statements-panel').waitFor();
+  assert.equal(await page.locator('.ws-sidebar').count(), 1);
+  await page.reload();
+  await page.locator('.ws-sidebar').waitFor();
+  await page.getByRole('button', { name: 'Màn hình tổng quan' }).click();
+  await page.locator('app-month-home h1').waitFor();
+  console.log('PASS đổi qua lại chế độ kế toán, nhớ lựa chọn');
+
+  rights.splice(rights.indexOf('DRIVE:WRITE'), 1);
+  state.answers = {};
+  state.approved = false;
+  await page.reload();
+  await page.getByText('Tài khoản của bạn chỉ được xem').waitFor();
+  assert.equal(await page.getByRole('button', { name: /Chọn|Trả lời|không có/ }).count(), 0, 'Viewers must not see write actions');
+  console.log('PASS người chỉ xem');
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+  await new Promise(resolve => app.close(resolve));
+}
