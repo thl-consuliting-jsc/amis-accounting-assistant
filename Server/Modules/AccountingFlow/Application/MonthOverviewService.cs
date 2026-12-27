@@ -62,8 +62,18 @@ public sealed partial class MonthOverviewService(
         return new YearOverviewDto(mst, name ?? "", year, focus, months);
     }
 
+    /// <summary>Điền ngân hàng cho sao kê chưa rõ khi số tài khoản đã có trên web.</summary>
+    public async Task<List<DocumentIntakeDto>> FillKnownBanksAsync(string taxCode, List<DocumentIntakeDto> files, CancellationToken ct)
+    {
+        if (!files.Any(f => f.Kind == DocumentIntakeClassifier.Bank && f.BankCode == "KHAC")) return files;
+        var known = await bankRepo.GetAccountsAsync(taxCode.Trim(), ct);
+        return files.Select(f => f with { BankCode = BankStatementClassifier.ResolveKnownBank(f.BankCode, f.AccountNumber, known) }).ToList();
+    }
+
     public static List<MonthOverviewDto> Build(MonthOverviewInput x)
     {
+        // Sao kê không có giao dịch nào là file web từng lưu mà không đọc được, không tính là đã có.
+        x = x with { Statements = x.Statements.Where(s => s.TxCount > 0).ToList() };
         var invoiceStreams = EnabledStreams(x, s => s.GetEnabledInvoiceStreams(),
             [FdiSyncStreamConstants.PurchaseRegular, FdiSyncStreamConstants.SoldRegular]);
         var taxStreams = EnabledStreams(x, s => s.GetEnabledTaxStreams(), FdiSyncStreamConstants.AllTaxStreams);

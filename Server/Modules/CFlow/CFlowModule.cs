@@ -1,5 +1,6 @@
 using AmisAssistant.Server.Modules.CFlow.Application;
 using AmisAssistant.Server.Modules.CFlow.Infrastructure;
+using AmisAssistant.Server.Modules.Identity.Infrastructure;
 
 namespace AmisAssistant.Server.Modules.CFlow;
 
@@ -25,6 +26,7 @@ public static class CFlowModule
         services.AddSingleton<LocalModelContractExtractor>();
         services.AddSingleton<GeminiVisionContractExtractor>();
         services.AddSingleton<CFlowContractService>();
+        services.AddSingleton<IDriveSnapshotStreams, ContractSnapshotStreams>();
         return services;
     }
 }

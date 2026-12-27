@@ -297,6 +297,20 @@ public sealed class DriveController(
                 await using var ms = new MemoryStream();
                 await file.CopyToAsync(ms, ct);
                 var bytes = ms.ToArray();
+                if (ov?.FromContract == true)
+                {
+                    var sha = Convert.ToHexString(SHA256.HashData(bytes));
+                    var same = (await repo.StoredFilesAsync(org, taxCode, category, ct))
+                        .FirstOrDefault(f => string.Equals(f.Sha256, sha, StringComparison.OrdinalIgnoreCase));
+                    if (same != null)
+                    {
+                        succeeded++;
+                        results.Add(new StepDocumentUploadItemResult(
+                            file.FileName, true, null, same.DriveFileId, same.FileName, null, null, null, null, null, bytes.Length, false, null));
+                        continue;
+                    }
+                    ov = ov with { Partner = AccountingDocumentNaming.PartnerFromFileName(Path.GetFileNameWithoutExtension(file.FileName), sha) };
+                }
                 var inspected = AccountingDocumentNaming.Inspect(normStep, taxCode, file.FileName, bytes.Length, ov);
 
                 if (!yearFolderCache.TryGetValue(inspected.Year, out var yearFolderId))

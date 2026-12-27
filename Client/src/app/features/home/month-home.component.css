@@ -42,7 +42,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 .legend { margin-left: auto; display: flex; gap: 18px; flex-wrap: wrap; color: #46616f; font-size: 14px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 select { font: inherit; color: inherit; background: #fff; border: 1.5px solid #b9cad4; border-radius: 6px; padding: 7px 10px; }
-select.need { border-color: #d98a00; background: #fff8e8; }
+.file input { font: inherit; color: inherit; background: #fff; border: 1.5px solid #b9cad4; border-radius: 6px; padding: 7px 10px; width: 150px; box-sizing: border-box; }
+.acc { color: #46616f; font-size: 14px; white-space: nowrap; }
+select.need, .file input.need { border-color: #d98a00; background: #fff8e8; }
 .scroll { overflow-x: auto; }
 table { width: 100%; min-width: 1080px; border-collapse: collapse; table-layout: fixed; }
 thead th:first-child { width: 270px; text-align: left; }

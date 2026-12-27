@@ -44,7 +44,9 @@ export type ETaxStreamKey =
   | 'sync_histories'
   | 'bank_accounts'
   | 'bank_statements'
-  | 'bank_transactions';
+  | 'bank_transactions'
+  | 'cflow_contracts'
+  | 'cflow_milestones';
 
 export interface PgliteCompanyStats {
   taxCode: string;
@@ -1643,7 +1645,22 @@ export class PgliteVaultService {
     } catch {
       // schema bank.* chưa khởi tạo trên DB cũ
     }
+    let contracts = 0;
+    let milestones = 0;
+    try {
+      const cf = await db.query<{ c: number; m: number }>(
+        `SELECT (SELECT COUNT(*)::int FROM cflow.contracts WHERE company_tax_code = $1) AS c,
+                (SELECT COUNT(*)::int FROM cflow.contract_milestones WHERE company_tax_code = $1) AS m;`,
+        [taxCode]
+      );
+      contracts = Number(cf.rows[0]?.c ?? 0);
+      milestones = Number(cf.rows[0]?.m ?? 0);
+    } catch {
+      // bảng hợp đồng chưa khởi tạo trên DB cũ
+    }
     return {
+      cflow_contracts: contracts,
+      cflow_milestones: milestones,
       invoices: Number(row?.inv_cnt ?? 0),
       declarations: Number(row?.tk_cnt ?? 0),
       payment_vouchers: Number(row?.gnt_cnt ?? 0),
@@ -2966,6 +2983,12 @@ export class PgliteVaultService {
       case 'bank_transactions':
         await this.upsertBankTransactions(normalized, rows as Record<string, any>[], replaceAll);
         break;
+      case 'cflow_contracts':
+        await this.upsertContracts(normalized, rows as Record<string, any>[], replaceAll);
+        break;
+      case 'cflow_milestones':
+        await this.upsertContractMilestones(normalized, rows as Record<string, any>[], replaceAll);
+        break;
     }
   }
 
@@ -3204,6 +3227,91 @@ export class PgliteVaultService {
           typeof r['extraJson'] === 'string' ? r['extraJson'] : JSON.stringify(r['extraJson'] || {}),
           r['sourceType'] || 'EXCEL_IMPORT',
           r['createdAtUtc'] || new Date().toISOString(),
+          r['updatedAtUtc'] || new Date().toISOString()
+        ]
+      );
+    }
+  }
+
+  private async ensureContractTables(db: PGlite): Promise<void> {
+    await db.exec(`
+      CREATE SCHEMA IF NOT EXISTS cflow;
+      CREATE TABLE IF NOT EXISTS cflow.contracts (
+        id TEXT PRIMARY KEY,
+        company_tax_code TEXT NOT NULL,
+        contract_no TEXT NOT NULL,
+        contract_type TEXT NOT NULL DEFAULT 'SERVICE',
+        counterparty_tax_code TEXT NOT NULL DEFAULT '',
+        counterparty_name TEXT NOT NULL DEFAULT '',
+        signed_date DATE,
+        effective_from DATE,
+        effective_to DATE,
+        contract_value NUMERIC(18, 2) NOT NULL DEFAULT 0,
+        currency_code TEXT NOT NULL DEFAULT 'VND',
+        status TEXT NOT NULL DEFAULT 'ACTIVE',
+        drive_file_id TEXT,
+        extra_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        source_type TEXT NOT NULL DEFAULT 'USER',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS cflow.contract_milestones (
+        id TEXT PRIMARY KEY,
+        company_tax_code TEXT NOT NULL,
+        contract_id TEXT NOT NULL,
+        doc_type TEXT NOT NULL DEFAULT '',
+        stage_name TEXT NOT NULL DEFAULT '',
+        doc_date DATE,
+        accepted_total NUMERIC(18, 2) NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT '',
+        drive_file_id TEXT,
+        extra_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+  }
+
+  private async upsertContracts(normalized: string, rows: Record<string, any>[], replaceAll: boolean): Promise<void> {
+    const db = await this.ensureCompanyDb(normalized);
+    await this.ensureContractTables(db);
+    if (replaceAll) await db.query(`DELETE FROM cflow.contracts WHERE company_tax_code = $1`, [normalized]);
+    for (const r of rows) {
+      await db.query(
+        `INSERT INTO cflow.contracts
+          (id, company_tax_code, contract_no, contract_type, counterparty_tax_code, counterparty_name, signed_date,
+           contract_value, currency_code, status, drive_file_id, extra_json, source_type, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,'SERVER',$13,$14)
+         ON CONFLICT (id) DO UPDATE SET
+          contract_no = EXCLUDED.contract_no, contract_type = EXCLUDED.contract_type,
+          counterparty_tax_code = EXCLUDED.counterparty_tax_code, counterparty_name = EXCLUDED.counterparty_name,
+          signed_date = EXCLUDED.signed_date, contract_value = EXCLUDED.contract_value, status = EXCLUDED.status,
+          drive_file_id = EXCLUDED.drive_file_id, extra_json = EXCLUDED.extra_json, updated_at = EXCLUDED.updated_at`,
+        [
+          r['id'], normalized, r['contractNo'] || '', r['contractType'] || '', r['partnerTaxCode'] || '', r['partnerName'] || '',
+          this.extractDateOnly(r['contractDate']), Number(r['totalAmount'] ?? 0), r['currencyCode'] || 'VND', r['status'] || '',
+          r['driveFileId'] || null, JSON.stringify(r),
+          r['createdAtUtc'] || new Date().toISOString(), r['updatedAtUtc'] || new Date().toISOString()
+        ]
+      );
+    }
+  }
+
+  private async upsertContractMilestones(normalized: string, rows: Record<string, any>[], replaceAll: boolean): Promise<void> {
+    const db = await this.ensureCompanyDb(normalized);
+    await this.ensureContractTables(db);
+    if (replaceAll) await db.query(`DELETE FROM cflow.contract_milestones WHERE company_tax_code = $1`, [normalized]);
+    for (const r of rows) {
+      await db.query(
+        `INSERT INTO cflow.contract_milestones
+          (id, company_tax_code, contract_id, doc_type, stage_name, doc_date, accepted_total, status, drive_file_id, extra_json, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11)
+         ON CONFLICT (id) DO UPDATE SET
+          contract_id = EXCLUDED.contract_id, doc_type = EXCLUDED.doc_type, stage_name = EXCLUDED.stage_name,
+          doc_date = EXCLUDED.doc_date, accepted_total = EXCLUDED.accepted_total, status = EXCLUDED.status,
+          drive_file_id = EXCLUDED.drive_file_id, extra_json = EXCLUDED.extra_json, updated_at = EXCLUDED.updated_at`,
+        [
+          r['id'], normalized, r['contractId'] || '', r['docType'] || '', r['stageName'] || '', this.extractDateOnly(r['docDate']),
+          Number(r['acceptedTotal'] ?? 0), r['status'] || '', r['driveFileId'] || null, JSON.stringify(r),
           r['updatedAtUtc'] || new Date().toISOString()
         ]
       );

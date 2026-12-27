@@ -90,6 +90,12 @@ public static class BankStatementParser
         public int Score;
     }
 
+    /// <summary>Lý do không lưu được một sao kê đọc ra 0 giao dịch, kèm việc người dùng cần làm.</summary>
+    public static string UnreadableMessage(string fileName) =>
+        Path.GetExtension(fileName).ToLowerInvariant() is ".xlsx" or ".xlsm"
+            ? "Không thấy giao dịch nào trong file nên chưa lưu được. Hãy tải lại bản Excel chi tiết từ ngân hàng. Nếu tháng này không phát sinh, bấm \"Tháng này không có\" ở tổng quan."
+            : "Web chưa đọc được giao dịch từ loại file này nên chưa lưu được. Hãy tải bản Excel (.xlsx) từ ngân hàng.";
+
     public static ParsedBankStatementResult Parse(
         string companyTaxCode,
         string originalFileName,

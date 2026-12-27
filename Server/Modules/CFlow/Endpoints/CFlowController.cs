@@ -2,6 +2,7 @@ using System.Text;
 using AmisAssistant.Server.Modules.CFlow.Application;
 using AmisAssistant.Server.Modules.CFlow.Contracts;
 using AmisAssistant.Server.Modules.CFlow.Infrastructure;
+using AmisAssistant.Server.Modules.Identity.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AmisAssistant.Server.Modules.CFlow.Endpoints;
@@ -10,8 +11,13 @@ namespace AmisAssistant.Server.Modules.CFlow.Endpoints;
 [Route("api/cflow/{taxCode}")]
 public sealed class CFlowController(
     CFlowContractService service,
-    ICFlowRepository repo) : ControllerBase
+    ICFlowRepository repo,
+    SqlIdentityRepository identityRepo,
+    DriveSnapshotService snapshots,
+    ILogger<CFlowController> logger) : ControllerBase
 {
+    private Workspace Scope => (Workspace)HttpContext.Items[typeof(Workspace)]!;
+
     private string ActorEmail => (HttpContext.Items["actorEmail"] as string)
         ?? (HttpContext.Items["actor"] as string)
         ?? "unknown";
@@ -57,6 +63,23 @@ public sealed class CFlowController(
     public async Task<IActionResult> ListMilestones(string taxCode, [FromQuery] string? contractId = null, CancellationToken ct = default) =>
         Ok(await repo.GetMilestonesAsync(taxCode, contractId, ct));
 
+    /// <summary>Hồ sơ đã gửi lên Drive nhưng chưa ai đọc và duyệt.</summary>
+    [HttpGet("contracts/waiting")]
+    public async Task<IActionResult> ListWaiting(string taxCode, CancellationToken ct = default)
+    {
+        var mst = taxCode.Trim();
+        var files = await identityRepo.StoredFilesAsync(Scope.OrgId, mst, "04_HoSoHopDong", ct);
+        var waiting = WaitingDocuments.Find(files, await repo.GetContractsAsync(mst, ct), await repo.GetMilestonesAsync(mst, null, ct));
+        return Ok(waiting.Select(f => new { f.Id, f.FileName, f.UploadedAtUtc }));
+    }
+
+    // Đã duyệt xong mới cập nhật gói đồng bộ; Drive lỗi thì hồ sơ vẫn được lưu và lần ghi gói sau sẽ bù.
+    private async Task PublishAsync(string taxCode)
+    {
+        try { await snapshots.RefreshModuleStreamsAsync(Scope.OrgId, HttpContext.Items["actor"] as string ?? ActorEmail, taxCode); }
+        catch (Exception e) { logger.LogWarning("Contract snapshot not published ({ErrorType})", e.GetType().Name); }
+    }
+
     [HttpPost("contracts/extract"), RequestSizeLimit(26 * 1024 * 1024)]
     public async Task<IActionResult> ExtractContract(
         string taxCode,
@@ -94,6 +117,7 @@ public sealed class CFlowController(
         try
         {
             await service.ApproveBatchAsync(taxCode.Trim(),ActorEmail,items,ct);
+            await PublishAsync(taxCode.Trim());
             return Ok(new { count=items.Length });
         }
         catch (ArgumentException e) { return BadRequest(new {message=e.Message}); }
@@ -106,6 +130,7 @@ public sealed class CFlowController(
         try
         {
             var (contract, milestone, sample) = await service.ApproveAndSaveAsync(taxCode.Trim(), ActorEmail, req, ct);
+            await PublishAsync(taxCode.Trim());
             return Ok(new
             {
                 contract,

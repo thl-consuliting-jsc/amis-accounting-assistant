@@ -5,7 +5,8 @@ import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
-import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
+import { DriveUploadManagerService, ManagedBatchContext } from '../../core/storage/drive-upload-manager.service';
+import { PgliteVaultService } from '../../core/storage/pglite-vault.service';
 import { DraftStore } from '../../core/work/draft-store';
 import { PaginationBarComponent } from '../../shared/pagination-bar.component';
 
@@ -80,6 +81,9 @@ interface TrainingStats {
   cloudApiConfigured: boolean;
   localModelConfigured: boolean;
 }
+
+/** Hồ sơ đã gửi lên Drive (từ màn hình tổng quan hoặc bảng trên) mà chưa ai đọc và duyệt. */
+interface WaitingDocument { id: string; fileName: string; uploadedAtUtc: string; }
 
 interface ExtractResponse {
   sampleId: string;
@@ -202,6 +206,20 @@ interface ExtractResponse {
             </div>
           </div>
 
+          @if (canWrite() && waiting().length && !extracting() && !selectedFileName()) {
+            <div class="cf-alert warn">
+              <strong>{{ waiting().length }} hồ sơ đã gửi nhưng chưa đọc và duyệt</strong>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+                @for (w of waitingShown(); track w.id) {
+                  <button type="button" class="cf-btn" [disabled]="saving()" (click)="readStored([w])">Đọc {{ w.fileName }}</button>
+                }
+                @if (waiting().length > 1) {
+                  <button type="button" class="cf-btn cf-btn-primary" [disabled]="saving()" (click)="readStored(waitingShown())">Đọc chung {{ waitingShown().length }} hồ sơ</button>
+                }
+              </div>
+              @if (waiting().length > waitingShown().length) { <div style="margin-top:8px">Đang hiện {{ waitingShown().length }} hồ sơ mới nhất. Duyệt xong sẽ hiện tiếp.</div> }
+            </div>
+          }
           @if (progress()) { <div class="cf-alert" role="status">{{ progress() }}</div> }
           @if (batch.length > 1) {
             <div class="cf-alert">
@@ -525,6 +543,9 @@ export class CFlowContractsPanelComponent {
   readonly stats = signal<TrainingStats | null>(null);
 
   private readonly uploads = inject(DriveUploadManagerService);
+  private readonly vault = inject(PgliteVaultService);
+  readonly waiting = signal<WaitingDocument[]>([]);
+  readonly waitingShown = computed(() => this.waiting().slice(0, 10));
   private readonly drafts = inject(DraftStore);
   /** Lượt đọc PDF của công ty này. Đọc chạy ở tác vụ chung nên chuyển tab không mất kết quả. */
   private readonly reading = computed(() => this.drafts.get(`CONTRACT|${this.taxCode()}`, () => ({
@@ -641,13 +662,23 @@ export class CFlowContractsPanelComponent {
         this.selectedFileName.set('');
         this.projects.set([]);
         this.warnings.set([]);
+        this.waiting.set([]);
         untracked(() => {
+          void this.loadWaiting();
           void this.loadProjects();
           void this.loadContracts();
           void this.loadPnl();
           void this.loadStats();
         });
       }
+    });
+    // Vừa gửi thêm hoặc xóa hồ sơ ở bảng phía trên thì cập nhật danh sách chờ đọc.
+    let seen = this.uploads.lastCompleted()?.tick ?? 0;
+    effect(() => {
+      const done = this.uploads.lastCompleted();
+      if (!done || done.tick === seen || done.taxCode !== this.taxCode()) return;
+      seen = done.tick;
+      untracked(() => void this.loadWaiting());
     });
     effect(() => {
       const { ready, error } = this.reading();
@@ -672,6 +703,12 @@ export class CFlowContractsPanelComponent {
 
   private base(): string {
     return `${apiBaseUrl()}/cflow/${encodeURIComponent(this.taxCode())}`;
+  }
+
+  async loadWaiting(): Promise<void> {
+    const code = this.taxCode();
+    const rows = await firstValueFrom(this.http.get<WaitingDocument[]>(`${this.base()}/contracts/waiting`)).catch(() => []);
+    if (code === this.taxCode()) this.waiting.set(rows);
   }
 
   async loadProjects(): Promise<void> {
@@ -744,6 +781,22 @@ export class CFlowContractsPanelComponent {
     const input = ev.target as HTMLInputElement;
     const files = Array.from(input.files ?? []);
     input.value = '';
+    this.read(files.map(file => ({ name: file.name, open: async () => file })));
+  }
+
+  readStored(docs: WaitingDocument[]): void {
+    const url = `${apiBaseUrl()}/identity/drive/${encodeURIComponent(this.taxCode())}/files/`;
+    this.read(docs.map(d => ({
+      name: d.fileName,
+      open: async ctx => {
+        const blob = await ctx.run(this.http.get(url + d.id, { responseType: 'blob' }));
+        const type = /\.pdf$/i.test(d.fileName) ? 'application/pdf' : `image/${d.fileName.split('.').pop()!.toLowerCase().replace('jpg', 'jpeg')}`;
+        return new File([blob], d.fileName, { type });
+      }
+    })));
+  }
+
+  private read(files: { name: string; open: (ctx: ManagedBatchContext) => Promise<File> }[]): void {
     if (!files.length || this.saving() || this.extracting()) return;
     this.resetBatch();
     this.notice.set('');
@@ -757,8 +810,9 @@ export class CFlowContractsPanelComponent {
       const say = (text: string) => { reading.progress.set(text); ctx.updateMessage(text); };
       const records = new Map<string, { file: File; res: ExtractResponse }>();
       try {
-        for (const file of files) {
-          say(`Đang đọc ${records.size + 1}/${files.length}: ${file.name}`);
+        for (const source of files) {
+          say(`Đang đọc ${records.size + 1}/${files.length}: ${source.name}`);
+          const file = await source.open(ctx);
           const fd = new FormData();
           fd.append('file', file, file.name);
           if (files.length > 1) fd.append('previewOnly', 'true');
@@ -823,6 +877,52 @@ export class CFlowContractsPanelComponent {
     this.warnings.set(d.engineUsed==='OCR_FAILED' ? ['Không đọc được bản scan. Kiểm tra và nhập tay.'] : d.docType==='HDKT'?[]:d.warnings || []);
   }
 
+  /** Chạy qua thanh tiến trình chung; đang ghi hồ sơ nên chỉ cho chạy nền, không cho dừng giữa chừng. */
+  private runSave(count: number, job: (ctx: ManagedBatchContext) => Promise<string>): Promise<void> {
+    return new Promise((resolve, reject) => this.uploads.runManagedBatch('STEP4', this.taxCode(), `Duyệt hồ sơ hợp đồng (${count})`, count, async ctx => {
+      try {
+        const message = await job(ctx);
+        resolve();
+        return { status: 'SUCCESS', message };
+      } catch (e: any) {
+        reject(e);
+        return { status: 'ERROR', message: e?.error?.message || 'Chưa duyệt được hồ sơ.' };
+      }
+    }, { cancellable: false }));
+  }
+
+  /** Lưu bản gốc lên Drive trước khi duyệt. Trả về mã file Drive theo thứ tự, hoặc null nếu người dùng dừng lại. */
+  private async storeOriginals(ctx: ManagedBatchContext, url: string, rows: { file: File; form: CFlowContractsPanelComponent['form'] }[]): Promise<(string | undefined)[] | null> {
+    const ids: (string | undefined)[] = [];
+    const failed: string[] = [];
+    for (const { file, form } of rows) {
+      ctx.updateMessage(`Đang lưu bản gốc ${ids.length + 1}/${rows.length}: ${file.name}`);
+      const [year, month] = (form.contractDate || new Date().toISOString()).split('-').map(Number);
+      const body = new FormData();
+      body.append('files', file, file.name);
+      body.append('overridesJson', JSON.stringify([{ docType: form.docType, year, month, fromContract: true }]));
+      try {
+        const item = (await ctx.run(this.http.post<{ items: { success: boolean; error?: string; driveFileId?: string }[] }>(url, body))).items[0];
+        if (!item?.success || !item.driveFileId) throw new Error(item?.error || 'Drive chưa nhận file.');
+        ids.push(item.driveFileId);
+      } catch (e: any) {
+        ids.push(undefined);
+        failed.push(`${file.name}: ${e?.error?.message || e?.message || 'Drive chưa nhận file.'}`);
+      }
+    }
+    if (failed.length && !window.confirm(`Chưa lưu được bản gốc lên Drive:\n${failed.join('\n')}\n\nVẫn duyệt số liệu mà không có bản gốc trên Drive?`)) return null;
+    return ids;
+  }
+
+  private originalsUrl(): string {
+    return `${apiBaseUrl()}/identity/drive/${encodeURIComponent(this.taxCode())}/step-documents/STEP4/upload`;
+  }
+
+  private savedText(count: number, ids: (string | undefined)[]): string {
+    const missing = ids.filter(x => !x).length;
+    return `Đã duyệt ${count} hồ sơ` + (missing ? `, ${missing} hồ sơ chưa có bản gốc trên Drive.` : ', bản gốc đã lưu trên Drive.');
+  }
+
   async saveBatch() {
     this.syncBatch();
     const id=this.pickId;
@@ -837,14 +937,24 @@ export class CFlowContractsPanelComponent {
     const reading=this.reading();
     this.saving.set(true);
     try {
-      await firstValueFrom(this.http.post(this.base()+'/contracts/batch-approve',payload));
-      // Xóa trước khi kiểm tra màn hình còn mở không, để quay lại không duyệt trùng.
-      reading.ready.set([]);
+      const url=this.base()+'/contracts/batch-approve',originals=this.originalsUrl(),rows=this.batch,code=this.taxCode();
+      let done='';
+      await this.runSave(payload.length,async ctx=>{
+        const ids=await this.storeOriginals(ctx,originals,rows);
+        if(!ids) return 'Chưa duyệt hồ sơ nào.';
+        ctx.updateMessage('Đang duyệt…');
+        await ctx.run(this.http.post(url,payload.map((p,i)=>({...p,driveFileId:ids[i] ?? null}))));
+        // Xóa trước khi kiểm tra màn hình còn mở không, để quay lại không duyệt trùng.
+        reading.ready.set([]);
+        return done=this.savedText(payload.length,ids);
+      });
+      if(!done) return;
+      void this.vault.checkAndSyncBankFromDrive(code).catch(()=>undefined);
       if(id!==this.pickId) return;
       this.resetBatch();
       this.noticeErr.set(false);
-      this.notice.set('Đã duyệt '+payload.length+' hồ sơ.');
-      await Promise.all([this.loadProjects(),this.loadContracts(),this.loadPnl(),this.loadStats()]);
+      this.notice.set(done);
+      await Promise.all([this.loadWaiting(),this.loadProjects(),this.loadContracts(),this.loadPnl(),this.loadStats()]);
     }catch(e:any){
       if(id!==this.pickId) return;
       const msg=e?.error?.message || 'Không xác nhận được kết quả. Kiểm tra danh sách hợp đồng trước khi thử lại.';
@@ -873,7 +983,9 @@ export class CFlowContractsPanelComponent {
     this.notice.set('');
     this.noticeErr.set(false);
     try {
-      await firstValueFrom(this.http.post(`${this.base()}/contracts/approve`, {
+      const url = `${this.base()}/contracts/approve`, originals = this.originalsUrl(), code = this.taxCode(), id = this.pickId;
+      const rows = this.batch.slice(0, 1);
+      const body = {
         ...this.form,
         contractId: this.linkedContractId,
         linkedMilestoneId: this.linkedMilestoneId,
@@ -884,10 +996,22 @@ export class CFlowContractsPanelComponent {
         vatRate: Number(this.form.vatRate) || 0,
         vatAmount: Number(this.form.vatAmount) || 0,
         totalAmount: Number(this.form.totalAmount) || 0
-      }));
-      reading.ready.set([]);
-      this.notice.set('Đã duyệt và lưu hồ sơ.');
-      await Promise.all([this.loadProjects(), this.loadContracts(), this.loadPnl(), this.loadStats()]);
+      };
+      let done = '';
+      await this.runSave(1, async ctx => {
+        const ids = await this.storeOriginals(ctx, originals, rows);
+        if (!ids) return 'Chưa duyệt hồ sơ nào.';
+        ctx.updateMessage('Đang duyệt…');
+        await ctx.run(this.http.post(url, { ...body, driveFileId: ids[0] ?? null }));
+        reading.ready.set([]);
+        return done = this.savedText(1, ids);
+      });
+      if (!done) return;
+      void this.vault.checkAndSyncBankFromDrive(code).catch(() => undefined);
+      if (id !== this.pickId) return;
+      this.resetBatch();
+      this.notice.set(done);
+      await Promise.all([this.loadWaiting(), this.loadProjects(), this.loadContracts(), this.loadPnl(), this.loadStats()]);
     } catch (e: any) {
       this.noticeErr.set(true);
       this.notice.set(e?.error?.message || 'Không lưu được hồ sơ hợp đồng.');

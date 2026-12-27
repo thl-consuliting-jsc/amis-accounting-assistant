@@ -547,7 +547,7 @@
       "sổ chi tiết giao dịch",
       "gửi sao kê"
     ],
-    "answer": "**Cách nhanh:** thả file vào **Màn hình tổng quan**.\n**Cách đầy đủ, dành cho kế toán:**\n1. Mở **Sao kê ngân hàng**, bấm **Nhập sao kê** và chọn file .xlsx, .xls, .csv hoặc .pdf.\n2. Kiểm tra ngân hàng, số tài khoản, kỳ web nhận ra.\n3. Bấm **Lưu lên Drive & DB**.\n\nTừng giao dịch hiện ở tab **Sổ chi tiết giao dịch**.",
+    "answer": "**Cách nhanh:** thả file vào **Màn hình tổng quan**.\n**Cách đầy đủ, dành cho kế toán:**\n1. Mở **Sao kê ngân hàng**, bấm **Nhập sao kê** và chọn file Excel **.xlsx** tải từ ngân hàng.\n2. Kiểm tra ngân hàng, số tài khoản, kỳ web nhận ra. Thiếu thì chọn hoặc gõ thêm.\n3. Bấm **Lưu lên Drive & DB**.\n\nWeb chưa đọc được giao dịch trong PDF, CSV và .xls nên không lưu các loại này, để tháng đó không bị tính nhầm là đã đủ sao kê.\n\nTừng giao dịch hiện ở tab **Sổ chi tiết giao dịch**.",
     "section": "BANK",
     "next": [
       "lech-so-du",
@@ -610,7 +610,7 @@
       "nhiều pdf",
       "hợp đồng nghiệm thu quyết toán"
     ],
-    "answer": "1. Mở **Hợp đồng, NT, QT**, bấm **Chọn một hoặc nhiều PDF**. Hợp đồng, phụ lục, nghiệm thu, đề nghị thanh toán của cùng một việc nên chọn chung một lần.\n2. Web đọc xong sẽ điền sẵn số hợp đồng, đối tác, số tiền. So với bản gốc hiện bên cạnh và sửa chỗ sai.\n3. Đánh dấu **Đã đối chiếu bản gốc và các cảnh báo**, rồi bấm **Duyệt & Lưu** hoặc **Duyệt cả bộ**.\n\nBản scan mờ dễ đọc sai số tiền, hãy xem kỹ.",
+    "answer": "1. Mở **Hợp đồng, NT, QT**, bấm **Chọn một hoặc nhiều PDF**. Hợp đồng, phụ lục, nghiệm thu, đề nghị thanh toán của cùng một việc nên chọn chung một lần.\n2. Web đọc xong sẽ điền sẵn số hợp đồng, đối tác, số tiền. So với bản gốc hiện bên cạnh và sửa chỗ sai.\n3. Đánh dấu **Đã đối chiếu bản gốc và các cảnh báo**, rồi bấm **Duyệt & Lưu** hoặc **Duyệt cả bộ**.\n\nHồ sơ đã gửi từ **Màn hình tổng quan** hiện sẵn ở đầu mục này, bấm **Đọc** là được, không cần chọn lại file. Khi duyệt, web lưu bản gốc lên Drive.\nBản scan mờ dễ đọc sai số tiền, hãy xem kỹ.",
     "section": "STEP4",
     "next": [
       "chuyen-tab",
@@ -902,7 +902,7 @@
       "mất dữ liệu khi đổi máy",
       "gói đồng bộ"
     ],
-    "answer": "Có, miễn là cùng tổ chức và được cấp quyền công ty đó.\n- Tài liệu, phân loại, câu trả lời và trạng thái duyệt nằm trên máy chủ và Google Drive.\n- Danh sách hóa đơn, tờ khai được lưu thêm một bản trong trình duyệt để tìm nhanh. Máy mới sẽ tự tải bản chung từ Drive.\n\nMáy mới chưa thấy hóa đơn thì chờ tải xong hoặc bấm **Đồng bộ GDT**. Cuộc trò chuyện với trợ lý không được lưu lại.",
+    "answer": "Có, miễn là cùng tổ chức và được cấp quyền công ty đó.\n- Tài liệu, phân loại, câu trả lời và trạng thái duyệt nằm trên máy chủ và Google Drive.\n- Hóa đơn, tờ khai, sao kê và hợp đồng đã duyệt được lưu thêm một bản trong trình duyệt để tìm nhanh. Máy mới sẽ tự tải bản chung từ Drive.\n\nMáy mới chưa thấy hóa đơn thì chờ tải xong hoặc bấm **Đồng bộ GDT**. Cuộc trò chuyện với trợ lý không được lưu lại.",
     "section": "",
     "next": [
       "kho-drive",

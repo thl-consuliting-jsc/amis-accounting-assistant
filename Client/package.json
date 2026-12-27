@@ -8,6 +8,7 @@
     "build:ci": "ng build --configuration production",
     "test:drive-ui": "node tests/drive-ui.ts",
     "test:home-ui": "node tests/home-ui.ts",
+    "test:contract-ui": "node tests/contract-ui.ts",
     "test:assistant-ui": "node tests/assistant-ui.ts",
     "test:running-work-ui": "node tests/running-work-ui.ts",
     "watch": "ng build --watch --configuration development",

@@ -3,8 +3,10 @@ using AmisAssistant.Server.Modules.AccountingFlow.Application;
 using AmisAssistant.Server.Modules.AccountingFlow.Contracts;
 using AmisAssistant.Server.Modules.AccountingFlow.Infrastructure;
 using AmisAssistant.Server.Modules.Bank.Contracts;
+using AmisAssistant.Server.Modules.Bank.Domain;
 using AmisAssistant.Server.Modules.Bank.Infrastructure;
 using AmisAssistant.Server.Modules.CFlow.Infrastructure;
+using AmisAssistant.Server.Modules.Identity.Domain;
 using AmisAssistant.Server.Modules.MasterDataV2.Infrastructure;
 using ClosedXML.Excel;
 using FdiEInvoice.Core.Models;
@@ -167,6 +169,40 @@ public sealed class MonthOverviewTests
         wb.SaveAs(ms);
         var r = DocumentIntakeClassifier.Inspect(Mst, "Book1.xlsx", ms.ToArray(), 2026, 4);
         Assert.Equal(("STEP3", 3, true), (r.Kind, r.Month, r.MonthFound));
+    }
+
+    [Fact]
+    public void StatementWithoutTransactionsIsRefusedAndNeverCountsAsReceived()
+    {
+        var pdf = DocumentIntakeClassifier.Inspect(Mst, "Sao ke VCB 111122223333 T4.2026.pdf", [1], 2026, 4);
+        Assert.Equal(("BANK", false), (pdf.Kind, pdf.Readable));
+        Assert.Contains("Excel", pdf.Note);
+
+        var empty = MonthOverviewService.Build(Input() with
+        {
+            Statements = [Statement("VCB", 3), Statement("VPB", 3), Statement("VPB", 4) with { TxCount = 0 }]
+        });
+        Assert.Equal(MonthCellStatus.Todo, empty[3].Cells[MonthRow.Bank].Status);
+        Assert.NotEqual("1/2", empty[3].Cells[MonthRow.Bank].Text);
+    }
+
+    [Fact]
+    public void UnknownBankIsFilledFromTheAccountAlreadyOnTheWeb()
+    {
+        Assert.Equal("VCB", BankStatementClassifier.ResolveKnownBank("KHAC", "111122223333", [Account("VCB")]));
+        Assert.Equal("KHAC", BankStatementClassifier.ResolveKnownBank("KHAC", "111122223333", [Account("VCB"), Account("VPB")]));
+        Assert.Equal("KHAC", BankStatementClassifier.ResolveKnownBank("KHAC", "999", [Account("VCB")]));
+        Assert.Equal("MB", BankStatementClassifier.ResolveKnownBank("MB", "111122223333", [Account("VCB")]));
+    }
+
+    [Fact]
+    public void LongOrRepeatedContractNamesStayApart()
+    {
+        var stem = "Hop dong thi cong noi that van phong toa nha so ";
+        var a = AccountingDocumentNaming.PartnerFromFileName(stem + "01");
+        Assert.NotEqual(a, AccountingDocumentNaming.PartnerFromFileName(stem + "02"));
+        Assert.True(a.Length <= 40);
+        Assert.NotEqual(AccountingDocumentNaming.PartnerFromFileName("scan", "AAAAAA11"), AccountingDocumentNaming.PartnerFromFileName("scan", "BBBBBB11"));
     }
 
     [Fact]

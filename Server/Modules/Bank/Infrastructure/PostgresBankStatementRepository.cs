@@ -357,7 +357,7 @@ public sealed class PostgresBankStatementRepository(string connectionString) : I
         cmd.Parameters.AddWithValue("@year", (object?)year ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@month", (object?)month ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@q", string.IsNullOrWhiteSpace(search) ? DBNull.Value : $"%{search.Trim()}%");
-        cmd.Parameters.AddWithValue("@lim", Math.Clamp(limit, 1, 5000));
+        cmd.Parameters.AddWithValue("@lim", Math.Clamp(limit, 1, 200_000));
 
         var list = new List<BankTransactionRowDto>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -378,7 +378,7 @@ public sealed class PostgresBankStatementRepository(string connectionString) : I
     {
         var accounts = await GetAccountsAsync(companyTaxCode, ct);
         var statements = await GetStatementsAsync(companyTaxCode, ct: ct);
-        var transactions = await GetTransactionsAsync(companyTaxCode, limit: 5000, ct: ct);
+        var transactions = await GetTransactionsAsync(companyTaxCode, limit: 200_000, ct: ct);
         var revision = ComputeRevision(accounts, statements, transactions);
         return new BankSyncSnapshotDto(
             companyTaxCode,

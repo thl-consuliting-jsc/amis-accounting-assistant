@@ -1,10 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using AmisAssistant.Server.Modules.Bank.Contracts;
 using AmisAssistant.Server.Modules.Bank.Domain;
 using AmisAssistant.Server.Modules.Bank.Infrastructure;
-using AmisAssistant.Server.Modules.FdiEInvoice.Contracts;
 using AmisAssistant.Server.Modules.Identity.Contracts;
 using AmisAssistant.Server.Modules.Identity.Infrastructure;
 using Microsoft.AspNetCore.DataProtection;
@@ -20,7 +18,6 @@ public sealed class BankStatementDriveService(
     DriveSnapshotService? snapshotService = null)
 {
     public const long MaxFileSizeBytes = 25 * 1024 * 1024;
-    private static readonly JsonSerializerOptions CamelJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     public async Task<BankStatementBatchUploadResult> UploadBatchAsync(
         Guid orgId,
@@ -65,13 +62,25 @@ public sealed class BankStatementDriveService(
                 var parsed = BankStatementParser.Parse(taxCode, item.OriginalFileName, parseStream, item.Bytes.Length);
                 var inspected = parsed.Metadata;
 
+                // File không đọc được mà vẫn lưu sẽ đè mất giao dịch đã có và làm tháng đó tưởng là đủ.
+                if (parsed.Transactions.Count == 0)
+                {
+                    failed++;
+                    results.Add(new BankStatementUploadItemResult(
+                        item.OriginalFileName, false, BankStatementParser.UnreadableMessage(item.OriginalFileName),
+                        null, null, null, null, null, null, null, null, item.Bytes.Length, null, false, null, []));
+                    continue;
+                }
+
                 var finalBankCode = !string.IsNullOrWhiteSpace(item.Override?.BankCode)
                     ? BankStatementClassifier.NormalizeBankCode(item.Override.BankCode)
                     : inspected.BankCode;
-                var finalBankName = BankStatementClassifier.GetBankName(finalBankCode);
                 var finalAccount = item.Override?.AccountNumber != null
                     ? BankStatementClassifier.SanitizeAccountNumber(item.Override.AccountNumber)
                     : inspected.AccountNumber;
+                if (string.IsNullOrWhiteSpace(item.Override?.BankCode))
+                    finalBankCode = BankStatementClassifier.ResolveKnownBank(finalBankCode, finalAccount, await bankRepo.GetAccountsAsync(taxCode, ct));
+                var finalBankName = BankStatementClassifier.GetBankName(finalBankCode);
                 var finalYear = item.Override?.Year is >= 2000 and <= 2100 ? item.Override.Year.Value : inspected.Year;
                 var finalMonth = item.Override?.Month is >= 1 and <= 12 ? item.Override.Month.Value : inspected.Month;
 
@@ -292,31 +301,7 @@ public sealed class BankStatementDriveService(
         CancellationToken ct = default)
     {
         if (snapshotService == null) return null;
-        var snap = await bankRepo.BuildSyncSnapshotAsync(taxCode, ct);
-
-        var streams = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase)
-        {
-            [ETaxClientStreamKeys.BankAccounts] = new JsonObject
-            {
-                ["revision"] = snap.Revision,
-                ["operation"] = ETaxSyncOperations.ReplaceStream,
-                ["rows"] = JsonSerializer.SerializeToNode(snap.Accounts, CamelJson)
-            },
-            [ETaxClientStreamKeys.BankStatements] = new JsonObject
-            {
-                ["revision"] = snap.Revision,
-                ["operation"] = ETaxSyncOperations.ReplaceStream,
-                ["rows"] = JsonSerializer.SerializeToNode(snap.Statements, CamelJson)
-            },
-            [ETaxClientStreamKeys.BankTransactions] = new JsonObject
-            {
-                ["revision"] = snap.Revision,
-                ["operation"] = ETaxSyncOperations.ReplaceStream,
-                ["rows"] = JsonSerializer.SerializeToNode(snap.Transactions, CamelJson)
-            }
-        };
-
-        return await snapshotService.MergeAndPublishStreamsAsync(orgId, actorSub, taxCode, streams, minSchemaVersion: 4, ct);
+        return await snapshotService.RefreshModuleStreamsAsync(orgId, actorSub, taxCode, ct);
     }
 
     public async Task<BankOverviewDto> GetOverviewAsync(
@@ -388,7 +373,7 @@ public sealed class BankStatementDriveService(
         string? search = null,
         int limit = 500,
         CancellationToken ct = default) =>
-        bankRepo.GetTransactionsAsync(taxCode, statementId, accountNumber, year, month, search, limit, ct);
+        bankRepo.GetTransactionsAsync(taxCode, statementId, accountNumber, year, month, search, Math.Clamp(limit, 1, 5000), ct);
 
     public async Task<IReadOnlyList<BankStatementRecordDto>> ListAsync(Guid orgId, string taxCode, CancellationToken ct = default)
     {

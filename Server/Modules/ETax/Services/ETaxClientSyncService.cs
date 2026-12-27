@@ -64,6 +64,8 @@ public sealed class ETaxClientSyncService
             allowed.Add(ETaxClientStreamKeys.BankAccounts);
             allowed.Add(ETaxClientStreamKeys.BankStatements);
             allowed.Add(ETaxClientStreamKeys.BankTransactions);
+            allowed.Add(ETaxClientStreamKeys.Contracts);
+            allowed.Add(ETaxClientStreamKeys.ContractMilestones);
         }
         return allowed;
     }

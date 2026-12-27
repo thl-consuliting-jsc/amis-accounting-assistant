@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AmisAssistant.Server.Modules.FdiEInvoice.Contracts;
 using AmisAssistant.Server.Modules.Identity.Contracts;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging;
@@ -60,6 +61,7 @@ public sealed class DriveSnapshotService
     private readonly IDataProtectionProvider _dp;
     private readonly ILogger<DriveSnapshotService> _logger;
     private readonly DriveVaultQuotaRefreshService? _refresh;
+    private readonly IReadOnlyList<IDriveSnapshotStreams> _modules;
     private readonly ConcurrentDictionary<(Guid OrgId, string TaxCode), (DateTime CachedAtUtc, DrivePgliteSnapshotMetaDto Meta)> _metaCache = new();
 
     public DriveSnapshotService(
@@ -68,8 +70,10 @@ public sealed class DriveSnapshotService
         IGoogleDriveQuotaClient quota,
         IDataProtectionProvider dp,
         ILogger<DriveSnapshotService> logger,
-        DriveVaultQuotaRefreshService? refresh = null)
+        DriveVaultQuotaRefreshService? refresh = null,
+        IEnumerable<IDriveSnapshotStreams>? modules = null)
     {
+        _modules = modules?.ToList() ?? [];
         _repo = repo;
         _storage = storage;
         _quota = quota;
@@ -218,6 +222,7 @@ public sealed class DriveSnapshotService
         {
             var target = await _repo.ResolveDrive(orgId, mst, null, ct)
                 ?? throw new KeyNotFoundException($"Chưa liên kết kho Google Drive cho MST {mst}.");
+            (gzipBytes, sha256Lower, finalRowCount) = await WithModuleStreamsAsync(mst, gzipBytes, sha256Lower, finalRowCount, ct);
 
             return await WriteSnapshotCoreAsync(
                 orgId, actor, mst, target.Key, gzipBytes, sha256Lower, finalRowCount, finalSchemaVer, finalRevision, ct);
@@ -249,6 +254,7 @@ public sealed class DriveSnapshotService
         await gate.WaitAsync(ct);
         try
         {
+            (gzipBytes, sha256Lower, rowCount) = await WithModuleStreamsAsync(mst, gzipBytes, sha256Lower, rowCount, ct);
             return await WriteSnapshotCoreAsync(
                 orgId, "SYSTEM_SYNC", mst, vault, gzipBytes, sha256Lower, rowCount, schemaVersion, finalRevision, ct);
         }
@@ -256,6 +262,52 @@ public sealed class DriveSnapshotService
         {
             gate.Release();
         }
+    }
+
+    /// <summary>Cập nhật phần sao kê, hợp đồng trong gói trên Drive theo dữ liệu máy chủ, giữ nguyên phần thuế.</summary>
+    public Task<DriveSnapshotUploadResultDto?> RefreshModuleStreamsAsync(Guid orgId, string actor, string taxCode, CancellationToken ct = default) =>
+        MergeAndPublishStreamsAsync(orgId, actor, taxCode, new Dictionary<string, JsonObject>(), ct: ct);
+
+    /// <summary>Trình duyệt và phần hóa đơn chỉ gửi luồng thuế; ghép thêm sao kê, hợp đồng để gói trên Drive luôn đủ.
+    /// Gọi khi đang giữ khóa của MST, để bản đọc trước không đè bản mới hơn.</summary>
+    private async Task<(byte[] GzipBytes, string Sha256, int RowCount)> WithModuleStreamsAsync(
+        string mst, byte[] gzipBytes, string sha256, int rowCount, CancellationToken ct)
+    {
+        if (_modules.Count == 0) return (gzipBytes, sha256, rowCount);
+        (gzipBytes, rowCount) = MergeStreams(gzipBytes, await CollectModuleStreamsAsync(mst, ct));
+        if (gzipBytes.Length > MaxSnapshotBytes)
+            throw new ArgumentException("Gói đồng bộ PGlite vượt quá giới hạn 25 MB.");
+        return (gzipBytes, Convert.ToHexString(SHA256.HashData(gzipBytes)).ToLowerInvariant(), rowCount);
+    }
+
+    private async Task<Dictionary<string, JsonObject>> CollectModuleStreamsAsync(string mst, CancellationToken ct)
+    {
+        var all = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
+        foreach (var module in _modules)
+            foreach (var (key, stream) in await module.BuildAsync(mst, ct)) all[key] = stream;
+        return all;
+    }
+
+    /// <summary>Thay các luồng có trong <paramref name="streams"/>, luồng khác giữ nguyên.</summary>
+    public static (byte[] GzipBytes, int RowCount) MergeStreams(byte[] bytes, IReadOnlyDictionary<string, JsonObject> streams)
+    {
+        var root = JsonNode.Parse(DecompressToUtf8Text(bytes, IsGzip(bytes))) as JsonObject
+            ?? throw new InvalidOperationException("Tệp snapshot PGlite không hợp lệ.");
+        if (root["streams"] is not JsonObject target) root["streams"] = target = new JsonObject();
+        foreach (var (key, stream) in streams) target[key] = stream.DeepClone();
+        var count = CountRows(target);
+        root["rowCount"] = count;
+        return (CompressGzip(Encoding.UTF8.GetBytes(root.ToJsonString())), count);
+    }
+
+    // Trình duyệt so số này với số dòng thuế trên máy, nên chỉ đếm sao kê, hợp đồng khi gói không có dòng thuế nào.
+    private static int CountRows(JsonObject streams)
+    {
+        int Count(bool tax) => streams
+            .Where(s => ETaxClientStreamKeys.All.Contains(s.Key, StringComparer.OrdinalIgnoreCase) == tax)
+            .Sum(s => (s.Value?["rows"] as JsonArray)?.Count ?? 0);
+        var tax = Count(true);
+        return tax > 0 ? tax : Count(false);
     }
 
     /// <summary>
@@ -272,7 +324,7 @@ public sealed class DriveSnapshotService
         CancellationToken ct = default)
     {
         var mst = NormalizeTaxCode(taxCode);
-        if (updatedStreams.Count == 0) return null;
+        if (updatedStreams.Count == 0 && _modules.Count == 0) return null;
 
         var gate = Locks[HashCode.Combine(orgId, mst) & 63];
         await gate.WaitAsync(ct);
@@ -288,20 +340,21 @@ public sealed class DriveSnapshotService
             JsonObject root;
             if (existing != null)
             {
+                // Tải lỗi thì dừng, không coi gói cũ là rỗng rồi ghi đè mất phần thuế.
+                var downloaded = await _storage.DownloadFileAsync(token, existing.FileId, ct);
+                byte[] rawBytes;
+                await using (downloaded.Content)
+                {
+                    using var ms = new MemoryStream();
+                    await downloaded.Content.CopyToAsync(ms, ct);
+                    rawBytes = ms.ToArray();
+                }
                 try
                 {
-                    var downloaded = await _storage.DownloadFileAsync(token, existing.FileId, ct);
-                    byte[] rawBytes;
-                    await using (downloaded.Content)
-                    {
-                        using var ms = new MemoryStream();
-                        await downloaded.Content.CopyToAsync(ms, ct);
-                        rawBytes = ms.ToArray();
-                    }
                     var text = DecompressToUtf8Text(rawBytes, IsGzip(rawBytes));
                     root = JsonNode.Parse(text) as JsonObject ?? CreateEmptyEnvelope(mst, minSchemaVersion);
                 }
-                catch
+                catch (Exception ex) when (ex is JsonException or InvalidDataException)
                 {
                     root = CreateEmptyEnvelope(mst, minSchemaVersion);
                 }
@@ -322,12 +375,12 @@ public sealed class DriveSnapshotService
                 root["streams"] = streamsObj;
             }
 
-            foreach (var kv in updatedStreams)
+            foreach (var kv in updatedStreams.Concat(await CollectModuleStreamsAsync(mst, ct)))
             {
                 streamsObj[kv.Key] = kv.Value.DeepClone();
             }
 
-            int totalRows = 0;
+            int totalRows = CountRows(streamsObj);
             var revParts = new List<string>();
             foreach (var prop in streamsObj.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
             {
@@ -338,7 +391,6 @@ public sealed class DriveSnapshotService
                     if (sObj["rows"] is JsonArray arr) cnt = arr.Count;
                     rev = sObj["revision"]?.GetValue<string>() ?? "";
                 }
-                totalRows += cnt;
                 revParts.Add($"{prop.Key}:{cnt}:{rev}");
             }
 

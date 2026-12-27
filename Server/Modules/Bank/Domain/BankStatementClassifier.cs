@@ -129,6 +129,15 @@ public static partial class BankStatementClassifier
             : $"{safeMonth:00}_{safeMst}_SaoKe_{safeBank}_{safeAcc}_{safeYear:0000}{safeMonth:00}{ext}";
     }
 
+    /// <summary>Không rõ ngân hàng thì lấy theo tài khoản cùng số đã có, để không sinh thêm tài khoản "Ngân hàng khác".</summary>
+    public static string ResolveKnownBank(string bankCode, string? accountNumber, IEnumerable<BankAccountRowDto> known)
+    {
+        if (bankCode != "KHAC" || string.IsNullOrWhiteSpace(accountNumber)) return bankCode;
+        var codes = known.Where(a => a.BankCode != "KHAC" && string.Equals(a.AccountNumber, accountNumber, StringComparison.OrdinalIgnoreCase))
+            .Select(a => a.BankCode).Distinct().ToList();
+        return codes.Count == 1 ? codes[0] : bankCode;
+    }
+
     public static string BuildManagedKey(
         string taxCode,
         int year,

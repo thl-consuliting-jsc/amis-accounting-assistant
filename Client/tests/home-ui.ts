@@ -72,12 +72,15 @@ try {
       const names = [...req.postDataBuffer().toString('utf8').matchAll(/filename="([^"]+)"/g)].map(x => x[1]);
       return route.fulfill({ json: names.map(fileName => {
         const base = { fileName, docType: '', bankCode: '', accountNumber: '', partner: '', year: 2026, month: 4, monthFound: true, note: '' };
+        if (/\.pdf$/.test(fileName) && /saoke/.test(fileName)) return { ...base, kind: 'BANK', bankCode: 'VCB', accountNumber: '111122223333', readable: false, note: 'Web chưa đọc được giao dịch từ loại file này nên chưa lưu được. Hãy tải bản Excel (.xlsx) từ ngân hàng.' };
+        if (/^saoke-la/.test(fileName)) return { ...base, kind: 'BANK', bankCode: 'KHAC', accountNumber: null, readable: true };
         if (/saoke/.test(fileName)) return { ...base, kind: 'BANK', bankCode: 'VCB', accountNumber: '111122223333' };
         if (/luong/i.test(fileName)) return { ...base, kind: 'STEP3', docType: 'BangLuong' };
         if (/HD-/.test(fileName)) return { ...base, kind: 'STEP4', docType: 'HDKT', partner: 'HD_018', monthFound: false };
         return { ...base, kind: 'UNKNOWN', monthFound: false, note: 'Web chưa nhận ra loại tài liệu này.' };
       }) });
     }
+    if (at('/bank/catalog')) return route.fulfill({ json: [{ code: 'MB', shortName: 'MB Bank' }, { code: 'VCB', shortName: 'Vietcombank' }, { code: 'KHAC', shortName: 'Chưa nhận diện' }] });
     if (at('/upload')) {
       const body = req.postDataBuffer().toString('utf8');
       const items = JSON.parse(body.match(/name="overridesJson"\r\n\r\n(.*?)\r\n/s)[1]);
@@ -124,8 +127,9 @@ try {
   console.log('PASS báo không có và hoàn tác');
 
   const file = name => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from('x') });
-  await page.locator('app-month-home input[type=file]').setInputFiles(['VCB_saoke_042026.xlsx', 'Bang luong T4.xlsx', 'Bang luong T4 (1).xlsx', 'HD-018 thi cong.pdf', 'scan0032.pdf'].map(file));
-  await page.getByRole('heading', { name: 'còn 1 file cần bạn chọn loại' }).waitFor();
+  await page.locator('app-month-home input[type=file]').setInputFiles(['VCB_saoke_042026.xlsx', 'Bang luong T4.xlsx', 'Bang luong T4 (1).xlsx', 'HD-018 thi cong.pdf', 'scan0032.pdf', 'saoke VCB T4.pdf', 'saoke-la.xlsx'].map(file));
+  await page.getByRole('heading', { name: 'còn 2 file cần bạn điền thêm' }).waitFor();
+  await page.getByText('Hãy tải bản Excel').waitFor();
   assert.equal(state.uploads.length, 0, 'Reading files must not store them');
   await shot('that-2-sau-khi-tha-file.png');
   const save = page.getByRole('button', { name: /^Lưu \d+ file$/ });
@@ -133,9 +137,17 @@ try {
   await page.getByText('Trùng loại và tháng').waitFor();
   assert.ok(await save.isDisabled(), 'Files that would overwrite each other must block saving');
   await page.getByRole('button', { name: 'Bỏ Bang luong T4 (1).xlsx' }).click();
-  await save.click();
-  await page.getByRole('heading', { name: 'Đã lưu 4 file' }).waitFor();
-  assert.deepEqual(state.uploads.map(u => u.items.length), [1, 1, 2]);
+  assert.ok(await save.isDisabled(), 'A statement needs its bank and account before saving');
+  await page.getByLabel('Ngân hàng của saoke-la.xlsx').selectOption({ label: 'MB Bank' });
+  await page.getByLabel('Số tài khoản của saoke-la.xlsx').fill('5862568888');
+  await page.getByRole('button', { name: 'Lưu 5 file' }).click();
+  await page.getByRole('heading', { name: 'Còn 1 file web chưa đọc được' }).waitFor();
+  await shot('that-2b-con-file-chua-doc.png');
+  assert.deepEqual(state.uploads.map(u => u.items.length), [2, 1, 2]);
+  assert.deepEqual(state.uploads[0].items.map(x => [x.bankCode, x.accountNumber]), [['VCB', '111122223333'], ['MB', '5862568888']]);
+  await page.getByRole('button', { name: 'Đọc và duyệt 2 hồ sơ hợp đồng' }).waitFor();
+  await page.getByRole('button', { name: 'Bỏ saoke VCB T4.pdf' }).click();
+  await page.getByRole('heading', { name: 'Đã lưu 5 file' }).waitFor();
   assert.notEqual(state.uploads[2].items[0].partner, state.uploads[2].items[1].partner);
   await page.getByText('Web đã phân loại xong tháng 4').waitFor();
   assert.equal(state.runs, 1, 'A new statement must be classified once');

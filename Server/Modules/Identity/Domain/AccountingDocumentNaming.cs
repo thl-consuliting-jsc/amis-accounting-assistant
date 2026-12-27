@@ -24,7 +24,9 @@ public sealed record StepDocumentOverrideDto(
     string? DocType = null,
     string? Partner = null,
     int? Year = null,
-    int? Month = null);
+    int? Month = null,
+    // Hồ sơ gửi từ màn duyệt hợp đồng: đặt tên theo tên file và dùng lại bản cùng nội dung đã có trên Drive.
+    bool FromContract = false);
 
 public sealed record StepDocumentUploadItemResult(
     string OriginalFileName,
@@ -118,6 +120,16 @@ public static partial class AccountingDocumentNaming
         var clean = Regex.Replace(ascii.ToUpperInvariant(), "[^A-Z0-9]+", "_").Trim('_');
         if (clean.Length > 40) clean = clean[..40].TrimEnd('_');
         return clean;
+    }
+
+    /// <summary>Tên file dài bị cắt nên thêm mã ngắn, để hai hợp đồng khác nhau không đè nhau trên Drive.
+    /// Có <paramref name="sha256"/> thì luôn thêm mã theo nội dung, vì nhiều bản scan trùng tên nhau.</summary>
+    public static string PartnerFromFileName(string stem, string? sha256 = null)
+    {
+        var full = Regex.Replace(RemoveVietnameseDiacritics(stem.Trim()).ToUpperInvariant(), "[^A-Z0-9]+", "_").Trim('_');
+        if (sha256 == null && full.Length <= 40) return full;
+        var code = sha256 != null ? sha256[..6].ToUpperInvariant() : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(full)))[..6];
+        return $"{full[..Math.Min(33, full.Length)].TrimEnd('_')}_{code}";
     }
 
     public static StepDocumentInspectResult Inspect(

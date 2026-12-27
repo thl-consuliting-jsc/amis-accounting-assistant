@@ -12,6 +12,8 @@ public static class ETaxClientStreamKeys
     public const string BankAccounts = "bank_accounts";
     public const string BankStatements = "bank_statements";
     public const string BankTransactions = "bank_transactions";
+    public const string Contracts = "cflow_contracts";
+    public const string ContractMilestones = "cflow_milestones";
 
     public static readonly string[] All =
     [

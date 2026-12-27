@@ -115,10 +115,11 @@
       @if (busy() === 'SEND') { Đang lưu tài liệu… }
       @else if (busy() === 'CLASSIFY') { Đang phân loại… }
       @else if (!pendingFiles().length) { Đã lưu {{ files().length }} file }
-      @else if (unresolved()) { Đã đọc {{ files().length }} file, còn {{ unresolved() }} file cần bạn chọn loại }
+      @else if (unresolved()) { Đã đọc {{ files().length }} file, còn {{ unresolved() }} file cần bạn điền thêm }
+      @else if (!sendable().length) { Còn {{ pendingFiles().length }} file web chưa đọc được }
       @else { Đã đọc {{ files().length }} file, bạn xem lại rồi lưu }
     </h1>
-    <p class="sub">{{ pendingFiles().length ? 'Sai chỗ nào thì đổi ngay tại đây. File chỉ được lưu khi bạn bấm Lưu.' : 'Tài liệu đã nằm trong kho của công ty.' }}</p>
+    <p class="sub">{{ sendable().length ? 'Sai chỗ nào thì đổi ngay tại đây. File chỉ được lưu khi bạn bấm Lưu.' : pendingFiles().length ? 'Xem lý do dưới tên file, bỏ file đó rồi thêm bản khác.' : 'Tài liệu đã nằm trong kho của công ty.' }}</p>
 
     <section class="card files">
       @for (f of files(); track f.id) {
@@ -126,6 +127,7 @@
           <div class="grow name">
             <b>{{ f.fileName }}</b>
             @if (f.error) { <p class="bad">{{ f.error }}</p> }
+            @else if (blocked(f)) { <p class="bad">{{ f.note }}</p> }
             @else if (duplicateIds().has(f.id)) { <p class="bad">Trùng loại và tháng với file ở trên. Lưu cả hai thì file sau đè file trước, hãy bỏ bớt hoặc đổi lại.</p> }
             @else if (f.note) { <p class="warn">{{ f.note }}</p> }
             @else if (!f.monthFound && f.state === 'READY') { <p class="warn">Trong file không ghi rõ tháng, bạn kiểm tra lại giúp.</p> }
@@ -133,8 +135,17 @@
           @if (f.state === 'READY' || f.state === 'ERROR') {
             <select [class.need]="!f.choice" [ngModel]="f.choice" (ngModelChange)="patchFile(f.id, { choice: $event })" [disabled]="!!busy()" [attr.aria-label]="'Loại tài liệu của ' + f.fileName">
               <option value="" disabled>Chọn loại</option>
-              @for (c of docChoices; track c.value) { <option [value]="c.value">{{ c.label }}{{ c.value === 'BANK|' && f.bankCode && f.bankCode !== 'KHAC' ? ' ' + f.bankCode : '' }}</option> }
+              @for (c of docChoices; track c.value) { <option [value]="c.value">{{ c.label }}</option> }
             </select>
+            @if (f.choice === 'BANK|' && !blocked(f)) {
+              <select [class.need]="!f.bankCode" [ngModel]="f.bankCode" (ngModelChange)="patchFile(f.id, { bankCode: $event })" [disabled]="!!busy()" [attr.aria-label]="'Ngân hàng của ' + f.fileName">
+                <option value="" disabled>Chọn ngân hàng</option>
+                @for (b of banks(); track b.code) { <option [value]="b.code">{{ b.code === 'KHAC' ? 'Ngân hàng khác' : b.shortName }}</option> }
+              </select>
+              @if (f.askAccount) {
+                <input type="text" inputmode="numeric" [class.need]="!f.accountNumber.trim()" [ngModel]="f.accountNumber" (ngModelChange)="patchFile(f.id, { accountNumber: $event })" [disabled]="!!busy()" placeholder="Số tài khoản" [attr.aria-label]="'Số tài khoản của ' + f.fileName" />
+              } @else { <span class="acc">TK {{ f.accountNumber }}</span> }
+            }
             <select [class.need]="!f.monthFound" [ngModel]="f.month" (ngModelChange)="patchFile(f.id, { month: +$event, monthFound: true })" [disabled]="!!busy()" [attr.aria-label]="'Tháng của ' + f.fileName">
               @for (x of data()!.months; track x.month) { <option [ngValue]="x.month">Tháng {{ x.month }}/{{ f.year }}</option> }
             </select>
@@ -149,8 +160,11 @@
     <div class="actions">
       <button type="button" class="btn line" [disabled]="!!busy()" (click)="showOverview()">{{ pendingFiles().length ? 'Hủy, về tổng quan' : 'Về tổng quan' }}</button>
       <button type="button" class="btn line" [disabled]="!!busy()" (click)="fileInput.click()">Thêm file</button>
-      @if (pendingFiles().length) {
-        <button type="button" class="btn" [disabled]="!!busy() || unresolved() > 0 || duplicateIds().size > 0" (click)="sendFiles()">Lưu {{ pendingFiles().length }} file</button>
+      @if (contractsToRead() && !sendable().length) {
+        <button type="button" class="btn line" [disabled]="!!busy()" (click)="openSection.emit('STEP4')">Đọc và duyệt {{ contractsToRead() }} hồ sơ hợp đồng</button>
+      }
+      @if (sendable().length) {
+        <button type="button" class="btn" [disabled]="!!busy() || unresolved() > 0 || duplicateIds().size > 0" (click)="sendFiles()">Lưu {{ sendable().length }} file</button>
       } @else if (current()?.cells?.['CLASSIFY']?.text?.startsWith('Hỏi')) {
         <button type="button" class="btn" [disabled]="!!busy()" (click)="openQuestions()">Trả lời khoản tiền chưa rõ</button>
       }

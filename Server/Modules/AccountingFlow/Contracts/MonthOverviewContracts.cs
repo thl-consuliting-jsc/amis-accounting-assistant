@@ -71,4 +71,5 @@ public sealed record DocumentIntakeDto(
     int Year,
     int Month,
     bool MonthFound,
-    string Note);
+    string Note,
+    bool Readable = true); // false: sao kê không đọc được giao dịch nào, không cho lưu

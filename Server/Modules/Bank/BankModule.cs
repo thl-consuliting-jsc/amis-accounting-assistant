@@ -1,5 +1,6 @@
 using AmisAssistant.Server.Modules.Bank.Application;
 using AmisAssistant.Server.Modules.Bank.Infrastructure;
+using AmisAssistant.Server.Modules.Identity.Infrastructure;
 
 namespace AmisAssistant.Server.Modules.Bank;
 
@@ -18,6 +19,7 @@ public static class BankModule
 
             return new LocalJsonBankStatementRepository(config["Bank:LocalJsonPath"]);
         });
+        services.AddSingleton<IDriveSnapshotStreams, BankSnapshotStreams>();
         services.AddSingleton<BankStatementDriveService>();
         return services;
     }

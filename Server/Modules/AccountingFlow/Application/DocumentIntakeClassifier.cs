@@ -36,29 +36,28 @@ public static partial class DocumentIntakeClassifier
 
         var title = ReadTitle(ext, bytes);
         var kind = SingleKind(name) ?? SingleKind(title);
-        var isSheet = ext is ".xlsx" or ".xlsm" or ".csv" or ".txt";
-        Bank.Contracts.BankStatementInspectResult? bank = null;
+        ParsedBankStatementResult? parsed = null;
 
         if (kind is null or Bank)
         {
             using var ms = new MemoryStream(bytes, writable: false);
-            bank = BankStatementClassifier.Inspect(taxCode, safeName, ms, bytes.Length);
+            parsed = BankStatementParser.Parse(taxCode, safeName, ms, bytes.Length);
             // Không có chữ "sao kê" vẫn nhận nếu đọc được ngân hàng, số tài khoản và kỳ ngay trong nội dung.
-            if (kind == null && bank.Confidence == "HIGH" && bank.TransactionCount > 0) kind = Bank;
+            if (kind == null && parsed.Metadata.Confidence == "HIGH" && parsed.Transactions.Count > 0) kind = Bank;
         }
 
         if (kind == null) return Result(Unknown, note: "Web chưa nhận ra loại tài liệu này.");
 
         if (kind == Bank)
         {
+            var bank = parsed!.Metadata;
+            var readable = parsed.Transactions.Count > 0;
             var notes = new List<string>();
-            if (!isSheet) notes.Add("Web chưa đọc được giao dịch từ loại file này. Hãy tải bản Excel từ ngân hàng.");
-            else if (bank!.TransactionCount == 0) notes.Add("Không thấy giao dịch nào trong file.");
-            if (bank!.TaxCodeMismatch) notes.Add($"Mã số thuế trong file ({bank.DetectedTaxCode}) khác công ty đang chọn.");
-            if (bank.BankCode == "KHAC") notes.Add("Chưa rõ ngân hàng nào.");
+            if (!readable) notes.Add(BankStatementParser.UnreadableMessage(safeName));
+            if (bank.TaxCodeMismatch) notes.Add($"Mã số thuế trong file ({bank.DetectedTaxCode}) khác công ty đang chọn.");
             var fromContent = bank.PeriodFrom != null || bank.PeriodTo != null;
             var (by, bm, bf) = fromContent ? (bank.Year, bank.Month, true) : FindPeriod(safeName, name, title, defaultYear, defaultMonth);
-            return new DocumentIntakeDto(safeName, Bank, "", bank.BankCode, bank.AccountNumber ?? "", "", by, bm, bf, string.Join(" ", notes));
+            return new DocumentIntakeDto(safeName, Bank, "", bank.BankCode, bank.AccountNumber ?? "", "", by, bm, bf, string.Join(" ", notes), readable);
         }
 
         var step = AccountingDocumentNaming.Inspect(kind, taxCode, safeName, bytes.Length);
@@ -71,7 +70,7 @@ public static partial class DocumentIntakeClassifier
         }
         var (y, m, found) = FindPeriod(safeName, name, title, defaultYear, defaultMonth);
         // Kho Drive ghi đè file cùng loại, cùng tháng, cùng đối tác. Dùng tên file để hai hợp đồng khác nhau không đè nhau.
-        var partner = kind == Contract ? AccountingDocumentNaming.SanitizePartner(stem) : "";
+        var partner = kind == Contract ? AccountingDocumentNaming.PartnerFromFileName(stem) : "";
         return new DocumentIntakeDto(safeName, kind, docType, "", "", partner, y, m, found, "");
 
         DocumentIntakeDto Result(string k, string note) =>

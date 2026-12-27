@@ -235,6 +235,26 @@ public sealed partial class SqlIdentityRepository
         return rows;
     }
 
+    public async Task<List<StoredFileRef>> StoredFilesAsync(Guid org,string mst,string category,CancellationToken ct)
+    {
+        await using var db=await OpenAsync(ct);
+        await using var cmd=db.CreateCommand();
+        cmd.CommandText="""
+            SELECT ManifestId,FileName,DriveFileId,Sha256Checksum,UploadedAtUtc
+            FROM storage.FileManifests
+            WHERE OrgId=@org AND CompanyTaxCode=@mst AND FolderCategory=@cat AND ArchiveRequestedAtUtc IS NULL
+            ORDER BY UploadedAtUtc DESC
+            """;
+        cmd.Parameters.AddWithValue("@org",org);
+        cmd.Parameters.AddWithValue("@mst",mst);
+        cmd.Parameters.AddWithValue("@cat",DriveVaultCategories.Normalize(category));
+        var rows=new List<StoredFileRef>();
+        await using var r=await cmd.ExecuteReaderAsync(ct);
+        while(await r.ReadAsync(ct))
+            rows.Add(new(r.GetGuid(0),r.GetString(1),r.GetString(2),r.IsDBNull(3)?"":r.GetString(3),r.GetDateTime(4)));
+        return rows;
+    }
+
     public async Task<bool> Exists(Guid org,string mst,string hash,CancellationToken ct)
     {
         await using var db=await OpenAsync(ct);

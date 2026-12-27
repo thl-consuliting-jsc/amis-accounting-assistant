@@ -37,7 +37,7 @@ public sealed class MonthOverviewController(MonthOverviewService service, IMonth
             await file.CopyToAsync(ms, ct);
             results.Add(DocumentIntakeClassifier.Inspect(taxCode, file.FileName, ms.ToArray(), year, month));
         }
-        return Ok(results);
+        return Ok(await service.FillKnownBanksAsync(taxCode, results, ct));
     }
 
     [HttpGet("questions")]

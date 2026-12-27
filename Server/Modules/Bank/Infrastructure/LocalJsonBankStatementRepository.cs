@@ -119,7 +119,7 @@ public sealed class LocalJsonBankStatementRepository : IBankStatementRepository
                             t.RefNo.Contains(q, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(t => t.TxDate)
                 .ThenByDescending(t => t.Id)
-                .Take(Math.Clamp(limit, 1, 5000))
+                .Take(Math.Clamp(limit, 1, 200_000))
                 .ToList();
         }
         finally { _gate.Release(); }
@@ -129,7 +129,7 @@ public sealed class LocalJsonBankStatementRepository : IBankStatementRepository
     {
         var accounts = await GetAccountsAsync(companyTaxCode, ct);
         var statements = await GetStatementsAsync(companyTaxCode, ct: ct);
-        var transactions = await GetTransactionsAsync(companyTaxCode, limit: 5000, ct: ct);
+        var transactions = await GetTransactionsAsync(companyTaxCode, limit: 200_000, ct: ct);
         var rev = PostgresBankStatementRepository.ComputeRevision(accounts, statements, transactions);
         return new BankSyncSnapshotDto(companyTaxCode, rev, accounts.Count + statements.Count + transactions.Count, accounts, statements, transactions);
     }

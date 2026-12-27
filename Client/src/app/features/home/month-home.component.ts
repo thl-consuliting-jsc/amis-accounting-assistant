@@ -6,6 +6,7 @@ import { apiBaseUrl } from '../../core/api-base-url';
 import { MoneyQuestionsComponent } from './money-questions.component';
 import { DraftStore } from '../../core/work/draft-store';
 import { DriveUploadManagerService, ManagedBatchContext } from '../../core/storage/drive-upload-manager.service';
+import { PgliteVaultService } from '../../core/storage/pglite-vault.service';
 
 type CellStatus = 'OK' | 'TODO' | 'WAIT' | 'NONE';
 interface MonthCell { status: CellStatus; text: string; detail: string; }
@@ -16,11 +17,12 @@ type DocKind = 'BANK' | 'STEP3' | 'STEP4' | 'UNKNOWN';
 interface IntakeResult {
   fileName: string; kind: DocKind; docType: string; bankCode: string; accountNumber: string;
   partner: string; year: number; month: number; monthFound: boolean; note: string;
+  readable?: boolean;
 }
 interface UploadItemResult { success: boolean; error?: string | null; updatedExisting: boolean; }
 interface UploadBatchResult { total: number; succeeded: number; failed: number; items: UploadItemResult[]; }
 interface IntakeFile extends IntakeResult {
-  id: number; file: File; choice: string; state: 'READY' | 'SENDING' | 'SAVED' | 'REPLACED' | 'ERROR'; error: string;
+  id: number; file: File; choice: string; askAccount: boolean; state: 'READY' | 'SENDING' | 'SAVED' | 'REPLACED' | 'ERROR'; error: string;
 }
 
 const ROWS: { key: string; label: string; who: string; section: string }[] = [
@@ -67,10 +69,12 @@ export class MonthHomeComponent {
 
   private readonly http = inject(HttpClient);
   private readonly uploads = inject(DriveUploadManagerService);
+  private readonly vault = inject(PgliteVaultService);
   private readonly fileInput = viewChild<ElementRef<HTMLInputElement>>('fileInput');
 
   readonly rows = ROWS;
   readonly docChoices = DOC_CHOICES;
+  readonly banks = signal<{ code: string; shortName: string }[]>([]);
   readonly thisYear = new Date().getFullYear();
   readonly years = [this.thisYear, this.thisYear - 1, this.thisYear - 2];
 
@@ -123,13 +127,19 @@ export class MonthHomeComponent {
   private readonly blank = computed(() => Object.values(this.current()?.cells ?? {}).every(c => c.status === 'NONE'));
 
   readonly pendingFiles = computed(() => this.files().filter(f => f.state === 'READY' || f.state === 'ERROR'));
-  readonly unresolved = computed(() => this.pendingFiles().filter(f => !f.choice).length);
+  /** Sao kê không đọc được giao dịch thì không lưu, vì lưu vào tháng sẽ tưởng là đủ. */
+  blocked(f: IntakeFile): boolean { return f.choice === 'BANK|' && f.readable === false; }
+  readonly sendable = computed(() => this.pendingFiles().filter(f => !this.blocked(f)));
+  readonly unresolved = computed(() => this.sendable().filter(f => !f.choice || (f.choice === 'BANK|' && (!f.bankCode || !f.accountNumber.trim()))).length);
+  /** Hồ sơ vừa lưu mà kế toán còn phải đọc số tiền và duyệt. */
+  readonly contractsToRead = computed(() => this.files().filter(f => ['STEP4|HDKT', 'STEP4|BBNT', 'STEP4|DNTT', 'STEP4|QT'].includes(f.choice)
+    && (f.state === 'SAVED' || f.state === 'REPLACED') && /\.(pdf|png|jpe?g|webp)$/i.test(f.fileName)).length);
   readonly duplicateIds = computed(() => {
     const seen = new Map<string, number>();
     const dup = new Set<number>();
     for (const f of this.files()) {
-      if (!f.choice || f.state === 'ERROR') continue;
-      const extra = f.choice === 'BANK|' ? `${f.bankCode}|${f.accountNumber}` : f.partner;
+      if (!f.choice || f.state === 'ERROR' || this.blocked(f)) continue;
+      const extra = f.choice === 'BANK|' ? `${f.bankCode}|${f.accountNumber.trim()}` : f.partner;
       const key = [f.choice, f.year, f.month, extra].join('|');
       if (seen.has(key)) dup.add(f.id); else seen.set(key, f.id);
     }
@@ -259,8 +269,11 @@ export class MonthHomeComponent {
         group.forEach(f => form.append('files', f, f.name));
         const results = await firstValueFrom(this.http.post<IntakeResult[]>(this.url('/inspect'), form, { params: { year: this.year(), month: this.month() } }));
         if (taxCode !== this.taxCode()) return;
+        if (!this.banks().length) {
+          this.banks.set(await firstValueFrom(this.http.get<{ code: string; shortName: string }[]>(`${apiBaseUrl()}/bank/catalog`)).catch(() => []));
+        }
         this.files.update(list => [...list, ...results.map((r, i): IntakeFile => ({
-          ...r, id: this.nextId++, file: group[i],
+          ...r, bankCode: r.bankCode === 'KHAC' ? '' : r.bankCode, accountNumber: r.accountNumber ?? '', askAccount: !r.accountNumber, id: this.nextId++, file: group[i],
           choice: r.kind === 'UNKNOWN' ? '' : r.kind === 'BANK' ? 'BANK|' : `${r.kind}|${r.docType}`,
           state: 'READY', error: ''
         }))]);
@@ -296,7 +309,8 @@ export class MonthHomeComponent {
 
   async sendFiles(): Promise<void> {
     if (this.busy() || this.unresolved() || this.duplicateIds().size) return;
-    const batch = this.pendingFiles();
+    const batch = this.sendable();
+    if (!batch.length) return;
     this.busy.set('SEND');
     this.error.set('');
     const bankMonths = new Set<string>();
@@ -319,6 +333,8 @@ export class MonthHomeComponent {
     }
     // Có sao kê mới thì phân loại lại ngay để ra câu hỏi, khỏi bắt người dùng bấm thêm bước.
     const months = [...bankMonths].map(k => k.split('-').map(Number)).filter(([y]) => y === this.year()).map(([, m]) => m);
+    // Sao kê vừa lưu đã vào gói đồng bộ trên Drive, kéo về kho dữ liệu trên máy này.
+    if (bankMonths.size) void this.vault.checkAndSyncBankFromDrive(this.taxCode()).catch(() => undefined);
     await this.load();
     if (months.length && !stopped) await this.classify(months);
   }
@@ -334,7 +350,7 @@ export class MonthHomeComponent {
     const form = new FormData();
     group.forEach(f => form.append('files', f.file, f.file.name));
     form.append('overridesJson', JSON.stringify(group.map(f => kind === 'BANK'
-      ? { originalFileName: f.fileName, year: f.year, month: f.month }
+      ? { originalFileName: f.fileName, bankCode: f.bankCode, accountNumber: f.accountNumber.trim(), year: f.year, month: f.month }
       : { docType: f.choice.split('|')[1], partner: kind === 'STEP4' ? f.partner || f.fileName.replace(/\.[^.]+$/, '') : undefined, year: f.year, month: f.month })));
     const code = encodeURIComponent(this.taxCode());
     const url = kind === 'BANK'

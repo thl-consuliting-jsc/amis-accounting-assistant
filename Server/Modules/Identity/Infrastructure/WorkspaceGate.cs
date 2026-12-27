@@ -158,8 +158,8 @@ public sealed class WorkspaceGate(RequestDelegate next)
             bool canWriteCflow = cp.Contains("DRIVE:WRITE") || cp.Contains("DRIVE:MANAGE");
             return action.ActionName switch
             {
-                "ListProjects" or "ProjectPnL" or "ListContracts" or "ListMilestones" or "TrainingStats" or "ExportTrainingJsonl" => read && canReadCflow,
-                "UpsertProject" or "ExtractContract" or "ApproveContract" => !read && canWriteCflow,
+                "ListProjects" or "ProjectPnL" or "ListContracts" or "ListMilestones" or "ListWaiting" or "TrainingStats" or "ExportTrainingJsonl" => read && canReadCflow,
+                "UpsertProject" or "ExtractContract" or "ApproveContract" or "PreviewBatch" or "ApproveBatch" => !read && canWriteCflow,
                 _ => false
             };
         }
