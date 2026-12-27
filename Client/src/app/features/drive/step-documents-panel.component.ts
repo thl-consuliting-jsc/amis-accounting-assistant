@@ -4,6 +4,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
+import { DraftStore } from '../../core/work/draft-store';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { DocumentPreviewModalComponent, PreviewTarget } from './document-preview-modal.component';
 
@@ -402,15 +403,21 @@ export class StepDocumentsPanelComponent {
   readonly catalog = signal<StepDocCatalogItem[]>([]);
   readonly folderName = signal('');
   readonly category = signal('');
-  readonly staged = signal<StagedStepFile[]>([]);
+  /** Tệp đã chọn nhưng chưa lưu, còn nguyên khi chuyển tab rồi quay lại. */
+  private readonly drafts = inject(DraftStore);
+  private readonly draft = computed(() => this.drafts.get(`${this.step()}|${this.taxCode()}`, () => ({
+    staged: signal<StagedStepFile[]>([]), inspecting: signal(false), uploading: signal(false),
+    statusMessage: signal(''), statusError: signal(false)
+  })));
+  get staged() { return this.draft().staged; }
+  get inspecting() { return this.draft().inspecting; }
+  get uploading() { return this.draft().uploading; }
+  get statusMessage() { return this.draft().statusMessage; }
+  get statusError() { return this.draft().statusError; }
   readonly records = signal<StoredStepDoc[]>([]);
 
-  readonly inspecting = signal(false);
-  readonly uploading = signal(false);
   readonly loadingList = signal(false);
   readonly isDragging = signal(false);
-  readonly statusMessage = signal('');
-  readonly statusError = signal(false);
   readonly searchQuery = signal('');
   readonly previewTarget = signal<PreviewTarget | null>(null);
 
@@ -467,11 +474,13 @@ export class StepDocumentsPanelComponent {
       if (s && code && key !== this.lastKey) {
         this.lastKey = key;
         untracked(() => {
-          this.staged.set([]);
-          this.statusMessage.set('');
-          this.statusError.set(false);
+          if (!this.inspecting() && !this.uploading()) {
+            this.staged.update(list => list.filter(x => x.uploadStatus === 'PENDING' || x.uploadStatus === 'ERROR'));
+            this.statusMessage.set('');
+            this.statusError.set(false);
+          }
           this.page.set(1);
-          this.activeTab.set('FILES');
+          this.activeTab.set(this.staged().length || this.inspecting() ? 'UPLOAD' : 'FILES');
           this.category.set(s === 'STEP3' ? '03_BangLuong_BHXH' : '04_HoSoHopDong');
           this.folderName.set(s === 'STEP3'
             ? 'Bước 3 - Bảng lương, BHXH'
@@ -565,9 +574,10 @@ export class StepDocumentsPanelComponent {
   }
 
   private async inspectFiles(files: File[]): Promise<void> {
-    this.inspecting.set(true);
-    this.statusError.set(false);
-    this.statusMessage.set('');
+    const draft = this.draft();
+    draft.inspecting.set(true);
+    draft.statusError.set(false);
+    draft.statusMessage.set('');
     try {
       const form = new FormData();
       for (const f of files) form.append('files', f, f.name);
@@ -587,12 +597,12 @@ export class StepDocumentsPanelComponent {
         month: insp.month,
         uploadStatus: 'PENDING'
       }));
-      this.staged.update(prev => [...prev, ...next]);
+      draft.staged.update(prev => [...prev, ...next]);
     } catch (e: any) {
-      this.statusError.set(true);
-      this.statusMessage.set(e?.error?.message || 'Không phân tích được tệp tải lên.');
+      draft.statusError.set(true);
+      draft.statusMessage.set(e?.error?.message || 'Không phân tích được tệp tải lên.');
     } finally {
-      this.inspecting.set(false);
+      draft.inspecting.set(false);
     }
   }
 
@@ -618,10 +628,11 @@ export class StepDocumentsPanelComponent {
   async uploadAll(): Promise<void> {
     const list = this.staged();
     if (!list.length || this.uploading()) return;
-    this.uploading.set(true);
-    this.statusError.set(false);
-    this.statusMessage.set('');
-    this.staged.update(arr => arr.map(x => ({ ...x, uploadStatus: 'UPLOADING' })));
+    const draft = this.draft();
+    draft.uploading.set(true);
+    draft.statusError.set(false);
+    draft.statusMessage.set('');
+    draft.staged.update(arr => arr.map(x => ({ ...x, uploadStatus: 'UPLOADING' })));
     try {
       const form = new FormData();
       const overrides = list.map(x => ({
@@ -647,7 +658,7 @@ export class StepDocumentsPanelComponent {
         })
       );
       const res = await handle.promise;
-      this.staged.update(arr =>
+      draft.staged.update(arr =>
         arr.map((x, idx) => {
           const r = res.items[idx];
           if (!r) return x;
@@ -656,17 +667,17 @@ export class StepDocumentsPanelComponent {
             : { ...x, uploadStatus: 'ERROR', uploadMessage: r.error || 'Lỗi tải lên' };
         })
       );
-      this.statusError.set(res.failed > 0 && res.succeeded === 0);
-      this.statusMessage.set(
+      draft.statusError.set(res.failed > 0 && res.succeeded === 0);
+      draft.statusMessage.set(
         `Đã lưu ${res.succeeded}/${res.total} tệp (${res.updated} cập nhật bản cũ${res.failed ? `, ${res.failed} lỗi` : ''}).`
       );
       await this.loadRecords();
     } catch (e: any) {
-      this.statusError.set(true);
-      this.statusMessage.set(e?.error?.message || 'Không tải được tài liệu lên Google Drive.');
-      this.staged.update(arr => arr.map(x => ({ ...x, uploadStatus: 'ERROR' })));
+      draft.statusError.set(true);
+      draft.statusMessage.set(e?.error?.message || 'Không tải được tài liệu lên Google Drive.');
+      draft.staged.update(arr => arr.map(x => ({ ...x, uploadStatus: 'ERROR' })));
     } finally {
-      this.uploading.set(false);
+      draft.uploading.set(false);
     }
   }
 

@@ -52,7 +52,8 @@ public sealed record MoneyQuestionDto(
     string PartnerName,
     string Description,
     string Answer,
-    string Suggestion,      // Câu đã trả lời gần nhất cho cùng đối tác, chỉ để gợi ý
+    string Suggestion,      // Chỉ để gợi ý, người dùng vẫn phải nhận
+    string SuggestionFrom,  // "CONTENT" theo nội dung chuyển khoản | "HISTORY" theo câu trả lời lần trước | ""
     string AnsweredBy,
     DateTime? AnsweredAtUtc);
 

@@ -5,6 +5,8 @@ import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
+import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
+import { DraftStore } from '../../core/work/draft-store';
 import { PaginationBarComponent } from '../../shared/pagination-bar.component';
 
 interface ProjectRow {
@@ -522,7 +524,15 @@ export class CFlowContractsPanelComponent {
   readonly pnlRows = signal<ProjectPnLRow[]>([]);
   readonly stats = signal<TrainingStats | null>(null);
 
-  readonly extracting = signal(false);
+  private readonly uploads = inject(DriveUploadManagerService);
+  private readonly drafts = inject(DraftStore);
+  /** Lượt đọc PDF của công ty này. Đọc chạy ở tác vụ chung nên chuyển tab không mất kết quả. */
+  private readonly reading = computed(() => this.drafts.get(`CONTRACT|${this.taxCode()}`, () => ({
+    extracting: signal(false), progress: signal(''), error: signal(''),
+    ready: signal<{ file: File; res: ExtractResponse }[]>([])
+  })));
+  get extracting() { return this.reading().extracting; }
+  get progress() { return this.reading().progress; }
   readonly saving = signal(false);
   readonly notice = signal('');
   readonly noticeErr = signal(false);
@@ -639,6 +649,25 @@ export class CFlowContractsPanelComponent {
         });
       }
     });
+    effect(() => {
+      const { ready, error } = this.reading();
+      const rows = ready(), message = error();
+      untracked(() => {
+        if (message) {
+          this.noticeErr.set(true);
+          this.notice.set(message);
+          error.set('');
+        } else if (rows.length) {
+          this.resetBatch();
+          this.batch = rows.map(({ file, res }) => {
+            const form = this.makeForm(res);
+            return { file, draft: res.draft, form, initial: { ...form }, name: '' };
+          });
+          this.draftCompany = this.taxCode();
+          this.openRow(0, false);
+        }
+      });
+    });
   }
 
   private base(): string {
@@ -699,7 +728,6 @@ export class CFlowContractsPanelComponent {
 
   batch: Array<{file:File; draft:ExtractResponse['draft']; form:CFlowContractsPanelComponent['form']; initial:Record<string,unknown>; name:string}> = [];
   active = 0;
-  progress = signal('');
   private pickId = 0;
   private resetBatch() {
     this.pickId++;
@@ -708,54 +736,53 @@ export class CFlowContractsPanelComponent {
     this.previewUrl.set(null);
     if(this.rawObjectUrl) URL.revokeObjectURL(this.rawObjectUrl);
     this.rawObjectUrl='';
-    this.extracting.set(false);
-    this.progress.set('');
     this.reviewedWarnings=false;
   }
   ngOnDestroy() { this.resetBatch(); }
 
-  async onPickPdf(ev: Event): Promise<void> {
+  onPickPdf(ev: Event): void {
     const input = ev.target as HTMLInputElement;
-    const files=Array.from(input.files ?? []);
-    input.value='';
-    if(!files.length || this.saving() || this.extracting()) return;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (!files.length || this.saving() || this.extracting()) return;
     this.resetBatch();
-    const id=this.pickId, company=this.taxCode(), base=this.base();
     this.notice.set('');
     this.noticeErr.set(false);
     this.warnings.set([]);
-    this.extracting.set(true);
-    const records=new Map<string,{file:File; res:ExtractResponse}>();
-    try {
-      for(const file of files) {
-        this.progress.set('Đang đọc '+(records.size+1)+'/'+files.length+' · '+file.name);
-        const fd=new FormData();
-        fd.append('file',file,file.name);
-        if(files.length>1) fd.append('previewOnly','true');
-        const res=await firstValueFrom(this.http.post<ExtractResponse>(base+'/contracts/extract',fd));
-        if(id!==this.pickId || company!==this.taxCode()) return;
-        if(records.has(res.fileSha256)) throw new Error('Tệp trùng nội dung: '+file.name);
-        records.set(res.fileSha256,{file,res});
+    const reading = this.reading(), base = this.base();
+    reading.ready.set([]);
+    reading.error.set('');
+    reading.extracting.set(true);
+    this.uploads.runManagedBatch('STEP4', this.taxCode(), `Đọc hồ sơ hợp đồng (${files.length} PDF)`, files.length, async ctx => {
+      const say = (text: string) => { reading.progress.set(text); ctx.updateMessage(text); };
+      const records = new Map<string, { file: File; res: ExtractResponse }>();
+      try {
+        for (const file of files) {
+          say(`Đang đọc ${records.size + 1}/${files.length}: ${file.name}`);
+          const fd = new FormData();
+          fd.append('file', file, file.name);
+          if (files.length > 1) fd.append('previewOnly', 'true');
+          const res = await ctx.run(this.http.post<ExtractResponse>(base + '/contracts/extract', fd));
+          if (records.has(res.fileSha256)) throw new Error('Tệp trùng nội dung: ' + file.name);
+          records.set(res.fileSha256, { file, res });
+        }
+        const rows = Array.from(records.values(), v => v.res);
+        say('Đang liên kết hồ sơ…');
+        const sorted = files.length === 1 ? rows : await ctx.run(this.http.post<ExtractResponse[]>(base + '/contracts/batch-preview', rows));
+        reading.ready.set(sorted.map(({ fileSha256, draft }) => {
+          const { file, res } = records.get(fileSha256)!;
+          return { file, res: { ...res, draft } };
+        }));
+        return { status: 'SUCCESS', message: `Đã đọc ${files.length} PDF. Mở mục Hợp đồng, NT, QT để duyệt.` };
+      } catch (e: any) {
+        const message = e?.error?.message || e?.message || 'Không đọc được hồ sơ.';
+        reading.error.set(message);
+        return { status: 'ERROR', message };
+      } finally {
+        reading.extracting.set(false);
+        reading.progress.set('');
       }
-      const rows=Array.from(records.values(),v=>v.res);
-      this.progress.set('Đang liên kết hồ sơ…');
-      const sorted=files.length===1 ? rows : await firstValueFrom(this.http.post<ExtractResponse[]>(base+'/contracts/batch-preview',rows));
-      if(id!==this.pickId || company!==this.taxCode()) return;
-      this.batch=sorted.map(({fileSha256,draft})=>{
-        const {file,res}=records.get(fileSha256)!;
-        const form=this.makeForm({...res,draft});
-        return {file,draft,form,initial:{...form},name:''};
-      });
-      this.draftCompany=company;
-      this.openRow(0,false);
-    } catch(e:any) {
-      if(id===this.pickId) {
-        this.noticeErr.set(true);
-        this.notice.set(e?.error?.message || e.message || 'Không đọc được hồ sơ.');
-      }
-    } finally {
-      if(id===this.pickId) {this.extracting.set(false);this.progress.set('');}
-    }
+    });
   }
 
   private syncBatch() {
@@ -807,9 +834,12 @@ export class CFlowContractsPanelComponent {
     const issues=this.batch.flatMap(row=>(row.draft.warnings||[]).map(w=>row.file.name+' — '+w));
     const summary=this.batch.map(r=>r.form.docType+' · '+r.form.contractNo+' · '+r.form.projectCode+' · '+Number(r.form.totalAmount).toLocaleString('vi-VN')+' đ'+(r.name?' · Tạo A3 '+r.name:'')).join('\n');
     if(!window.confirm('Duyệt '+payload.length+' hồ sơ cho MST '+this.taxCode()+'?\n'+summary+'\n\n'+issues.join('\n')+'\nXác nhận đã đối chiếu toàn bộ bản gốc và cảnh báo.')) return;
+    const reading=this.reading();
     this.saving.set(true);
     try {
       await firstValueFrom(this.http.post(this.base()+'/contracts/batch-approve',payload));
+      // Xóa trước khi kiểm tra màn hình còn mở không, để quay lại không duyệt trùng.
+      reading.ready.set([]);
       if(id!==this.pickId) return;
       this.resetBatch();
       this.noticeErr.set(false);
@@ -838,6 +868,7 @@ export class CFlowContractsPanelComponent {
     if (this.saving() || this.extracting() || this.draftCompany !== this.taxCode() || this.reviewErrors().length) return;
     if (this.batch.length > 1) return this.saveBatch();
     if (this.isNewProject() && !window.confirm('Tạo mã A3 ' + this.form.projectCode + ' cho ' + this.newProjectName + '?')) return;
+    const reading = this.reading();
     this.saving.set(true);
     this.notice.set('');
     this.noticeErr.set(false);
@@ -854,6 +885,7 @@ export class CFlowContractsPanelComponent {
         vatAmount: Number(this.form.vatAmount) || 0,
         totalAmount: Number(this.form.totalAmount) || 0
       }));
+      reading.ready.set([]);
       this.notice.set('Đã duyệt và lưu hồ sơ.');
       await Promise.all([this.loadProjects(), this.loadContracts(), this.loadPnl(), this.loadStats()]);
     } catch (e: any) {

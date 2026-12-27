@@ -808,6 +808,7 @@ export class Step5PanelComponent {
 
   async runClassification(): Promise<void> {
     const code = this.taxCode();
+    const url = this.endpoint('/run');
     const y = this.year();
     const targetMonths = this.selectedMonths().length > 0
       ? [...this.selectedMonths()].sort((a, b) => a - b)
@@ -841,8 +842,8 @@ export class Step5PanelComponent {
         const periodLabel = `T${String(m).padStart(2, '0')}.${y}`;
         ctx.updateMessage(`Đang tổng hợp & phân loại ${periodLabel} (${i + 1}/${targetMonths.length})…`);
         try {
-          const snap = await firstValueFrom(
-            this.http.post<Step5PeriodSnapshotDto>(this.endpoint('/run'), null, {
+          const snap = await ctx.run(
+            this.http.post<Step5PeriodSnapshotDto>(url, null, {
               params: { month: m, year: y, preserveManualEdits: true }
             })
           );
@@ -853,13 +854,15 @@ export class Step5PanelComponent {
           if (m === this.month()) currentMonthSnap = snap;
           details.push(`${periodLabel}: ${snap.summary.totalEntries} CT (${snap.gate2?.passCount ?? 0} đạt, ${snap.gate2?.warningCount ?? 0} cần rà, ${snap.gate2?.blockerCount ?? 0} chặn)`);
         } catch (e: any) {
+          if (ctx.isCancelled()) continue;
           failedMonths.push(periodLabel);
           details.push(`${periodLabel}: LỖI - ${e?.error?.message || e?.message || 'Không chạy được'}`);
         }
       }
 
+      if (ctx.isCancelled()) return { status: 'PARTIAL', message: 'Đã dừng theo yêu cầu.' };
       const displaySnap = currentMonthSnap ?? lastSnap;
-      if (displaySnap) {
+      if (displaySnap && code === this.taxCode()) {
         this.month.set(displaySnap.month);
         this.snapshot.set(displaySnap);
         this.page.set(1);
@@ -1097,12 +1100,13 @@ export class Step5PanelComponent {
 
   async publishDrive(): Promise<void> {
     const code = this.taxCode();
+    const url = this.endpoint('/publish-drive');
     const m = this.month();
     const y = this.year();
     this.uploadManager.runManagedBatch('STEP5', code, `Đẩy bộ file AMIS lên Drive (T${String(m).padStart(2, '0')}.${y})`, 1, async ctx => {
       ctx.updateMessage(`Đang tạo & tải bộ file AMIS lên Google Drive…`);
-      const res = await firstValueFrom(
-        this.http.post<{ message: string; driveArchived: boolean; fileNames?: string[] }>(this.endpoint('/publish-drive'), null, {
+      const res = await ctx.run(
+        this.http.post<{ message: string; driveArchived: boolean; fileNames?: string[] }>(url, null, {
           params: { month: m, year: y }
         })
       );

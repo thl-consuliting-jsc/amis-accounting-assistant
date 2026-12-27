@@ -152,56 +152,10 @@
       @if (pendingFiles().length) {
         <button type="button" class="btn" [disabled]="!!busy() || unresolved() > 0 || duplicateIds().size > 0" (click)="sendFiles()">Lưu {{ pendingFiles().length }} file</button>
       } @else if (current()?.cells?.['CLASSIFY']?.text?.startsWith('Hỏi')) {
-        <button type="button" class="btn" [disabled]="!!busy()" (click)="loadQuestions()">Trả lời khoản tiền chưa rõ</button>
+        <button type="button" class="btn" [disabled]="!!busy()" (click)="openQuestions()">Trả lời khoản tiền chưa rõ</button>
       }
     </div>
   } @else {
-    <h1>{{ openQuestions() ? 'Còn ' + openQuestions() + ' khoản tiền web muốn hỏi bạn' : 'Bạn đã trả lời hết' }}</h1>
-    <p class="sub">Tháng {{ month() }}/{{ year() }}. Bấm một ô là web lưu ngay, không cần nút Lưu. Kế toán xem câu trả lời rồi mới ghi sổ.</p>
-    @if (questions().length) {
-      <div class="progress">
-        <progress [value]="answeredCount()" [max]="questions().length" aria-label="Số khoản đã trả lời"></progress>
-        <span role="status">Đã lưu {{ answeredCount() }}/{{ questions().length }} khoản</span>
-      </div>
-    }
-    <section class="card">
-      @for (q of shownQuestions(); track q.entryId) {
-        <div class="question">
-          <div class="question-head"><b>{{ q.isIncome ? 'Nhận' : 'Chuyển' }} {{ money(q.amount) }} đ{{ q.partnerName ? (q.isIncome ? ' từ ' : ' cho ') + q.partnerName : '' }}, ngày {{ q.date | date: 'dd/MM' }}</b>
-            @if (savingAnswer() === q.entryId) { <span class="saving">Đang lưu…</span> }
-            @else if (q.answer) {
-              <span class="saved">✓ Đã lưu{{ q.answeredAtUtc ? ' ' + (q.answeredAtUtc | date: 'HH:mm dd/MM') : '' }}{{ q.answeredBy ? ', ' + q.answeredBy : '' }}</span>
-              @if (canWrite()) { <button type="button" class="link" [disabled]="!!savingAnswer()" (click)="answer(q, '')">Bỏ chọn</button> }
-            }
-          </div>
-          <p>Nội dung: {{ q.description || 'không ghi' }}</p>
-          @if (q.suggestion && !q.answer) {
-            <p class="suggest">Lần trước với đối tác này bạn chọn “{{ q.suggestion }}”.
-              @if (canWrite()) { <button type="button" class="link" [disabled]="!!savingAnswer()" (click)="answer(q, q.suggestion)">Chọn lại như vậy</button> }
-            </p>
-          }
-          <div class="options" role="group" [attr.aria-label]="'Khoản này là gì'">
-            @for (o of optionsFor(q); track o) {
-              <button type="button" [class.on]="q.answer === o" [attr.aria-pressed]="q.answer === o" [disabled]="!canWrite() || savingAnswer() === q.entryId" (click)="answer(q, o)">{{ o }}</button>
-            }
-            <button type="button" [class.on]="isOther(q)" [attr.aria-expanded]="q.entryId in otherOpen()" [disabled]="!canWrite()" (click)="toggleOther(q)">{{ isOther(q) ? q.answer : 'Khác' }}</button>
-            <button type="button" class="ask" [class.on]="q.answer === askAccountant" [attr.aria-pressed]="q.answer === askAccountant" [disabled]="!canWrite() || savingAnswer() === q.entryId" (click)="answer(q, askAccountant)">{{ askAccountant }}</button>
-          </div>
-          @if (q.entryId in otherOpen()) {
-            <form class="other" (ngSubmit)="answer(q, otherOpen()[q.entryId])">
-              <input type="text" maxlength="200" name="other" [ngModel]="otherOpen()[q.entryId]" (ngModelChange)="setOther(q.entryId, $event)" placeholder="Ví dụ: tiền thuê văn phòng" aria-label="Khoản này là gì">
-              <button type="submit" class="btn" [disabled]="!otherOpen()[q.entryId].trim() || !!savingAnswer()">Lưu</button>
-            </form>
-          }
-        </div>
-      } @empty { <div class="empty"><b>Không có khoản tiền nào cần hỏi.</b></div> }
-      @if (questions().length > questionLimit()) {
-        <div class="more"><button type="button" class="link" (click)="questionLimit.set(questionLimit() + 10)">Xem thêm {{ questions().length - questionLimit() }} khoản</button></div>
-      }
-    </section>
-    <div class="actions">
-      @if (openQuestions() && questions().length) { <span class="later">Chưa rõ khoản nào thì để lại, lần sau trả lời tiếp.</span> }
-      <button type="button" class="btn" [disabled]="!!savingAnswer()" (click)="showOverview()">{{ openQuestions() ? 'Về tổng quan' : 'Xong, về tổng quan' }}</button>
-    </div>
+    <app-money-questions [baseUrl]="url()" [year]="year()" [month]="month()" [canWrite]="canWrite()" (done)="showOverview()" />
   }
 </div>

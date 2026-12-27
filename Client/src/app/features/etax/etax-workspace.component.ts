@@ -3,7 +3,8 @@ import { Component, computed, effect, inject, input, OnDestroy, output, signal, 
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl, SafeUrl } from '@angular/platform-browser';
 import { Router } from '@angular/router';
-import { firstValueFrom, forkJoin, of } from 'rxjs';
+import { firstValueFrom, forkJoin, map, of } from 'rxjs';
+import { RunningWorkService, ServerWork } from '../../core/work/running-work.service';
 import { DocumentsFolderService } from '../../core/storage/documents-folder.service';
 import { PgliteVaultService } from '../../core/storage/pglite-vault.service';
 import { CompanyVaultService, DriveVaultCategory, DriveVaultFile } from '../../core/auth/company-vault.service';
@@ -1331,7 +1332,61 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     return this.allSchedules().find(x => x.companyTaxCode.toLowerCase() === tax.toLowerCase()) || null;
   });
 
+  private readonly work = inject(RunningWorkService);
+
+  /** Các việc máy chủ đang làm cho công ty này, để khung trang hỏi trước khi chuyển tab. */
+  private readonly serverWork = computed<ServerWork[]>(() => {
+    const active = (s?: string) => ['PENDING', 'RUNNING'].includes((s || '').toUpperCase());
+    const bad = (s?: string) => ['FAILED', 'NEED_REAUTH'].includes((s || '').toUpperCase());
+    const list: ServerWork[] = [];
+    const job = this.syncJob();
+    if (job && active(job.status)) {
+      const { companyTaxCode: mst, id } = job;
+      list.push({
+        id: `gdt:${id}`, label: 'Đồng bộ hóa đơn', taxCode: mst,
+        cancel: () => this.api.cancelSyncJob(mst, id),
+        poll: () => this.api.syncJob(mst, id).pipe(map(j => ({ running: active(j.status), failed: bad(j.status), message: j.progressMessage })))
+      });
+    }
+    const run = this.activeScheduleRun();
+    if (run && active(run.status)) {
+      const { companyTaxCode: mst, runId } = run;
+      list.push({
+        id: `run:${runId}`, label: run.mode === 'ONBOARDING' ? 'Khởi tạo công ty' : 'Đồng bộ tự động', taxCode: mst,
+        cancel: () => this.api.cancelCompanyScheduleRun(mst),
+        poll: () => this.api.latestScheduleRun(mst).pipe(map(r => ({
+          running: r?.runId === runId && active(r.status), failed: r?.runId === runId && bad(r.status), message: r?.progressMessage
+        })))
+      });
+    }
+    const tax = this.activeTaxJobs().filter(j => active(j.status));
+    if (tax.length) {
+      const mst = tax[0].taxCode;
+      const ids = this.activeTaxJobs().map(j => j.id);
+      list.push({
+        id: `tax:${ids.join(',')}`, label: 'Đồng bộ tờ khai, giấy nộp tiền', taxCode: mst,
+        poll: () => forkJoin(ids.map(id => this.api.taxJobStatus(mst, id))).pipe(map(all => ({
+          running: all.some(j => active(j.status)), failed: all.every(j => bad(j.status)),
+          message: all.find(j => active(j.status))?.progressMessage
+        })))
+      });
+    }
+    const batch = this.batchSyncJob();
+    if (batch && active(batch.status)) {
+      list.push({
+        id: `batch:${batch.id}`, label: `Đồng bộ ${batch.items.length} công ty`, taxCode: '',
+        cancel: () => this.api.cancelBatchSync(batch.id),
+        poll: () => this.api.batchSyncStatus(batch.id).pipe(map(b => ({ running: active(b.status), failed: bad(b.status) })))
+      });
+    }
+    return list;
+  });
+
   constructor() {
+    effect(() => {
+      const list = this.serverWork();
+      untracked(() => this.work.setServerWork(list));
+    });
 
     void this.auth.loadSession();
     effect(() => {
@@ -2972,6 +3027,8 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   private stopPolling() { if (this.pollHandle) clearInterval(this.pollHandle); this.pollHandle = undefined; this.pollTaxCode = ''; }
   private stopSchedulePolling() { if (this.schedulePollHandle) clearInterval(this.schedulePollHandle); this.schedulePollHandle = undefined; this.schedulePollTaxCode = ''; }
   ngOnDestroy() {
+    this.work.followServerWork();
+    if (this.batchSyncTimer) clearInterval(this.batchSyncTimer);
     this.stopTaxCaptchaRetries();
     this.stopPolling();
     this.stopSchedulePolling();

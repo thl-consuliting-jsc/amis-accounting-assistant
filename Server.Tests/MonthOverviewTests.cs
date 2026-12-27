@@ -203,8 +203,8 @@ public sealed class MonthOverviewTests
         public Task Upload(params BankTransactionRowDto[] rows) =>
             _bank.UpsertStatementPackageAsync(Account("VCB"), Statement("VCB", 4) with { Id = "ST1" }, rows.ToList());
         public Task<Step5PeriodSnapshotDto> Run() => Service.RunClassificationAsync(Mst, 4, 2026);
-        public Task<MoneyQuestionDto?> Answer(string id, string answer, decimal? amount = null) =>
-            Overview.AnswerAsync(Mst, 4, 2026, new(id, answer, amount), "khach@test.vn", default);
+        public async Task<MoneyQuestionDto?> Answer(string id, string answer, decimal? amount = null) =>
+            (await Overview.AnswerAsync(Mst, 4, 2026, [new(id, answer, amount)], "khach@test.vn", default)).SingleOrDefault();
         public void Dispose() => Directory.Delete(_dir, true);
     }
 
@@ -339,4 +339,34 @@ public sealed class MonthOverviewTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public async Task ManyAnswersAreSavedTogetherAndStaleRowsAreLeftOut()
+    {
+        using var f = new Flow();
+        await f.Upload(Tx(1, 100, 0, "mot", "A"), Tx(2, 200, 0, "hai", "B"), Tx(3, 300, 0, "ba", "C"));
+        await f.Run();
+        var saved = await f.Overview.AnswerAsync(Mst, 4, 2026,
+            [new("BANK:ST1:00001", "Lương", 100), new("BANK:ST1:00002", "Lương", 999), new("BANK:ST1:00003", "Lương", 300)], "khach@test.vn", default);
+        Assert.Equal([100m, 300m], saved.Select(q => q.Amount));
+        Assert.Equal(["", "Lương", "Lương"], (await f.Overview.GetQuestionsAsync(Mst, 4, 2026, default)).Select(q => q.Answer).Order());
+    }
+
+    [Theory]
+    [InlineData(true, "CHUYEN VAY THEO HDVV SO 1202 2026 V V HDNT ZFUND TP iJ5I5N95/025954", "Tiền vay")]
+    [InlineData(true, "TRA TIEN VAY DOT 1", "")]
+    [InlineData(true, "TT CTY TP dot 1 don hang VNPAYB1HDT", "")]
+    [InlineData(false, "RUT TIEN NOP QUY", "Rút tiền nộp quỹ")]
+    [InlineData(false, "CHUYEN VAY THEO HD 12", "")]
+    [InlineData(false, "TRA GOC VAY T5", "Trả tiền vay")]
+    [InlineData(false, "MBCT TP TT ZFUND PHI DV THANG 04 20 26 D2CSCKUB/063040", "")]
+    [InlineData(false, "TT KHOI LUONG THI CONG", "")]
+    [InlineData(false, "TP TT LUONG T5", "Lương")]
+    [InlineData(false, "MBCT TP TT THEO HDGK SO 1008 2026", "Trả thầu phụ, nhân công")]
+    [InlineData(false, "TP TT CUONG QUOC HOA DON 1261", "Mua hàng, đã có hóa đơn")]
+    public void SuggestsAnswersOnlyWhenTheTransferTextSaysSo(bool income, string text, string expected) =>
+        Assert.Equal(expected, MonthOverviewService.GuessAnswer(Entry("a") with
+        {
+            SourceType = income ? Step5SourceType.BankIn : Step5SourceType.BankOut, Description = text
+        }));
 }

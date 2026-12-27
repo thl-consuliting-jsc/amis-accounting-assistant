@@ -1,0 +1,115 @@
+<div class="head">
+  <div>
+    <h1>{{ loading() ? 'Đang tải các khoản tiền…' : openCount() ? 'Còn ' + openCount() + ' khoản tiền web muốn hỏi bạn' : 'Bạn đã trả lời hết' }}</h1>
+    <p class="sub">Tháng {{ month() }}/{{ year() }}. Chọn xong là web lưu ngay. Kế toán xem câu trả lời rồi mới ghi sổ.</p>
+  </div>
+  <button type="button" class="btn" [disabled]="saving().size > 0" (click)="done.emit()">{{ openCount() || loading() ? 'Về tổng quan' : 'Xong, về tổng quan' }}</button>
+</div>
+
+@if (error()) { <div class="msg err" role="alert">{{ error() }} <button type="button" class="link" (click)="load()">Tải lại</button></div> }
+
+@if (questions().length) {
+  <div class="progress">
+    <progress [value]="doneCount()" [max]="questions().length" aria-label="Số khoản đã trả lời"></progress>
+    <span role="status">{{ saving().size ? 'Đang lưu…' : 'Đã lưu ' + doneCount() + '/' + questions().length + ' khoản' }}</span>
+  </div>
+
+  <section class="card">
+    <div class="tools">
+      <div class="tabs" role="group" aria-label="Lọc theo tình trạng">
+        <button type="button" [attr.aria-pressed]="status() === 'ALL'" (click)="filterBy(status.set.bind(status, 'ALL'))">Tất cả {{ questions().length }}</button>
+        <button type="button" [attr.aria-pressed]="status() === 'OPEN'" (click)="filterBy(status.set.bind(status, 'OPEN'))">Chưa trả lời {{ openCount() }}</button>
+        <button type="button" [attr.aria-pressed]="status() === 'DONE'" (click)="filterBy(status.set.bind(status, 'DONE'))">Đã trả lời {{ doneCount() }}</button>
+        @if (checkCount() || status() === 'CHECK') {
+          <button type="button" class="check" [attr.aria-pressed]="status() === 'CHECK'" (click)="filterBy(status.set.bind(status, 'CHECK'))">Nên xem lại {{ checkCount() }}</button>
+        }
+      </div>
+      <input type="search" [ngModel]="query()" (ngModelChange)="filterBy(query.set.bind(query, $event))" placeholder="Tìm đối tác, nội dung, số tiền" aria-label="Tìm khoản tiền">
+      <select [ngModel]="direction()" (ngModelChange)="filterBy(direction.set.bind(direction, $event))" aria-label="Chiều tiền">
+        <option value="ALL">Tiền vào và ra</option><option value="IN">Chỉ tiền vào</option><option value="OUT">Chỉ tiền ra</option>
+      </select>
+      <select [ngModel]="sort()" (ngModelChange)="sort.set($event); page.set(1)" aria-label="Sắp xếp">
+        <option value="DATE">Xếp theo ngày</option><option value="PARTNER">Xếp theo đối tác</option><option value="AMOUNT">Tiền lớn trước</option>
+      </select>
+    </div>
+
+    @if (canWrite()) {
+      <div class="bulk" [class.on]="picked().length">
+        @if (picked().length) {
+          <b>Đã chọn {{ picked().length }} khoản, tất cả là:</b>
+          @if ('BULK' in typing()) {
+            <form (ngSubmit)="applyBulk(typing()['BULK'])">
+              <input type="text" name="bulk" maxlength="200" [ngModel]="typing()['BULK']" (ngModelChange)="startTyping('BULK', $event)" placeholder="Ví dụ: tiền thuê văn phòng" aria-label="Câu trả lời cho các khoản đã chọn">
+              <button type="submit" class="btn small" [disabled]="!typing()['BULK'].trim() || saving().size > 0">Lưu</button>
+              <button type="button" class="link" (click)="stopTyping('BULK')">Thôi</button>
+            </form>
+          } @else {
+            <select #bulk [value]="''" [disabled]="saving().size > 0" (change)="chooseBulk(bulk.value); bulk.value = ''" aria-label="Trả lời các khoản đã chọn">
+              <option value="">Chọn câu trả lời</option>
+              @for (o of bulkOptions(); track o) { <option [value]="o">{{ o }}</option> }
+              @if (!mixed()) { <option [value]="other">Khác, tự ghi…</option> }
+            </select>
+          }
+          <button type="button" class="link" (click)="selected.set(emptySet)">Bỏ chọn</button>
+          @if (mixed()) { <span class="note">Đang chọn lẫn tiền vào và tiền ra nên chỉ nhờ kế toán được. Lọc một chiều để có đủ lựa chọn.</span> }
+        } @else if (undo().length) {
+          <span role="status">{{ undoText() }}</span> <button type="button" class="link" [disabled]="saving().size > 0" (click)="undoLast()">Hoàn tác</button>
+        } @else if (suggested().length) {
+          <span>Web gợi ý được {{ suggested().length }} khoản, xem cột bên phải.</span>
+          <button type="button" class="btn small line" [disabled]="saving().size > 0" (click)="acceptSuggestions()">Nhận cả {{ suggested().length }} gợi ý</button>
+        } @else {
+          <span>Đánh dấu nhiều dòng để trả lời một lần.</span>
+        }
+      </div>
+    }
+
+    <table>
+      <thead><tr>
+        @if (canWrite()) { <th class="tick"><input type="checkbox" [checked]="allPicked()" (change)="toggleAll()" [attr.aria-label]="'Chọn cả ' + filtered().length + ' khoản đang lọc'"></th> }
+        <th class="date">Ngày</th><th class="num">Số tiền</th><th class="what">Đối tác, nội dung</th><th class="answer">Khoản này là gì</th>
+      </tr></thead>
+      <tbody>
+        @for (q of paged(); track q.entryId) {
+          <tr [class.picked]="selected().has(q.entryId)" [class.open]="!q.answer">
+            @if (canWrite()) { <td class="tick"><input type="checkbox" [checked]="selected().has(q.entryId)" (change)="toggle(q.entryId)" [attr.aria-label]="'Chọn khoản ' + money(q.amount) + ' ngày ' + (q.date | date: 'dd/MM')"></td> }
+            <td class="date">{{ q.date | date: 'dd/MM' }}</td>
+            <td class="num" [class.in]="q.isIncome"><b>{{ q.isIncome ? '+' : '−' }}{{ money(q.amount) }}</b><small>{{ q.isIncome ? 'Tiền vào' : 'Tiền ra' }}</small></td>
+            <td class="what">
+              <b>{{ q.partnerName || 'Không ghi đối tác' }}</b>
+              @if (canWrite() && !selected().has(q.entryId) && samePartner(q) > 1) { <button type="button" class="link same" (click)="pickSamePartner(q)">Chọn {{ samePartner(q) }} khoản cùng đối tác</button> }
+              <p [title]="q.description">{{ q.description || 'Không ghi nội dung' }}</p>
+            </td>
+            <td class="answer">
+              @if (q.entryId in typing()) {
+                <form (ngSubmit)="save([{ q, answer: typing()[q.entryId] }])">
+                  <input type="text" name="other" maxlength="200" [ngModel]="typing()[q.entryId]" (ngModelChange)="startTyping(q.entryId, $event)" placeholder="Ví dụ: tiền thuê văn phòng" aria-label="Khoản này là gì">
+                  <button type="submit" class="btn small" [disabled]="!typing()[q.entryId].trim() || saving().size > 0">Lưu</button>
+                  <button type="button" class="link" (click)="stopTyping(q.entryId)">Thôi</button>
+                </form>
+              } @else {
+                <select #pick [class.need]="!q.answer" [ngModel]="q.answer" (ngModelChange)="choose(q, $event, pick)" [disabled]="!canWrite() || saving().size > 0"
+                        [attr.aria-label]="'Khoản ' + money(q.amount) + ' ngày ' + (q.date | date: 'dd/MM') + ' là gì'">
+                  <option value="">{{ q.answer ? 'Bỏ câu trả lời' : 'Chọn câu trả lời' }}</option>
+                  @if (isCustom(q)) { <option [value]="q.answer">{{ q.answer }}</option> }
+                  @for (o of optionsFor(q); track o) { <option [value]="o">{{ o }}</option> }
+                  <option [value]="other">Khác, tự ghi…</option>
+                </select>
+              }
+              @if (saving().has(q.entryId)) { <small>Đang lưu…</small> }
+              @else if (mismatch(q)) { <small class="warn">Nội dung giống “{{ q.suggestion }}”. @if (canWrite()) { <button type="button" class="link" (click)="choose(q, q.suggestion)">Đổi lại</button> }</small> }
+              @else if (q.answer) { <small class="saved" [title]="q.answeredBy">✓ Đã lưu{{ q.answeredAtUtc ? ' ' + (q.answeredAtUtc | date: 'HH:mm dd/MM') : '' }}</small> }
+              @else if (q.suggestion) { <small>{{ q.suggestionFrom === 'CONTENT' ? 'Gợi ý' : 'Lần trước' }}: {{ q.suggestion }}. @if (canWrite()) { <button type="button" class="link" [disabled]="saving().size > 0" (click)="choose(q, q.suggestion)">Nhận</button> }</small> }
+            </td>
+          </tr>
+        } @empty { <tr><td [attr.colspan]="canWrite() ? 5 : 4" class="none">Không có khoản nào khớp bộ lọc.</td></tr> }
+      </tbody>
+    </table>
+    <p class="total">{{ filtered().length }} khoản đang lọc: tiền vào {{ money(totalIn()) }} đ, tiền ra {{ money(totalOut()) }} đ</p>
+    @if (filtered().length) {
+      <app-pagination-bar [total]="filtered().length" [page]="page()" [pageSize]="pageSize()" unit="khoản"
+        (pageChange)="page.set($event)" (pageSizeChange)="pageSize.set($event); page.set(1)" />
+    }
+  </section>
+} @else if (!loading() && !error()) {
+  <section class="card none"><b>Không có khoản tiền nào cần hỏi.</b></section>
+}

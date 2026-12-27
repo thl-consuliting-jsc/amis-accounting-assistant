@@ -4,6 +4,7 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
+import { DraftStore } from '../../core/work/draft-store';
 import { DrivePgliteSnapshotMeta, PgliteVaultService } from '../../core/storage/pglite-vault.service';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { DocumentPreviewModalComponent, PreviewTarget } from '../drive/document-preview-modal.component';
@@ -672,22 +673,28 @@ export class BankStatementsPanelComponent {
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   readonly activeTab = signal<'IMPORT' | 'LEDGER' | 'FILES'>('FILES');
   readonly catalog = signal<BankCatalogItem[]>([]);
-  readonly staged = signal<StagedBankFile[]>([]);
+  /** Tệp đã chọn nhưng chưa lưu, còn nguyên khi chuyển tab rồi quay lại. */
+  private readonly drafts = inject(DraftStore);
+  private readonly draft = computed(() => this.drafts.get(`BANK|${this.taxCode()}`, () => ({
+    staged: signal<StagedBankFile[]>([]), inspecting: signal(false), uploading: signal(false),
+    statusMessage: signal(''), statusError: signal(false)
+  })));
+  get staged() { return this.draft().staged; }
+  get inspecting() { return this.draft().inspecting; }
+  get uploading() { return this.draft().uploading; }
+  get statusMessage() { return this.draft().statusMessage; }
+  get statusError() { return this.draft().statusError; }
   readonly records = signal<BankStatementRecord[]>([]);
   readonly overview = signal<BankOverviewDto | null>(null);
   readonly transactions = signal<BankTransactionRow[]>([]);
   readonly driveMeta = signal<DrivePgliteSnapshotMeta | null>(null);
 
-  readonly inspecting = signal(false);
-  readonly uploading = signal(false);
   readonly loadingList = signal(false);
   readonly loadingTx = signal(false);
   readonly syncingDrive = signal(false);
   readonly publishingSnapshot = signal(false);
   readonly isDragging = signal(false);
 
-  readonly statusMessage = signal('');
-  readonly statusError = signal(false);
   readonly syncNotice = signal('');
 
   readonly filterYear = signal<string>('ALL');
@@ -762,9 +769,12 @@ export class BankStatementsPanelComponent {
       if (code && code !== this.lastTaxCode) {
         this.lastTaxCode = code;
         untracked(() => {
-          this.staged.set([]);
-          this.statusMessage.set('');
-          this.statusError.set(false);
+          if (!this.inspecting() && !this.uploading()) {
+            this.staged.update(list => list.filter(x => x.uploadStatus === 'PENDING' || x.uploadStatus === 'ERROR'));
+            this.statusMessage.set('');
+            this.statusError.set(false);
+          }
+          if (this.staged().length || this.inspecting()) this.activeTab.set('IMPORT');
           this.syncNotice.set('');
           this.filePage.set(1);
           this.txPage.set(1);
@@ -933,9 +943,10 @@ export class BankStatementsPanelComponent {
 
   async inspectFiles(files: File[]): Promise<void> {
     if (!files.length || this.inspecting() || this.uploading()) return;
-    this.inspecting.set(true);
-    this.statusError.set(false);
-    this.statusMessage.set(`Đang nhận diện ${files.length} tệp sao kê…`);
+    const draft = this.draft();
+    draft.inspecting.set(true);
+    draft.statusError.set(false);
+    draft.statusMessage.set(`Đang nhận diện ${files.length} tệp sao kê…`);
 
     const form = new FormData();
     for (const f of files) form.append('files', f);
@@ -954,13 +965,13 @@ export class BankStatementsPanelComponent {
         month: res.month,
         uploadStatus: 'PENDING'
       }));
-      this.staged.update(prev => [...prev, ...newItems]);
-      this.statusMessage.set(`Đã phân tích ${newItems.length} tệp sao kê. Bấm "Lưu lên Drive & DB" để hoàn tất.`);
+      draft.staged.update(prev => [...prev, ...newItems]);
+      draft.statusMessage.set(`Đã phân tích ${newItems.length} tệp sao kê. Bấm "Lưu lên Drive & DB" để hoàn tất.`);
     } catch (e: any) {
-      this.statusError.set(true);
-      this.statusMessage.set(e?.error?.message || 'Không phân tích được tệp sao kê.');
+      draft.statusError.set(true);
+      draft.statusMessage.set(e?.error?.message || 'Không phân tích được tệp sao kê.');
     } finally {
-      this.inspecting.set(false);
+      draft.inspecting.set(false);
     }
   }
 
@@ -996,10 +1007,11 @@ export class BankStatementsPanelComponent {
     const pending = this.staged().filter(x => x.uploadStatus === 'PENDING' || x.uploadStatus === 'ERROR');
     if (!pending.length || this.uploading()) return;
 
-    this.uploading.set(true);
-    this.statusError.set(false);
-    this.statusMessage.set(`Đang lưu ${pending.length} tệp sao kê…`);
-    this.staged.update(list =>
+    const draft = this.draft();
+    draft.uploading.set(true);
+    draft.statusError.set(false);
+    draft.statusMessage.set(`Đang lưu ${pending.length} tệp sao kê…`);
+    draft.staged.update(list =>
       list.map(x => (pending.some(p => p.id === x.id) ? { ...x, uploadStatus: 'UPLOADING' as const } : x))
     );
 
@@ -1032,7 +1044,7 @@ export class BankStatementsPanelComponent {
       );
       const res = await handle.promise;
 
-      this.staged.update(list =>
+      draft.staged.update(list =>
         list.map(item => {
           const idx = pending.findIndex(p => p.id === item.id);
           if (idx < 0 || idx >= res.items.length) return item;
@@ -1053,20 +1065,20 @@ export class BankStatementsPanelComponent {
       );
 
       const newCount = res.succeeded - res.updated;
-      this.statusError.set(res.failed > 0 && res.succeeded === 0);
-      this.statusMessage.set(
+      draft.statusError.set(res.failed > 0 && res.succeeded === 0);
+      draft.statusMessage.set(
         `Đã lưu ${res.succeeded}/${res.total} tệp (${newCount} mới, ${res.updated} cập nhật), ghi ${res.totalTransactionsSaved} giao dịch.`
       );
       await Promise.all([this.loadOverview(), this.loadRecords()]);
       if (res.snapshotPublished) void this.syncFromDrive(false);
     } catch (e: any) {
-      this.statusError.set(true);
-      this.statusMessage.set(e?.error?.message || 'Không lưu được sao kê. Kiểm tra kết nối Kho Google Drive (>= 10 GB).');
-      this.staged.update(list =>
+      draft.statusError.set(true);
+      draft.statusMessage.set(e?.error?.message || 'Không lưu được sao kê. Kiểm tra kết nối Kho Google Drive (>= 10 GB).');
+      draft.staged.update(list =>
         list.map(x => (x.uploadStatus === 'UPLOADING' ? { ...x, uploadStatus: 'ERROR' as const, uploadMessage: 'Thất bại' } : x))
       );
     } finally {
-      this.uploading.set(false);
+      draft.uploading.set(false);
     }
   }
 

@@ -1,8 +1,8 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { Observable, Subject, Subscription, firstValueFrom, map, merge } from 'rxjs';
 
-export type DriveUploadScope = 'BANK' | 'STEP3' | 'STEP4' | 'MASTER_A' | 'STEP5' | 'DRIVE';
+export type DriveUploadScope = 'BANK' | 'STEP3' | 'STEP4' | 'MASTER_A' | 'STEP5' | 'DRIVE' | 'SYNC';
 
 export type DriveUploadTaskStatus = 'UPLOADING' | 'SUCCESS' | 'PARTIAL' | 'ERROR' | 'CANCELLED';
 
@@ -18,6 +18,15 @@ export interface DriveUploadTask {
   startedAt: number;
   finishedAt?: number;
   runInBackground: boolean;
+  /** false: máy chủ chưa hỗ trợ dừng việc này. */
+  cancellable?: boolean;
+}
+
+export interface ManagedBatchContext {
+  isCancelled: () => boolean;
+  updateMessage: (msg: string) => void;
+  /** Gửi một yêu cầu, bấm Dừng thì ngắt luôn yêu cầu đang chờ. */
+  run: <T>(request: Observable<T>) => Promise<T>;
 }
 
 export interface ManagedUploadHandle<T> {
@@ -126,13 +135,12 @@ export class DriveUploadManagerService {
     taxCode: string,
     label: string,
     fileCount: number,
-    runner: (ctx: {
-      isCancelled: () => boolean;
-      updateMessage: (msg: string) => void;
-    }) => Promise<{ status: 'SUCCESS' | 'PARTIAL' | 'ERROR'; message: string; detail?: string }>
+    runner: (ctx: ManagedBatchContext) => Promise<{ status: 'SUCCESS' | 'PARTIAL' | 'ERROR'; message: string; detail?: string }>,
+    options: { cancellable?: boolean } = {}
   ): string {
     const id = `upl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     let cancelled = false;
+    const stop = new Subject<void>();
     const task: DriveUploadTask = {
       id,
       scope,
@@ -142,19 +150,24 @@ export class DriveUploadManagerService {
       status: 'UPLOADING',
       message: `Đang xử lý 0/${fileCount} tệp…`,
       startedAt: Date.now(),
-      runInBackground: false
+      runInBackground: false,
+      cancellable: options.cancellable
     };
     this.tasks.update(list => [task, ...list].slice(0, 12));
 
     this.rejecters.set(id, () => {
       cancelled = true;
+      stop.next();
     });
 
     void runner({
       isCancelled: () => cancelled,
       updateMessage: msg => {
         if (!cancelled) this.updateTask(id, { message: msg });
-      }
+      },
+      run: request => firstValueFrom(merge(request, stop.pipe(map(() => {
+        throw { cancelled: true, error: { message: 'Đã dừng theo yêu cầu.' } };
+      }))))
     })
       .then(result => {
         this.rejecters.delete(id);
@@ -233,11 +246,11 @@ export class DriveUploadManagerService {
     const reject = this.rejecters.get(id);
     if (reject) {
       this.rejecters.delete(id);
-      reject({ cancelled: true, error: { message: 'Đã hủy tải tệp lên Google Drive.' } });
+      reject({ cancelled: true, error: { message: 'Đã dừng theo yêu cầu.' } });
     }
     this.updateTask(id, {
       status: 'CANCELLED',
-      message: 'Đã hủy tải tệp lên Google Drive.',
+      message: 'Đã dừng theo yêu cầu.',
       finishedAt: Date.now()
     });
     this.scheduleAutoDismiss(id, 4000);

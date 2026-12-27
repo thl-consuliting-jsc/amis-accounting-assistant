@@ -47,14 +47,16 @@ public sealed class MonthOverviewController(MonthOverviewService service, IMonth
             : BadRequest(new { message = "Tháng không hợp lệ." });
 
     [HttpPut("answers")]
-    public async Task<IActionResult> SaveAnswer(string taxCode, [FromQuery] int year, [FromQuery] int month, [FromBody] MoneyAnswerRequest req, CancellationToken ct)
+    public async Task<IActionResult> SaveAnswer(string taxCode, [FromQuery] int year, [FromQuery] int month, [FromBody] List<MoneyAnswerRequest> req, CancellationToken ct)
     {
         if (!ValidPeriod(year, month)) return BadRequest(new { message = "Tháng không hợp lệ." });
+        if (req.Count is 0 or > 2000) return BadRequest(new { message = "Chưa chọn khoản tiền nào." });
         try
         {
-            return await service.AnswerAsync(taxCode, month, year, req, Email, ct) is { } saved
+            var saved = await service.AnswerAsync(taxCode, month, year, req, Email, ct);
+            return saved.Count > 0
                 ? Ok(saved)
-                : NotFound(new { message = "Khoản tiền này không còn cần trả lời. Hãy tải lại trang." });
+                : NotFound(new { message = "Các khoản tiền này không còn cần trả lời. Hãy tải lại trang." });
         }
         catch (InvalidOperationException ex)
         {

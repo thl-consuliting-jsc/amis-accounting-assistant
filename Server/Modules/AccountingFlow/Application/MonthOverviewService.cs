@@ -189,9 +189,9 @@ public sealed partial class MonthOverviewService(
         if (snap == null) return [];
         var questions = snap.Entries.Where(IsQuestion).ToList();
 
-        // Gợi ý câu đã trả lời gần nhất cho cùng đối tác. Người dùng vẫn phải bấm chọn.
+        // Nội dung không nói rõ thì gợi ý câu đã trả lời gần nhất cho cùng đối tác. Người dùng vẫn phải nhận.
         var earlier = new Dictionary<(bool, string), string>();
-        var need = questions.Where(e => e.CustomerAnswer.Length == 0).Select(PartnerKey).Where(k => k.Item2.Length > 0).ToHashSet();
+        var need = questions.Where(e => e.CustomerAnswer.Length == 0 && GuessAnswer(e).Length == 0).Select(PartnerKey).Where(k => k.Item2.Length > 0).ToHashSet();
         for (var back = 0; back <= 6 && need.Count > 0; back++)
         {
             var period = new DateTime(year, month, 1).AddMonths(-back);
@@ -205,28 +205,63 @@ public sealed partial class MonthOverviewService(
     private static (bool, string) PartnerKey(Step5EntryDto e) =>
         (e.SourceType == Step5SourceType.BankIn, AmisMasterExcelParser.Norm(e.PartnerName));
 
-    private static MoneyQuestionDto ToQuestion(Step5EntryDto e, string suggestion = "") => new(
-        e.EntryId, e.SourceType == Step5SourceType.BankIn, e.DocDate, e.TotalAmount, e.PartnerName, e.Description,
-        e.CustomerAnswer, suggestion, e.AnsweredBy, e.AnsweredAtUtc);
-
-    /// <summary>Ghi câu trả lời kèm dòng tiền, để trống là bỏ chọn. Không đổi tài khoản Nợ/Có: kế toán quyết định ở Bước 5.</summary>
-    public async Task<MoneyQuestionDto?> AnswerAsync(string taxCode, int month, int year, MoneyAnswerRequest req, string actor, CancellationToken ct)
+    private static MoneyQuestionDto ToQuestion(Step5EntryDto e, string earlier = "")
     {
-        var answer = Regex.Replace(req.Answer ?? "", @"[\s·]+", " ").Trim();
-        if (answer.Length > 200) throw new InvalidOperationException("Câu trả lời dài quá 200 ký tự.");
-        Step5EntryDto? updated = null;
+        var guess = GuessAnswer(e);
+        return new(e.EntryId, e.SourceType == Step5SourceType.BankIn, e.DocDate, e.TotalAmount, e.PartnerName, e.Description, e.CustomerAnswer,
+            guess.Length > 0 ? guess : earlier, guess.Length > 0 ? "CONTENT" : earlier.Length > 0 ? "HISTORY" : "", e.AnsweredBy, e.AnsweredAtUtc);
+    }
+
+    /// <summary>Đoán từ chữ trong nội dung chuyển khoản. Trả về đúng nhãn lựa chọn trên màn hình, không chắc thì để trống.</summary>
+    public static string GuessAnswer(Step5EntryDto e)
+    {
+        var text = $" {Regex.Replace(AmisMasterExcelParser.Norm(e.Description), "[^A-Z0-9]+", " ").Trim()} ";
+        bool Has(params string[] words) => words.Any(w => text.Contains($" {w} ", StringComparison.Ordinal));
+        var repay = Has("TRA VAY", "TRA NO VAY", "TRA TIEN VAY", "TRA GOC VAY", "TRA GOC", "TAT TOAN", "LAI VAY", "TIEN LAI");
+        if (e.SourceType == Step5SourceType.BankIn)
+        {
+            if (Has("GOP VON")) return "Góp vốn";
+            if (Has("HOAN TIEN", "HOAN TRA")) return "Hoàn tiền";
+            if (Has("CHUYEN VAY", "CHO VAY", "GIAI NGAN", "TIEN VAY", "HDVV") && !repay) return "Tiền vay";
+            if (Has("TAM UNG", "UNG TRUOC")) return "Khách ứng trước";
+            return "";
+        }
+        if (Has("RUT TIEN", "RT NOP QUY", "NOP QUY TIEN MAT")) return "Rút tiền nộp quỹ";
+        if (Has("BHXH", "BAO HIEM XA HOI")) return "Nộp BHXH";
+        if (Has("NOP THUE")) return "Nộp thuế";
+        if (repay) return "Trả tiền vay";
+        if (Has("PHI CHUYEN KHOAN", "PHI CHUYEN TIEN", "PHI QUAN LY TAI KHOAN", "PHI SMS", "PHI NGAN HANG")) return "Phí ngân hàng";
+        if (Has("TT LUONG", "TRA LUONG", "TIEN LUONG", "CHUYEN LUONG", "LUONG THANG", "LUONG T")) return "Lương";
+        if (Has("TAM UNG")) return "Tạm ứng";
+        if (Has("HDGK", "NHAN CONG", "THAU PHU", "GIAO KHOAN")) return "Trả thầu phụ, nhân công";
+        return Has("HOA DON", "HDON") ? "Mua hàng, đã có hóa đơn" : "";
+    }
+
+    /// <summary>
+    /// Ghi các câu trả lời kèm dòng tiền trong một lần, để trống là bỏ chọn. Trả về những khoản đã ghi được.
+    /// Không đổi tài khoản Nợ/Có: kế toán quyết định ở Bước 5.
+    /// </summary>
+    public async Task<List<MoneyQuestionDto>> AnswerAsync(string taxCode, int month, int year, IReadOnlyList<MoneyAnswerRequest> requests, string actor, CancellationToken ct)
+    {
+        var saved = new List<MoneyQuestionDto>();
         await step5Repo.UpdateSnapshotAsync(taxCode.Trim(), month, year, snap =>
         {
-            var idx = snap?.Entries.FindIndex(e => e.EntryId.Equals(req.EntryId, StringComparison.OrdinalIgnoreCase) && IsQuestion(e)) ?? -1;
-            if (idx < 0) return null;
-            if (snap!.Approval?.Status is PeriodApprovalStatus.Approved or PeriodApprovalStatus.Submitted)
-                throw new InvalidOperationException("Kế toán đã chốt tháng này nên không sửa được câu trả lời.");
-            // Web đọc lại sao kê giữa lúc người dùng đang xem thì mã dòng có thể đã trỏ sang khoản khác.
-            if (req.Amount is { } amount && amount != snap.Entries[idx].TotalAmount) return null;
-            snap.Entries[idx] = updated = WithAnswer(snap.Entries[idx], answer, actor, DateTime.UtcNow);
-            return snap;
+            if (snap == null) return null;
+            foreach (var req in requests)
+            {
+                var answer = Regex.Replace(req.Answer ?? "", @"[\s·]+", " ").Trim();
+                if (answer.Length > 200) throw new InvalidOperationException("Câu trả lời dài quá 200 ký tự.");
+                var idx = snap.Entries.FindIndex(e => e.EntryId.Equals(req.EntryId, StringComparison.OrdinalIgnoreCase) && IsQuestion(e));
+                // Web đọc lại sao kê giữa lúc người dùng đang xem thì mã dòng có thể đã trỏ sang khoản khác.
+                if (idx < 0 || (req.Amount is { } amount && amount != snap.Entries[idx].TotalAmount)) continue;
+                if (snap.Approval?.Status is PeriodApprovalStatus.Approved or PeriodApprovalStatus.Submitted)
+                    throw new InvalidOperationException("Kế toán đã chốt tháng này nên không sửa được câu trả lời.");
+                snap.Entries[idx] = WithAnswer(snap.Entries[idx], answer, actor, DateTime.UtcNow);
+                saved.Add(ToQuestion(snap.Entries[idx]));
+            }
+            return saved.Count > 0 ? snap : null;
         }, ct);
-        return updated == null ? null : ToQuestion(updated);
+        return saved;
     }
 
     public static Step5EntryDto WithAnswer(Step5EntryDto entry, string answer, string actor = "", DateTime? at = null)

@@ -7,6 +7,7 @@ import { apiBaseUrl } from '../../core/api-base-url';
 import { AuthService } from '../../core/auth/auth.service';
 import { DriveVaultSummaryDto, IamAdminService } from '../../core/auth/iam-admin.service';
 import { Access } from '../../core/auth/workspace';
+import { RunningWork, RunningWorkService } from '../../core/work/running-work.service';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { ETaxWorkspaceComponent } from '../etax/etax-workspace.component';
 import { MonthHomeComponent } from '../home/month-home.component';
@@ -644,10 +645,13 @@ export { describeDriveCallbackResult } from './drive-callback.util';
               }
             </div>
           } @else if (homeShown()) {
-            <app-month-home
-              [taxCode]="mst()!"
-              [canWrite]="canMst('DRIVE:WRITE') || canMst('DRIVE:MANAGE')"
-              (openSection)="openFromHome($event)" />
+            <!-- Đổi công ty thì tạo màn hình mới, để việc đang chạy nền không ghi nhầm sang công ty vừa chọn. -->
+            @for (code of [mst()!]; track code) {
+              <app-month-home
+                [taxCode]="code"
+                [canWrite]="canMst('DRIVE:WRITE') || canMst('DRIVE:MANAGE')"
+                (openSection)="openFromHome($event)" />
+            }
           } @else if (mst()) {
             @for (code of [mst()]; track code) {
               <app-etax-workspace
@@ -676,7 +680,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
 
     @if (w) {
       @if (uploadManager.tasks().length > 0) {
-        <aside class="upl-dock" aria-live="polite" aria-label="Tiến trình tải tệp lên Google Drive">
+        <aside class="upl-dock" aria-live="polite" aria-label="Các việc đang chạy">
           @for (task of uploadManager.tasks(); track task.id) {
             <div
               class="upl-card"
@@ -717,7 +721,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
 
               <div class="upl-foot">
                 <div class="upl-foot-left">
-                  <span class="upl-count-pill">{{ task.fileCount }} tệp</span>
+                  @if (task.fileCount) { <span class="upl-count-pill">{{ task.fileCount }} {{ task.scope === 'STEP5' ? 'việc' : 'tệp' }}</span> }
                   <span class="upl-meta" [title]="task.message">
                     {{ task.message }}@if (task.status === 'UPLOADING' && task.runInBackground) { (chạy nền) }
                   </span>
@@ -726,7 +730,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                   @if (task.detail) {
                     <button type="button" class="upl-btn-detail" (click)="inspectTaskDetail(task)">Chi tiết</button>
                   }
-                  @if (task.status === 'UPLOADING') {
+                  @if (task.status === 'UPLOADING' && task.cancellable !== false) {
                     <button type="button" class="upl-btn-stop" title="Hủy tác vụ" (click)="uploadManager.cancelTask(task.id)">Dừng</button>
                   }
                 </div>
@@ -759,25 +763,29 @@ export { describeDriveCallbackResult } from './drive-callback.util';
           <div class="nav-confirm-modal">
             <div class="nav-confirm-head" id="navConfirmTitle">
               <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
-              <span>Đang tải tệp lên Google Drive</span>
+              <span>{{ leavingApp() ? 'Việc đang chạy sẽ bị ngắt' : 'Còn việc đang chạy dở' }}</span>
             </div>
             <div class="nav-confirm-body">
               <div>
-                Hệ thống đang tải dở các tệp sau lên Kho Google Drive. Bạn muốn tiếp tục tải ở nền để chuyển tab, hay ở lại chờ hoàn tất?
+                {{ leavingApp()
+                  ? 'Đăng xuất hoặc đổi tổ chức lúc này sẽ ngắt các việc sau:'
+                  : 'Bạn muốn để các việc sau chạy nền rồi chuyển, hay hủy?' }}
               </div>
               <ul class="nav-confirm-list">
-                @for (t of uploadManager.activeTasks(); track t.id) {
-                  <li><strong>{{ t.label }}</strong> (MST: {{ t.taxCode }})</li>
+                @for (t of leaving(); track t.id) {
+                  <li><strong>{{ t.label }}</strong>@if (t.taxCode) { (MST: {{ t.taxCode }}) }@if (!t.cancel) { : máy chủ chưa cho hủy, sẽ chạy tới khi xong }</li>
                 }
               </ul>
               <div style="font-size:12.5px;color:#0f766e;">
-                Khi chọn <strong>Chạy nền &amp; chuyển tab</strong>, tệp vẫn tiếp tục tải lên an toàn và danh sách sẽ <strong>tự động tải lại</strong> ngay khi hoàn tất.
+                {{ leavingApp() ? 'Chờ chạy xong rồi hãy rời đi để không phải làm lại.' : 'Chạy nền thì kết quả vẫn được giữ, web chỉ hỏi một lần cho mỗi việc. Hủy thì phần đã lưu trước đó vẫn còn.' }}
               </div>
             </div>
             <div class="nav-confirm-foot">
-              <button type="button" class="btn-danger-soft" (click)="cancelUploadAndNavigate()">Hủy tải lên &amp; chuyển</button>
+              <button type="button" class="btn-danger-soft" [disabled]="!canCancelLeaving()" (click)="cancelWorkAndNavigate()">{{ leavingApp() ? 'Hủy việc và rời đi' : 'Hủy việc và chuyển' }}</button>
               <button type="button" class="btn-subtle" (click)="stayOnCurrentTab()">Ở lại trang này</button>
-              <button type="button" class="btn-primary-teal" (click)="runUploadInBackgroundAndNavigate()">Chạy nền &amp; chuyển tab</button>
+              @if (!leavingApp()) {
+                <button type="button" class="btn-primary-teal" (click)="runInBackgroundAndNavigate()">Chạy nền và chuyển</button>
+              }
             </div>
           </div>
         </div>
@@ -857,10 +865,14 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     });
   }
 
+  private readonly work = inject(RunningWorkService);
   readonly navConfirmOpen = signal(false);
+  readonly leaving = signal<RunningWork[]>([]);
+  readonly leavingApp = signal(false);
+  readonly canCancelLeaving = computed(() => this.leaving().some(x => x.cancel));
   private pendingNavigation: (() => void) | null = null;
   private readonly onBeforeUnload = (ev: BeforeUnloadEvent): void => {
-    if (this.uploadManager.hasActiveUploads()) {
+    if (this.work.items().some(x => x.inBrowser)) {
       ev.preventDefault();
       ev.returnValue = '';
     }
@@ -1074,8 +1086,12 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     window.removeEventListener('beforeunload', this.onBeforeUnload);
   }
 
-  private guardNavigation(action: () => void): void {
-    if (this.uploadManager.hasActiveUploads()) {
+  /** Mọi lệnh chuyển màn hình phải đi qua đây để không ngắt việc đang chạy. `exit`: việc trong trình duyệt không chạy nền được nữa. */
+  private guardNavigation(action: () => void, exit = false): void {
+    const running = exit ? this.work.items().filter(x => x.inBrowser) : this.work.toAsk();
+    if (running.length) {
+      this.leaving.set(running);
+      this.leavingApp.set(exit);
       this.pendingNavigation = action;
       this.navConfirmOpen.set(true);
       return;
@@ -1088,16 +1104,16 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     this.pendingNavigation = null;
   }
 
-  runUploadInBackgroundAndNavigate(): void {
-    this.uploadManager.markActiveAsBackground();
+  runInBackgroundAndNavigate(): void {
+    this.work.runInBackground(this.leaving());
     const action = this.pendingNavigation;
     this.navConfirmOpen.set(false);
     this.pendingNavigation = null;
     if (action) action();
   }
 
-  cancelUploadAndNavigate(): void {
-    this.uploadManager.cancelAllActive();
+  cancelWorkAndNavigate(): void {
+    this.work.cancel(this.leaving());
     const action = this.pendingNavigation;
     this.navConfirmOpen.set(false);
     this.pendingNavigation = null;
@@ -1120,7 +1136,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
       this.drives.set([]);
       this.chosen.set('');
       this.access.select(null);
-    });
+    }, true);
   }
 
   async reloadDrives(orgId: string): Promise<void> {
@@ -1274,9 +1290,12 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     });
   }
 
-  async logout(): Promise<void> {
-    await this.auth.logout();
-    this.change();
-    location.assign('/login');
+  logout(): void {
+    this.guardNavigation(() => {
+      void this.auth.logout().then(() => {
+        this.access.select(null);
+        location.assign('/login');
+      });
+    }, true);
   }
 }

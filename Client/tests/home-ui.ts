@@ -18,11 +18,18 @@ await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
 
 const mst = '0123456789';
-const state = { bank: false, payroll: false, skipped: false, classified: false, approved: false, answers: {}, confirmed: [], uploads: [], runs: 0 };
+const state = { bank: false, payroll: false, skipped: false, classified: false, approved: false, answers: {}, confirmed: [], uploads: [], runs: 0, saves: [], failSave: false };
+const Q = (n, isIncome, day, amount, partnerName, description, suggestion = '', suggestionFrom = suggestion ? 'CONTENT' : '') =>
+  ({ entryId: 'BANK:a:' + n, isIncome, date: '2026-04-' + day, amount, partnerName, description, suggestion, suggestionFrom });
 const questions = [
-  { entryId: 'BANK:a:1', isIncome: false, date: '2026-04-08', amount: 12500000, partnerName: 'Công ty Vật tư Mẫu', description: 'thanh toan dot 2' },
-  { entryId: 'BANK:a:2', isIncome: false, date: '2026-04-15', amount: 6000000, partnerName: 'Trần Văn B', description: 'chuyen tien' },
-  { entryId: 'BANK:a:3', isIncome: true, date: '2026-04-22', amount: 20000000, partnerName: '', description: 'nop tien' }
+  Q(1, true, '05', 20000000, 'Công ty Cổ phần Quỹ Mẫu', 'CHUYEN VAY THEO HDVV SO 12 2026', 'Tiền vay'),
+  Q(2, false, '05', 9000000, 'Quỹ Mẫu JSC', 'TT PHI DV THANG 03'),
+  Q(3, true, '07', 30000000, 'Công ty Cổ phần Quỹ Mẫu', 'CHUYEN VAY THEO HDNT SO 12 2026 KY THANG 04', 'Tiền vay'),
+  Q(4, false, '07', 30000000, '', 'RUT TIEN NOP QUY', 'Rút tiền nộp quỹ'),
+  Q(5, true, '08', 20000000, 'Công ty Cổ phần Quỹ Mẫu', 'CHUYEN VAY THEO HDNT SO 12 2026', 'Tiền vay'),
+  Q(6, false, '08', 12500000, 'Công ty Vật tư Mẫu', 'thanh toan dot 2'),
+  Q(7, false, '09', 6000000, 'Trần Văn B', 'chuyen tien', 'Tạm ứng', 'HISTORY'),
+  ...Array.from({ length: 16 }, (_, i) => Q(8 + i, false, String(10 + i), 1000000 + i * 150000, 'Cửa hàng ' + ['Hoa', 'Lan', 'Mai'][i % 3], 'TT TIEN HANG DOT ' + (i + 1)))
 ];
 const cell = (status, text) => ({ status, text, detail: text });
 function overview(year) {
@@ -85,13 +92,17 @@ try {
       return route.fulfill({ json: { companyTaxCode: mst, month: 4, year: 2026, periodKey: 'T04.2026', summary: { totalEntries: 2 }, entries: [entry('BANK:a:1', 'Lương'), entry('BANK:a:2', '')], missingInvoices: [], generatedAtUtc: '2026-05-01T00:00:00Z', gate2: null, approval: { status: 'DRAFT' } } });
     }
     if (at('/step5/run')) { state.runs++; return route.fulfill({ json: {} }); }
-    if (at('/overview/questions')) return route.fulfill({ json: questions.map(q => ({ ...q, answer: state.answers[q.entryId] ?? '', suggestion: q.entryId === 'BANK:a:2' ? 'Tạm ứng' : '', answeredBy: '', answeredAtUtc: null })) });
-    if (at('/overview/answers')) { 
-      const b = req.postDataJSON();
-      const q = questions.find(x => x.entryId === b.entryId);
-      assert.equal(b.amount, q.amount, 'The server checks the amount so an answer cannot land on another transaction');
-      if (b.answer) state.answers[b.entryId] = b.answer; else delete state.answers[b.entryId];
-      return route.fulfill({ json: { ...q, answer: b.answer, suggestion: '', answeredBy: b.answer ? 'test@example.com' : '', answeredAtUtc: b.answer ? '2026-05-02T03:00:00Z' : null } });
+    if (at('/overview/questions')) return route.fulfill({ json: questions.map(q => ({ ...q, answer: state.answers[q.entryId] ?? '', answeredBy: '', answeredAtUtc: null })) });
+    if (at('/overview/answers')) {
+      if (state.failSave) return route.fulfill({ status: 500, json: { message: 'Máy chủ đang bận.' } });
+      const rows = req.postDataJSON();
+      state.saves.push(rows.length);
+      return route.fulfill({ json: rows.map(b => {
+        const q = questions.find(x => x.entryId === b.entryId);
+        assert.equal(b.amount, q.amount, 'The server checks the amount so an answer cannot land on another transaction');
+        if (b.answer) state.answers[b.entryId] = b.answer; else delete state.answers[b.entryId];
+        return { ...q, answer: b.answer, answeredBy: b.answer ? 'test@example.com' : '', answeredAtUtc: b.answer ? '2026-05-02T03:00:00Z' : null };
+      }) });
     }
     if (at('/overview/skips')) { state.skipped = req.postDataJSON().skipped; return route.fulfill({ status: 204 }); }
     if (at('/step5/export-amis-zip')) return route.fulfill({ body: Buffer.from('PK'), contentType: 'application/zip' });
@@ -131,27 +142,64 @@ try {
   console.log('PASS thả file, chặn trùng, lưu và tự phân loại');
 
   await page.getByRole('button', { name: 'Trả lời khoản tiền chưa rõ' }).click();
-  await page.getByRole('heading', { name: 'Còn 3 khoản tiền web muốn hỏi bạn' }).waitFor();
-  await page.getByText('Chuyển 12.500.000 đ cho Công ty Vật tư Mẫu, ngày 08/04').waitFor();
-  await page.getByRole('button', { name: 'Mua hàng, đã có hóa đơn' }).first().click();
-  await page.getByRole('heading', { name: 'Còn 2 khoản' }).waitFor();
-  await page.getByText('Đã lưu 1/3 khoản').waitFor();
-  await page.getByText('✓ Đã lưu 10:00 02/05, test@example.com').waitFor();
-  await page.getByRole('button', { name: 'Chọn lại như vậy' }).click();
-  await page.getByText('Đã lưu 2/3 khoản').waitFor();
-  assert.equal(state.answers['BANK:a:2'], 'Tạm ứng');
-  await page.getByRole('button', { name: 'Bỏ chọn' }).nth(1).click();
-  await page.getByText('Đã lưu 1/3 khoản').waitFor();
-  assert.ok(!('BANK:a:2' in state.answers));
-  await shot('that-3-hoi-khoan-tien.png');
-  await page.getByRole('button', { name: 'Khác' }).first().waitFor();
-  await page.locator('.question').nth(1).getByRole('button', { name: 'Khác' }).click();
+  await page.getByRole('heading', { name: 'Còn 23 khoản tiền web muốn hỏi bạn' }).waitFor();
+  const rows = page.locator('app-money-questions tbody tr');
+  const left = n => page.getByRole('heading', { name: 'Còn ' + n + ' khoản' }).waitFor();
+  assert.equal(await rows.count(), 20);
+  assert.ok((await rows.nth(1).boundingBox()).height < 75, 'Rows must stay compact');
+  await shot('bang-1-moi-mo.png');
+
+  await rows.nth(0).locator('select').selectOption('Khách trả tiền hàng');
+  await left(22);
+  await rows.nth(0).getByText('Nội dung giống “Tiền vay”').waitFor();
+  await page.getByRole('button', { name: 'Nên xem lại 1' }).waitFor();
+  await rows.nth(0).getByRole('button', { name: 'Đổi lại' }).click();
+  await rows.nth(0).getByText('✓ Đã lưu 10:00 02/05').waitFor();
+  assert.equal(state.answers['BANK:a:1'], 'Tiền vay');
+
+  state.failSave = true;
+  await rows.nth(1).locator('select').selectOption('Lương');
+  await page.getByText('Máy chủ đang bận.').waitFor();
+  assert.equal(await rows.nth(1).locator('select').inputValue(), '', 'A failed save must not look saved');
+  state.failSave = false;
+
+  await page.getByRole('button', { name: 'Nhận cả 4 gợi ý' }).click();
+  await left(18);
+  assert.equal(state.saves.at(-1), 4, 'Suggestions are saved in one request');
+  await page.getByRole('button', { name: 'Hoàn tác' }).click();
+  await left(22);
+  await page.getByRole('button', { name: 'Nhận cả 4 gợi ý' }).click();
+  await left(18);
+
+  await page.getByRole('searchbox').fill('cua hang hoa');
+  await page.getByText('6 khoản đang lọc').waitFor();
+  await page.getByRole('button', { name: 'Chọn 6 khoản cùng đối tác' }).first().click();
+  await page.getByText('Đã chọn 6 khoản, tất cả là:').waitFor();
+  await shot('bang-2-chon-nhieu.png');
+  await page.getByLabel('Trả lời các khoản đã chọn').selectOption('Mua hàng, đã có hóa đơn');
+  await left(12);
+  await page.getByRole('searchbox').fill('');
+  await page.getByRole('checkbox', { name: /^Chọn cả/ }).check();
+  await page.getByText('Đang chọn lẫn tiền vào và tiền ra').waitFor();
+  await page.getByRole('button', { name: /^Chưa trả lời/ }).click();
+  assert.equal(await page.getByText(/^Đã chọn/).count(), 0, 'Changing the filter must drop the selection');
+  await shot('bang-3-da-tra-loi.png');
+
+  await rows.nth(0).locator('select').selectOption({ label: 'Khác, tự ghi…' });
   await page.getByPlaceholder('Ví dụ: tiền thuê văn phòng').fill('tiền thuê xe');
   await page.getByRole('button', { name: 'Lưu', exact: true }).click();
-  await page.getByRole('heading', { name: 'Còn 1 khoản' }).waitFor();
-  await page.locator('.question').nth(2).getByRole('button', { name: 'Nhờ kế toán xem giúp' }).click();
+  await left(11);
+  assert.equal(state.answers['BANK:a:2'], 'tiền thuê xe');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Phone table must not scroll sideways');
+  await shot('bang-4-dien-thoai.png');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
+  await page.getByRole('checkbox', { name: /^Chọn cả/ }).check();
+  await page.getByLabel('Trả lời các khoản đã chọn').selectOption('Nhờ kế toán xem giúp');
   await page.getByRole('heading', { name: 'Bạn đã trả lời hết' }).waitFor();
-  assert.deepEqual(Object.values(state.answers), ['Mua hàng, đã có hóa đơn', 'tiền thuê xe', 'Nhờ kế toán xem giúp']);
+  assert.equal(Object.keys(state.answers).length, 23);
   await page.getByRole('button', { name: 'Xong, về tổng quan' }).click();
   await page.getByRole('heading', { name: 'Tháng 4/2026: phần của bạn đã xong' }).waitFor();
   console.log('PASS trả lời khoản tiền');

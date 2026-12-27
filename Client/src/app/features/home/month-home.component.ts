@@ -1,17 +1,17 @@
-import { DatePipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, input, output, signal, untracked, viewChild, ElementRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
-import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
+import { MoneyQuestionsComponent } from './money-questions.component';
+import { DraftStore } from '../../core/work/draft-store';
+import { DriveUploadManagerService, ManagedBatchContext } from '../../core/storage/drive-upload-manager.service';
 
 type CellStatus = 'OK' | 'TODO' | 'WAIT' | 'NONE';
 interface MonthCell { status: CellStatus; text: string; detail: string; }
 interface MonthTask { row: string; action: 'UPLOAD' | 'ANSWER' | 'CLASSIFY'; title: string; detail: string; canSkip: boolean; }
 interface MonthOverview { month: number; ended: boolean; cells: Record<string, MonthCell>; tasks: MonthTask[]; approvalStatus: string; }
 interface YearOverview { taxCode: string; companyName: string; year: number; focusMonth: number; months: MonthOverview[]; }
-interface MoneyQuestion { entryId: string; isIncome: boolean; date: string; amount: number; partnerName: string; description: string; answer: string; suggestion: string; answeredBy: string; answeredAtUtc: string | null; }
 type DocKind = 'BANK' | 'STEP3' | 'STEP4' | 'UNKNOWN';
 interface IntakeResult {
   fileName: string; kind: DocKind; docType: string; bankCode: string; accountNumber: string;
@@ -51,16 +51,16 @@ const DOC_CHOICES = [
   { value: 'STEP4|KHAC', label: 'Hồ sơ khác' }
 ];
 
-const ASK_ACCOUNTANT = 'Nhờ kế toán xem giúp';
 
 @Component({
   selector: 'app-month-home',
   standalone: true,
-  imports: [DatePipe, FormsModule],
+  imports: [FormsModule, MoneyQuestionsComponent],
   styleUrl: './month-home.component.css',
   templateUrl: './month-home.component.html'
 })
 export class MonthHomeComponent {
+  private readonly drafts = inject(DraftStore);
   readonly taxCode = input.required<string>();
   readonly canWrite = input(false);
   readonly openSection = output<string>();
@@ -71,12 +71,6 @@ export class MonthHomeComponent {
 
   readonly rows = ROWS;
   readonly docChoices = DOC_CHOICES;
-  readonly askAccountant = ASK_ACCOUNTANT;
-  readonly outOptions = [
-    'Mua hàng, đã có hóa đơn', 'Mua hàng, chưa có hóa đơn', 'Trả thầu phụ, nhân công', 'Lương', 'Tạm ứng',
-    'Nộp BHXH', 'Nộp thuế', 'Rút tiền nộp quỹ', 'Trả tiền vay', 'Phí ngân hàng'
-  ];
-  readonly inOptions = ['Khách trả tiền hàng', 'Khách ứng trước', 'Tiền vay', 'Góp vốn', 'Hoàn tiền'];
   readonly thisYear = new Date().getFullYear();
   readonly years = [this.thisYear, this.thisYear - 1, this.thisYear - 2];
 
@@ -86,15 +80,14 @@ export class MonthHomeComponent {
   readonly loading = signal(false);
   readonly error = signal('');
   readonly notice = signal('');
-  readonly busy = signal('');
+  /** File đang đọc hoặc gửi dở, còn nguyên khi chuyển tab rồi quay lại. */
+  private readonly draft = computed(() => this.drafts.get(`HOME|${this.taxCode()}`, () => ({
+    files: signal<IntakeFile[]>([]), busy: signal(''), year: 0, month: 0
+  })));
+  get files() { return this.draft().files; }
+  get busy() { return this.draft().busy; }
   readonly dragging = signal(false);
   readonly view = signal<'OVERVIEW' | 'FILES' | 'QUESTIONS'>('OVERVIEW');
-
-  readonly files = signal<IntakeFile[]>([]);
-  readonly questions = signal<MoneyQuestion[]>([]);
-  readonly questionLimit = signal(10);
-  readonly otherOpen = signal<Record<string, string>>({});
-  readonly savingAnswer = signal('');
 
   readonly current = computed(() => this.data()?.months.find(m => m.month === this.month()) ?? null);
   readonly approvedMonths = computed(() => this.data()?.months.filter(m => m.approvalStatus === 'APPROVED').map(m => m.month) ?? []);
@@ -142,11 +135,9 @@ export class MonthHomeComponent {
     }
     return dup;
   });
-  readonly openQuestions = computed(() => this.questions().filter(q => !q.answer).length);
-  readonly answeredCount = computed(() => this.questions().length - this.openQuestions());
-  readonly shownQuestions = computed(() => this.questions().slice(0, this.questionLimit()));
 
-  private nextId = 1;
+  private nextId = Date.now();
+  private opened = false;
   private request = 0;
 
   constructor() {
@@ -154,17 +145,28 @@ export class MonthHomeComponent {
       this.taxCode();
       this.year();
       untracked(() => {
+        const draft = this.draft();
+        const resume = !this.opened && (!!draft.busy() || draft.files().some(f => f.state === 'READY' || f.state === 'ERROR'));
+        if (!this.opened && draft.year) this.year.set(draft.year);
+        this.opened = true;
         this.data.set(null);
-        this.month.set(0);
-        this.files.set([]);
-        this.questions.set([]);
-        this.view.set('OVERVIEW');
+        this.month.set(resume ? draft.month : 0);
+        if (!resume && !draft.busy()) this.files.set([]);
+        this.view.set(resume && draft.files().length ? 'FILES' : 'OVERVIEW');
         void this.load();
       });
     });
+    // Việc chạy nền từ màn hình khác vừa xong thì cập nhật lại bảng tháng.
+    let seen = this.uploads.lastCompleted()?.tick ?? 0;
+    effect(() => {
+      const done = this.uploads.lastCompleted();
+      if (!done || done.tick === seen || done.taxCode !== this.taxCode()) return;
+      seen = done.tick;
+      untracked(() => { if (!this.busy() && this.view() === 'OVERVIEW') void this.load(); });
+    });
   }
 
-  private url(path = ''): string {
+  url(path = ''): string {
     return `${apiBaseUrl()}/accounting-flow/${encodeURIComponent(this.taxCode())}/overview${path}`;
   }
 
@@ -205,7 +207,7 @@ export class MonthHomeComponent {
 
   async runTask(task: MonthTask): Promise<void> {
     if (task.action === 'UPLOAD') this.fileInput()?.nativeElement.click();
-    else if (task.action === 'ANSWER') await this.loadQuestions();
+    else if (task.action === 'ANSWER') this.openQuestions();
     else await this.classify([this.month()]);
   }
 
@@ -247,6 +249,8 @@ export class MonthHomeComponent {
     this.error.set('');
     this.notice.set('');
     this.busy.set('INSPECT');
+    this.draft().year = this.year();
+    this.draft().month = this.month();
     try {
       const taxCode = this.taxCode();
       // Gửi từng nhóm nhỏ để không vượt giới hạn 100 MB mỗi lần.
@@ -296,14 +300,19 @@ export class MonthHomeComponent {
     this.busy.set('SEND');
     this.error.set('');
     const bankMonths = new Set<string>();
+    let stopped = false;
     try {
-      for (const kind of ['BANK', 'STEP3', 'STEP4'] as const) {
-        for (const group of this.chunks(batch.filter(f => f.choice.startsWith(kind)))) {
-          await this.sendGroup(kind, group);
+      ({ stopped } = await this.managed('DRIVE', `Tài liệu (${batch.length} file)`, batch.length, async ctx => {
+        for (const kind of ['BANK', 'STEP3', 'STEP4'] as const) {
+          for (const group of this.chunks(batch.filter(f => f.choice.startsWith(kind)))) {
+            if (!ctx.isCancelled()) await this.sendGroup(ctx, kind, group);
+          }
         }
-      }
+        const saved = this.files().filter(f => batch.some(b => b.id === f.id) && (f.state === 'SAVED' || f.state === 'REPLACED')).length;
+        return { status: saved === batch.length ? 'SUCCESS' : saved ? 'PARTIAL' : 'ERROR', message: `Đã lưu ${saved}/${batch.length} file.` };
+      }));
       for (const f of this.files()) {
-        if (batch.some(b => b.id === f.id) && f.choice === 'BANK|' && f.state !== 'ERROR') bankMonths.add(`${f.year}-${f.month}`);
+        if (batch.some(b => b.id === f.id) && f.choice === 'BANK|' && (f.state === 'SAVED' || f.state === 'REPLACED')) bankMonths.add(`${f.year}-${f.month}`);
       }
     } finally {
       this.busy.set('');
@@ -311,10 +320,15 @@ export class MonthHomeComponent {
     // Có sao kê mới thì phân loại lại ngay để ra câu hỏi, khỏi bắt người dùng bấm thêm bước.
     const months = [...bankMonths].map(k => k.split('-').map(Number)).filter(([y]) => y === this.year()).map(([, m]) => m);
     await this.load();
-    if (months.length) await this.classify(months);
+    if (months.length && !stopped) await this.classify(months);
   }
 
-  private async sendGroup(kind: 'BANK' | 'STEP3' | 'STEP4', group: IntakeFile[]): Promise<void> {
+  /** Chạy qua thanh tiến trình chung để chuyển tab vẫn chạy tiếp và dừng được. */
+  private managed(scope: 'DRIVE' | 'STEP5', label: string, count: number, job: (ctx: ManagedBatchContext) => Promise<{ status: 'SUCCESS' | 'PARTIAL' | 'ERROR'; message: string }>): Promise<{ stopped: boolean }> {
+    return new Promise(resolve => this.uploads.runManagedBatch(scope, this.taxCode(), label, count, ctx => job(ctx).finally(() => resolve({ stopped: ctx.isCancelled() }))));
+  }
+
+  private async sendGroup(ctx: ManagedBatchContext, kind: 'BANK' | 'STEP3' | 'STEP4', group: IntakeFile[]): Promise<void> {
     const ids = new Set(group.map(f => f.id));
     this.files.update(list => list.map(f => ids.has(f.id) ? { ...f, state: 'SENDING', error: '' } : f));
     const form = new FormData();
@@ -327,11 +341,7 @@ export class MonthHomeComponent {
       ? `${apiBaseUrl()}/bank/${code}/statements/upload`
       : `${apiBaseUrl()}/identity/drive/${code}/step-documents/${kind}/upload`;
     try {
-      const res = await this.uploads.enqueuePost<UploadBatchResult>(kind, this.taxCode(), `Tài liệu (${group.length} file)`, group.length, url, form,
-        out => ({
-          status: out.failed === 0 ? 'SUCCESS' : out.succeeded ? 'PARTIAL' : 'ERROR',
-          message: `Đã lưu ${out.succeeded}/${out.total} file.`
-        })).promise;
+      const res = await ctx.run(this.http.post<UploadBatchResult>(url, form));
       group.forEach((f, i) => {
         const r = res.items[i];
         this.patchFile(f.id, r?.success
@@ -353,74 +363,28 @@ export class MonthHomeComponent {
     this.busy.set('CLASSIFY');
     this.error.set('');
     try {
-      for (const month of open) {
-        await firstValueFrom(this.http.post(this.step5Url('/run'), null, { params: { month, year: this.year(), preserveManualEdits: true } }));
-      }
-      this.notice.set(`Web đã phân loại xong tháng ${open.join(', ')}.`);
-    } catch (e) {
-      this.fail(e, 'Web chưa phân loại được. Hãy thử lại.');
+      await this.managed('STEP5', `Phân loại tháng ${open.join(', ')}`, open.length, async ctx => {
+        try {
+          for (const month of open) {
+            await ctx.run(this.http.post(this.step5Url('/run'), null, { params: { month, year: this.year(), preserveManualEdits: true } }));
+          }
+          this.notice.set(`Web đã phân loại xong tháng ${open.join(', ')}.`);
+          return { status: 'SUCCESS', message: `Đã phân loại xong tháng ${open.join(', ')}.` };
+        } catch (e) {
+          this.fail(e, 'Web chưa phân loại được. Hãy thử lại.');
+          return { status: 'ERROR', message: this.error() };
+        }
+      });
     } finally {
       this.busy.set('');
     }
     if (!this.error()) await this.load();
   }
 
-  async loadQuestions(): Promise<void> {
-    this.busy.set('QUESTIONS');
+  openQuestions(): void {
     this.error.set('');
     this.notice.set('');
-    try {
-      const rows = await firstValueFrom(this.http.get<MoneyQuestion[]>(this.url('/questions'), { params: { year: this.year(), month: this.month() } }));
-      this.questions.set([...rows.filter(q => !q.answer), ...rows.filter(q => q.answer)]);
-      this.questionLimit.set(10);
-      this.otherOpen.set({});
-      this.view.set('QUESTIONS');
-    } catch (e) {
-      this.fail(e, 'Không tải được câu hỏi. Hãy thử lại.');
-    } finally {
-      this.busy.set('');
-    }
-  }
-
-  money(amount: number): string {
-    return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(amount);
-  }
-
-  optionsFor(q: MoneyQuestion): string[] {
-    return q.isIncome ? this.inOptions : this.outOptions;
-  }
-
-  isOther(q: MoneyQuestion): boolean {
-    return !!q.answer && q.answer !== ASK_ACCOUNTANT && !this.optionsFor(q).includes(q.answer);
-  }
-
-  toggleOther(q: MoneyQuestion): void {
-    this.otherOpen.update(o => {
-      const next = { ...o };
-      if (q.entryId in next) delete next[q.entryId];
-      else next[q.entryId] = this.isOther(q) ? q.answer : '';
-      return next;
-    });
-  }
-
-  setOther(id: string, text: string): void {
-    this.otherOpen.update(o => ({ ...o, [id]: text }));
-  }
-
-  async answer(q: MoneyQuestion, value: string): Promise<void> {
-    const text = value.trim();
-    if (text === q.answer || !this.canWrite() || this.savingAnswer()) return;
-    this.savingAnswer.set(q.entryId);
-    this.error.set('');
-    try {
-      const saved = await firstValueFrom(this.http.put<MoneyQuestion>(this.url('/answers'), { entryId: q.entryId, answer: text, amount: q.amount }, { params: { year: this.year(), month: this.month() } }));
-      this.questions.update(list => list.map(x => x.entryId === q.entryId ? { ...saved, suggestion: x.suggestion } : x));
-      this.otherOpen.update(({ [q.entryId]: _, ...rest }) => rest);
-    } catch (e) {
-      this.fail(e, 'Chưa lưu được câu trả lời. Hãy thử lại.');
-    } finally {
-      this.savingAnswer.set('');
-    }
+    this.view.set('QUESTIONS');
   }
 
   async download(months: number[]): Promise<void> {
