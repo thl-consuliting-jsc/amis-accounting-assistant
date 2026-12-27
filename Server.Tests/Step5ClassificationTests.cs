@@ -157,8 +157,8 @@ public sealed class Step5ClassificationTests
             var (zipBytes, _, names) = await exporter.BuildAmisPackageZipAsync(mst, 11, 2026);
             Assert.True(zipBytes.Length > 2000);
             Assert.Contains(names, n => n.StartsWith("0. Ghi_chu_doi_chieu"));
-            Assert.Contains(names, n => n.StartsWith("3. Mua_dich_vu"));
-            Assert.Contains(names, n => n.StartsWith("5. Chung_tu_NVK"));
+            Assert.Contains(names, n => n.StartsWith("4. Mua_dich_vu"));
+            Assert.Contains(names, n => n.StartsWith("6. Chung_tu_NVK"));
             Assert.Contains(names, n => n.StartsWith("THL-Bang_ke_thue"));
             Assert.Contains(names, n => n.StartsWith("7. Danh_muc_doi_tuong_can_them"));
             using var zms = new MemoryStream(zipBytes);

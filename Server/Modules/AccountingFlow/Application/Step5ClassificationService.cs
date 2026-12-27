@@ -707,6 +707,11 @@ public sealed class Step5ClassificationService(
         foreach (var r in rules.Where(x => x.IsActive))
         {
             if (!IsRuleCompatibleWithSource(r, sourceType)) continue;
+            // A payment rule (331/112) is not a cost. The bank entry already records the payment.
+            var ruleDebit = AmisMasterExcelParser.SanitizeRuleAccountCode(r.DebitAccount, defDebit);
+            if (sourceType == Step5SourceType.InvoicePurchase &&
+                (ruleDebit.StartsWith("331", StringComparison.Ordinal) || ruleDebit.StartsWith("111", StringComparison.Ordinal) ||
+                 ruleDebit.StartsWith("112", StringComparison.Ordinal))) continue;
             var kws = (r.Keywords ?? "")
                 .Split([',', ';', '|'], StringSplitOptions.RemoveEmptyEntries)
                 .Select(k => AmisMasterExcelParser.Norm(k))
@@ -732,6 +737,8 @@ public sealed class Step5ClassificationService(
         {
             var rDebit = AmisMasterExcelParser.SanitizeRuleAccountCode(bestRule.DebitAccount, defDebit);
             var rCredit = AmisMasterExcelParser.SanitizeRuleAccountCode(bestRule.CreditAccount, defCredit);
+            if (sourceType == Step5SourceType.InvoicePurchase && rCredit.StartsWith("112", StringComparison.Ordinal))
+                rCredit = defCredit;
             var rVoucher = string.IsNullOrWhiteSpace(bestRule.AmisVoucherType) ? defVoucher : bestRule.AmisVoucherType;
             return (bestRule.RuleCode, "RULE_A5", rDebit, rCredit, rVoucher);
         }

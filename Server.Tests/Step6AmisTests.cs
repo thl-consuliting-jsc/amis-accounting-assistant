@@ -69,6 +69,13 @@ public sealed class Step6AmisTests : IDisposable
         return new XLWorkbook(buffer);
     }
 
+    // Reads by column name, so a test does not depend on column letters.
+    private static string Text(IXLWorksheet s, int header, int row, string field) => At(s, header, row, field).GetString();
+    private static double Number(IXLWorksheet s, int header, int row, string field) => At(s, header, row, field).GetDouble();
+    private static IXLCell At(IXLWorksheet s, int header, int row, string field) =>
+        s.Cell(row, s.Row(header).CellsUsed().Single(c => c.GetString() == field).Address.ColumnNumber);
+    private static int Last(XLWorkbook b) => b.Worksheet(1).LastRowUsed()!.RowNumber();
+
     private async Task Account(string account, string gl, params Step5EntryDto[] rows)
     {
         var acc = new BankAccountRowDto(account, A, "BANK", "Bank", account, "", "VND", gl, true, "{}", "EXCEL", Day, Day);
@@ -93,18 +100,22 @@ public sealed class Step6AmisTests : IDisposable
         await Account("111111", "11211", paid, unmatched, ambiguous);
         await Account("222222", "11212", received, other, extra, second);
         var zip = await Export(A, [paid, received, unmatched, other, extra, second, ambiguous]);
-        using var transfer = Open(zip, "6. Chuyen_tien_noi_bo");
-        var ws = transfer.Worksheet("Du_lieu");
-        Assert.Equal(9, ws.LastRowUsed()!.RowNumber());
-        Assert.Equal("11212", ws.Cell("G9").GetString());
-        Assert.Equal("11211", ws.Cell("H9").GetString());
-        Assert.Equal(500, ws.Cell("I9").GetDouble());
+        using var transfer = Open(zip, "3. Chuyen_tien_noi_bo");
+        var ws = transfer.Worksheet("Chuyen tien noi bo");
+        Assert.Equal(3, ws.LastRowUsed()!.RowNumber());
+        Assert.Equal("11212", Text(ws, 2, 3, "TK Nợ"));
+        Assert.Equal("11211", Text(ws, 2, 3, "TK Có"));
+        Assert.Equal(500, Number(ws, 2, 3, "Số tiền"));
         using var payments = Open(zip, "2. Phieu_chi_tien_gui");
         using var receipts = Open(zip, "1. Phieu_thu_tien_gui");
-        Assert.Equal(10, payments.Worksheet("Du_lieu").LastRowUsed()!.RowNumber());
-        Assert.Equal(11, receipts.Worksheet("Du_lieu").LastRowUsed()!.RowNumber());
-        Assert.Contains("Chưa ghép", payments.Worksheet(1).Cell("F9").GetString());
-        Assert.Equal("other", receipts.Worksheet(1).Cell("C9").GetString());
+        Assert.Equal(10, Last(payments));
+        Assert.Equal(11, Last(receipts));
+        Assert.Contains("Chưa ghép", Text(payments.Worksheet(1), 8, 9, "Ghi chú"));
+        var receipt = receipts.Worksheet("Phieu thu tien gui");
+        Assert.Equal("other", Text(receipt, 8, 9, "Mã bút toán NH (tham chiếu)"));
+        Assert.Equal("222222", Text(receipt, 8, 9, "Nộp vào TK"));
+        Assert.Equal("Bank", Text(receipt, 8, 9, "Mở tại ngân hàng"));
+        Assert.Equal(["10TG01", "10TG02", "10TG03"], Enumerable.Range(9, 3).Select(r => Text(receipt, 8, r, "Số chứng từ (*)")));
         var result = await exporter.PublishToDriveAsync(Guid.Empty, A, 10, 2026);
         Assert.False(result.DriveArchived);
         using var archive = new ZipArchive(new MemoryStream(zip));
@@ -121,24 +132,88 @@ public sealed class Step6AmisTests : IDisposable
             with { DocNumber = card.DocNumber };
         await Account("111111", "11215", card, existing);
         using var book = Open(await Export(A, [card, fee]), "2. Phieu_chi_tien_gui");
-        var s = book.Worksheet("Du_lieu");
-        Assert.Equal("Ngày hạch toán|Ngày chứng từ|Số chứng từ|Mã đối tượng|Tên đối tượng|Diễn giải|TK Nợ|TK Có|Số tiền|Mã công trình",
+        var s = book.Worksheet("Phieu chi tien gui");
+        Assert.Equal("Phương thức thanh toán|Ngày hạch toán (*)|Ngày chứng từ (*)|Số chứng từ (*)|Lý do chi|Là UNC chuyển tiền theo lô|Nội dung thanh toán|Số tài khoản chi|Tên ngân hàng chi|Mã đối tượng|Tên đối tượng|Số tài khoản nhận|Tên ngân hàng nhận|Loại tiền|Tỷ giá|Diễn giải (hạch toán)|TK Nợ (*)|TK Có (*)|Số tiền|Số tiền quy đổi|Mã đối tượng (hạch toán)|Mã bút toán NH (tham chiếu)|Ghi chú|Mã công trình",
             string.Join("|", s.Row(8).CellsUsed().Select(c => c.GetString())));
-        Assert.Equal("#,##0", s.Cell("I9").Style.NumberFormat.Format);
-        Assert.Equal("PAY01", s.Cell("C9").GetString());
-        Assert.Equal("PAY01", s.Cell("C10").GetString());
-        Assert.Equal("BANK", s.Cell("D10").GetString());
-        Assert.Equal("3311", s.Cell("G10").GetString());
-        Assert.Equal("11215", s.Cell("H10").GetString());
-        Assert.Equal(1974, s.Cell("I9").GetDouble());
-        Assert.Equal(22, s.Cell("I10").GetDouble());
+        Assert.Equal("#,##0", At(s, 8, 9, "Số tiền").Style.NumberFormat.Format);
+        Assert.Equal("12/10/2026", Text(s, 8, 9, "Ngày hạch toán (*)"));
+        Assert.Equal("CT1", Text(s, 8, 9, "Mã công trình"));
+        foreach (var row in new[] { 9, 10 })
+        {
+            Assert.Equal("10UN01", Text(s, 8, row, "Số chứng từ (*)"));
+            Assert.Equal("PAY01", Text(s, 8, row, "Mã bút toán NH (tham chiếu)"));
+            Assert.Equal("111111", Text(s, 8, row, "Số tài khoản chi"));
+            Assert.Equal("P1", Text(s, 8, row, "Mã đối tượng"));
+        }
+        Assert.Equal("BANK", Text(s, 8, 10, "Mã đối tượng (hạch toán)"));
+        Assert.Equal("3311", Text(s, 8, 10, "TK Nợ (*)"));
+        Assert.Equal("11215", Text(s, 8, 10, "TK Có (*)"));
+        Assert.Equal(1974, Number(s, 8, 9, "Số tiền"));
+        Assert.Equal(22, Number(s, 8, 10, "Số tiền"));
         using var again = Open(await Export(A, [card, fee, existing]), "2. Phieu_chi_tien_gui");
-        Assert.Equal(10, again.Worksheet(1).LastRowUsed()!.RowNumber());
-        Assert.Equal(1996, again.Worksheet(1).Cell("I9").GetDouble());
+        Assert.Equal(10, Last(again));
+        Assert.Equal(1996, Number(again.Worksheet(1), 8, 9, "Số tiền"));
         var duplicate = fee with { EntryId = "dup", SourceId = "dup" };
         using var uncertain = Open(await Export(A, [card, fee, duplicate]), "2. Phieu_chi_tien_gui");
-        Assert.Equal(9, uncertain.Worksheet(1).LastRowUsed()!.RowNumber());
-        Assert.Equal(1996, uncertain.Worksheet(1).Cell("I9").GetDouble());
+        Assert.Equal(9, Last(uncertain));
+        Assert.Equal(1996, Number(uncertain.Worksheet(1), 8, 9, "Số tiền"));
+    }
+
+    [Fact]
+    public async Task PurchasePostedToTheBankIsNotPaidTwice()
+    {
+        // Seen in real exports: the invoice was posted 331/11211 while the bank payment was exported as well.
+        var bill = Entry(InvoicePurchase, "bill", "Mua hàng", 1000) with { DebitAccount = "331", CreditAccount = "11211" };
+        var edited = Entry(InvoicePurchase, "edited", "Mua hàng", 300) with
+            { DebitAccount = "6427", CreditAccount = "11211", Status = Step5EntryStatus.ManuallyEdited, MatchOrigin = "MANUAL" };
+        var cash = Entry(InvoicePurchase, "cash", "Mua hàng", 50) with { CreditAccount = "1111" };
+        var paid = Entry(BankOut, "paid", "Thanh toán", 1000);
+        await Account("111111", "11211", paid);
+        var zip = await Export(A, [bill, edited, cash, paid]);
+        using var purchases = Open(zip, "4. Mua_dich_vu");
+        var s = purchases.Worksheet(1);
+        (string, string) Posting(int row) => (Text(s, 3, row, "TK kho/TK chi phí (*)"), Text(s, 3, row, "TK công nợ/TK tiền (*)"));
+        Assert.Equal([("6422", "331"), ("6427", "331"), ("6422", "1111")], [Posting(4), Posting(5), Posting(6)]);
+        Assert.Contains("KIỂM TRA TK chi phí", Text(s, 3, 4, "Ghi chú"));
+        Assert.Contains("KIỂM TRA TK Có", Text(s, 3, 5, "Ghi chú"));
+        Assert.DoesNotContain("KIỂM TRA", Text(s, 3, 6, "Ghi chú"));
+        using var payments = Open(zip, "2. Phieu_chi_tien_gui");
+        Assert.Equal(1000, Number(payments.Worksheet(1), 8, 9, "Số tiền"));
+        using var notes = Open(zip, "0. Ghi_chu_doi_chieu");
+        Assert.Contains(notes.Worksheet(1).CellsUsed(), c => c.GetString() == "Nợ 331/Có 11211");
+    }
+
+    [Fact]
+    public async Task LoanInterestGoesToJournalWithApprovedAccounts_SalesUseTemplate()
+    {
+        var interest = Entry(InvoiceSold, "loan", "Lãi vay tháng 10", 700) with { DebitAccount = "131", CreditAccount = "5153" };
+        var sale = Entry(InvoiceSold, "sale", "Tư vấn", 1100) with
+            { DebitAccount = "131", CreditAccount = "5113", PreTaxAmount = 1000, VatAmount = 100, PartnerTaxCode = "0999" };
+        var zip = await Export(A, [interest, sale]);
+        using var sales = Open(zip, "6. Ban_hang");
+        var s = sales.Worksheet("Chung tu ban hang");
+        Assert.Equal(9, s.LastRowUsed()!.RowNumber());
+        Assert.Equal("10BH01", Text(s, 8, 9, "Số chứng từ (*)"));
+        Assert.Equal(1000, Number(s, 8, 9, "Thành tiền"));
+        Assert.Equal(10, Number(s, 8, 9, "% thuế GTGT"));
+        Assert.Equal("33311", Text(s, 8, 9, "TK thuế GTGT"));
+        using var journal = Open(zip, "6. Chung_tu_NVK");
+        var j = journal.Worksheet("Chung tu NVK");
+        Assert.Equal(2, j.LastRowUsed()!.RowNumber());
+        Assert.Equal(("131", "5153", 700d), (Text(j, 1, 2, "TK Nợ (*)"), Text(j, 1, 2, "TK Có (*)"), Number(j, 1, 2, "Số tiền")));
+        Assert.Contains("1388", Text(j, 1, 2, "Ghi chú"));
+    }
+
+    [Fact]
+    public async Task MixedLedgerAccountsOfOneBankAreFlaggedNotChanged()
+    {
+        var plain = Entry(BankOut, "plain", "Trả NCC", 100) with { MatchOrigin = "MANUAL" };
+        var other = Entry(BankOut, "other", "Trả NCC", 200) with { CreditAccount = "11211" };
+        await Account("111111", "11211", plain, other);
+        using var book = Open(await Export(A, [plain, other]), "2. Phieu_chi_tien_gui");
+        var s = book.Worksheet(1);
+        Assert.Equal(["1121", "11211"], [Text(s, 8, 9, "TK Có (*)"), Text(s, 8, 10, "TK Có (*)")]);
+        Assert.All([9, 10], row => Assert.Contains("nhiều TK 112", Text(s, 8, row, "Ghi chú")));
     }
 
     [Fact]
@@ -158,43 +233,42 @@ public sealed class Step6AmisTests : IDisposable
             var purchase = Entry(InvoicePurchase, inv.Id, "Mua theo hợp đồng", 1740) with
                 { DocNumber = "DV1", PreTaxAmount = 1600, VatAmount = 140, VatAccount = "1331" };
             var zip = await Export(mst, [purchase]);
-            using var purchases = Open(zip, "3. Mua_dich_vu");
-            var s = purchases.Worksheet("Du_lieu");
-            Assert.Equal("Ngày hạch toán|Số chứng từ|Ký hiệu HĐ|Số hóa đơn|Mã đối tượng|Tên đối tượng|Diễn giải|TK Nợ|TK Có|Tiền hàng|TK Thuế|Tiền thuế|Tổng tiền|Mã công trình|HĐ gốc (nếu TT/ĐC)",
-                string.Join("|", s.Row(3).CellsUsed().Select(c => c.GetString())));
-            Assert.Equal(5, s.LastRowUsed()!.RowNumber());
-            Assert.Equal("#,##0", s.Cell("M5").Style.NumberFormat.Format);
-            Assert.Contains("8%", s.Cell("G4").GetString());
-            Assert.Contains("10%", s.Cell("G5").GetString());
-            Assert.Equal("DV1", s.Cell("B5").GetString());
-            Assert.Equal(mst == A ? "2421" : "242", s.Cell("H5").GetString());
-            Assert.Equal(1600, s.Cell("J4").GetDouble() + s.Cell("J5").GetDouble());
-            Assert.Equal(140, s.Cell("L4").GetDouble() + s.Cell("L5").GetDouble());
-            Assert.Equal(1740, s.Cell("M4").GetDouble() + s.Cell("M5").GetDouble());
-            using var tools = Open(zip, "8. Ghi_tang_CCDC");
-            var t = tools.Worksheet("Du_lieu");
-            Assert.Equal(4, t.LastRowUsed()!.RowNumber());
-            Assert.Equal(300, t.Cell("G4").GetDouble());
-            Assert.Equal(600, t.Cell("H4").GetDouble());
-            Assert.Equal(mst == A ? 100 : 50, t.Cell("J4").GetDouble());
-            Assert.Equal(mst == A ? "DV01" : "", t.Cell("M4").GetString());
-            Assert.Equal(mst == A ? "64221" : "", t.Cell("L4").GetString());
+            using var purchases = Open(zip, "4. Mua_dich_vu");
+            var s = purchases.Worksheet("Mua dich vu");
+            Assert.Equal(44, s.Row(3).CellsUsed().Count());
+            Assert.Equal("Chi tiết hàng tiền", s.Cell("O2").GetString());
+            Assert.Equal("Chi tiết Thuế", s.Cell("AC2").GetString());
+            Assert.Equal(5, Last(purchases));
+            Assert.Equal([8, 10], [Number(s, 3, 4, "% thuế GTGT"), Number(s, 3, 5, "% thuế GTGT")]);
+            Assert.Equal("10DV01", Text(s, 3, 5, "Số chứng từ (*)"));
+            Assert.Equal(mst == A ? "2421" : "242", Text(s, 3, 5, "TK kho/TK chi phí (*)"));
+            Assert.Equal(1600, Number(s, 3, 4, "Thành tiền") + Number(s, 3, 5, "Thành tiền"));
+            Assert.Equal(140, Number(s, 3, 4, "Tiền thuế GTGT") + Number(s, 3, 5, "Tiền thuế GTGT"));
+            Assert.Equal(600, Number(s, 3, 5, "Đơn giá") * Number(s, 3, 5, "Số lượng"));
+            using var tools = Open(zip, "5. Ghi_tang_CCDC");
+            var t = tools.Worksheet("Ghi tăng CCDC");
+            Assert.Equal(4, Last(tools));
+            Assert.Equal(300, Number(t, 3, 4, "Đơn giá"));
+            Assert.Equal(600, Number(t, 3, 4, "Thành tiền"));
+            Assert.Equal(mst == A ? 100 : 50, Number(t, 3, 4, "Số tiền phân bổ hàng kỳ"));
+            Assert.Equal(mst == A ? "DV01" : "", Text(t, 3, 4, "Mã đơn vị (*)"));
+            Assert.Equal(mst == A ? "64221" : "64223", Text(t, 3, 4, "TK chi phí"));
             Assert.Single((await snapshots.GetSnapshotAsync(mst, 10, 2026))!.Entries);
             if (mst == B) continue;
             using var stale = Open(await Export(mst, [purchase with { PreTaxAmount = 1900, TotalAmount = 2040 }]),
-                "3. Mua_dich_vu");
-            Assert.Equal(4, stale.Worksheet(1).LastRowUsed()!.RowNumber());
-            Assert.Equal(2040, stale.Worksheet(1).Cell("M4").GetDouble());
-            Assert.Contains("lệch tổng", stale.Worksheet(1).Cell("G4").GetString());
+                "4. Mua_dich_vu");
+            Assert.Equal(4, Last(stale));
+            Assert.Equal(1900, Number(stale.Worksheet(1), 3, 4, "Thành tiền"));
+            Assert.Contains("lệch tổng", Text(stale.Worksheet(1), 3, 4, "Ghi chú"));
             foreach (var origin in new[] { "MANUAL", "LEDGER_HINT", "RULE_A5" })
             {
                 var edited = purchase with { MatchOrigin = origin, DebitAccount = "1541", PartnerCode = "OWN" };
                 var editedZip = await Export(mst, [edited]);
-                using var detail = Open(editedZip, "3. Mua_dich_vu");
-                Assert.Equal("1541", detail.Worksheet(1).Cell("H5").GetString());
-                Assert.Equal("OWN", detail.Worksheet(1).Cell("E5").GetString());
-                using var empty = Open(editedZip, "8. Ghi_tang_CCDC");
-                Assert.Equal(3, empty.Worksheet(1).LastRowUsed()!.RowNumber());
+                using var detail = Open(editedZip, "4. Mua_dich_vu");
+                Assert.Equal("1541", Text(detail.Worksheet(1), 3, 5, "TK kho/TK chi phí (*)"));
+                Assert.Equal("OWN", Text(detail.Worksheet(1), 3, 5, "Mã đối tượng"));
+                using var empty = Open(editedZip, "5. Ghi_tang_CCDC");
+                Assert.Equal(3, Last(empty));
             }
         }
     }

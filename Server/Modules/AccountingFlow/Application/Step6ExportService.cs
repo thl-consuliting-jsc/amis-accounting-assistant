@@ -212,7 +212,7 @@ public sealed partial class Step6ExportService(
                     monthFolder,
                     category: "Step6_AMIS",
                     appPropertyKey: "thlStep6File",
-                    appPropertyValue: $"{mst}_{periodKey}_{name}",
+                    appPropertyValue: $"{mst}_{periodKey}_{DriveKey(name)}",
                     fileName: name,
                     contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     data: ms,
@@ -230,6 +230,19 @@ public sealed partial class Step6ExportService(
         }
     }
 
+    // Files were renumbered to match the desktop engine. Keeping the first Drive key renames the existing file
+    // instead of leaving an old-format copy beside it.
+    private static string DriveKey(string name)
+    {
+        foreach (var (now, first) in new[]
+        {
+            ("3. Chuyen_tien_noi_bo", "6. Chuyen_tien_noi_bo"), ("4. Mua_dich_vu", "3. Mua_dich_vu"),
+            ("5. Ghi_tang_CCDC", "8. Ghi_tang_CCDC"), ("6. Ban_hang", "4. Ban_dich_vu"), ("6. Chung_tu_NVK", "5. Chung_tu_NVK")
+        })
+            if (name.StartsWith(now, StringComparison.Ordinal)) return first + name[now.Length..];
+        return name;
+    }
+
     private async Task<List<(string Name, byte[] Content)>> BuildPackageFilesAsync(
         string mst, int month, int year, CancellationToken ct, bool includeVatWorkbook = true)
     {
@@ -240,18 +253,18 @@ public sealed partial class Step6ExportService(
         var normalizedPeriodEntries = snap.Entries.Select(e => NormalizeLegacyEntry(e, year, month)).ToList();
         var active = normalizedPeriodEntries.Where(e => !e.ExcludeFromAmis).ToList();
 
-        var detail = await BuildAmisDetailsAsync(mst, year, month, active, ct);
+        var detail = await BuildAmisDetailsAsync(mst, year, month, active, snap, ct);
 
         var files = new List<(string Name, byte[] Content)>
         {
-            ($"0. Ghi_chu_doi_chieu_{periodTag}.xlsx", RenderControlNotesWorkbook(snap)),
+            ($"0. Ghi_chu_doi_chieu_{periodTag}.xlsx", RenderControlNotesWorkbook(snap, active)),
             ($"1. Phieu_thu_tien_gui_{periodTag}.xlsx", detail.Receipts),
             ($"2. Phieu_chi_tien_gui_{periodTag}.xlsx", detail.Payments),
-            ($"3. Mua_dich_vu_{periodTag}.xlsx", detail.Purchases),
-            ($"4. Ban_dich_vu_{periodTag}.xlsx", RenderInvoiceVoucherWorkbook("Ban dich vu", active.Where(e => e.SourceType == Step5SourceType.InvoiceSold).ToList())),
-            ($"5. Chung_tu_NVK_{periodTag}.xlsx", RenderNvkWorkbook(snap)),
-            ($"6. Chuyen_tien_noi_bo_{periodTag}.xlsx", detail.Transfers),
-            ($"8. Ghi_tang_CCDC_{periodTag}.xlsx", detail.Tools)
+            ($"3. Chuyen_tien_noi_bo_{periodTag}.xlsx", detail.Transfers),
+            ($"4. Mua_dich_vu_{periodTag}.xlsx", detail.Purchases),
+            ($"5. Ghi_tang_CCDC_{periodTag}.xlsx", detail.Tools),
+            ($"6. Ban_hang_{periodTag}.xlsx", detail.Sales),
+            ($"6. Chung_tu_NVK_{periodTag}.xlsx", detail.Journal)
         };
         if (includeVatWorkbook)
         {
@@ -1331,7 +1344,7 @@ public sealed partial class Step6ExportService(
         if (val.HasValue) ws.Cell(row, col).Value = val.Value;
     }
 
-    private static byte[] RenderControlNotesWorkbook(Step5PeriodSnapshotDto snap)
+    private static byte[] RenderControlNotesWorkbook(Step5PeriodSnapshotDto snap, List<Step5EntryDto> active)
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet("Ghi_chu_doi_chieu");
@@ -1363,6 +1376,29 @@ public sealed partial class Step6ExportService(
             r++;
         }
 
+        var reposted = active.Where(e => e.SourceType == Step5SourceType.InvoicePurchase)
+            .Select(e => (Entry: e, Fixed: PurchasePosting(e))).Where(x => x.Fixed.Note != "").ToList();
+        if (reposted.Count > 0)
+        {
+            r += 2;
+            ws.Cell(r, 1).Value = "HÓA ĐƠN MUA ĐÃ ĐỔI TÀI KHOẢN KHI XUẤT ĐỂ KHÔNG TRỪ TIỀN HAI LẦN — KẾ TOÁN KIỂM TRA TK CHI PHÍ";
+            ws.Cell(r, 1).Style.Font.Bold = true;
+            r++;
+            WriteHeaderRow(ws, r, ["Ngày", "Số hóa đơn", "Nhà cung cấp", "Bước 5 đang ghi", "Tổng tiền", "Tệp 4 xuất ra"], "#FEF3C7");
+            r++;
+            foreach (var (e, posting) in reposted)
+            {
+                ws.Cell(r, 1).Value = AmisDate(e.DocDate);
+                ws.Cell(r, 2).Value = e.DocNumber;
+                ws.Cell(r, 3).Value = e.PartnerName;
+                ws.Cell(r, 4).Value = $"Nợ {e.DebitAccount}/Có {e.CreditAccount}";
+                ws.Cell(r, 5).Value = e.TotalAmount;
+                ws.Cell(r, 5).Style.NumberFormat.Format = "#,##0";
+                ws.Cell(r, 6).Value = $"Nợ {posting.Entry.DebitAccount}/Có {posting.Entry.CreditAccount}";
+                r++;
+            }
+        }
+
         if (snap.Gate2?.ProjectBreakdowns.Count > 0)
         {
             r += 2;
@@ -1391,115 +1427,6 @@ public sealed partial class Step6ExportService(
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
         return ms.ToArray();
-    }
-
-    private static byte[] RenderBankVoucherWorkbook(string title, List<Step5EntryDto> items)
-    {
-        using var wb = new XLWorkbook();
-        var ws = wb.AddWorksheet("Du_lieu");
-        ws.Cell(1, 1).Value = title.ToUpperInvariant() + " — MẪU NHẬP MISA AMIS";
-        ws.Cell(1, 1).Style.Font.Bold = true;
-        string[] headers = ["Ngày hạch toán", "Ngày chứng từ", "Số chứng từ", "Mã đối tượng", "Tên đối tượng", "Diễn giải", "TK Nợ", "TK Có", "Số tiền", "Mã công trình"];
-        WriteHeaderRow(ws, 8, headers, "#E2E8F0");
-        int r = 9;
-        foreach (var e in items)
-        {
-            ws.Cell(r, 1).Value = e.DocDate;
-            ws.Cell(r, 2).Value = e.DocDate;
-            ws.Cell(r, 3).Value = e.DocNumber;
-            ws.Cell(r, 4).Value = e.PartnerCode;
-            ws.Cell(r, 5).Value = e.PartnerName;
-            ws.Cell(r, 6).Value = e.Description;
-            ws.Cell(r, 7).Value = AmisMasterExcelParser.SanitizeRuleAccountCode(e.DebitAccount, e.DebitAccount);
-            ws.Cell(r, 8).Value = AmisMasterExcelParser.SanitizeRuleAccountCode(e.CreditAccount, e.CreditAccount);
-            ws.Cell(r, 9).Value = e.TotalAmount;
-            ws.Cell(r, 10).Value = e.ProjectCode;
-            r++;
-        }
-        ws.Range(9, 9, Math.Max(9, r - 1), 9).Style.NumberFormat.Format = "#,##0";
-        ws.Columns().AdjustToContents();
-        using var ms = new MemoryStream();
-        wb.SaveAs(ms);
-        return ms.ToArray();
-    }
-
-    private static byte[] RenderInvoiceVoucherWorkbook(string title, List<Step5EntryDto> items)
-    {
-        using var wb = new XLWorkbook();
-        var ws = wb.AddWorksheet("Du_lieu");
-        ws.Cell(1, 1).Value = title.ToUpperInvariant() + " — MẪU NHẬP MISA AMIS";
-        ws.Cell(1, 1).Style.Font.Bold = true;
-        string[] headers = ["Ngày hạch toán", "Số chứng từ", "Ký hiệu HĐ", "Số hóa đơn", "Mã đối tượng", "Tên đối tượng", "Diễn giải", "TK Nợ", "TK Có", "Tiền hàng", "TK Thuế", "Tiền thuế", "Tổng tiền", "Mã công trình", "HĐ gốc (nếu TT/ĐC)"];
-        WriteHeaderRow(ws, 3, headers, "#E2E8F0");
-        int r = 4;
-        foreach (var e in items)
-        {
-            var (sym, no) = SplitSymbolAndNumber(e.InvoiceSymbol, e.InvoiceNo, e.DocNumber);
-            ws.Cell(r, 1).Value = e.DocDate;
-            ws.Cell(r, 2).Value = e.DocNumber;
-            ws.Cell(r, 3).Value = sym;
-            ws.Cell(r, 4).Value = string.IsNullOrEmpty(no) ? e.DocNumber : no;
-            ws.Cell(r, 5).Value = e.PartnerCode;
-            ws.Cell(r, 6).Value = e.PartnerName;
-            ws.Cell(r, 7).Value = !string.IsNullOrEmpty(no) ? $"{e.Description} theo hóa đơn số {no}" : e.Description;
-            ws.Cell(r, 8).Value = AmisMasterExcelParser.SanitizeRuleAccountCode(e.DebitAccount, e.DebitAccount);
-            ws.Cell(r, 9).Value = AmisMasterExcelParser.SanitizeRuleAccountCode(e.CreditAccount, e.CreditAccount);
-            ws.Cell(r, 10).Value = e.PreTaxAmount;
-            ws.Cell(r, 11).Value = e.VatAccount;
-            ws.Cell(r, 12).Value = e.VatAmount;
-            ws.Cell(r, 13).Value = e.TotalAmount;
-            ws.Cell(r, 14).Value = e.ProjectCode;
-            ws.Cell(r, 15).Value = e.RelatedInvoiceRef;
-            r++;
-        }
-        ws.Range(4, 10, Math.Max(4, r - 1), 10).Style.NumberFormat.Format = "#,##0";
-        ws.Range(4, 12, Math.Max(4, r - 1), 13).Style.NumberFormat.Format = "#,##0";
-        ws.Columns().AdjustToContents();
-        using var ms = new MemoryStream();
-        wb.SaveAs(ms);
-        return ms.ToArray();
-    }
-
-    private static byte[] RenderNvkWorkbook(Step5PeriodSnapshotDto snap)
-    {
-        using var wb = new XLWorkbook();
-        var ws = wb.AddWorksheet("Chung_tu_NVK");
-        ws.Cell(1, 1).Value = $"CHỨNG TỪ NGHIỆP VỤ KHÁC (NVK) — MST {snap.CompanyTaxCode} ({snap.PeriodKey})";
-        ws.Cell(1, 1).Style.Font.Bold = true;
-        string[] headers = ["Ngày hạch toán", "Số CT", "Diễn giải", "TK Nợ", "TK Có", "Số tiền", "Mã công trình", "Ghi chú"];
-        WriteHeaderRow(ws, 3, headers, "#E2E8F0");
-        var endDate = new DateTime(snap.Year, snap.Month, DateTime.DaysInMonth(snap.Year, snap.Month)).ToString("yyyy-MM-dd");
-        int r = 4;
-
-        foreach (var b in snap.Gate2?.ProjectBreakdowns ?? [])
-        {
-            if (b.Material1541 > 0m)
-                WriteNvkRow(ws, r++, endDate, $"GV08-{snap.Month:D2}", $"Tập hợp chi phí NVL công trình {b.ProjectCode}", "1545", "1541", b.Material1541, b.ProjectCode, "GV08");
-            if (b.Labor1542 > 0m)
-                WriteNvkRow(ws, r++, endDate, $"GV08-{snap.Month:D2}", $"Tập hợp chi phí nhân công công trình {b.ProjectCode}", "1545", "1542", b.Labor1542, b.ProjectCode, "GV08");
-            if (b.Overhead1543 > 0m)
-                WriteNvkRow(ws, r++, endDate, $"GV08-{snap.Month:D2}", $"Tập hợp chi phí chung công trình {b.ProjectCode}", "1545", "1543", b.Overhead1543, b.ProjectCode, "GV08");
-            if (b.Revenue > 0m && b.TotalCost > 0m)
-                WriteNvkRow(ws, r++, endDate, $"GV09-{snap.Month:D2}", $"Kết chuyển giá vốn công trình {b.ProjectCode}", "632", "1545", b.TotalCost, b.ProjectCode, "GV09");
-        }
-
-        ws.Range(4, 6, Math.Max(4, r - 1), 6).Style.NumberFormat.Format = "#,##0";
-        ws.Columns().AdjustToContents();
-        using var ms = new MemoryStream();
-        wb.SaveAs(ms);
-        return ms.ToArray();
-    }
-
-    private static void WriteNvkRow(IXLWorksheet ws, int r, string date, string no, string desc, string dr, string cr, decimal amt, string projectCode, string note)
-    {
-        ws.Cell(r, 1).Value = date;
-        ws.Cell(r, 2).Value = no;
-        ws.Cell(r, 3).Value = desc;
-        ws.Cell(r, 4).Value = dr;
-        ws.Cell(r, 5).Value = cr;
-        ws.Cell(r, 6).Value = amt;
-        ws.Cell(r, 7).Value = projectCode;
-        ws.Cell(r, 8).Value = note;
     }
 
     private static void WriteHeaderRow(IXLWorksheet ws, int row, string[] headers, string bgHex)

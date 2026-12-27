@@ -13,12 +13,13 @@ public static class AmisDeltaExcelWriter
     {
         using var wb = new XLWorkbook();
 
-        var wsPartners = wb.AddWorksheet("Doi_tuong_bo_sung");
-        wsPartners.Cell(1, 1).Value = $"DANH MỤC ĐỐI TƯỢNG BỔ SUNG NHẬP AMIS — MST {companyTaxCode} ({period})";
+        var wsPartners = wb.AddWorksheet("Danh muc can them");
+        wsPartners.Cell(1, 1).Value = $"DANH MỤC ĐỐI TƯỢNG CẦN THÊM VÀO AMIS — MST {companyTaxCode} ({period})";
         wsPartners.Cell(1, 1).Style.Font.Bold = true;
         wsPartners.Cell(1, 1).Style.Font.FontSize = 12;
 
-        string[] pHeaders = ["STT", "Loại đối tượng", "Mã đối tượng", "Tên đối tượng", "Mã số thuế / CCCD", "Địa chỉ", "Điện thoại", "Trạng thái"];
+        // Same columns as the desktop engine; phone and status are extra columns at the end.
+        string[] pHeaders = ["Loại đối tượng (*)", "Mã đối tượng (*)", "Tên đối tượng (*)", "Địa chỉ", "Mã số thuế", "Là khách hàng", "Là nhà cung cấp", "Điện thoại", "Trạng thái"];
         for (int i = 0; i < pHeaders.Length; i++)
         {
             var cell = wsPartners.Cell(3, i + 1);
@@ -31,19 +32,20 @@ public static class AmisDeltaExcelWriter
         for (int i = 0; i < partners.Count; i++)
         {
             var p = partners[i];
-            wsPartners.Cell(row, 1).Value = i + 1;
-            wsPartners.Cell(row, 2).Value = p.Kind switch
+            wsPartners.Cell(row, 1).Value = p.Kind switch
             {
                 MasterPartnerKind.Customer => "Khách hàng",
                 MasterPartnerKind.Supplier => "Nhà cung cấp",
                 _ => "Nhân viên"
             };
-            wsPartners.Cell(row, 3).Value = p.AmisCode;
-            wsPartners.Cell(row, 4).Value = p.Name;
+            wsPartners.Cell(row, 2).Value = p.AmisCode;
+            wsPartners.Cell(row, 3).Value = p.Name;
+            wsPartners.Cell(row, 4).Value = p.Address;
             wsPartners.Cell(row, 5).Value = p.TaxCodeOrIdentity;
-            wsPartners.Cell(row, 6).Value = p.Address;
-            wsPartners.Cell(row, 7).Value = p.Phone;
-            wsPartners.Cell(row, 8).Value = p.SyncStatus == MasterSyncStatus.SyncedAmis ? "Đã nhập AMIS" : "Chờ nhập AMIS";
+            wsPartners.Cell(row, 6).Value = p.Kind == MasterPartnerKind.Customer ? "x" : "";
+            wsPartners.Cell(row, 7).Value = p.Kind == MasterPartnerKind.Supplier ? "x" : "";
+            wsPartners.Cell(row, 8).Value = p.Phone;
+            wsPartners.Cell(row, 9).Value = p.SyncStatus == MasterSyncStatus.SyncedAmis ? "Đã nhập AMIS" : "Chờ nhập AMIS";
             row++;
         }
         wsPartners.Columns().AdjustToContents();

@@ -7,7 +7,9 @@ namespace AmisAssistant.Server.Modules.AccountingFlow.Application;
 
 public sealed partial class Step6ExportService
 {
-    private sealed record BankLine(Step5EntryDto Entry, BankTransactionRowDto? Tx, string Account, string Gl)
+    private sealed record BankVoucher(Step5EntryDto Entry, BankLine Bank, string Note);
+
+    private sealed record BankLine(Step5EntryDto Entry, BankTransactionRowDto? Tx, string Account, string Gl, string BankName = "", bool MixedGl = false)
     {
         public string Ref => Tx?.RefNo ?? "";
         public string Text { get; } = Words(Entry.Description);
@@ -38,7 +40,7 @@ public sealed partial class Step6ExportService
     }
 
     private static void WriteBankRows(List<BankLine> banks, List<Step5EntryDto> purchases,
-        Dictionary<string, FdiInvoiceEntity> invoices, AmisSheet transfers, List<Step5EntryDto> receipts, List<Step5EntryDto> payments)
+        Dictionary<string, FdiInvoiceEntity> invoices, AmisSheet transfers, List<BankVoucher> receipts, List<BankVoucher> payments)
     {
         var byAmount = banks.Where(x => x.Entry.SourceType == BankIn)
             .ToLookup(x => (x.Entry.DocDate, x.Entry.TotalAmount));
@@ -52,10 +54,12 @@ public sealed partial class Step6ExportService
             if (possible[paid.Entry.EntryId].Count() != 1 || possible[received.Entry.EntryId].Count() != 1) continue;
             matched.Add(paid.Entry.EntryId);
             matched.Add(received.Entry.EntryId);
-            transfers.Add(paid.Entry.DocDate, received.Entry.DocDate, paid.Entry.DocNumber, paid.Account,
-                received.Account, $"{paid.Entry.Description} / {received.Entry.Description}", received.Gl,
-                paid.Gl, paid.Entry.TotalAmount, First(paid.Entry.ProjectCode, received.Entry.ProjectCode),
-                received.Entry.DocNumber);
+            transfers.Add(("Ngày", AmisDate(paid.Entry.DocDate)), ("Số tiền", paid.Entry.TotalAmount),
+                ("Chiều", $"{paid.Account} → {received.Account}"),
+                ("Nội dung bên chuyển", Cut(paid.Entry.Description)), ("Nội dung bên nhận", Cut(received.Entry.Description)),
+                ("Bút toán bên chuyển", paid.Entry.DocNumber), ("Bút toán bên nhận", received.Entry.DocNumber),
+                ("Diễn giải đề xuất", $"Chuyển tiền nội bộ từ {First(paid.BankName, "TK")} {paid.Account} sang {First(received.BankName, "TK")} {received.Account}"),
+                ("TK Nợ", received.Gl), ("TK Có", paid.Gl), (Project, First(paid.Entry.ProjectCode, received.Entry.ProjectCode)));
         }
 
         var feeCandidates = purchases.Select(e => (Entry: e, Text: Words(e.Description + " " +
@@ -89,13 +93,13 @@ public sealed partial class Step6ExportService
             var note = b.Internal || possible.Contains(e.EntryId) ? "Chưa ghép được chuyển nội bộ, kiểm tra trước khi nhập" : "";
             if (e.SourceType == BankIn)
             {
-                receipts.Add(e with { DebitAccount = b.Gl, Description = Annotate(e.Description, note) });
+                receipts.Add(new(e with { DebitAccount = b.Gl }, b, note));
                 continue;
             }
 
             void Pay(decimal amount, string code, string name, string debit, string description, string warning) =>
-                payments.Add(e with { PartnerCode = code, PartnerName = name, DebitAccount = debit,
-                    CreditAccount = b.Gl, TotalAmount = amount, Description = Annotate(description, warning) });
+                payments.Add(new(e with { PartnerCode = code, PartnerName = name, DebitAccount = debit,
+                    CreditAccount = b.Gl, TotalAmount = amount, Description = description }, b, warning));
 
             var options = byBank[e.EntryId].ToArray();
             if (options.Length == 1 && byFee[options[0].Fee.EntryId].Count() == 1)
@@ -110,7 +114,79 @@ public sealed partial class Step6ExportService
         }
     }
 
-    private static string Annotate(string text, string note) => note == "" ? text : $"{text} [{note}]";
+    /// <summary>Flags bank accounts posted to more than one ledger account. The accountant decides which one is right.</summary>
+    private static List<BankLine> FlagMixedLedgerAccounts(List<BankLine> banks)
+    {
+        var mixed = banks.Where(b => b.Account != "").GroupBy(b => b.Account)
+            .Where(g => g.Select(b => b.Gl).Distinct().Count() > 1).Select(g => g.Key).ToHashSet();
+        return banks.Select(b => b with { MixedGl = mixed.Contains(b.Account) }).ToList();
+    }
+
+    /// <summary>Numbers vouchers like 10TG01 / 10UN01, or 10VTT01 / 10VCT01 for VPBank. Split lines share one number.</summary>
+    private static List<(string No, BankVoucher Line)> NumberVouchers(List<BankVoucher> lines, bool receipt, int month)
+    {
+        string Prefix(string bank) => Has(Words(bank), "VP", "VPB", "VPBANK", "VIET NAM THINH VUONG")
+            ? (receipt ? "VTT" : "VCT") : (receipt ? "TG" : "UN");
+        var counters = new Dictionary<string, int>();
+        var numbers = new Dictionary<string, string>();
+        var result = new List<(string, BankVoucher)>();
+        foreach (var line in lines.OrderBy(x => x.Entry.DocDate, StringComparer.Ordinal).ThenBy(x => x.Bank.Account, StringComparer.Ordinal))
+        {
+            if (!numbers.TryGetValue(line.Entry.EntryId, out var no))
+            {
+                var prefix = Prefix(line.Bank.BankName);
+                counters[prefix] = counters.GetValueOrDefault(prefix) + 1;
+                numbers[line.Entry.EntryId] = no = $"{month}{prefix}{counters[prefix]:00}";
+            }
+            result.Add((no, line));
+        }
+        return result;
+    }
+
+    private static string BankNotes(BankVoucher v) => Notes(v.Note,
+        v.Bank.MixedGl ? $"Tài khoản {v.Bank.Account} đang ghi vào nhiều TK 112, dòng này là {v.Bank.Gl}" : "",
+        v.Entry.PartnerCode == "" ? "Mã đối tượng trống" : v.Entry.PartnerPendingAmis ? "Đối tượng chưa có trong AMIS, nhập tệp 7 trước" : "",
+        v.Bank.Tx?.CurrencyCode is null or "" or "VND" ? "" : $"Giao dịch gốc {v.Bank.Tx.CurrencyCode}, kiểm tra tỷ giá");
+
+    private static byte[] RenderReceipts(List<(string No, BankVoucher Line)> lines)
+    {
+        using var s = new AmisSheet("Phieu thu tien gui", "FILE MẪU PHIẾU THU TIỀN GỬI ĐỂ NHẬP VÀO PHẦN MỀM AMIS ACCOUNTING",
+            8, ReceiptHeaders, ("Diễn giải (hạch toán)", "Chi tiết hạch toán"));
+        foreach (var (no, v) in lines)
+        {
+            var e = v.Entry;
+            var date = AmisDate(e.DocDate);
+            s.Add(("Ngày hạch toán (*)", date), ("Ngày chứng từ (*)", date), ("Số chứng từ (*)", no),
+                ("Mã đối tượng", e.PartnerCode), ("Tên đối tượng", e.PartnerName), ("Nộp vào TK", v.Bank.Account),
+                ("Mở tại ngân hàng", v.Bank.BankName), ("Lý do thu", "Thu khác"), ("Diễn giải lý do thu", Cut(e.Description)),
+                ("Loại tiền", "VND"), ("Diễn giải (hạch toán)", Cut(e.Description)), ("TK Nợ (*)", Account(e.DebitAccount)),
+                ("TK Có (*)", Account(e.CreditAccount)), ("Số tiền", e.TotalAmount), ("Mã đối tượng (hạch toán)", e.PartnerCode),
+                ("Mã bút toán NH (tham chiếu)", First(v.Bank.Ref, e.DocNumber)), ("Ghi chú", BankNotes(v)), (Project, e.ProjectCode));
+        }
+        return s.Bytes();
+    }
+
+    private static byte[] RenderPayments(List<(string No, BankVoucher Line)> lines)
+    {
+        using var s = new AmisSheet("Phieu chi tien gui", "FILE MẪU PHIẾU CHI TIỀN GỬI ĐỂ NHẬP VÀO PHẦN MỀM AMIS ACCOUNTING",
+            8, PaymentHeaders, ("Diễn giải (hạch toán)", "Chi tiết hạch toán"));
+        // Every line of a split voucher repeats the header of its first line, so AMIS keeps them in one voucher.
+        var heads = new Dictionary<string, Step5EntryDto>();
+        foreach (var (no, v) in lines)
+        {
+            var e = v.Entry;
+            if (!heads.TryGetValue(no, out var head)) heads[no] = head = e;
+            var date = AmisDate(e.DocDate);
+            s.Add(("Phương thức thanh toán", "Ủy nhiệm chi"), ("Ngày hạch toán (*)", date), ("Ngày chứng từ (*)", date),
+                ("Số chứng từ (*)", no), ("Lý do chi", "Chi khác"), ("Nội dung thanh toán", Cut(head.Description)),
+                ("Số tài khoản chi", v.Bank.Account), ("Tên ngân hàng chi", v.Bank.BankName), ("Mã đối tượng", head.PartnerCode),
+                ("Tên đối tượng", head.PartnerName), ("Loại tiền", "VND"), ("Diễn giải (hạch toán)", Cut(e.Description)),
+                ("TK Nợ (*)", Account(e.DebitAccount)), ("TK Có (*)", Account(e.CreditAccount)), ("Số tiền", e.TotalAmount),
+                ("Mã đối tượng (hạch toán)", e.PartnerCode), ("Mã bút toán NH (tham chiếu)", First(v.Bank.Ref, e.DocNumber)),
+                ("Ghi chú", BankNotes(v)), (Project, e.ProjectCode));
+        }
+        return s.Bytes();
+    }
 
     private static bool FeeReferenceMatches(BankLine b, string fee)
     {
