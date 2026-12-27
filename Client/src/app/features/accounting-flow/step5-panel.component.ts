@@ -579,13 +579,13 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
 
           <div class="s5-export-card">
             <div>
-              <h4 style="margin:0 0 6px;">Trọn bộ file nhập MISA AMIS (ZIP)</h4>
+              <h4 style="margin:0 0 6px;">Trọn bộ file nhập MISA AMIS (ZIP) — {{ vatPeriodDisplay() }}</h4>
               <p style="margin:0;font-size:12.5px;color:#475569;">
-                Gồm file đối chiếu kiểm tra, Phiếu thu/chi NH, Mua/Bán DV (kèm mã công trình), Chứng từ NVK, danh mục bổ sung AMIS (nếu có) và bảng kê thuế GTGT.
+                <code>{{ amisZipFileName() }}</code> gồm file đối chiếu kiểm tra, Phiếu thu/chi NH, Mua/Bán DV (kèm mã công trình), Chứng từ NVK, danh mục bổ sung AMIS (nếu có) và bảng kê thuế GTGT theo kỳ đang chọn.
               </p>
             </div>
-            <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy() || !(snapshot()?.entries?.length)" (click)="downloadAmisZip()">
-              <i class="fa-solid fa-file-zipper" aria-hidden="true"></i> Tải trọn bộ ZIP AMIS
+            <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy() || !(effectiveVatMonths().length)" (click)="downloadAmisZip()">
+              <i class="fa-solid fa-file-zipper" aria-hidden="true"></i> Tải trọn bộ ZIP AMIS ({{ vatPeriodDisplay() }})
             </button>
           </div>
 
@@ -1004,21 +1004,24 @@ export class Step5PanelComponent {
     return `${sel.map(m => `T${String(m).padStart(2, '0')}`).join(', ')}/${y}`;
   });
 
-  readonly vatExportFileName = computed(() => {
+  readonly vatExportFileName = computed(() => `THL-Bang_ke_thue_${this.taxCode()}_${this.periodFileTag()}.xlsx`);
+
+  readonly amisZipFileName = computed(() => `Bo_File_AMIS_${this.taxCode()}_${this.periodFileTag()}.zip`);
+
+  private readonly periodFileTag = computed(() => {
     const sel = this.effectiveVatMonths();
-    const mst = this.taxCode();
     const y = this.year();
-    if (sel.length === 12) return `THL-Bang_ke_thue_${mst}_${y}.xlsx`;
-    if (sel.length === 1) return `THL-Bang_ke_thue_${mst}_T${String(sel[0]).padStart(2, '0')}.${y}.xlsx`;
+    if (sel.length === 12) return `${y}`;
+    if (sel.length === 1) return `T${String(sel[0]).padStart(2, '0')}.${y}`;
     if (sel.length === 3 && sel[1] === sel[0] + 1 && sel[2] === sel[0] + 2 && (sel[0] - 1) % 3 === 0) {
       const q = Math.floor((sel[0] - 1) / 3) + 1;
-      return `THL-Bang_ke_thue_${mst}_Q${q}.${y}.xlsx`;
+      return `Q${q}.${y}`;
     }
     const isContiguous = sel.every((m, i) => i === 0 || m === sel[i - 1] + 1);
     const tag = isContiguous
       ? `T${String(sel[0]).padStart(2, '0')}-T${String(sel[sel.length - 1]).padStart(2, '0')}`
       : sel.map(m => `T${String(m).padStart(2, '0')}`).join('_');
-    return `THL-Bang_ke_thue_${mst}_${tag}.${y}.xlsx`;
+    return `${tag}.${y}`;
   });
 
   async downloadVatWorkbook(): Promise<void> {
@@ -1027,7 +1030,8 @@ export class Step5PanelComponent {
   }
 
   async downloadAmisZip(): Promise<void> {
-    await this.downloadFile('/export-amis-zip', `Bo_File_AMIS_${this.taxCode()}_T${String(this.month()).padStart(2, '0')}.${this.year()}.zip`);
+    const monthsParam = this.effectiveVatMonths().join(',');
+    await this.downloadFile('/export-amis-zip', this.amisZipFileName(), { months: monthsParam });
   }
 
   private async downloadFile(path: string, fileName: string, extraParams: Record<string, string | number> = {}): Promise<void> {

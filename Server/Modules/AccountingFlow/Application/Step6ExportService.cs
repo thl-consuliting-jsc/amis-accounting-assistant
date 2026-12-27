@@ -91,13 +91,13 @@ public sealed partial class Step6ExportService(
         return list.Count == 0 ? null : list;
     }
 
-    private static string FormatVatWorkbookFileName(string mst, int year, IReadOnlyList<int>? sortedMonths)
+    private static string FormatPeriodFileTag(int year, IReadOnlyList<int>? sortedMonths)
     {
         if (sortedMonths == null || sortedMonths.Count == 0 || sortedMonths.Count == 12)
-            return $"THL-Bang_ke_thue_{mst}_{year:D4}.xlsx";
+            return $"{year:D4}";
 
         if (sortedMonths.Count == 1)
-            return $"THL-Bang_ke_thue_{mst}_T{sortedMonths[0]:D2}.{year:D4}.xlsx";
+            return $"T{sortedMonths[0]:D2}.{year:D4}";
 
         if (sortedMonths.Count == 3 &&
             sortedMonths[1] == sortedMonths[0] + 1 &&
@@ -105,7 +105,7 @@ public sealed partial class Step6ExportService(
             (sortedMonths[0] - 1) % 3 == 0)
         {
             int q = (sortedMonths[0] - 1) / 3 + 1;
-            return $"THL-Bang_ke_thue_{mst}_Q{q}.{year:D4}.xlsx";
+            return $"Q{q}.{year:D4}";
         }
 
         bool contiguous = true;
@@ -116,13 +116,51 @@ public sealed partial class Step6ExportService(
         var tag = contiguous
             ? $"T{sortedMonths[0]:D2}-T{sortedMonths[^1]:D2}"
             : string.Join("_", sortedMonths.Select(m => $"T{m:D2}"));
-        return $"THL-Bang_ke_thue_{mst}_{tag}.{year:D4}.xlsx";
+        return $"{tag}.{year:D4}";
     }
 
+    private static string FormatVatWorkbookFileName(string mst, int year, IReadOnlyList<int>? sortedMonths)
+        => $"THL-Bang_ke_thue_{mst}_{FormatPeriodFileTag(year, sortedMonths)}.xlsx";
+
     public async Task<(byte[] ZipBytes, string ZipFileName, List<string> EntryNames)> BuildAmisPackageZipAsync(
-        string taxCode, int month, int year, CancellationToken ct = default)
+        string taxCode, int month, int year, CancellationToken ct = default,
+        IReadOnlyCollection<int>? selectedMonths = null)
     {
-        var files = await BuildPackageFilesAsync(taxCode.Trim(), month, year, ct);
+        var mst = taxCode.Trim();
+        var sortedMonths = NormalizeSelectedMonths(selectedMonths);
+
+        List<(string Name, byte[] Content)> files;
+        string zipName;
+
+        if (sortedMonths == null || sortedMonths.Count == 1)
+        {
+            var targetMonth = sortedMonths is { Count: 1 } ? sortedMonths[0] : month;
+            files = await BuildPackageFilesAsync(mst, targetMonth, year, ct);
+            zipName = $"Bo_File_AMIS_{mst}_T{targetMonth:D2}.{year:D4}.zip";
+        }
+        else
+        {
+            files = new List<(string Name, byte[] Content)>();
+            int monthsWithData = 0;
+            foreach (var m in sortedMonths)
+            {
+                var snap = await step5Repo.GetSnapshotAsync(mst, m, year, ct);
+                if (snap == null || snap.Entries.Count == 0)
+                    continue;
+                monthsWithData++;
+                var monthFiles = await BuildPackageFilesAsync(mst, m, year, ct, includeVatWorkbook: false);
+                var folder = $"T{m:D2}";
+                foreach (var (name, content) in monthFiles)
+                    files.Add(($"{folder}/{name}", content));
+            }
+            if (monthsWithData == 0)
+                throw new InvalidOperationException("Chưa có dữ liệu phân loại cho các tháng đã chọn.");
+
+            var (vatBytes, vatFileName) = await BuildVatWorkbookAsync(mst, month, year, ct, sortedMonths);
+            files.Add((vatFileName, vatBytes));
+            zipName = $"Bo_File_AMIS_{mst}_{FormatPeriodFileTag(year, sortedMonths)}.zip";
+        }
+
         using var ms = new MemoryStream();
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
         {
@@ -133,7 +171,6 @@ public sealed partial class Step6ExportService(
                 await stream.WriteAsync(content, ct);
             }
         }
-        var zipName = $"Bo_File_AMIS_{taxCode.Trim()}_T{month:D2}.{year:D4}.zip";
         return (ms.ToArray(), zipName, files.Select(f => f.Name).ToList());
     }
 
@@ -194,7 +231,7 @@ public sealed partial class Step6ExportService(
     }
 
     private async Task<List<(string Name, byte[] Content)>> BuildPackageFilesAsync(
-        string mst, int month, int year, CancellationToken ct)
+        string mst, int month, int year, CancellationToken ct, bool includeVatWorkbook = true)
     {
         var snap = await step5Repo.GetSnapshotAsync(mst, month, year, ct)
             ?? throw new InvalidOperationException("Chưa có dữ liệu phân loại cho kỳ này.");
@@ -204,7 +241,6 @@ public sealed partial class Step6ExportService(
         var active = normalizedPeriodEntries.Where(e => !e.ExcludeFromAmis).ToList();
 
         var detail = await BuildAmisDetailsAsync(mst, year, month, active, ct);
-        var (vatBytes, vatFileName) = await BuildVatWorkbookAsync(mst, month, year, ct, selectedMonths: [month]);
 
         var files = new List<(string Name, byte[] Content)>
         {
@@ -215,9 +251,13 @@ public sealed partial class Step6ExportService(
             ($"4. Ban_dich_vu_{periodTag}.xlsx", RenderInvoiceVoucherWorkbook("Ban dich vu", active.Where(e => e.SourceType == Step5SourceType.InvoiceSold).ToList())),
             ($"5. Chung_tu_NVK_{periodTag}.xlsx", RenderNvkWorkbook(snap)),
             ($"6. Chuyen_tien_noi_bo_{periodTag}.xlsx", detail.Transfers),
-            ($"8. Ghi_tang_CCDC_{periodTag}.xlsx", detail.Tools),
-            (vatFileName, vatBytes)
+            ($"8. Ghi_tang_CCDC_{periodTag}.xlsx", detail.Tools)
         };
+        if (includeVatWorkbook)
+        {
+            var (vatBytes, vatFileName) = await BuildVatWorkbookAsync(mst, month, year, ct, selectedMonths: [month]);
+            files.Add((vatFileName, vatBytes));
+        }
 
         var (pendingPartners, pendingProjects) = await masterRepo.GetPendingDeltasAsync(mst, ct: ct);
         if (pendingPartners.Count > 0 || pendingProjects.Count > 0)

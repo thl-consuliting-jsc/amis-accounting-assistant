@@ -122,6 +122,19 @@ public sealed class Step5Controller(
         }
     }
 
+    private static int[]? ParseMonthsQuery(string? months)
+    {
+        if (string.IsNullOrWhiteSpace(months)) return null;
+        var parsed = months
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(s => int.TryParse(s, out var v) ? v : 0)
+            .Where(v => v is >= 1 and <= 12)
+            .Distinct()
+            .OrderBy(v => v)
+            .ToArray();
+        return parsed.Length > 0 ? parsed : null;
+    }
+
     [HttpGet("export-vat")]
     public async Task<IActionResult> ExportVatWorkbook(
         string taxCode,
@@ -131,19 +144,7 @@ public sealed class Step5Controller(
         CancellationToken ct = default)
     {
         var (m, y) = ResolvePeriod(month, year);
-        int[]? selectedMonths = null;
-        if (!string.IsNullOrWhiteSpace(months))
-        {
-            var parsed = months
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(s => int.TryParse(s, out var v) ? v : 0)
-                .Where(v => v is >= 1 and <= 12)
-                .Distinct()
-                .OrderBy(v => v)
-                .ToArray();
-            if (parsed.Length > 0)
-                selectedMonths = parsed;
-        }
+        var selectedMonths = ParseMonthsQuery(months);
         try
         {
             var (bytes, fileName) = await exportService.BuildVatWorkbookAsync(taxCode.Trim(), m, y, ct, selectedMonths);
@@ -160,12 +161,14 @@ public sealed class Step5Controller(
         string taxCode,
         [FromQuery] int? month = null,
         [FromQuery] int? year = null,
+        [FromQuery] string? months = null,
         CancellationToken ct = default)
     {
         var (m, y) = ResolvePeriod(month, year);
+        var selectedMonths = ParseMonthsQuery(months);
         try
         {
-            var (zipBytes, zipName, _) = await exportService.BuildAmisPackageZipAsync(taxCode.Trim(), m, y, ct);
+            var (zipBytes, zipName, _) = await exportService.BuildAmisPackageZipAsync(taxCode.Trim(), m, y, ct, selectedMonths);
             return File(zipBytes, "application/zip", zipName);
         }
         catch (InvalidOperationException ex)
