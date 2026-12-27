@@ -218,7 +218,8 @@ public sealed partial class MonthOverviewService(
     private static MoneyQuestionDto ToQuestion(Step5EntryDto e, string earlier = "")
     {
         var guess = GuessAnswer(e);
-        return new(e.EntryId, e.SourceType == Step5SourceType.BankIn, e.DocDate, e.TotalAmount, e.PartnerName, e.Description, e.CustomerAnswer,
+        return new(e.EntryId, e.SourceType == Step5SourceType.BankIn, e.DocDate, e.TotalAmount, e.PartnerName,
+            Step5ClassificationService.IsForeignBank(e) ? $"(Tiền {e.Currency}) {e.Description}" : e.Description, e.CustomerAnswer,
             guess.Length > 0 ? guess : earlier, guess.Length > 0 ? "CONTENT" : earlier.Length > 0 ? "HISTORY" : "", e.AnsweredBy, e.AnsweredAtUtc);
     }
 

@@ -64,7 +64,7 @@ public sealed partial class Step6ExportService
                     accounts[acc.AccountNumber] = acc.GlAccountCode;
                     bankNames[acc.AccountNumber] = First(acc.BankName, acc.BankCode);
                 }
-            foreach (var tx in await bankRepo.GetTransactionsAsync(mst, year: year, month: month, limit: 5000, ct: ct))
+            foreach (var tx in await bankRepo.GetTransactionsAsync(mst, year: year, month: month, limit: Step5ClassificationService.MaxRows, ct: ct))
                 if (tx.CompanyTaxCode == mst) transactions[tx.Id] = tx;
         }
         foreach (var acc in master.BankAccounts.Where(a => a.AccountNumber.Length > 0))

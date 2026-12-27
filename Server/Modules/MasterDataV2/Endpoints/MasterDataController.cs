@@ -49,7 +49,7 @@ public sealed class MasterDataController(
     {
         if (req == null || string.IsNullOrWhiteSpace(req.Name))
             return BadRequest(new { message = "Tên đối tượng không được để trống." });
-        return Ok(await repo.UpsertPartnerAsync(taxCode.Trim(), req, ct));
+        return await Save(() => repo.UpsertPartnerAsync(taxCode.Trim(), req with { FailIfExists = true }, ct));
     }
 
     [HttpPost("projects")]
@@ -57,15 +57,32 @@ public sealed class MasterDataController(
     {
         if (req == null || string.IsNullOrWhiteSpace(req.ProjectName))
             return BadRequest(new { message = "Tên công trình / vụ việc không được để trống." });
-        return Ok(await repo.UpsertProjectAsync(taxCode.Trim(), req, ct));
+        return await Save(() => repo.UpsertProjectAsync(taxCode.Trim(), req with { FailIfExists = true }, ct));
     }
 
     [HttpPost("rules")]
-    public async Task<IActionResult> UpsertRule(string taxCode, [FromBody] UpsertRuleRequest req, CancellationToken ct = default)
+    public Task<IActionResult> UpsertRule(string taxCode, [FromBody] UpsertRuleRequest req, CancellationToken ct = default) =>
+        SaveRule(taxCode, req, isNew: true, ct);
+
+    [HttpPut("rules/{ruleCode}")]
+    public Task<IActionResult> UpdateRule(string taxCode, string ruleCode, [FromBody] UpsertRuleRequest req, CancellationToken ct = default) =>
+        SaveRule(taxCode, req with { RuleCode = ruleCode }, isNew: false, ct);
+
+    [HttpDelete("rules/{ruleCode}")]
+    public async Task<IActionResult> DeleteRule(string taxCode, string ruleCode, CancellationToken ct = default) =>
+        await repo.DeleteRuleAsync(taxCode.Trim(), ruleCode, ct) ? NoContent() : NotFound(new { message = "Không tìm thấy quy tắc, có thể đã bị xóa." });
+
+    private async Task<IActionResult> SaveRule(string taxCode, UpsertRuleRequest req, bool isNew, CancellationToken ct)
     {
         if (req == null || string.IsNullOrWhiteSpace(req.TransactionName) || string.IsNullOrWhiteSpace(req.DebitAccount) || string.IsNullOrWhiteSpace(req.CreditAccount))
             return BadRequest(new { message = "Nghiệp vụ, TK Nợ và TK Có không được để trống." });
-        return Ok(await repo.UpsertRuleAsync(taxCode.Trim(), req, ct));
+        return await Save(() => repo.UpsertRuleAsync(taxCode.Trim(), req with { FailIfExists = isNew }, ct));
+    }
+
+    private async Task<IActionResult> Save<T>(Func<Task<T>> save)
+    {
+        try { return Ok(await save()); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
     }
 
     [HttpPost("rules/seed-template")]
@@ -76,9 +93,9 @@ public sealed class MasterDataController(
     }
 
     [HttpGet("deltas/export")]
-    public async Task<IActionResult> ExportPendingDeltas(string taxCode, [FromQuery] string? period = null, CancellationToken ct = default)
+    public async Task<IActionResult> ExportPendingDeltas(string taxCode, [FromQuery] string? period = null, [FromQuery] DateTime? before = null, CancellationToken ct = default)
     {
-        var (bytes, fileName, _) = await service.ExportPendingDeltaExcelAsync(taxCode.Trim(), period, ct);
+        var (bytes, fileName, _) = await service.ExportPendingDeltaExcelAsync(taxCode.Trim(), period, before, ct);
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
     }
 

@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
+import { httpErrorMessage } from '../../shared/http-error-message';
 import { PaginationBarComponent } from '../../shared/pagination-bar.component';
 
 interface Step5EntryDto {
@@ -46,6 +47,9 @@ interface Step5EntryDto {
   answeredBy?: string;
   answeredAtUtc?: string | null;
   confirmedBy?: string;
+  currency?: string;
+  exchangeRate?: number;
+  originalTotal?: number;
 }
 
 interface Step5MissingInvoiceAlertDto {
@@ -341,7 +345,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             <div class="s5-head">
               <div>
                 <strong>Sửa định khoản · {{ ed.docNumber }} ({{ ed.docDate }})</strong>
-                <div style="font-size:12.5px;color:#475569;">{{ ed.partnerName }} — {{ formatMoney(ed.totalAmount) }} đ</div>
+                <div style="font-size:12.5px;color:#475569;">{{ ed.partnerName }} — {{ entryMoney(ed) }}</div>
               </div>
               <button type="button" class="s5-btn s5-btn-sm" (click)="editingEntry.set(null)">Đóng</button>
             </div>
@@ -353,7 +357,13 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
               <label>Mã công trình <input class="s5-input" [(ngModel)]="editForm.projectCode" /></label>
               <label>Quý kê khai VAT <input class="s5-input" [(ngModel)]="editForm.declarationQuarter" placeholder="1..4 hoặc KKK" /></label>
               <label>HĐ liên quan (TT/ĐC) <input class="s5-input" [(ngModel)]="editForm.relatedInvoiceRef" /></label>
+              @if (isForeignBank(ed)) {
+                <label>Tỷ giá {{ ed.currency }} sang VNĐ <input class="s5-input" type="number" min="1" step="any" [(ngModel)]="editForm.exchangeRate" placeholder="25400" /></label>
+              }
             </div>
+            @if (isClosed()) {
+              <p style="margin:10px 0 0;font-size:12.5px;color:#b45309;">Kỳ này đã trình hoặc đã duyệt. Lưu thay đổi thì kỳ quay về Bản nháp và cần duyệt lại.</p>
+            }
             <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
               <div style="display:flex;gap:16px;flex-wrap:wrap;">
                 <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#6d28d9;font-weight:600;">
@@ -415,7 +425,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
                     <div class="mono">{{ e.debitAccount }} / {{ e.creditAccount }}</div>
                     @if (e.vatAccount) { <div class="mono" style="font-size:11.5px;color:#64748b;">VAT: {{ e.vatAccount }}</div> }
                   </td>
-                  <td class="num"><strong>{{ formatMoney(e.totalAmount) }}</strong></td>
+                  <td class="num"><strong>{{ isForeignBank(e) ? entryMoney(e) : formatMoney(e.totalAmount) }}</strong></td>
                   <td>
                     <span class="pill"
                           [class.auto]="e.status === 'AUTO_MATCHED'"
@@ -447,7 +457,12 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
                   }
                 </tr>
               } @empty {
-                <tr><td [attr.colspan]="canWrite() ? 9 : 8" class="s5-empty">Chưa có chứng từ cho kỳ {{ month() }}/{{ year() }}. Bấm <strong>Chạy phân loại</strong>.</td></tr>
+                <tr><td [attr.colspan]="canWrite() ? 9 : 8" class="s5-empty">
+                  @if (busy()) { Đang tải kỳ {{ month() }}/{{ year() }}… }
+                  @else if (!snapshot()) { Không tải được kỳ {{ month() }}/{{ year() }}. Bấm <strong>Làm mới</strong> để thử lại. }
+                  @else if (snapshot()!.entries.length) { Không có chứng từ nào khớp bộ lọc. }
+                  @else { Chưa có chứng từ cho kỳ {{ month() }}/{{ year() }}. Bấm <strong>Chạy phân loại</strong>. }
+                </td></tr>
               }
             </tbody>
           </table>
@@ -537,6 +552,9 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
                   <div style="font-size:12.5px;color:#475569;margin-top:4px;">
                     Người trình: {{ snap.approval!.submittedBy }} ({{ snap.approval!.submittedAtUtc | date:'dd/MM/yyyy HH:mm' }})
                   </div>
+                }
+                @if (snap.approval?.reviewNote && !snap.approval?.reviewedBy) {
+                  <div style="font-size:12.5px;color:#b45309;margin-top:4px;">{{ snap.approval!.reviewNote }}</div>
                 }
                 @if (snap.approval?.reviewedBy) {
                   <div style="font-size:12.5px;color:#475569;margin-top:2px;">
@@ -676,8 +694,11 @@ export class Step5PanelComponent {
     declarationQuarter: '',
     relatedInvoiceRef: '',
     isSharedVat: false,
-    saveAsRule: true
+    exchangeRate: null as number | null,
+    saveAsRule: false
   };
+
+  readonly isClosed = computed(() => ['SUBMITTED', 'APPROVED'].includes(this.snapshot()?.approval?.status ?? ''));
 
   readonly filteredEntries = computed(() => {
     const q = this.query().trim().toLowerCase();
@@ -750,6 +771,9 @@ export class Step5PanelComponent {
     const current = () => code === this.taxCode() && month === this.month() && year === this.year();
     this.busy.set(true);
     this.error.set(null);
+    // Không để số liệu kỳ cũ dưới tên kỳ mới trong lúc tải hoặc khi tải lỗi.
+    const shown = this.snapshot();
+    if (shown && (shown.month !== month || shown.year !== year)) this.snapshot.set(null);
     try {
       const snap = await firstValueFrom(
         this.http.get<Step5PeriodSnapshotDto>(this.endpoint(), { params: { month, year } })
@@ -828,7 +852,7 @@ export class Step5PanelComponent {
       let failedMonths: string[] = [];
       let details: string[] = [];
       let lastSnap: Step5PeriodSnapshotDto | null = null;
-      let currentMonthSnap: Step5PeriodSnapshotDto | null = null;
+      const done = new Map<number, Step5PeriodSnapshotDto>();
 
       for (let i = 0; i < targetMonths.length; i++) {
         if (ctx.isCancelled()) {
@@ -851,7 +875,7 @@ export class Step5PanelComponent {
           totalWarnings += snap.gate2?.warningCount ?? 0;
           totalBlockers += snap.gate2?.blockerCount ?? 0;
           lastSnap = snap;
-          if (m === this.month()) currentMonthSnap = snap;
+          done.set(m, snap);
           details.push(`${periodLabel}: ${snap.summary.totalEntries} CT (${snap.gate2?.passCount ?? 0} đạt, ${snap.gate2?.warningCount ?? 0} cần rà, ${snap.gate2?.blockerCount ?? 0} chặn)`);
         } catch (e: any) {
           if (ctx.isCancelled()) continue;
@@ -861,9 +885,9 @@ export class Step5PanelComponent {
       }
 
       if (ctx.isCancelled()) return { status: 'PARTIAL', message: 'Đã dừng theo yêu cầu.' };
-      const displaySnap = currentMonthSnap ?? lastSnap;
-      if (displaySnap && code === this.taxCode()) {
-        this.month.set(displaySnap.month);
+      // Người dùng có thể đã sang kỳ khác trong lúc chạy, nên chỉ cập nhật đúng kỳ đang xem.
+      const displaySnap = y === this.year() && code === this.taxCode() ? done.get(this.month()) : undefined;
+      if (displaySnap) {
         this.snapshot.set(displaySnap);
         this.page.set(1);
       }
@@ -923,7 +947,8 @@ export class Step5PanelComponent {
       declarationQuarter: entry.declarationQuarter,
       relatedInvoiceRef: entry.relatedInvoiceRef,
       isSharedVat: entry.isSharedVat,
-      saveAsRule: true
+      exchangeRate: (entry.exchangeRate ?? 1) > 1 ? entry.exchangeRate! : null,
+      saveAsRule: false
     };
   }
 
@@ -1073,10 +1098,10 @@ export class Step5PanelComponent {
 
   async downloadAmisZip(): Promise<void> {
     const monthsParam = this.effectiveVatMonths().join(',');
-    await this.downloadFile('/export-amis-zip', this.amisZipFileName(), { months: monthsParam });
+    await this.downloadFile('/export-amis-zip', this.amisZipFileName(), { months: monthsParam }, true);
   }
 
-  private async downloadFile(path: string, fileName: string, extraParams: Record<string, string | number> = {}): Promise<void> {
+  private async downloadFile(path: string, fileName: string, extraParams: Record<string, string | number | boolean> = {}, askWhenBlocked = false): Promise<void> {
     this.busy.set(true);
     this.error.set(null);
     try {
@@ -1092,7 +1117,12 @@ export class Step5PanelComponent {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } catch (e: any) {
-      this.error.set(e?.error?.message || 'Không xuất được tệp.');
+      const message = await httpErrorMessage(e, 'Không xuất được tệp.');
+      if (askWhenBlocked && e?.status === 409) {
+        if (confirm(`${message}\n\nVẫn tải file để xem?`)) await this.downloadFile(path, fileName, { ...extraParams, allowBlocked: true });
+        return;
+      }
+      this.error.set(message);
     } finally {
       this.busy.set(false);
     }
@@ -1103,11 +1133,13 @@ export class Step5PanelComponent {
     const url = this.endpoint('/publish-drive');
     const m = this.month();
     const y = this.year();
+    const blockers = this.snapshot()?.gate2?.blockerCount ?? 0;
+    if (blockers > 0 && !confirm(`Tháng ${m}/${y} còn ${blockers} lỗi chặn, nhập AMIS có thể sai sổ.\n\nVẫn đẩy bộ file lên Drive?`)) return;
     this.uploadManager.runManagedBatch('STEP5', code, `Đẩy bộ file AMIS lên Drive (T${String(m).padStart(2, '0')}.${y})`, 1, async ctx => {
       ctx.updateMessage(`Đang tạo & tải bộ file AMIS lên Google Drive…`);
       const res = await ctx.run(
         this.http.post<{ message: string; driveArchived: boolean; fileNames?: string[] }>(url, null, {
-          params: { month: m, year: y }
+          params: { month: m, year: y, allowBlocked: blockers > 0 }
         })
       );
       if (ctx.isCancelled()) return { status: 'PARTIAL', message: 'Đã hủy đẩy tệp lên Drive.' };
@@ -1145,6 +1177,16 @@ export class Step5PanelComponent {
       case 'REJECTED': return 'Trả lại sửa';
       default: return 'Bản nháp';
     }
+  }
+
+  isForeignBank(e: Step5EntryDto): boolean {
+    return e.sourceType.startsWith('BANK_') && !!e.currency && e.currency !== 'VND';
+  }
+
+  entryMoney(e: Step5EntryDto): string {
+    if (!this.isForeignBank(e)) return `${this.formatMoney(e.totalAmount)} đ`;
+    const original = `${(e.originalTotal ?? 0).toLocaleString('vi-VN')} ${e.currency}`;
+    return (e.exchangeRate ?? 1) > 1 ? `${this.formatMoney(e.totalAmount)} đ (${original})` : `${original}, chưa có tỷ giá`;
   }
 
   formatMoney(val: number): string {

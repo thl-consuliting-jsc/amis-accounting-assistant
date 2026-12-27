@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, input, output, signal, untracked, viewChild, ElementRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { httpErrorMessage } from '../../shared/http-error-message';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { MoneyQuestionsComponent } from './money-questions.component';
 import { DraftStore } from '../../core/work/draft-store';
@@ -403,20 +404,25 @@ export class MonthHomeComponent {
     this.view.set('QUESTIONS');
   }
 
-  async download(months: number[]): Promise<void> {
+  async download(months: number[], allowBlocked = false): Promise<void> {
     this.busy.set('DOWNLOAD');
     this.error.set('');
     try {
       const blob = await firstValueFrom(this.http.get(this.step5Url('/export-amis-zip'), {
-        params: { month: months[0], year: this.year(), months: months.join(',') }, responseType: 'blob'
+        params: { month: months[0], year: this.year(), months: months.join(','), allowBlocked }, responseType: 'blob'
       }));
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = `Bo_File_AMIS_${this.taxCode()}_T${months.map(m => String(m).padStart(2, '0')).join('-')}.${this.year()}.zip`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    } catch (e) {
-      this.fail(e, 'Chưa tải được file nhập MISA. Hãy thử lại.');
+    } catch (e: any) {
+      const message = await httpErrorMessage(e, 'Chưa tải được file nhập MISA. Hãy thử lại.');
+      if (e?.status === 409 && !allowBlocked) {
+        if (confirm(`${message}\n\nVẫn tải file để xem?`)) await this.download(months, true);
+        return;
+      }
+      this.error.set(message);
     } finally {
       this.busy.set('');
     }

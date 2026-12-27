@@ -38,6 +38,9 @@ public sealed class Step5ClassificationService(
             Approval: new PeriodApprovalDto(PeriodApprovalStatus.Draft, null, null, null, null, null));
     }
 
+    /// <summary>Đủ cho mọi công ty dịch vụ. Cắt bớt ở đây là mất chứng từ mà không ai biết.</summary>
+    internal const int MaxRows = 200_000;
+
     public async Task<Step5PeriodSnapshotDto> RunClassificationAsync(
         string taxCode,
         int month,
@@ -52,18 +55,17 @@ public sealed class Step5ClassificationService(
         var master = await masterRepo.GetSnapshotAsync(mst, ct);
         var previousSnap = await step5Repo.GetSnapshotAsync(mst, month, year, ct);
         var existingSnap = preserveManualEdits ? previousSnap : null;
-        var manualOverrides = existingSnap?.Entries
+        var manualIds = (existingSnap?.Entries ?? [])
             .Where(e => e.Status == Step5EntryStatus.ManuallyEdited)
-            .ToDictionary(e => e.EntryId, StringComparer.OrdinalIgnoreCase)
-            ?? new Dictionary<string, Step5EntryDto>(StringComparer.OrdinalIgnoreCase);
+            .Select(e => e.EntryId).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var (purchaseInvoices, _) = await invoiceRepo.QueryInvoicesAsync(new InvoiceFilter
         {
-            CompanyTaxCode = mst, InvoiceType = "PURCHASE", DateFrom = startDate, DateTo = endDate, Limit = 2000
+            CompanyTaxCode = mst, InvoiceType = "PURCHASE", DateFrom = startDate, DateTo = endDate, Limit = MaxRows
         }, includeLines: true);
         var (soldInvoices, _) = await invoiceRepo.QueryInvoicesAsync(new InvoiceFilter
         {
-            CompanyTaxCode = mst, InvoiceType = "SOLD", DateFrom = startDate, DateTo = endDate, Limit = 2000
+            CompanyTaxCode = mst, InvoiceType = "SOLD", DateFrom = startDate, DateTo = endDate, Limit = MaxRows
         }, includeLines: true);
 
         // Nạp danh sách hóa đơn cả năm (nhẹ, không cần lines) để tra cứu chéo ngày HĐ gốc & chuỗi thay thế/điều chỉnh chéo quý
@@ -71,14 +73,14 @@ public sealed class Step5ClassificationService(
         var yearEnd = new DateTime(year, 12, 31);
         var (allPurchasePool, _) = await invoiceRepo.QueryInvoicesAsync(new InvoiceFilter
         {
-            CompanyTaxCode = mst, InvoiceType = "PURCHASE", DateFrom = yearStart, DateTo = yearEnd, Limit = 5000
+            CompanyTaxCode = mst, InvoiceType = "PURCHASE", DateFrom = yearStart, DateTo = yearEnd, Limit = MaxRows
         }, includeLines: false);
         var (allSoldPool, _) = await invoiceRepo.QueryInvoicesAsync(new InvoiceFilter
         {
-            CompanyTaxCode = mst, InvoiceType = "SOLD", DateFrom = yearStart, DateTo = yearEnd, Limit = 5000
+            CompanyTaxCode = mst, InvoiceType = "SOLD", DateFrom = yearStart, DateTo = yearEnd, Limit = MaxRows
         }, includeLines: false);
 
-        var bankTxs = await bankRepo.GetTransactionsAsync(mst, year: year, month: month, limit: 2000, ct: ct);
+        var bankTxs = await bankRepo.GetTransactionsAsync(mst, year: year, month: month, limit: MaxRows, ct: ct);
         var contracts = await cflowRepo.GetContractsAsync(mst, ct);
         var milestones = await cflowRepo.GetMilestonesAsync(mst, null, ct);
         var links = await cflowRepo.GetLinksAsync(mst, ct);
@@ -92,24 +94,16 @@ public sealed class Step5ClassificationService(
         foreach (var inv in purchaseInvoices)
         {
             var entryId = $"INV_P:{inv.Id}";
-            if (manualOverrides.TryGetValue(entryId, out var manual))
-            {
-                entries.Add(manual);
-                continue;
-            }
-            entries.Add(await BuildInvoiceEntryAsync(mst, entryId, Step5SourceType.InvoicePurchase, inv, allPurchasePool, master, links, contracts, projectLookup, now, ct));
+            entries.Add(await BuildInvoiceEntryAsync(mst, entryId, Step5SourceType.InvoicePurchase, inv, allPurchasePool, master, links, contracts, projectLookup, now, ct,
+                createPartner: !manualIds.Contains(entryId)));
         }
 
         // 2. Giữ nguyên 1 dòng cho MỌI hóa đơn bán ra
         foreach (var inv in soldInvoices)
         {
             var entryId = $"INV_S:{inv.Id}";
-            if (manualOverrides.TryGetValue(entryId, out var manual))
-            {
-                entries.Add(manual);
-                continue;
-            }
-            entries.Add(await BuildInvoiceEntryAsync(mst, entryId, Step5SourceType.InvoiceSold, inv, allSoldPool, master, links, contracts, projectLookup, now, ct));
+            entries.Add(await BuildInvoiceEntryAsync(mst, entryId, Step5SourceType.InvoiceSold, inv, allSoldPool, master, links, contracts, projectLookup, now, ct,
+                createPartner: !manualIds.Contains(entryId)));
         }
 
         // 3. Giao dịch sao kê ngân hàng
@@ -142,10 +136,37 @@ public sealed class Step5ClassificationService(
                 MissingInvoices: missing,
                 GeneratedAtUtc: now,
                 Gate2: Step5ValidationService.Evaluate(ordered, master, contracts, milestones, missing),
-                Approval: (preserveManualEdits ? latest?.Approval : null)
+                Approval: (!preserveManualEdits ? null : SameEntries(latest?.Entries, ordered) ? latest?.Approval : IStep5Repository.Reopen(latest?.Approval))
                     ?? new PeriodApprovalDto(PeriodApprovalStatus.Draft, null, null, null, null, null));
         }, ct);
         return saved!;
+    }
+
+    private static bool SameEntries(IReadOnlyList<Step5EntryDto>? before, IReadOnlyList<Step5EntryDto> after)
+    {
+        if (before == null || before.Count != after.Count) return false;
+        var old = before.ToDictionary(e => e.EntryId, StringComparer.OrdinalIgnoreCase);
+        return after.All(e => old.TryGetValue(e.EntryId, out var o) && o with { UpdatedAtUtc = e.UpdatedAtUtc } == e);
+    }
+
+    private const string InvoiceChanged = "Hóa đơn đã đổi trên cổng thuế sau khi sửa tay, kế toán xem lại";
+
+    /// <summary>Giữ phần kế toán sửa, nhưng số tiền và trạng thái luôn theo hóa đơn mới nhất.</summary>
+    private static Step5EntryDto KeepInvoiceEdit(Step5EntryDto fresh, Step5EntryDto edited)
+    {
+        // Hóa đơn vừa bị thay thế hoặc hủy thì không còn được hạch toán, kể cả khi đã sửa tay.
+        if (fresh.InvoiceStatusCode is 4 or 6 && edited.InvoiceStatusCode != fresh.InvoiceStatusCode) return fresh;
+        if ((edited.InvoiceStatusCode, edited.PreTaxAmount, edited.VatAmount, edited.TotalAmount) ==
+            (fresh.InvoiceStatusCode, fresh.PreTaxAmount, fresh.VatAmount, fresh.TotalAmount)) return edited;
+        return edited with
+        {
+            InvoiceStatusCode = fresh.InvoiceStatusCode, InvoiceStatusText = fresh.InvoiceStatusText,
+            PreTaxAmount = fresh.PreTaxAmount, VatAmount = fresh.VatAmount, TotalAmount = fresh.TotalAmount,
+            VatRateText = fresh.VatRateText, Currency = fresh.Currency, ExchangeRate = fresh.ExchangeRate,
+            OriginalTotal = fresh.OriginalTotal, OriginalPreTax = fresh.OriginalPreTax, OriginalVat = fresh.OriginalVat,
+            InspectionResult = fresh.InspectionResult, InformationNote = fresh.InformationNote,
+            ReviewReason = InvoiceChanged
+        };
     }
 
     /// <summary>Giữ dòng kế toán đã sửa, xác nhận của kế toán và câu trả lời của khách khi phân loại lại.</summary>
@@ -160,10 +181,16 @@ public sealed class Step5ClassificationService(
 
         return fresh.Select(e =>
         {
-            if (!IsBank(e)) return preserveManualEdits && manualInvoices.TryGetValue(e.EntryId, out var edited) ? edited : e;
+            if (!IsBank(e)) return preserveManualEdits && manualInvoices.TryGetValue(e.EntryId, out var edited) ? KeepInvoiceEdit(e, edited) : e;
             if (!bank.TryGetValue(e.EntryId, out var old)) return e;
             if (preserveManualEdits && old.Status == Step5EntryStatus.ManuallyEdited)
-                return old with { EntryId = e.EntryId, SourceId = e.SourceId, BankKey = e.BankKey };
+            {
+                var kept = old with { EntryId = e.EntryId, SourceId = e.SourceId, BankKey = e.BankKey };
+                // Dòng sửa tay từ trước khi web nhận biết ngoại tệ: vẫn phải nhập tỷ giá.
+                return IsForeignBank(e) && !IsForeignBank(old)
+                    ? kept with { Currency = e.Currency, OriginalTotal = e.OriginalTotal, OriginalPreTax = e.OriginalPreTax, ReviewReason = e.ReviewReason }
+                    : kept;
+            }
             if (preserveManualEdits && old.ConfirmedBy.Length > 0 && (old.DebitAccount, old.CreditAccount) == (e.DebitAccount, e.CreditAccount))
                 e = Confirmed(e, old.ConfirmedBy);
             return old.CustomerAnswer.Length > 0
@@ -187,6 +214,22 @@ public sealed class Step5ClassificationService(
             : cur, ct);
         if (updated != null) await EvaluateGate2Async(mst, month, year, ct);
         return updated;
+    }
+
+    /// <summary>Các tháng đã phân loại mà vẫn còn lỗi chặn, để hỏi lại trước khi xuất file nhập AMIS.</summary>
+    public async Task<List<string>> BlockedMonthsAsync(string taxCode, int year, IEnumerable<int> months, CancellationToken ct = default)
+    {
+        var mst = taxCode.Trim();
+        var evaluate = await PrepareGate2Async(mst, ct);
+        var blocked = new List<string>();
+        foreach (var m in months.Distinct().Order())
+        {
+            var snap = await step5Repo.GetSnapshotAsync(mst, m, year, ct);
+            if (snap?.GeneratedAtUtc == null) continue;
+            var count = evaluate(snap).Checks.Where(c => c.Status == GateCheckStatus.Blocker).Sum(c => c.AffectedCount);
+            if (count > 0) blocked.Add($"T{m:D2} ({count} dòng)");
+        }
+        return blocked;
     }
 
     public async Task<Gate2ReportDto> EvaluateGate2Async(string taxCode, int month, int year, CancellationToken ct = default)
@@ -288,6 +331,9 @@ public sealed class Step5ClassificationService(
             var voucherType = !string.IsNullOrWhiteSpace(req.AmisVoucherType) ? req.AmisVoucherType.Trim() : cur.AmisVoucherType;
             var desc = !string.IsNullOrWhiteSpace(req.Description) ? req.Description.Trim() : cur.Description;
             var isShared = req.IsSharedVat ?? cur.IsSharedVat;
+            var foreignBank = IsForeignBank(cur);
+            var rate = foreignBank && req.ExchangeRate is > 1m ? req.ExchangeRate.Value : cur.ExchangeRate;
+            var total = foreignBank && rate > 1m ? Math.Round(cur.OriginalTotal * rate, 0, MidpointRounding.AwayFromZero) : cur.TotalAmount;
             var declYear = !string.IsNullOrWhiteSpace(req.DeclarationYear) ? req.DeclarationYear.Trim() : cur.DeclarationYear;
             var declQuarter = !string.IsNullOrWhiteSpace(req.DeclarationQuarter) ? req.DeclarationQuarter.Trim() : cur.DeclarationQuarter;
             var relRef = req.RelatedInvoiceRef != null ? req.RelatedInvoiceRef.Trim() : cur.RelatedInvoiceRef;
@@ -311,6 +357,10 @@ public sealed class Step5ClassificationService(
                 AmisVoucherType = voucherType,
                 Description = desc,
                 IsSharedVat = isShared,
+                SharedVatChosen = cur.SharedVatChosen || isShared != cur.IsSharedVat,
+                ExchangeRate = rate,
+                TotalAmount = total,
+                PreTaxAmount = foreignBank ? total : cur.PreTaxAmount,
                 DeclarationYear = declYear,
                 DeclarationQuarter = declQuarter,
                 RelatedInvoiceRef = relRef,
@@ -330,11 +380,17 @@ public sealed class Step5ClassificationService(
             var keywords = !string.IsNullOrWhiteSpace(req.RuleKeywords)
                 ? req.RuleKeywords.Trim()
                 : BuildRuleKeywordFromEntry(updated);
+            var group = string.IsNullOrWhiteSpace(req.RuleGroupName) ? GuessGroupFromSource(updated.SourceType) : req.RuleGroupName.Trim();
+            // Sửa lại cùng đối tác thì cập nhật quy tắc đã học, không đẻ thêm quy tắc trái ngược.
+            var learned = master.Rules.FirstOrDefault(r => IsLearned(r) &&
+                AmisMasterExcelParser.Norm(r.Keywords) == AmisMasterExcelParser.Norm(keywords) &&
+                AmisMasterExcelParser.Norm(r.GroupName) == AmisMasterExcelParser.Norm(group) &&
+                FitsMoneyDirection(r.DebitAccount, r.CreditAccount, updated.SourceType));
             await masterRepo.UpsertRuleAsync(mst, new UpsertRuleRequest(
-                RuleCode: null,
-                GroupName: string.IsNullOrWhiteSpace(req.RuleGroupName) ? GuessGroupFromSource(updated.SourceType) : req.RuleGroupName.Trim(),
+                RuleCode: learned?.RuleCode,
+                GroupName: group,
                 TransactionName: updated.Description.Length > 60 ? updated.Description[..60] : updated.Description,
-                DetectionHint: $"Học từ Bước 5 ({updated.PartnerName})",
+                DetectionHint: $"{LearnedPrefix} ({updated.PartnerName})",
                 AmisVoucherType: updated.AmisVoucherType,
                 DebitAccount: updated.DebitAccount,
                 CreditAccount: updated.CreditAccount,
@@ -360,7 +416,8 @@ public sealed class Step5ClassificationService(
         IReadOnlyList<ContractRowDto> contracts,
         Dictionary<string, string> projectLookup,
         DateTime now,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool createPartner = true)
     {
         bool isSold = sourceType == Step5SourceType.InvoiceSold;
         var partnerTax = (isSold ? inv.Nmmst : inv.Nbmst)?.Trim() ?? "";
@@ -456,21 +513,18 @@ public sealed class Step5ClassificationService(
                 IsContractorTax: false);
         }
 
-        var (partnerCode, pendingAmis) = await ResolveOrCreatePartnerAsync(
-            companyTaxCode, desiredKind, partnerTax, partnerName, master, ct);
+        var (partnerCode, pendingAmis, partnerNote) = await ResolvePartnerAsync(
+            companyTaxCode, desiredKind, partnerTax, partnerName, master, createPartner, ct);
 
         var semanticText = $"{itemDescription} {inv.GhiChu}".Trim();
 
         // Project resolution: CFlow link -> CFlow contract by partner tax -> description text match (NEVER guess temporary codes)
         var projectCode = links.FirstOrDefault(l => l.SourceId == inv.Id)?.ProjectCode ?? "";
-        if (string.IsNullOrEmpty(projectCode) && !string.IsNullOrEmpty(partnerTax))
-        {
-            projectCode = contracts
-                .FirstOrDefault(c => c.PartnerTaxCode.Equals(partnerTax, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(c.ProjectCode))
-                ?.ProjectCode ?? "";
-        }
         if (string.IsNullOrEmpty(projectCode))
             projectCode = MatchProjectFromText(semanticText, projectLookup);
+        var contractProjects = ProjectsOf(contracts, partnerTax);
+        if (string.IsNullOrEmpty(projectCode) && contractProjects.Count == 1)
+            projectCode = contractProjects[0];
 
         projectLookup.TryGetValue(projectCode, out var projectName);
 
@@ -491,8 +545,11 @@ public sealed class Step5ClassificationService(
         if (isDirect632) reasons.Add("CHẶN: Không được ghi thẳng Nợ 632 đối ứng 331/152");
         if (string.IsNullOrEmpty(partnerCode) && !isSold) reasons.Add("Thiếu mã đối tượng");
         if (pendingAmis) reasons.Add("Đối tượng mới (Chờ nhập AMIS)");
+        if (partnerNote.Length > 0) reasons.Add(partnerNote);
         if (debit.StartsWith("154", StringComparison.Ordinal) && string.IsNullOrEmpty(projectCode))
-            reasons.Add("Chưa gắn mã công trình (để dòng chờ KTT)");
+            reasons.Add(contractProjects.Count > 1
+                ? $"Đối tác có {contractProjects.Count} công trình ({string.Join(", ", contractProjects)}), chọn đúng mã"
+                : "Chưa gắn mã công trình (để dòng chờ KTT)");
         if (credit.StartsWith("5113", StringComparison.Ordinal) && master.Projects.Count > 0 && string.IsNullOrEmpty(projectCode))
             reasons.Add("Chưa gắn mã công trình (để dòng chờ KTT)");
         if (inv.Tthai is 2 or 3 && !string.IsNullOrEmpty(relRef))
@@ -578,31 +635,22 @@ public sealed class Step5ClassificationService(
             partnerName = (isIn ? paid.Nmten : paid.Nbten)?.Trim() ?? partnerName;
         }
 
-        string partnerCode = "";
-        bool pendingAmis = false;
-        if (!string.IsNullOrEmpty(partnerTax) || !string.IsNullOrEmpty(partnerName))
-        {
-            (partnerCode, pendingAmis) = await ResolveOrCreatePartnerAsync(
-                companyTaxCode,
-                isIn ? MasterPartnerKind.Customer : MasterPartnerKind.Supplier,
-                partnerTax,
-                partnerName,
-                master,
-                ct);
-        }
-
         if (!string.IsNullOrWhiteSpace(tx.DebitGlAccount)) debit = AmisMasterExcelParser.SanitizeRuleAccountCode(tx.DebitGlAccount, debit);
         if (!string.IsNullOrWhiteSpace(tx.CreditGlAccount)) credit = AmisMasterExcelParser.SanitizeRuleAccountCode(tx.CreditGlAccount, credit);
+
+        // Phí ngân hàng, lãi, thuế và chuyển nội bộ không theo dõi công nợ nên không sinh đối tượng mới.
+        var counterAccount = isIn ? credit : debit;
+        var needsPartner = ruleCode != InternalTransferCode && counterAccount.Length > 0 &&
+            counterAccount[0] is '1' or '3' or '4' && !counterAccount.StartsWith("11", StringComparison.Ordinal) &&
+            !counterAccount.StartsWith("333", StringComparison.Ordinal);
+        var (partnerCode, pendingAmis, partnerNote) = await ResolvePartnerAsync(
+            companyTaxCode, isIn ? MasterPartnerKind.Customer : MasterPartnerKind.Supplier, partnerTax, partnerName, master, needsPartner, ct);
 
         bool isContractorTax = !isIn && DetectForeignContractorCardPayment(tx.Description, partnerName);
 
         var projectCode = MatchProjectFromText(tx.Description, projectLookup);
-        if (string.IsNullOrEmpty(projectCode) && !string.IsNullOrEmpty(partnerTax))
-        {
-            projectCode = contracts
-                .FirstOrDefault(c => c.PartnerTaxCode.Equals(partnerTax, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(c.ProjectCode))
-                ?.ProjectCode ?? "";
-        }
+        if (string.IsNullOrEmpty(projectCode) && ProjectsOf(contracts, partnerTax) is [var onlyProject])
+            projectCode = onlyProject;
         projectLookup.TryGetValue(projectCode, out var projectName);
 
         var reasons = new List<string>();
@@ -611,6 +659,10 @@ public sealed class Step5ClassificationService(
         if (ruleCode != InternalTransferCode && (debit is "131" or "331" || credit is "131" or "331") && string.IsNullOrEmpty(partnerCode))
             reasons.Add("Thiếu mã đối tượng công nợ");
         if (pendingAmis) reasons.Add("Đối tượng mới (Chờ nhập AMIS)");
+        if (partnerNote.Length > 0) reasons.Add(partnerNote);
+        var currency = string.IsNullOrWhiteSpace(tx.CurrencyCode) ? "VND" : tx.CurrencyCode.Trim().ToUpperInvariant();
+        var foreign = currency != "VND";
+        if (foreign) reasons.Add($"Tiền {currency}, bấm Sửa để nhập tỷ giá");
 
         var status = reasons.Count == 0 ? Step5EntryStatus.AutoMatched : Step5EntryStatus.NeedsReview;
 
@@ -640,39 +692,61 @@ public sealed class Step5ClassificationService(
             ReviewReason: string.Join(" · ", reasons),
             UpdatedAtUtc: now,
             CostBucket: InferCostBucket(debit, credit),
+            Currency: currency,
+            OriginalTotal: foreign ? amount : 0m,
+            OriginalPreTax: foreign ? amount : 0m,
             IsContractorTax: isContractorTax);
         return entry with { BankKey = BankEntryMatcher.KeyOf(entry) };
     }
 
-    private async Task<(string PartnerCode, bool PendingAmis)> ResolveOrCreatePartnerAsync(
+    /// <summary>Giao dịch ngân hàng ngoại tệ. Chưa có tỷ giá thì TotalAmount vẫn là số nguyên tệ.</summary>
+    public static bool IsForeignBank(Step5EntryDto e) =>
+        e.SourceType is Step5SourceType.BankIn or Step5SourceType.BankOut && e.Currency is not ("" or "VND");
+
+    private async Task<(string PartnerCode, bool PendingAmis, string Note)> ResolvePartnerAsync(
         string companyTaxCode,
         string kind,
         string taxCode,
         string name,
         MasterSnapshotDto master,
+        bool create,
         CancellationToken ct)
     {
+        if (string.IsNullOrEmpty(taxCode) && string.IsNullOrEmpty(name))
+            return ("", false, "");
+
+        static (string, bool, string) Found(MasterPartnerDto p, string note = "") =>
+            (p.AmisCode, p.SyncStatus == MasterSyncStatus.PendingAmis, note);
+        var nameKey = AmisMasterExcelParser.PartnerNameKey(name);
+
         if (!string.IsNullOrEmpty(taxCode))
         {
-            var byTax = master.Partners.FirstOrDefault(p =>
-                p.Kind == kind &&
+            var byTax = master.Partners.Where(p => p.Kind == kind &&
                 (p.TaxCodeOrIdentity.Equals(taxCode, StringComparison.OrdinalIgnoreCase) ||
-                 p.AmisCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase)));
-            if (byTax != null)
-                return (byTax.AmisCode, byTax.SyncStatus == MasterSyncStatus.PendingAmis);
+                 p.AmisCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(p => p.SyncStatus == MasterSyncStatus.PendingAmis).ToList();
+            if (byTax.Count == 1) return Found(byTax[0]);
+            if (byTax.Count > 1)
+            {
+                var sameName = byTax.Where(p => AmisMasterExcelParser.PartnerNameKey(p.Name) == nameKey).ToList();
+                return sameName.Count == 1
+                    ? Found(sameName[0])
+                    : Found(byTax[0], $"MST {taxCode} có {byTax.Count} mã đối tượng, kiểm tra lại mã");
+            }
         }
 
-        if (!string.IsNullOrEmpty(name))
+        if (nameKey.Length > 0)
         {
-            var normName = AmisMasterExcelParser.Norm(name);
-            var byName = master.Partners.FirstOrDefault(p =>
-                p.Kind == kind && AmisMasterExcelParser.Norm(p.Name) == normName);
-            if (byName != null)
-                return (byName.AmisCode, byName.SyncStatus == MasterSyncStatus.PendingAmis);
+            // Trùng tên mà khác MST là hai công ty khác nhau.
+            var byName = master.Partners.Where(p => p.Kind == kind && AmisMasterExcelParser.PartnerNameKey(p.Name) == nameKey &&
+                (string.IsNullOrEmpty(taxCode) || string.IsNullOrWhiteSpace(p.TaxCodeOrIdentity)))
+                .OrderBy(p => p.SyncStatus == MasterSyncStatus.PendingAmis).ToList();
+            if (byName.Count == 1) return Found(byName[0]);
+            if (byName.Count > 1)
+                return Found(byName[0], $"Có {byName.Count} đối tượng cùng tên, kiểm tra lại mã");
         }
 
-        if (string.IsNullOrEmpty(taxCode) && string.IsNullOrEmpty(name))
-            return ("", false);
+        if (!create) return ("", false, "");
 
         var created = await masterRepo.UpsertPartnerAsync(companyTaxCode, new UpsertPartnerRequest(
             Kind: kind,
@@ -687,7 +761,7 @@ public sealed class Step5ClassificationService(
             SyncStatus: MasterSyncStatus.PendingAmis), ct);
 
         master.Partners.Add(created);
-        return (created.AmisCode, true);
+        return (created.AmisCode, true, "");
     }
 
     private static (string RuleCode, string Origin, string Debit, string Credit, string VoucherType) MatchRuleOrLedger(
@@ -703,7 +777,7 @@ public sealed class Step5ClassificationService(
         var normPartner = AmisMasterExcelParser.Norm(partnerName);
         var haystack = $"{normDesc} {normPartner} {partnerTaxCode}".Trim();
 
-        // 1. Ưu tiên khớp Sổ Nhật ký chung lịch sử theo đối tác hoặc mẫu diễn giải sát nhất
+        // 1. Ưu tiên khớp Sổ Nhật ký chung lịch sử theo đối tác hoặc mẫu diễn giải sát nhất, trừ khi kế toán đã tự lưu quy tắc
         MasterLedgerHintDto? bestHint = null;
         int bestHintScore = 0;
         foreach (var h in hints)
@@ -725,19 +799,15 @@ public sealed class Step5ClassificationService(
                 bestHint = h;
             }
         }
-        if (bestHint != null && bestHintScore >= 40)
-        {
-            var hDebit = AmisMasterExcelParser.SanitizeRuleAccountCode(bestHint.DebitAccount, defDebit);
-            var hCredit = AmisMasterExcelParser.SanitizeRuleAccountCode(bestHint.CreditAccount, defCredit);
-            return ("NKC", "LEDGER_HINT", hDebit, hCredit, defVoucher);
-        }
-
         // 2. Chấm điểm toàn bộ quy tắc đang bật (bỏ qua từ dừng chung như MUA, CONG, HANG để không bắt nhầm 100% HĐ)
         MasterAccountingRuleDto? bestRule = null;
         int bestRuleScore = 0;
         foreach (var r in rules.Where(x => x.IsActive))
         {
             if (!IsRuleCompatibleWithSource(r, sourceType)) continue;
+            // Quy tắc tiền ra (331/112) không được dùng cho tiền vào, và ngược lại.
+            if (!FitsMoneyDirection(AmisMasterExcelParser.SanitizeRuleAccountCode(r.DebitAccount, defDebit),
+                    AmisMasterExcelParser.SanitizeRuleAccountCode(r.CreditAccount, defCredit), sourceType)) continue;
             // A payment rule (331/112) is not a cost. The bank entry already records the payment.
             var ruleDebit = AmisMasterExcelParser.SanitizeRuleAccountCode(r.DebitAccount, defDebit);
             if (sourceType == Step5SourceType.InvoicePurchase &&
@@ -757,11 +827,20 @@ public sealed class Step5ClassificationService(
                 ruleScore += wordCount * 15;
             }
 
-            if (ruleScore > bestRuleScore)
+            // Bằng điểm thì quy tắc của kế toán thắng quy tắc mẫu, quy tắc mới thắng quy tắc cũ.
+            if (ruleScore > bestRuleScore || (ruleScore > 0 && ruleScore == bestRuleScore &&
+                (!r.IsTemplate, r.UpdatedAtUtc).CompareTo((!bestRule!.IsTemplate, bestRule.UpdatedAtUtc)) > 0))
             {
                 bestRuleScore = ruleScore;
                 bestRule = r;
             }
+        }
+
+        if (bestHint != null && bestHintScore >= 40 && !(bestRule != null && IsLearned(bestRule)))
+        {
+            var hDebit = AmisMasterExcelParser.SanitizeRuleAccountCode(bestHint.DebitAccount, defDebit);
+            var hCredit = AmisMasterExcelParser.SanitizeRuleAccountCode(bestHint.CreditAccount, defCredit);
+            return ("NKC", "LEDGER_HINT", hDebit, hCredit, defVoucher);
         }
 
         if (bestRule != null && bestRuleScore > 0)
@@ -1111,6 +1190,23 @@ public sealed class Step5ClassificationService(
             "DIGITALOCEAN", "JETBRAINS", "NOTION", "CANVA", "ADOBE");
     }
 
+    private const string LearnedPrefix = "Học từ Bước 5";
+
+    private static bool IsLearned(MasterAccountingRuleDto r) => r.DetectionHint.StartsWith(LearnedPrefix, StringComparison.Ordinal);
+
+    /// <summary>Tiền vào phải ghi Nợ 112, tiền ra phải ghi Có 112. Hóa đơn thì không xét.</summary>
+    public static bool FitsMoneyDirection(string debit, string credit, string sourceType) => sourceType switch
+    {
+        Step5SourceType.BankIn => debit.StartsWith("112", StringComparison.Ordinal),
+        Step5SourceType.BankOut => credit.StartsWith("112", StringComparison.Ordinal),
+        _ => true
+    };
+
+    private static List<string> ProjectsOf(IReadOnlyList<ContractRowDto> contracts, string partnerTax) =>
+        string.IsNullOrEmpty(partnerTax) ? [] : contracts
+            .Where(c => c.PartnerTaxCode.Equals(partnerTax, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(c.ProjectCode))
+            .Select(c => c.ProjectCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
     private static bool IsRuleCompatibleWithSource(MasterAccountingRuleDto r, string sourceType)
     {
         var grp = AmisMasterExcelParser.Norm(r.GroupName);
@@ -1118,7 +1214,7 @@ public sealed class Step5ClassificationService(
         {
             Step5SourceType.InvoicePurchase => grp.Contains("MUA") || grp.Contains("CHI PHI") || grp.Contains("CCDC"),
             Step5SourceType.InvoiceSold => grp.Contains("BAN") || grp.Contains("DOANH THU"),
-            Step5SourceType.BankIn or Step5SourceType.BankOut => grp.Contains("NGAN HANG") || grp.Contains("TIEN"),
+            Step5SourceType.BankIn or Step5SourceType.BankOut => grp.Contains("NGAN HANG") || grp.Contains("TIEN") || ContainsWholePhrase(grp, "NH"),
             _ => true
         };
     }
@@ -1169,12 +1265,9 @@ public sealed class Step5ClassificationService(
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
         var norm = AmisMasterExcelParser.Norm(text);
-        foreach (var kv in projects)
-        {
-            if (norm.Contains(AmisMasterExcelParser.Norm(kv.Key), StringComparison.Ordinal))
-                return kv.Key;
-        }
-        return "";
+        // Mã phải đứng riêng thành một từ. HN1 không được khớp vào HN12.
+        return projects.Keys.Where(code => ContainsWholePhrase(norm, AmisMasterExcelParser.Norm(code)))
+            .MaxBy(code => code.Length) ?? "";
     }
 
     private static List<Step5MissingInvoiceAlertDto> DetectMissingInvoices(
@@ -1223,7 +1316,8 @@ public sealed class Step5ClassificationService(
     private static string BuildRuleKeywordFromEntry(Step5EntryDto entry)
     {
         if (!string.IsNullOrWhiteSpace(entry.PartnerName))
-            return AmisMasterExcelParser.Norm(entry.PartnerName);
+            // Dấu phẩy ngăn các từ khóa, nên tên có phẩy chỉ lấy đoạn dài nhất.
+            return AmisMasterExcelParser.Norm(entry.PartnerName).Split([',', ';', '|']).MaxBy(x => x.Length)!.Trim();
         var words = AmisMasterExcelParser.Norm(entry.Description)
             .Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .Where(w => w.Length >= 3)

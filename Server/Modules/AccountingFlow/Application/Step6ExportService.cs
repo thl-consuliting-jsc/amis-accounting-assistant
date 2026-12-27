@@ -312,14 +312,14 @@ public sealed partial class Step6ExportService(
             var end = start.AddMonths(1).AddDays(-1);
             var (pInvs, _) = await invoiceRepo.QueryInvoicesAsync(new InvoiceFilter
             {
-                CompanyTaxCode = mst, InvoiceType = "PURCHASE", DateFrom = start, DateTo = end, Limit = 2000
+                CompanyTaxCode = mst, InvoiceType = "PURCHASE", DateFrom = start, DateTo = end, Limit = Step5ClassificationService.MaxRows
             }, includeLines: true);
             var (sInvs, _) = await invoiceRepo.QueryInvoicesAsync(new InvoiceFilter
             {
-                CompanyTaxCode = mst, InvoiceType = "SOLD", DateFrom = start, DateTo = end, Limit = 2000
+                CompanyTaxCode = mst, InvoiceType = "SOLD", DateFrom = start, DateTo = end, Limit = Step5ClassificationService.MaxRows
             }, includeLines: true);
             var bankTxs = bankRepo != null
-                ? await bankRepo.GetTransactionsAsync(mst, year: year, month: m, limit: 2000, ct: ct)
+                ? await bankRepo.GetTransactionsAsync(mst, year: year, month: m, limit: Step5ClassificationService.MaxRows, ct: ct)
                 : [];
 
             if (pInvs.Count == 0 && sInvs.Count == 0 && bankTxs.Count == 0)
@@ -333,11 +333,11 @@ public sealed partial class Step6ExportService(
                 var yEnd = new DateTime(year, 12, 31);
                 (allPurchasePool, _) = await invoiceRepo.QueryInvoicesAsync(new InvoiceFilter
                 {
-                    CompanyTaxCode = mst, InvoiceType = "PURCHASE", DateFrom = yStart, DateTo = yEnd, Limit = 5000
+                    CompanyTaxCode = mst, InvoiceType = "PURCHASE", DateFrom = yStart, DateTo = yEnd, Limit = Step5ClassificationService.MaxRows
                 }, includeLines: false);
                 (allSoldPool, _) = await invoiceRepo.QueryInvoicesAsync(new InvoiceFilter
                 {
-                    CompanyTaxCode = mst, InvoiceType = "SOLD", DateFrom = yStart, DateTo = yEnd, Limit = 5000
+                    CompanyTaxCode = mst, InvoiceType = "SOLD", DateFrom = yStart, DateTo = yEnd, Limit = Step5ClassificationService.MaxRows
                 }, includeLines: false);
             }
 
@@ -437,7 +437,7 @@ public sealed partial class Step6ExportService(
             : NormalizeRateToken(rateText, preTax, e.VatAmount);
 
         bool isShared = e.IsSharedVat ||
-                        (e.SourceType == Step5SourceType.InvoicePurchase &&
+                        (!e.SharedVatChosen && e.SourceType == Step5SourceType.InvoicePurchase &&
                          string.IsNullOrWhiteSpace(e.ProjectCode) &&
                          (cleanDebit.StartsWith("642", StringComparison.Ordinal) ||
                           cleanDebit.StartsWith("242", StringComparison.Ordinal) ||

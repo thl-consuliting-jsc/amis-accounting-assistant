@@ -24,7 +24,14 @@ public sealed class MasterDataService(
         string? requestedKind,
         CancellationToken ct = default)
     {
-        var parsed = AmisMasterExcelParser.Parse(content, fileName, requestedKind);
+        ParsedMasterImport parsed;
+        try { parsed = AmisMasterExcelParser.Parse(content, fileName, requestedKind); }
+        catch (Exception ex) when (ex is FileFormatException or InvalidDataException or System.Xml.XmlException)
+        {
+            throw new InvalidOperationException($"Tệp \"{fileName}\" bị hỏng hoặc không phải Excel (.xlsx). Hãy xuất lại từ AMIS.");
+        }
+        if (parsed.RowCount == 0)
+            throw new InvalidOperationException($"Tệp \"{fileName}\" không có dòng dữ liệu nào đọc được. Kiểm tra lại loại danh mục và nội dung tệp.");
         var stats = await repo.ApplyImportAsync(taxCode, parsed, ct);
 
         bool driveArchived = await TryArchiveToDriveAsync(
@@ -49,10 +56,11 @@ public sealed class MasterDataService(
     public async Task<(byte[] Bytes, string FileName, int Count)> ExportPendingDeltaExcelAsync(
         string taxCode,
         string? period,
+        DateTime? before = null,
         CancellationToken ct = default)
     {
         var cleanPeriod = string.IsNullOrWhiteSpace(period) ? $"T{DateTime.Now:MM.yyyy}" : period.Trim();
-        var (partners, projects) = await repo.GetPendingDeltasAsync(taxCode, ct: ct);
+        var (partners, projects) = await repo.GetPendingDeltasAsync(taxCode, before: before, ct: ct);
         var bytes = AmisDeltaExcelWriter.BuildPendingDeltaWorkbook(taxCode.Trim(), cleanPeriod, partners, projects);
         var fileName = $"{cleanPeriod}_DanhMuc_BoSung_AMIS_{taxCode.Trim()}.xlsx";
         return (bytes, fileName, partners.Count + projects.Count);
@@ -66,7 +74,7 @@ public sealed class MasterDataService(
         CancellationToken ct = default)
     {
         var period = string.IsNullOrWhiteSpace(req.Period) ? $"T{DateTime.Now:MM.yyyy}" : req.Period.Trim();
-        var (partners, projects) = await repo.GetPendingDeltasAsync(taxCode, req.PartnerCodes, req.ProjectCodes, ct);
+        var (partners, projects) = await repo.GetPendingDeltasAsync(taxCode, req.PartnerCodes, req.ProjectCodes, req.Before, ct);
 
         string? driveFileName = null;
         bool driveArchived = false;
@@ -75,7 +83,7 @@ public sealed class MasterDataService(
             var markedPartners = partners.Select(p => p with { SyncStatus = MasterSyncStatus.SyncedAmis }).ToList();
             var markedProjects = projects.Select(p => p with { SyncStatus = MasterSyncStatus.SyncedAmis }).ToList();
             var bytes = AmisDeltaExcelWriter.BuildPendingDeltaWorkbook(taxCode.Trim(), period, markedPartners, markedProjects);
-            driveFileName = $"{period}_BoSung_DaNhapAMIS_{taxCode.Trim()}.xlsx";
+            driveFileName = $"{period}_BoSung_DaNhapAMIS_{taxCode.Trim()}_{DateTime.UtcNow:yyyyMMdd_HHmmss}.xlsx"; // Mỗi lần chốt một tệp, không đè lần trước
             driveArchived = await TryArchiveToDriveAsync(orgId, taxCode, "03_Bo_sung_AMIS", driveFileName, bytes, ct);
         }
 
@@ -87,6 +95,7 @@ public sealed class MasterDataService(
             req.ProjectCodes,
             driveFileName,
             driveArchived,
+            req.Before,
             ct);
     }
 

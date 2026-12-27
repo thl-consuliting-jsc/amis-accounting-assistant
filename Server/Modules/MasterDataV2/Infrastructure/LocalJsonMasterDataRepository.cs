@@ -127,11 +127,7 @@ public sealed class LocalJsonMasterDataRepository : IMasterDataRepository
                 case MasterImportKind.A2Employees:
                     foreach (var item in parsed.Partners)
                     {
-                        var idx = c.Partners.FindIndex(x =>
-                            x.Kind.Equals(item.Kind, StringComparison.OrdinalIgnoreCase) &&
-                            (x.AmisCode.Equals(item.AmisCode, StringComparison.OrdinalIgnoreCase) ||
-                             (!string.IsNullOrWhiteSpace(item.TaxCodeOrIdentity) &&
-                              x.TaxCodeOrIdentity.Equals(item.TaxCodeOrIdentity, StringComparison.OrdinalIgnoreCase))));
+                        var idx = MasterMatching.FindImported(c.Partners, item);
                         if (idx >= 0)
                         {
                             if (c.Partners[idx].SyncStatus == MasterSyncStatus.PendingAmis) prom++;
@@ -142,6 +138,7 @@ public sealed class LocalJsonMasterDataRepository : IMasterDataRepository
                     }
                     total = c.Partners.Count(p => p.Kind.Equals(parsed.Partners.FirstOrDefault()?.Kind ?? "", StringComparison.OrdinalIgnoreCase));
                     if (total == 0) total = c.Partners.Count;
+                    MasterMatching.WarnSharedTaxCodes(c.Partners, parsed);
                     break;
 
                 case MasterImportKind.A3Projects:
@@ -251,6 +248,7 @@ public sealed class LocalJsonMasterDataRepository : IMasterDataRepository
                 UpdatedAtUtc: now);
 
             var idx = c.Partners.FindIndex(x => x.Kind == kind && x.AmisCode.Equals(code, StringComparison.OrdinalIgnoreCase));
+            if (req.FailIfExists) MasterMatching.EnsureNewPartner(c.Partners, kind, code, tax);
             if (idx >= 0) c.Partners[idx] = dto;
             else c.Partners.Add(dto);
 
@@ -286,6 +284,7 @@ public sealed class LocalJsonMasterDataRepository : IMasterDataRepository
                 SourceBatch: "MANUAL",
                 UpdatedAtUtc: now);
 
+            if (req.FailIfExists) MasterMatching.EnsureNewProject(c.Projects, code);
             var idx = c.Projects.FindIndex(x => x.ProjectCode.Equals(code, StringComparison.OrdinalIgnoreCase));
             if (idx >= 0) c.Projects[idx] = dto;
             else c.Projects.Add(dto);
@@ -324,6 +323,7 @@ public sealed class LocalJsonMasterDataRepository : IMasterDataRepository
                 IsActive: req.IsActive ?? true,
                 UpdatedAtUtc: now);
 
+            if (req.FailIfExists) MasterMatching.EnsureNewRule(c.Rules, code);
             var idx = c.Rules.FindIndex(x => x.RuleCode.Equals(code, StringComparison.OrdinalIgnoreCase));
             if (idx >= 0) c.Rules[idx] = dto;
             else c.Rules.Add(dto);
@@ -331,6 +331,21 @@ public sealed class LocalJsonMasterDataRepository : IMasterDataRepository
             c.LastUpdatedAtUtc = now;
             await SaveAsync(root, ct);
             return dto;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<bool> DeleteRuleAsync(string companyTaxCode, string ruleCode, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var root = await LoadAsync(ct);
+            var c = GetOrCreate(root, companyTaxCode);
+            if (c.Rules.RemoveAll(r => r.RuleCode.Equals(ruleCode.Trim(), StringComparison.OrdinalIgnoreCase)) == 0) return false;
+            c.LastUpdatedAtUtc = DateTime.UtcNow;
+            await SaveAsync(root, ct);
+            return true;
         }
         finally { _gate.Release(); }
     }
@@ -368,6 +383,7 @@ public sealed class LocalJsonMasterDataRepository : IMasterDataRepository
         string companyTaxCode,
         IReadOnlyCollection<string>? partnerCodes = null,
         IReadOnlyCollection<string>? projectCodes = null,
+        DateTime? before = null,
         CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct);
@@ -381,10 +397,10 @@ public sealed class LocalJsonMasterDataRepository : IMasterDataRepository
             var prFilter = projectCodes is { Count: > 0 } ? new HashSet<string>(projectCodes, StringComparer.OrdinalIgnoreCase) : null;
 
             var partners = c.Partners
-                .Where(p => p.SyncStatus == MasterSyncStatus.PendingAmis && (pFilter == null || pFilter.Contains(p.AmisCode)))
+                .Where(p => p.SyncStatus == MasterSyncStatus.PendingAmis && MasterMatching.InDelta(p.UpdatedAtUtc, before) && (pFilter == null || pFilter.Contains(p.AmisCode)))
                 .ToList();
             var projects = c.Projects
-                .Where(p => p.SyncStatus == MasterSyncStatus.PendingAmis && (prFilter == null || prFilter.Contains(p.ProjectCode)))
+                .Where(p => p.SyncStatus == MasterSyncStatus.PendingAmis && MasterMatching.InDelta(p.UpdatedAtUtc, before) && (prFilter == null || prFilter.Contains(p.ProjectCode)))
                 .ToList();
 
             return (partners, projects);
@@ -400,6 +416,7 @@ public sealed class LocalJsonMasterDataRepository : IMasterDataRepository
         IReadOnlyCollection<string>? projectCodes,
         string? driveFileName,
         bool driveArchived,
+        DateTime? before = null,
         CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct);
@@ -416,7 +433,7 @@ public sealed class LocalJsonMasterDataRepository : IMasterDataRepository
             for (int i = 0; i < c.Partners.Count; i++)
             {
                 var p = c.Partners[i];
-                if (p.SyncStatus == MasterSyncStatus.PendingAmis && (pFilter == null || pFilter.Contains(p.AmisCode)))
+                if (p.SyncStatus == MasterSyncStatus.PendingAmis && MasterMatching.InDelta(p.UpdatedAtUtc, before) && (pFilter == null || pFilter.Contains(p.AmisCode)))
                 {
                     c.Partners[i] = p with { SyncStatus = MasterSyncStatus.SyncedAmis, SourceBatch = batch, UpdatedAtUtc = now };
                     promotedPartners++;
@@ -427,7 +444,7 @@ public sealed class LocalJsonMasterDataRepository : IMasterDataRepository
             for (int i = 0; i < c.Projects.Count; i++)
             {
                 var pr = c.Projects[i];
-                if (pr.SyncStatus == MasterSyncStatus.PendingAmis && (prFilter == null || prFilter.Contains(pr.ProjectCode)))
+                if (pr.SyncStatus == MasterSyncStatus.PendingAmis && MasterMatching.InDelta(pr.UpdatedAtUtc, before) && (prFilter == null || prFilter.Contains(pr.ProjectCode)))
                 {
                     c.Projects[i] = pr with { SyncStatus = MasterSyncStatus.SyncedAmis, SourceBatch = batch, UpdatedAtUtc = now };
                     promotedProjects++;

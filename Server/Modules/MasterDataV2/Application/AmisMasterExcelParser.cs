@@ -17,6 +17,7 @@ public sealed class ParsedMasterImport
     public List<MasterAccountingRuleDto> Rules { get; } = [];
     public List<MasterLedgerHintDto> LedgerHints { get; } = [];
     public List<string> Warnings { get; } = [];
+    public int RowCount => Accounts.Count + Partners.Count + Projects.Count + BankAccounts.Count + FixedAssets.Count + Rules.Count + LedgerHints.Count;
 }
 
 public static class AmisMasterExcelParser
@@ -195,8 +196,22 @@ public static class AmisMasterExcelParser
         var cell = ws.Cell(row, col);
         if (cell.IsEmpty()) return 0m;
         if (cell.DataType == XLDataType.Number) return Convert.ToDecimal(cell.GetDouble());
-        var raw = Clean(cell.GetFormattedString()).Replace(",", "").Replace(" ", "");
-        return decimal.TryParse(raw, NumberStyles.Any, CultureInfo.InvariantCulture, out var val) ? val : 0m;
+        return ParseAmount(cell.GetFormattedString());
+    }
+
+    /// <summary>Đọc số dạng chữ kiểu Việt Nam (1.500.000 hoặc 1.500.000,50) lẫn kiểu Mỹ (1,500,000.50).</summary>
+    public static decimal ParseAmount(string? text)
+    {
+        var s = Regex.Replace(text ?? "", @"[^\d.,()-]", "");
+        var negative = s.StartsWith('(') || s.StartsWith('-');
+        s = s.Trim('(', ')', '-');
+        int dot = s.LastIndexOf('.'), comma = s.LastIndexOf(',');
+        var last = Math.Max(dot, comma);
+        // Có cả hai dấu thì dấu đứng sau là phần lẻ. Chỉ một loại dấu thì đủ nhóm ba số là dấu ngăn nghìn.
+        var grouped = last < 0 || ((dot < 0 || comma < 0) && Regex.IsMatch(s, @"^\d{1,3}([.,]\d{3})+$"));
+        var whole = Regex.Replace(grouped ? s : s[..last], "[.,]", "");
+        return decimal.TryParse(grouped ? whole : $"{whole}.{s[(last + 1)..]}", NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var val)
+            ? negative ? -val : val : 0m;
     }
 
     private static string NormalizeAccountCode(string raw)
@@ -566,6 +581,17 @@ public static class AmisMasterExcelParser
 
     private static bool LooksLikeTaxCode(string code) =>
         Regex.IsMatch(code.Trim(), @"^\d{10}(-\d{3})?$|^\d{12}$");
+
+    private static readonly Dictionary<string, string> CompanyAbbreviations = new()
+    {
+        ["CTY"] = "CONG TY", ["CP"] = "CO PHAN", ["MTV"] = "MOT THANH VIEN", ["TM"] = "THUONG MAI", ["DV"] = "DICH VU",
+        ["XD"] = "XAY DUNG", ["SX"] = "SAN XUAT", ["TMDV"] = "THUONG MAI DICH VU", ["DVTM"] = "DICH VU THUONG MAI", ["VA"] = "", ["&"] = ""
+    };
+
+    /// <summary>Tên để so trùng: "CTY TNHH TM ABC" và "CÔNG TY TNHH THƯƠNG MẠI ABC" là một.</summary>
+    public static string PartnerNameKey(string? name) =>
+        string.Join(' ', Regex.Split(Norm(name), @"[^A-Z0-9&]+").Where(w => w.Length > 0)
+            .Select(w => CompanyAbbreviations.GetValueOrDefault(w, w)).Where(w => w.Length > 0));
 
     public static string Clean(string? s) =>
         string.IsNullOrWhiteSpace(s) ? "" : MultiSpace.Replace(s.Trim(), " ");

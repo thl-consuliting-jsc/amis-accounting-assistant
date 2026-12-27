@@ -117,7 +117,7 @@ public sealed class Step5ClassificationTests
 
             // Gate 2 has 13 construction checks
             Assert.NotNull(snap.Gate2);
-            Assert.Equal(14, snap.Gate2!.Checks.Count);
+            Assert.Equal(15, snap.Gate2!.Checks.Count);
             Assert.True(snap.Gate2.CanSubmit);
 
             // Direct 632/331 edit MUST trigger BLOCKER and lock Gate 3 submission

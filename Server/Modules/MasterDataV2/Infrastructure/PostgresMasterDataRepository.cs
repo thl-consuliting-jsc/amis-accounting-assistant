@@ -159,16 +159,13 @@ public sealed class PostgresMasterDataRepository(string connectionString) : IMas
                 case MasterImportKind.A2Employees:
                     foreach (var item in parsed.Partners)
                     {
-                        var idx = c.Partners.FindIndex(x =>
-                            x.Kind.Equals(item.Kind, StringComparison.OrdinalIgnoreCase) &&
-                            (x.AmisCode.Equals(item.AmisCode, StringComparison.OrdinalIgnoreCase) ||
-                             (!string.IsNullOrWhiteSpace(item.TaxCodeOrIdentity) &&
-                              x.TaxCodeOrIdentity.Equals(item.TaxCodeOrIdentity, StringComparison.OrdinalIgnoreCase))));
+                        var idx = MasterMatching.FindImported(c.Partners, item);
                         if (idx >= 0) { if (c.Partners[idx].SyncStatus == MasterSyncStatus.PendingAmis) prom++; c.Partners[idx] = item; upd++; }
                         else { c.Partners.Add(item); ins++; }
                     }
                     total = c.Partners.Count(p => p.Kind.Equals(parsed.Partners.FirstOrDefault()?.Kind ?? "", StringComparison.OrdinalIgnoreCase));
                     if (total == 0) total = c.Partners.Count;
+                    MasterMatching.WarnSharedTaxCodes(c.Partners, parsed);
                     break;
                 case MasterImportKind.A3Projects:
                     foreach (var item in parsed.Projects)
@@ -244,6 +241,7 @@ public sealed class PostgresMasterDataRepository(string connectionString) : IMas
                 req.SyncStatus == MasterSyncStatus.SyncedAmis ? MasterSyncStatus.SyncedAmis : MasterSyncStatus.PendingAmis,
                 "MANUAL", DateTime.UtcNow);
             var idx = c.Partners.FindIndex(x => x.Kind == kind && x.AmisCode.Equals(code, StringComparison.OrdinalIgnoreCase));
+            if (req.FailIfExists) MasterMatching.EnsureNewPartner(c.Partners, kind, code, tax);
             if (idx >= 0) c.Partners[idx] = dto; else c.Partners.Add(dto);
             return dto;
         }, ct);
@@ -260,6 +258,7 @@ public sealed class PostgresMasterDataRepository(string connectionString) : IMas
                 (req.StartDate ?? "").Trim(), (req.EndDate ?? "").Trim(), req.Budget ?? 0m,
                 req.SyncStatus == MasterSyncStatus.SyncedAmis ? MasterSyncStatus.SyncedAmis : MasterSyncStatus.PendingAmis,
                 "MANUAL", DateTime.UtcNow);
+            if (req.FailIfExists) MasterMatching.EnsureNewProject(c.Projects, code);
             var idx = c.Projects.FindIndex(x => x.ProjectCode.Equals(code, StringComparison.OrdinalIgnoreCase));
             if (idx >= 0) c.Projects[idx] = dto; else c.Projects.Add(dto);
             return dto;
@@ -276,10 +275,15 @@ public sealed class PostgresMasterDataRepository(string connectionString) : IMas
                 req.TransactionName.Trim(), (req.DetectionHint ?? "").Trim(), (req.AmisVoucherType ?? "").Trim(),
                 req.DebitAccount.Trim(), req.CreditAccount.Trim(), (req.PartnerType ?? "").Trim(),
                 (req.Keywords ?? "").Trim(), (req.Notes ?? "").Trim(), false, req.IsActive ?? true, DateTime.UtcNow);
+            if (req.FailIfExists) MasterMatching.EnsureNewRule(c.Rules, code);
             var idx = c.Rules.FindIndex(x => x.RuleCode.Equals(code, StringComparison.OrdinalIgnoreCase));
             if (idx >= 0) c.Rules[idx] = dto; else c.Rules.Add(dto);
             return dto;
         }, ct);
+
+    public Task<bool> DeleteRuleAsync(string companyTaxCode, string ruleCode, CancellationToken ct = default) =>
+        MutateAsync(companyTaxCode, c =>
+            c.Rules.RemoveAll(r => r.RuleCode.Equals(ruleCode.Trim(), StringComparison.OrdinalIgnoreCase)) > 0, ct);
 
     public Task<int> SeedDefaultRulesAsync(string companyTaxCode, CancellationToken ct = default) =>
         MutateAsync(companyTaxCode, c =>
@@ -300,14 +304,15 @@ public sealed class PostgresMasterDataRepository(string connectionString) : IMas
         string companyTaxCode,
         IReadOnlyCollection<string>? partnerCodes = null,
         IReadOnlyCollection<string>? projectCodes = null,
+        DateTime? before = null,
         CancellationToken ct = default)
     {
         var snap = await GetSnapshotAsync(companyTaxCode, ct);
         var pFilter = partnerCodes is { Count: > 0 } ? new HashSet<string>(partnerCodes, StringComparer.OrdinalIgnoreCase) : null;
         var prFilter = projectCodes is { Count: > 0 } ? new HashSet<string>(projectCodes, StringComparer.OrdinalIgnoreCase) : null;
         return (
-            snap.Partners.Where(p => p.SyncStatus == MasterSyncStatus.PendingAmis && (pFilter == null || pFilter.Contains(p.AmisCode))).ToList(),
-            snap.Projects.Where(p => p.SyncStatus == MasterSyncStatus.PendingAmis && (prFilter == null || prFilter.Contains(p.ProjectCode))).ToList()
+            snap.Partners.Where(p => p.SyncStatus == MasterSyncStatus.PendingAmis && MasterMatching.InDelta(p.UpdatedAtUtc, before) && (pFilter == null || pFilter.Contains(p.AmisCode))).ToList(),
+            snap.Projects.Where(p => p.SyncStatus == MasterSyncStatus.PendingAmis && MasterMatching.InDelta(p.UpdatedAtUtc, before) && (prFilter == null || prFilter.Contains(p.ProjectCode))).ToList()
         );
     }
 
@@ -319,6 +324,7 @@ public sealed class PostgresMasterDataRepository(string connectionString) : IMas
         IReadOnlyCollection<string>? projectCodes,
         string? driveFileName,
         bool driveArchived,
+        DateTime? before = null,
         CancellationToken ct = default) =>
         MutateAsync(companyTaxCode, c =>
         {
@@ -331,7 +337,7 @@ public sealed class PostgresMasterDataRepository(string connectionString) : IMas
             for (int i = 0; i < c.Partners.Count; i++)
             {
                 var p = c.Partners[i];
-                if (p.SyncStatus == MasterSyncStatus.PendingAmis && (pFilter == null || pFilter.Contains(p.AmisCode)))
+                if (p.SyncStatus == MasterSyncStatus.PendingAmis && MasterMatching.InDelta(p.UpdatedAtUtc, before) && (pFilter == null || pFilter.Contains(p.AmisCode)))
                 {
                     c.Partners[i] = p with { SyncStatus = MasterSyncStatus.SyncedAmis, SourceBatch = batch, UpdatedAtUtc = now };
                     pp++;
@@ -340,7 +346,7 @@ public sealed class PostgresMasterDataRepository(string connectionString) : IMas
             for (int i = 0; i < c.Projects.Count; i++)
             {
                 var pr = c.Projects[i];
-                if (pr.SyncStatus == MasterSyncStatus.PendingAmis && (prFilter == null || prFilter.Contains(pr.ProjectCode)))
+                if (pr.SyncStatus == MasterSyncStatus.PendingAmis && MasterMatching.InDelta(pr.UpdatedAtUtc, before) && (prFilter == null || prFilter.Contains(pr.ProjectCode)))
                 {
                     c.Projects[i] = pr with { SyncStatus = MasterSyncStatus.SyncedAmis, SourceBatch = batch, UpdatedAtUtc = now };
                     prp++;

@@ -82,7 +82,8 @@ public sealed record Step5EntryDto(
     string AnsweredBy = "",
     DateTime? AnsweredAtUtc = null,
     string BankKey = "",                // Dấu nhận ra giao dịch theo nội dung, không đổi khi gửi lại sao kê
-    string ConfirmedBy = "");           // Kế toán xác nhận định khoản web đề xuất là đúng
+    string ConfirmedBy = "",            // Kế toán xác nhận định khoản web đề xuất là đúng
+    bool SharedVatChosen = false);      // Kế toán đã tự bật hoặc tắt "dùng chung", lúc xuất không suy lại
 
 public sealed record Step5MissingInvoiceAlertDto(
     string ContractId,
@@ -175,7 +176,8 @@ public sealed record UpdateStep5EntryRequest(
     string? DeclarationQuarter = null,
     string? RelatedInvoiceRef = null,
     string? RelatedInvoiceDate = null,
-    string? CostBucket = null);
+    string? CostBucket = null,
+    decimal? ExchangeRate = null);      // Tỷ giá cho giao dịch ngân hàng ngoại tệ
 
 public sealed record Gate3ActionRequest(string? Note = null);
 

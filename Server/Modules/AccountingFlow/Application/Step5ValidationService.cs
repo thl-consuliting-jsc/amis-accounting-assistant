@@ -255,6 +255,24 @@ public static class Step5ValidationService
                     : "Mọi khoản thu chi đã rõ định khoản.",
             (unclear.Count > 0 ? unclear : unconfirmed).Select(e => e.EntryId).ToList()));
 
+        // 15. Tiền vào phải ghi Nợ 112, tiền ra phải ghi Có 112, ngoại tệ phải có tỷ giá
+        var wrongSide = activeEntries.Where(e => !Step5ClassificationService.FitsMoneyDirection(e.DebitAccount, e.CreditAccount, e.SourceType)).ToList();
+        var noRate = activeEntries.Where(e => Step5ClassificationService.IsForeignBank(e) && e.ExchangeRate <= 1m).ToList();
+        var moneyErrors = wrongSide.Concat(noRate).Select(e => e.EntryId).Distinct().ToList();
+        checks.Add(new Gate2CheckItemDto(
+            15, "XD15_MONEY_DIRECTION", "Chiều tiền và tỷ giá",
+            "Tiền vào ghi Nợ 112, tiền ra ghi Có 112. Giao dịch ngoại tệ phải có tỷ giá.",
+            moneyErrors.Count == 0 ? GateCheckStatus.Pass : GateCheckStatus.Blocker,
+            moneyErrors.Count,
+            moneyErrors.Count == 0
+                ? "Mọi giao dịch ngân hàng ghi đúng chiều tiền."
+                : string.Join(" ", new[]
+                {
+                    wrongSide.Count > 0 ? $"{wrongSide.Count} giao dịch ghi ngược chiều tiền, hãy bấm Chạy phân loại hoặc Sửa." : "",
+                    noRate.Count > 0 ? $"{noRate.Count} giao dịch ngoại tệ chưa có tỷ giá." : ""
+                }.Where(x => x.Length > 0)),
+            moneyErrors));
+
         int passCount = checks.Count(c => c.Status == GateCheckStatus.Pass);
         int warnCount = checks.Count(c => c.Status == GateCheckStatus.Warning);
         int blockerCount = checks.Count(c => c.Status == GateCheckStatus.Blocker);

@@ -147,7 +147,7 @@ public sealed class WorkspaceGate(RequestDelegate next)
             return action.ActionName switch
             {
                 "GetSnapshot" or "ExportPendingDeltas" => read && canReadMaster,
-                "ImportExcel" or "UpsertPartner" or "UpsertProject" or "UpsertRule" or "SeedDefaultRules" or "ConfirmAmisDelta" => !read && canWriteMaster,
+                "ImportExcel" or "UpsertPartner" or "UpsertProject" or "UpsertRule" or "UpdateRule" or "DeleteRule" or "SeedDefaultRules" or "ConfirmAmisDelta" => !read && canWriteMaster,
                 _ => false
             };
         }

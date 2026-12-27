@@ -171,10 +171,12 @@ public sealed class Step5Controller(
         [FromQuery] int? month = null,
         [FromQuery] int? year = null,
         [FromQuery] string? months = null,
+        [FromQuery] bool allowBlocked = false,
         CancellationToken ct = default)
     {
         var (m, y) = ResolvePeriod(month, year);
         var selectedMonths = ParseMonthsQuery(months);
+        if (!allowBlocked && await BlockedAsync(taxCode, y, selectedMonths ?? [m], ct) is { } blocked) return blocked;
         try
         {
             var (zipBytes, zipName, _) = await exportService.BuildAmisPackageZipAsync(taxCode.Trim(), m, y, ct, selectedMonths);
@@ -191,9 +193,11 @@ public sealed class Step5Controller(
         string taxCode,
         [FromQuery] int? month = null,
         [FromQuery] int? year = null,
+        [FromQuery] bool allowBlocked = false,
         CancellationToken ct = default)
     {
         var (m, y) = ResolvePeriod(month, year);
+        if (!allowBlocked && await BlockedAsync(taxCode, y, [m], ct) is { } blocked) return blocked;
         try
         {
             return Ok(await exportService.PublishToDriveAsync(Scope.OrgId, taxCode.Trim(), m, y, ct));
@@ -202,6 +206,13 @@ public sealed class Step5Controller(
         {
             return BadRequest(new { message = ex.Message });
         }
+    }
+
+    /// <summary>409 để màn hình hỏi lại người dùng trước khi xuất kỳ còn lỗi chặn.</summary>
+    private async Task<IActionResult?> BlockedAsync(string taxCode, int year, int[] months, CancellationToken ct)
+    {
+        var blocked = await service.BlockedMonthsAsync(taxCode, year, months, ct);
+        return blocked.Count == 0 ? null : Conflict(new { message = $"Còn lỗi chặn ở {string.Join(", ", blocked)}. Nhập AMIS lúc này có thể sai sổ." });
     }
 
     private static (int Month, int Year) ResolvePeriod(int? month, int? year)

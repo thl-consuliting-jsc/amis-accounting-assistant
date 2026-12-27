@@ -155,7 +155,8 @@ public sealed record UpsertPartnerRequest(
     string? Department,
     string? BankAccount,
     string? BankName,
-    string? SyncStatus);
+    string? SyncStatus,
+    bool FailIfExists = false); // Thêm mới từ màn hình: trùng mã hoặc MST thì báo lỗi, không đè
 
 public sealed record UpsertProjectRequest(
     string? ProjectCode,
@@ -165,7 +166,8 @@ public sealed record UpsertProjectRequest(
     string? StartDate,
     string? EndDate,
     decimal? Budget,
-    string? SyncStatus);
+    string? SyncStatus,
+    bool FailIfExists = false);
 
 public sealed record UpsertRuleRequest(
     string? RuleCode,
@@ -178,12 +180,14 @@ public sealed record UpsertRuleRequest(
     string? PartnerType,
     string? Keywords,
     string? Notes,
-    bool? IsActive);
+    bool? IsActive,
+    bool FailIfExists = false);
 
 public sealed record ConfirmAmisDeltaRequest(
     string? Period,
     List<string>? PartnerCodes,
-    List<string>? ProjectCodes);
+    List<string>? ProjectCodes,
+    DateTime? Before = null); // Chỉ chốt mục đã có lúc tải file, mục thêm sau vẫn chờ
 
 public sealed record ConfirmAmisDeltaResultDto(
     string Period,

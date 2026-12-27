@@ -2,9 +2,10 @@ import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { firstValueFrom } from 'rxjs';
+import { Observable, firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
+import { httpErrorMessage } from '../../shared/http-error-message';
 import { PaginationBarComponent } from '../../shared/pagination-bar.component';
 
 interface MasterAccountDto {
@@ -292,7 +293,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
           }
           @if (canWrite() && tab() === 'A5') {
             <button type="button" class="md-btn md-btn-amber" [disabled]="busy()" (click)="seedDefaultRules()">Nạp bộ quy tắc mẫu THL</button>
-            <button type="button" class="md-btn" (click)="showAddForm.set(!showAddForm())">+ Thêm quy tắc</button>
+            <button type="button" class="md-btn" (click)="toggleRuleForm()">+ Thêm quy tắc</button>
           }
         </div>
       </div>
@@ -323,13 +324,16 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
 
       @if (showAddForm() && canWrite() && tab() === 'A5') {
         <div class="md-form">
-          <input class="md-input" [(ngModel)]="newRule.ruleCode" placeholder="Mã QT (VD: MH03)" />
-          <input class="md-input" [(ngModel)]="newRule.groupName" placeholder="Nhóm (Mua hàng / Bán hàng / NH)" />
+          <input class="md-input" [(ngModel)]="newRule.ruleCode" [disabled]="!!editingRule()" placeholder="Mã QT (để trống tự cấp)" />
+          <select class="md-select" aria-label="Nhóm quy tắc" [(ngModel)]="newRule.groupName">
+            @for (g of ruleGroups(); track g) { <option [value]="g">{{ g }}</option> }
+          </select>
           <input class="md-input" [(ngModel)]="newRule.transactionName" placeholder="Tên nghiệp vụ *" />
           <input class="md-input" [(ngModel)]="newRule.debitAccount" placeholder="TK Nợ * (VD: 154)" />
           <input class="md-input" [(ngModel)]="newRule.creditAccount" placeholder="TK Có * (VD: 331)" />
           <input class="md-input" [(ngModel)]="newRule.keywords" placeholder="Từ khóa nhận diện" />
-          <button type="button" class="md-btn md-btn-primary" [disabled]="busy() || !newRule.transactionName.trim() || !newRule.debitAccount.trim() || !newRule.creditAccount.trim()" (click)="saveNewRule()">Lưu quy tắc</button>
+          <button type="button" class="md-btn md-btn-primary" [disabled]="busy() || !newRule.transactionName.trim() || !newRule.debitAccount.trim() || !newRule.creditAccount.trim()" (click)="saveNewRule()">{{ editingRule() ? 'Lưu thay đổi' : 'Lưu quy tắc' }}</button>
+          @if (editingRule()) { <button type="button" class="md-btn" (click)="closeRuleForm()">Bỏ qua</button> }
         </div>
       }
 
@@ -440,20 +444,27 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
       @if (tab() === 'A5') {
         <div class="md-table-wrap">
           <table>
-            <thead><tr><th>Mã QT</th><th>Nhóm</th><th>Nghiệp vụ</th><th>TK Nợ</th><th>TK Có</th><th>Chứng từ AMIS</th><th>Dấu hiệu / Từ khóa</th></tr></thead>
+            <thead><tr><th>Mã QT</th><th>Nhóm</th><th>Nghiệp vụ</th><th>TK Nợ</th><th>TK Có</th><th>Chứng từ AMIS</th><th>Dấu hiệu / Từ khóa</th>@if (canWrite()) { <th>Thao tác</th> }</tr></thead>
             <tbody>
               @for (r of pagedRules(); track r.ruleCode) {
-                <tr>
+                <tr [style.opacity]="r.isActive ? 1 : 0.55">
                   <td class="mono">{{ r.ruleCode }}</td>
                   <td><span class="pill kind">{{ r.groupName }}</span></td>
-                  <td><strong>{{ r.transactionName }}</strong></td>
+                  <td><strong>{{ r.transactionName }}</strong> @if (!r.isActive) { <span class="pill pending">Đang tắt</span> }</td>
                   <td class="mono">{{ r.debitAccount }}</td>
                   <td class="mono">{{ r.creditAccount }}</td>
                   <td>{{ r.amisVoucherType || '—' }}</td>
                   <td style="max-width:280px;color:#475569;">{{ r.detectionHint || r.keywords || '—' }}</td>
+                  @if (canWrite()) {
+                    <td style="white-space:nowrap;">
+                      <button type="button" class="md-btn" [disabled]="busy()" [attr.aria-label]="'Sửa quy tắc ' + r.ruleCode" (click)="editRule(r)">Sửa</button>
+                      <button type="button" class="md-btn" [disabled]="busy()" [attr.aria-label]="(r.isActive ? 'Tắt' : 'Bật') + ' quy tắc ' + r.ruleCode" (click)="toggleRule(r)">{{ r.isActive ? 'Tắt' : 'Bật' }}</button>
+                      <button type="button" class="md-btn" [disabled]="busy()" [attr.aria-label]="'Xóa quy tắc ' + r.ruleCode" (click)="deleteRule(r)">Xóa</button>
+                    </td>
+                  }
                 </tr>
               } @empty {
-                <tr><td colspan="7" class="md-empty">Chưa có quy tắc hạch toán. Bấm "Nạp bộ quy tắc mẫu THL" hoặc tải lên file bảng quy tắc Excel.</td></tr>
+                <tr><td [attr.colspan]="canWrite() ? 8 : 7" class="md-empty">Chưa có quy tắc hạch toán. Bấm "Nạp bộ quy tắc mẫu THL" hoặc tải lên file bảng quy tắc Excel.</td></tr>
               }
             </tbody>
           </table>
@@ -523,6 +534,10 @@ export class MasterDataPanelComponent {
   newPartner = { kind: 'SUPPLIER', amisCode: '', name: '', taxCodeOrIdentity: '', address: '' };
   newProject = { projectCode: '', projectName: '', projectType: '' };
   newRule = { ruleCode: '', groupName: 'Mua hàng', transactionName: '', debitAccount: '', creditAccount: '', keywords: '' };
+
+  readonly editingRule = signal<MasterAccountingRuleDto | null>(null);
+  readonly ruleGroups = computed(() => [...new Set(['Mua hàng', 'Bán hàng', 'Ngân hàng', 'Lương & BHXH', 'Khóa sổ', 'Thuế',
+    ...(this.snapshot()?.rules ?? []).map(r => r.groupName)])]);
 
   readonly filteredAccounts = computed(() => {
     const q = this.query().trim().toLowerCase();
@@ -617,7 +632,54 @@ export class MasterDataPanelComponent {
   switchTab(t: MasterTab): void {
     this.tab.set(t);
     this.page.set(1);
+    this.closeRuleForm();
+  }
+
+  toggleRuleForm(): void {
+    const open = !this.showAddForm() || !!this.editingRule();
+    this.closeRuleForm();
+    this.showAddForm.set(open);
+  }
+
+  closeRuleForm(): void {
+    if (this.editingRule()) this.newRule = { ruleCode: '', groupName: 'Mua hàng', transactionName: '', debitAccount: '', creditAccount: '', keywords: '' };
+    this.editingRule.set(null);
     this.showAddForm.set(false);
+  }
+
+  editRule(r: MasterAccountingRuleDto): void {
+    this.editingRule.set(r);
+    this.newRule = { ruleCode: r.ruleCode, groupName: r.groupName, transactionName: r.transactionName, debitAccount: r.debitAccount, creditAccount: r.creditAccount, keywords: r.keywords };
+    this.showAddForm.set(true);
+  }
+
+  async toggleRule(r: MasterAccountingRuleDto): Promise<void> {
+    await this.changeRule(() => this.http.put(this.ruleUrl(r), { ...r, isActive: !r.isActive }),
+      `Đã ${r.isActive ? 'tắt' : 'bật'} quy tắc ${r.ruleCode}. Chạy phân loại lại để áp dụng.`);
+  }
+
+  async deleteRule(r: MasterAccountingRuleDto): Promise<void> {
+    if (!confirm(`Xóa hẳn quy tắc ${r.ruleCode} · ${r.transactionName}?\n\nMuốn tạm ngưng thì bấm Tắt.`)) return;
+    await this.changeRule(() => this.http.delete(this.ruleUrl(r)), `Đã xóa quy tắc ${r.ruleCode}. Chạy phân loại lại để áp dụng.`);
+  }
+
+  private ruleUrl(r: MasterAccountingRuleDto): string {
+    return this.endpoint(`/rules/${encodeURIComponent(r.ruleCode)}`);
+  }
+
+  private async changeRule(request: () => Observable<unknown>, done: string): Promise<void> {
+    this.busy.set(true);
+    this.error.set(null);
+    try {
+      await firstValueFrom(request(), { defaultValue: null });
+      this.closeRuleForm();
+      this.notice.set(done);
+      await this.reload();
+    } catch (e: any) {
+      this.error.set(e?.error?.message || 'Không lưu được quy tắc.');
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   async reload(): Promise<void> {
@@ -649,6 +711,7 @@ export class MasterDataPanelComponent {
       const details: string[] = [];
       let okCount = 0;
       let errCount = 0;
+      let warnings = 0;
       for (let i = 0; i < files.length; i++) {
         if (ctx.isCancelled()) {
           return { status: 'PARTIAL', message: `Đã hủy tại tệp ${i + 1}/${files.length}.`, detail: details.join('\n') };
@@ -661,7 +724,8 @@ export class MasterDataPanelComponent {
         try {
           const res = await firstValueFrom(this.http.post<MasterImportResultDto>(url, form));
           okCount++;
-          details.push(`✓ ${file.name} (${res.detectedKind}): +${res.inserted} mới, ${res.updated} cập nhật${res.promotedFromPending > 0 ? `, ${res.promotedFromPending} chốt AMIS` : ''}`);
+          details.push(`✓ ${file.name} (${res.detectedKind}): +${res.inserted} mới, ${res.updated} cập nhật${res.promotedFromPending > 0 ? `, ${res.promotedFromPending} chốt AMIS` : ''}${res.warnings?.length ? `\n  Lưu ý: ${res.warnings.join('; ')}` : ''}`);
+          warnings += res.warnings?.length ?? 0;
         } catch (e: any) {
           errCount++;
           details.push(`✕ ${file.name}: ${e?.error?.message || 'Lỗi đọc tệp Excel.'}`);
@@ -670,8 +734,8 @@ export class MasterDataPanelComponent {
 
       if (errCount === 0) {
         return {
-          status: 'SUCCESS',
-          message: `Đã nạp thành công ${okCount}/${files.length} tệp danh mục.`,
+          status: warnings > 0 ? 'PARTIAL' : 'SUCCESS',
+          message: `Đã nạp thành công ${okCount}/${files.length} tệp danh mục${warnings > 0 ? ', có mã cần xem lại (bấm Chi tiết)' : ''}.`,
           detail: details.join('\n')
         };
       }
@@ -716,6 +780,12 @@ export class MasterDataPanelComponent {
   }
 
   async saveNewRule(): Promise<void> {
+    const editing = this.editingRule();
+    if (editing) {
+      await this.changeRule(() => this.http.put(this.ruleUrl(editing), { ...editing, ...this.newRule }),
+        `Đã sửa quy tắc ${editing.ruleCode}. Chạy phân loại lại để áp dụng.`);
+      return;
+    }
     this.busy.set(true);
     this.error.set(null);
     try {
@@ -749,9 +819,13 @@ export class MasterDataPanelComponent {
     this.busy.set(true);
     this.error.set(null);
     try {
+      // Chốt mốc theo số liệu mới nhất. Mục thêm sau mốc này không có trong tệp nên lúc xác nhận vẫn phải chờ.
+      await this.reload();
+      this.busy.set(true);
+      const before = this.snapshot()?.lastUpdatedAtUtc ?? '';
       const blob = await firstValueFrom(
         this.http.get(this.endpoint('/deltas/export'), {
-          params: { period: this.deltaPeriod },
+          params: { period: this.deltaPeriod, before },
           responseType: 'blob'
         })
       );
@@ -760,26 +834,44 @@ export class MasterDataPanelComponent {
       a.download = `${this.deltaPeriod}_DanhMuc_BoSung_AMIS_${this.taxCode()}.xlsx`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    } catch {
-      this.error.set('Không tải được file danh mục bổ sung AMIS.');
+      localStorage.setItem(this.deltaKey(), before);
+    } catch (e: any) {
+      this.error.set(await httpErrorMessage(e, 'Không tải được file danh mục bổ sung AMIS.'));
     } finally {
       this.busy.set(false);
     }
   }
 
+  private deltaKey(): string {
+    return `thl.delta.downloaded.${this.taxCode()}`;
+  }
+
   async confirmAmisDelta(): Promise<void> {
-    if (!confirm(`Xác nhận đã import toàn bộ danh mục bổ sung kỳ ${this.deltaPeriod} lên MISA AMIS? Các mã này sẽ được gộp vào Dữ liệu nền và không xuất trùng ở các kỳ sau.`)) {
+    const downloaded = localStorage.getItem(this.deltaKey());
+    const before = downloaded || this.snapshot()?.lastUpdatedAtUtc || null;
+    const isIn = (x: { syncStatus: string; updatedAtUtc: string }) =>
+      x.syncStatus === 'PENDING_AMIS' && (!before || Date.parse(x.updatedAtUtc) <= Date.parse(before));
+    const total = this.snapshot()?.pendingAmisCount ?? 0;
+    const count = (this.snapshot()?.partners ?? []).filter(isIn).length + (this.snapshot()?.projects ?? []).filter(isIn).length;
+    if (count === 0) {
+      this.error.set('Các mục đang chờ đều được thêm sau lần tải file gần nhất. Hãy tải lại file bổ sung rồi nhập AMIS trước.');
       return;
     }
+    const later = total - count;
+    const question = downloaded
+      ? `Xác nhận ${count} mục trong file bổ sung tải gần nhất đã nhập xong lên MISA AMIS?${later > 0 ? `\n\n${later} mục thêm sau lúc tải vẫn để chờ.` : ''}`
+      : `Máy này chưa tải file bổ sung. Xác nhận cả ${count} mục đang hiện đã có trên MISA AMIS?`;
+    if (!confirm(question)) return;
     this.busy.set(true);
     this.error.set(null);
     try {
       const res = await firstValueFrom(
         this.http.post<{ promotedPartners: number; promotedProjects: number; driveArchived: boolean }>(
           this.endpoint('/deltas/confirm-amis'),
-          { period: this.deltaPeriod }
+          { period: this.deltaPeriod, before }
         )
       );
+      localStorage.removeItem(this.deltaKey());
       this.notice.set(
         `Đã chốt AMIS kỳ ${this.deltaPeriod}: gộp ${res.promotedPartners} đối tượng và ${res.promotedProjects} công trình vào dữ liệu nền${res.driveArchived ? ' (đã lưu bản Delta lên Google Drive)' : ''}.`
       );

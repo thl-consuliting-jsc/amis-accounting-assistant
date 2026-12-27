@@ -357,7 +357,7 @@
       "nợ có bị ngược",
       "chỉnh lại nợ có"
     ],
-    "answer": "1. Ở **Phân loại & hạch toán**, tìm dòng cần sửa rồi bấm **Sửa**.\n2. Đổi **TK Nợ**, **TK Có**, mã đối tượng hoặc mã công trình.\n3. Muốn các kỳ sau tự làm theo thì đánh dấu **Lưu thành quy tắc cho kỳ sau**.\n4. Bấm **Lưu định khoản**.\n\nDòng đã đúng sẵn thì chỉ cần bấm **Đúng**.",
+    "answer": "1. Ở **Phân loại & hạch toán**, tìm dòng cần sửa rồi bấm **Sửa**.\n2. Đổi **TK Nợ**, **TK Có**, mã đối tượng hoặc mã công trình.\n3. Muốn các kỳ sau tự làm theo thì đánh dấu **Lưu thành quy tắc cho kỳ sau**.\n4. Bấm **Lưu định khoản**.\n\nDòng đã đúng sẵn thì chỉ cần bấm **Đúng**. Giao dịch ngoại tệ thì nhập thêm **Tỷ giá**. Kỳ đã duyệt mà sửa thì quay về Bản nháp và phải duyệt lại.",
     "section": "STEP5",
     "next": [
       "quy-tac-hach-toan",
@@ -375,7 +375,7 @@
       "không trình duyệt được",
       "không duyệt được",
       "cần rà soát",
-      "14 tiêu chí kiểm tra",
+      "15 tiêu chí kiểm tra",
       "chưa đạt kiểm tra",
       "xem dòng lỗi",
       "khoản thu chi chưa rõ bị chặn"
@@ -442,7 +442,7 @@
       "danh mục bổ sung amis",
       "chờ nhập amis"
     ],
-    "answer": "1. Giải nén file ZIP. Trong đó có phiếu thu chi ngân hàng, mua bán dịch vụ, chứng từ nghiệp vụ khác và danh mục bổ sung nếu có.\n2. Trên AMIS, nhập **danh mục bổ sung trước**, sau đó mới nhập chứng từ bằng chức năng nhập từ Excel.\n3. Quay lại web, mở **Dữ liệu nền** và bấm **Xác nhận đã nhập AMIS** để kỳ sau không xuất trùng danh mục.\n\nNên nhập thử một tháng và đối chiếu số trước khi nhập nhiều tháng.",
+    "answer": "1. Giải nén file ZIP. Trong đó có phiếu thu chi ngân hàng, mua bán dịch vụ, chứng từ nghiệp vụ khác và danh mục bổ sung nếu có.\n2. Trên AMIS, nhập **danh mục bổ sung trước**, sau đó mới nhập chứng từ bằng chức năng nhập từ Excel.\n3. Quay lại web, mở **Dữ liệu nền** và bấm **Xác nhận đã nhập AMIS** để kỳ sau không xuất trùng danh mục. Mục thêm sau lúc tải file vẫn được để chờ.\n\nNên nhập thử một tháng và đối chiếu số trước khi nhập nhiều tháng.",
     "section": "MASTER_A",
     "next": [
       "tai-file-misa",
@@ -484,7 +484,7 @@
       "nạp bộ quy tắc mẫu",
       "tự động nhớ cách hạch toán"
     ],
-    "answer": "Quy tắc cho web biết gặp dấu hiệu nào thì dùng tài khoản nào. Có hai cách thêm:\n- Khi sửa một dòng ở **Phân loại & hạch toán**, đánh dấu **Lưu thành quy tắc cho kỳ sau**.\n- Mở **Dữ liệu nền**, tab **Quy tắc hạch toán**, bấm **+ Thêm quy tắc** hoặc **Nạp bộ quy tắc mẫu THL**.\n\nThêm xong thì chạy lại phân loại để áp dụng.",
+    "answer": "Quy tắc cho web biết gặp dấu hiệu nào thì dùng tài khoản nào. Có hai cách thêm:\n- Khi sửa một dòng ở **Phân loại & hạch toán**, đánh dấu **Lưu thành quy tắc cho kỳ sau**.\n- Mở **Dữ liệu nền**, tab **Quy tắc hạch toán**, bấm **+ Thêm quy tắc** hoặc **Nạp bộ quy tắc mẫu THL**.\n\nQuy tắc sai thì bấm **Sửa**, **Tắt** hoặc **Xóa** ở dòng đó. Thay đổi xong thì chạy lại phân loại để áp dụng.",
     "section": "MASTER_A",
     "next": [
       "sua-dinh-khoan",
