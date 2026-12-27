@@ -29,9 +29,23 @@ if((Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue).State -eq '
 Write-Host "Server: $site"
 Write-Host 'GitHub fine-grained PAT for thl-consuliting-jsc/amis-accounting-assistant'
 Write-Host 'Read-only permissions: Actions and Contents. Token is not displayed.'
-$secure=Read-Host '1/2 GitHub PAT (github_pat_... NOT Webhook Secret)' -AsSecureString
-$token=([Net.NetworkCredential]::new('github',$secure).Password).Trim()
-Assert-DeployToken $token
+$token=Read-SavedToken "$Root\State\github.bin"
+if($token){
+    $Headers=New-Headers $token
+    try{
+        $null=Get-MainSha
+        $null=Get-RepoJson 'actions/runs?per_page=1'
+        Write-Host '[OK] 1/2 Reusing the saved GitHub token'
+    }catch{
+        Write-Host '[!] The saved GitHub token no longer works. Enter a new one.'
+        $token=$null
+    }
+}
+if(!$token){
+    $secure=Read-Host '1/2 GitHub PAT (github_pat_... NOT Webhook Secret)' -AsSecureString
+    $token=([Net.NetworkCredential]::new('github',$secure).Password).Trim()
+    Assert-DeployToken $token
+}
 $Headers=New-Headers $token
 try{
     $phase='main (Contents: Read)'
@@ -51,7 +65,16 @@ foreach($file in "$payload\ThlHook.dll","$payload\ThlHook.runtimeconfig.json",$d
     if(!(Test-Path $file -PathType Leaf)){throw "Missing $file. Extract full package first."}
 }
 if(Test-Path "$Root\Releases\pending.txt"){throw 'Resolve interrupted deployment first'}
-$hookSecret=[Net.NetworkCredential]::new('hook',(Read-Host '2/2 Webhook secret (32+ random characters, same as GitHub webhook Secret)' -AsSecureString)).Password
+$hookSecret=Read-SavedSecret "$hook\hook.key"
+$newSecret=$false
+if($hookSecret){Write-Host '[OK] 2/2 Reusing the saved webhook secret'}
+else{
+    $hookSecret=[Net.NetworkCredential]::new('hook',(Read-Host '2/2 Webhook secret (same as GitHub webhook Secret). Press Enter to create a new one' -AsSecureString)).Password
+    if(!$hookSecret){
+        $hookSecret=[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')
+        $newSecret=$true
+    }
+}
 if($hookSecret -match '^(github_pat_|gh[pousr]_)'){throw 'Do not use a GitHub token as webhook secret.'}
 if($hookSecret -cnotmatch '^[!-~]{32,128}$'){throw 'Use 32-128 printable ASCII characters without spaces'}
 if(Get-ScheduledTask -TaskName $hookTask -ErrorAction SilentlyContinue){
@@ -115,4 +138,20 @@ Add-HookRoute "$site\Client\web.config" "$Root\State\client-$([guid]::NewGuid().
 Write-Host "Installed $task. Current GitHub main: $sha"
 Write-Host "Log: $Root\Logs\deploy.log"
 Write-Host 'First check in one minute, then every 6 hours.'
-Write-Host 'Configure GitHub webhook: https://app.thlconsulting.vn/thl-deploy/github (application/json, Workflow runs)'
+if($newSecret){
+    Set-Clipboard $hookSecret
+    Write-Host '[!] A NEW webhook secret is on the clipboard. Paste it now in GitHub: Settings > Webhooks > Edit > Secret > Update webhook.'
+    $null=Read-Host 'Press Enter after saving it in GitHub'
+    Set-Clipboard ' '
+}
+Write-Host 'GitHub webhook: https://app.thlconsulting.vn/thl-deploy/github (application/json, Workflow runs)'
+Write-Host 'Checking for a new version now. This can take a few minutes...'
+Start-ScheduledTask -TaskName $task
+$until=(Get-Date).AddMinutes(12)
+do{Start-Sleep -Seconds 5}while([string](Get-ScheduledTask -TaskName $task).State -in 'Running','Queued' -and (Get-Date) -lt $until)
+if(Test-Path "$Root\Logs\deploy.log"){Get-Content "$Root\Logs\deploy.log" -Tail 5}
+$marker="$site\Server\thl-release.txt"
+$live=if(Test-Path $marker){(Get-Content $marker -Raw).Trim()}
+if($live -eq $sha){Write-Host "[OK] The site is running the latest main: $sha"}
+elseif(Test-Path "$Root\State\pause"){Write-Host '[!] Updates are paused. Review the log above, then run Deployment\RESUME.bat as administrator.'}
+else{Write-Host "[!] Site: $live  main: $sha. Review the log above."}

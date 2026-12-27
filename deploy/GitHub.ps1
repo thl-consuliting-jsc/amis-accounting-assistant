@@ -57,6 +57,19 @@ function Save-ArtifactOnce($Artifact,$Destination){
 function New-Headers($Token){
     @{Authorization="Bearer $Token"; Accept='application/vnd.github+json'; 'User-Agent'='THL-Release'; 'X-GitHub-Api-Version'='2026-03-10'; 'Cache-Control'='no-cache'}
 }
+function Read-SavedToken($Path){
+    if(!(Test-Path -LiteralPath $Path -PathType Leaf)){return}
+    try{
+        $value=[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($Path),$null,'LocalMachine'))
+        Assert-DeployToken $value
+        $value
+    }catch{}
+}
+function Read-SavedSecret($Path){
+    if(!(Test-Path -LiteralPath $Path -PathType Leaf)){return}
+    $value=[IO.File]::ReadAllText($Path).Trim()
+    if($value -cmatch '^[!-~]{32,128}$'){$value}
+}
 function Assert-DeployToken([string]$Value){
     if($Value -cmatch '^[0-9a-fA-F]{64}$'){throw 'This looks like a Webhook Secret. Enter a NEW GitHub PAT starting with github_pat_ here. Secret comes next.'}
     if($Value -cnotmatch '^github_pat_[a-zA-Z0-9_]+$'){throw 'Expected a fine-grained token starting with github_pat_. Copy the full PAT, not the token name or webhook secret.'}
