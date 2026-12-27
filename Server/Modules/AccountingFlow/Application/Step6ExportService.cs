@@ -64,19 +64,59 @@ public sealed partial class Step6ExportService(
     private const int Step6FolderIndex = 5; // "Bước 6 - File nhập AMIS" in AccountingDrive.Steps
 
     public async Task<(byte[] Bytes, string FileName)> BuildVatWorkbookAsync(
-        string taxCode, int month, int year, CancellationToken ct = default)
+        string taxCode, int month, int year, CancellationToken ct = default,
+        IReadOnlyCollection<int>? selectedMonths = null)
     {
         var mst = taxCode.Trim();
-        var (annualEntries, hasAnySnapshot) = await AssembleAnnualEntriesAsync(mst, year, ct);
+        var sortedMonths = NormalizeSelectedMonths(selectedMonths);
+        HashSet<int>? monthFilter = sortedMonths is { Count: > 0 and < 12 } ? [.. sortedMonths] : null;
+        var (annualEntries, hasAnySnapshot) = await AssembleAnnualEntriesAsync(mst, year, ct, monthFilter);
         if (!hasAnySnapshot && annualEntries.Count == 0)
-            throw new InvalidOperationException("Chưa có dữ liệu phân loại cho năm này.");
+            throw new InvalidOperationException(monthFilter != null
+                ? "Chưa có dữ liệu phân loại cho các tháng đã chọn."
+                : "Chưa có dữ liệu phân loại cho năm này.");
 
         var company = await ResolveCompanyProfileAsync(mst, year, ct);
         var declarations = await Load01GtgtDeclarationsForYearAsync(mst, year);
         var softwareTotals = BuildSoftwareQuarterTotals(annualEntries, year);
 
         var bytes = RenderAnnualThlVatWorkbook(year, company, annualEntries, declarations, softwareTotals);
-        return (bytes, $"THL-Bang_ke_thue_{mst}_{year:D4}.xlsx");
+        return (bytes, FormatVatWorkbookFileName(mst, year, sortedMonths));
+    }
+
+    private static List<int>? NormalizeSelectedMonths(IReadOnlyCollection<int>? selectedMonths)
+    {
+        if (selectedMonths == null || selectedMonths.Count == 0) return null;
+        var list = selectedMonths.Where(m => m is >= 1 and <= 12).Distinct().OrderBy(m => m).ToList();
+        return list.Count == 0 ? null : list;
+    }
+
+    private static string FormatVatWorkbookFileName(string mst, int year, IReadOnlyList<int>? sortedMonths)
+    {
+        if (sortedMonths == null || sortedMonths.Count == 0 || sortedMonths.Count == 12)
+            return $"THL-Bang_ke_thue_{mst}_{year:D4}.xlsx";
+
+        if (sortedMonths.Count == 1)
+            return $"THL-Bang_ke_thue_{mst}_T{sortedMonths[0]:D2}.{year:D4}.xlsx";
+
+        if (sortedMonths.Count == 3 &&
+            sortedMonths[1] == sortedMonths[0] + 1 &&
+            sortedMonths[2] == sortedMonths[0] + 2 &&
+            (sortedMonths[0] - 1) % 3 == 0)
+        {
+            int q = (sortedMonths[0] - 1) / 3 + 1;
+            return $"THL-Bang_ke_thue_{mst}_Q{q}.{year:D4}.xlsx";
+        }
+
+        bool contiguous = true;
+        for (int i = 1; i < sortedMonths.Count; i++)
+        {
+            if (sortedMonths[i] != sortedMonths[i - 1] + 1) { contiguous = false; break; }
+        }
+        var tag = contiguous
+            ? $"T{sortedMonths[0]:D2}-T{sortedMonths[^1]:D2}"
+            : string.Join("_", sortedMonths.Select(m => $"T{m:D2}"));
+        return $"THL-Bang_ke_thue_{mst}_{tag}.{year:D4}.xlsx";
     }
 
     public async Task<(byte[] ZipBytes, string ZipFileName, List<string> EntryNames)> BuildAmisPackageZipAsync(
@@ -164,7 +204,7 @@ public sealed partial class Step6ExportService(
         var active = normalizedPeriodEntries.Where(e => !e.ExcludeFromAmis).ToList();
 
         var detail = await BuildAmisDetailsAsync(mst, year, month, active, ct);
-        var (vatBytes, vatFileName) = await BuildVatWorkbookAsync(mst, month, year, ct);
+        var (vatBytes, vatFileName) = await BuildVatWorkbookAsync(mst, month, year, ct, selectedMonths: [month]);
 
         var files = new List<(string Name, byte[] Content)>
         {
@@ -190,7 +230,7 @@ public sealed partial class Step6ExportService(
     }
 
     private async Task<(List<Step5EntryDto> Entries, bool HasAnySnapshot)> AssembleAnnualEntriesAsync(
-        string mst, int year, CancellationToken ct)
+        string mst, int year, CancellationToken ct, HashSet<int>? monthFilter = null)
     {
         var all = new List<Step5EntryDto>();
         bool hasAnySnapshot = false;
@@ -202,6 +242,8 @@ public sealed partial class Step6ExportService(
 
         for (int m = 1; m <= 12; m++)
         {
+            if (monthFilter != null && !monthFilter.Contains(m))
+                continue;
             var snap = await step5Repo.GetSnapshotAsync(mst, m, year, ct);
             if (snap != null && (snap.GeneratedAtUtc.HasValue || snap.Entries.Count > 0))
             {

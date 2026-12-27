@@ -567,13 +567,13 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
         <div class="s5-export-grid">
           <div class="s5-export-card">
             <div>
-              <h4 style="margin:0 0 6px;">Bảng kê &amp; Tổng hợp thuế GTGT năm {{ year() }}</h4>
+              <h4 style="margin:0 0 6px;">Bảng kê &amp; Tổng hợp thuế GTGT {{ vatPeriodDisplay() }}</h4>
               <p style="margin:0;font-size:12.5px;color:#475569;">
-                <code>THL-Bang_ke_thue_{{ taxCode() }}_{{ year() }}.xlsx</code> lũy kế cả năm gồm 4 tab liên kết công thức: <strong>THUẾ GTGT</strong> (đối chiếu tờ khai 01/GTGT), <strong>PB VAT</strong>, <strong>Đầu vào</strong> và <strong>Đầu ra</strong>.
+                <code>{{ vatExportFileName() }}</code> lọc theo kỳ đang chọn (tích nhiều tháng để gộp quý hoặc chọn <strong>Cả năm</strong> để lũy kế 12 tháng), gồm 4 tab liên kết công thức: <strong>THUẾ GTGT</strong>, <strong>PB VAT</strong>, <strong>Đầu vào</strong> và <strong>Đầu ra</strong>.
               </p>
             </div>
             <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy()" (click)="downloadVatWorkbook()">
-              <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Tải bảng kê thuế năm {{ year() }}
+              <i class="fa-solid fa-file-excel" aria-hidden="true"></i> Tải bảng kê thuế {{ vatPeriodDisplay() }}
             </button>
           </div>
 
@@ -984,21 +984,59 @@ export class Step5PanelComponent {
     }
   }
 
+  readonly effectiveVatMonths = computed(() => {
+    const sel = this.selectedMonths().filter(m => m >= 1 && m <= 12);
+    if (sel.length === 0) return [this.month()];
+    return [...new Set(sel)].sort((a, b) => a - b);
+  });
+
+  readonly vatPeriodDisplay = computed(() => {
+    const sel = this.effectiveVatMonths();
+    const y = this.year();
+    if (sel.length === 12) return `năm ${y}`;
+    if (sel.length === 1) return `T${String(sel[0]).padStart(2, '0')}/${y}`;
+    if (sel.length === 3 && sel[1] === sel[0] + 1 && sel[2] === sel[0] + 2 && (sel[0] - 1) % 3 === 0) {
+      const q = Math.floor((sel[0] - 1) / 3) + 1;
+      return `Q${q}/${y}`;
+    }
+    const isContiguous = sel.every((m, i) => i === 0 || m === sel[i - 1] + 1);
+    if (isContiguous) return `T${String(sel[0]).padStart(2, '0')}–T${String(sel[sel.length - 1]).padStart(2, '0')}/${y}`;
+    return `${sel.map(m => `T${String(m).padStart(2, '0')}`).join(', ')}/${y}`;
+  });
+
+  readonly vatExportFileName = computed(() => {
+    const sel = this.effectiveVatMonths();
+    const mst = this.taxCode();
+    const y = this.year();
+    if (sel.length === 12) return `THL-Bang_ke_thue_${mst}_${y}.xlsx`;
+    if (sel.length === 1) return `THL-Bang_ke_thue_${mst}_T${String(sel[0]).padStart(2, '0')}.${y}.xlsx`;
+    if (sel.length === 3 && sel[1] === sel[0] + 1 && sel[2] === sel[0] + 2 && (sel[0] - 1) % 3 === 0) {
+      const q = Math.floor((sel[0] - 1) / 3) + 1;
+      return `THL-Bang_ke_thue_${mst}_Q${q}.${y}.xlsx`;
+    }
+    const isContiguous = sel.every((m, i) => i === 0 || m === sel[i - 1] + 1);
+    const tag = isContiguous
+      ? `T${String(sel[0]).padStart(2, '0')}-T${String(sel[sel.length - 1]).padStart(2, '0')}`
+      : sel.map(m => `T${String(m).padStart(2, '0')}`).join('_');
+    return `THL-Bang_ke_thue_${mst}_${tag}.${y}.xlsx`;
+  });
+
   async downloadVatWorkbook(): Promise<void> {
-    await this.downloadFile('/export-vat', `THL-Bang_ke_thue_${this.taxCode()}_${this.year()}.xlsx`);
+    const monthsParam = this.effectiveVatMonths().join(',');
+    await this.downloadFile('/export-vat', this.vatExportFileName(), { months: monthsParam });
   }
 
   async downloadAmisZip(): Promise<void> {
     await this.downloadFile('/export-amis-zip', `Bo_File_AMIS_${this.taxCode()}_T${String(this.month()).padStart(2, '0')}.${this.year()}.zip`);
   }
 
-  private async downloadFile(path: string, fileName: string): Promise<void> {
+  private async downloadFile(path: string, fileName: string, extraParams: Record<string, string | number> = {}): Promise<void> {
     this.busy.set(true);
     this.error.set(null);
     try {
       const blob = await firstValueFrom(
         this.http.get(this.endpoint(path), {
-          params: { month: this.month(), year: this.year() },
+          params: { month: this.month(), year: this.year(), ...extraParams },
           responseType: 'blob'
         })
       );

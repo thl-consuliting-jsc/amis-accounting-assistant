@@ -492,6 +492,22 @@ public sealed class Step5ClassificationTests
                     }
                 }
             }
+
+            // 8. Xuất lọc theo tháng đã chọn (T02) -> chỉ chứa chứng từ tháng 2, không lẫn tháng 3/7/9/10
+            var (febBytes, febFileName) = await exporter.BuildVatWorkbookAsync(mst, 2, 2026, selectedMonths: [2]);
+            Assert.Equal($"THL-Bang_ke_thue_{mst}_T02.2026.xlsx", febFileName);
+            using (var msFeb = new MemoryStream(febBytes))
+            using (var wbFeb = new XLWorkbook(msFeb))
+            {
+                var wsInFeb = wbFeb.Worksheet("Đầu vào");
+                Assert.Equal("C26TGG", wsInFeb.Cell(9, 7).GetString());
+                Assert.Equal(491426d, wsInFeb.Cell(9, 8).GetDouble());
+                Assert.True(wsInFeb.Cell(10, 7).IsEmpty(), "Khi chỉ chọn T02 thì không được xuất thêm dòng của tháng khác.");
+            }
+
+            // 9. Xuất lọc theo quý đã chọn (Q1: T1,T2,T3) -> tên file theo Q1
+            var (_, q1FileName) = await exporter.BuildVatWorkbookAsync(mst, 1, 2026, selectedMonths: [1, 2, 3]);
+            Assert.Equal($"THL-Bang_ke_thue_{mst}_Q1.2026.xlsx", q1FileName);
         }
         finally
         {

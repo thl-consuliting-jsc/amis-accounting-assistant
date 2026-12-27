@@ -127,12 +127,26 @@ public sealed class Step5Controller(
         string taxCode,
         [FromQuery] int? month = null,
         [FromQuery] int? year = null,
+        [FromQuery] string? months = null,
         CancellationToken ct = default)
     {
         var (m, y) = ResolvePeriod(month, year);
+        int[]? selectedMonths = null;
+        if (!string.IsNullOrWhiteSpace(months))
+        {
+            var parsed = months
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(s => int.TryParse(s, out var v) ? v : 0)
+                .Where(v => v is >= 1 and <= 12)
+                .Distinct()
+                .OrderBy(v => v)
+                .ToArray();
+            if (parsed.Length > 0)
+                selectedMonths = parsed;
+        }
         try
         {
-            var (bytes, fileName) = await exportService.BuildVatWorkbookAsync(taxCode.Trim(), m, y, ct);
+            var (bytes, fileName) = await exportService.BuildVatWorkbookAsync(taxCode.Trim(), m, y, ct, selectedMonths);
             return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
         }
         catch (InvalidOperationException ex)
