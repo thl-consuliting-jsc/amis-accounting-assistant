@@ -57,7 +57,7 @@ async function login(role, email) {
     if (/latest|catch|overview|stats|master/i.test(p)) return route.fulfill({ json: null });
     return route.fulfill({ json: [] });
   });
-  await page.addInitScript(mail => { localStorage.setItem('thl.tour.hidden.' + mail, '1'); localStorage.setItem('thl.tour.home.hidden.' + mail, '1'); localStorage.setItem('thl.home.mode', '0'); }, email);
+  await page.addInitScript(mail => { localStorage.setItem('thl.tour.hidden.' + mail, '1'); localStorage.setItem('thl.tour.home.hidden.' + mail, '1'); }, email);
   await page.goto(`http://127.0.0.1:${app.address().port}/`);
   await page.locator('.ws-sidebar').getByRole('button', { name: 'Phân loại & hạch toán' }).click();
   const panel = page.locator('app-step5-panel');

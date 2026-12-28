@@ -27,7 +27,7 @@
   {
     "id": "hai-che-do",
     "group": "Bắt đầu",
-    "question": "Màn hình tổng quan khác chế độ kế toán thế nào?",
+    "question": "Thanh bên trái dùng thế nào?",
     "ask": [
       "chế độ kế toán là gì",
       "chuyển sang chế độ kế toán",
@@ -38,7 +38,7 @@
       "tìm mục hóa đơn ở đâu",
       "menu đâu rồi"
     ],
-    "answer": "- **Màn hình tổng quan** dành cho người gửi tài liệu và trả lời câu hỏi: chỉ hiện việc cần làm.\n- **Chế độ kế toán** hiện đủ thanh bên trái: hóa đơn, tờ khai, sao kê, lương, hợp đồng, phân loại, dữ liệu nền.\n\nBấm nút **Chế độ kế toán** hoặc **Màn hình tổng quan** trên thanh trên cùng để đổi qua lại. Web nhớ lựa chọn cho lần sau.",
+    "answer": "Mở web là vào **Màn hình tổng quan**: việc cần làm, chỗ gửi tài liệu, trả lời câu hỏi.\n\nThanh bên trái luôn có đủ các mục: hóa đơn, tờ khai, sao kê, lương, hợp đồng, phân loại, dữ liệu nền. Bấm **Màn hình tổng quan** ở đầu thanh để quay lại.\n\nKhông thấy thanh bên thì bấm nút **☰** ở góc trên bên trái. Web không còn nút **Chế độ kế toán**.",
     "section": "HOME",
     "next": [
       "bat-dau",
@@ -1037,7 +1037,7 @@
       "chỉ từng nút",
       "hướng dẫn sử dụng"
     ],
-    "answer": "Bấm **Hướng dẫn** trên thanh trên cùng. Web sẽ chỉ vào từng nút trên màn hình đang mở: ở Màn hình tổng quan là phần gửi tài liệu và trả lời, ở Chế độ kế toán là từng bước nghiệp vụ.",
+    "answer": "Bấm **Hướng dẫn** trên thanh trên cùng. Web sẽ chỉ vào từng nút trên màn hình đang mở: ở Màn hình tổng quan là phần gửi tài liệu và trả lời, ở các mục khác trên thanh bên là từng bước nghiệp vụ.",
     "section": "TOUR",
     "next": [
       "bat-dau",

@@ -47,7 +47,7 @@ try {
     if (p.endsWith('/schedule-runs/latest') || p.endsWith('/gdt/jobs/latest')) return route.fulfill({ json: null });
     return route.fulfill({ json: [] });
   });
-  await page.addInitScript(() => { if (top !== self) return; localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.home.mode', '0'); });
+  await page.addInitScript(() => { if (top !== self) return; localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.tour.home.hidden.test@example.com', '1'); });
   await page.goto(`http://127.0.0.1:${app.address().port}/`);
   await page.locator('.ws-sidebar').getByRole('button', { name: 'Hợp đồng, NT, QT' }).click();
   const panel = page.locator('app-cflow-contracts-panel');

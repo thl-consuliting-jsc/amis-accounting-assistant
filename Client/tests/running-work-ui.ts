@@ -49,7 +49,7 @@ try {
     if (p.endsWith('/bank/' + mst + '/statements/overview') || p.endsWith('/training/stats') || p.endsWith('/step5')) return route.fulfill({ json: null });
     return route.fulfill({ json: [] });
   });
-  await page.addInitScript(() => { localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.tour.home.hidden.test@example.com', '1'); localStorage.setItem('thl.home.mode', '0'); });
+  await page.addInitScript(() => { localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.tour.home.hidden.test@example.com', '1'); });
   const nav = name => page.locator('.ws-sidebar').getByRole('button', { name }).click();
   const dialog = page.getByRole('dialog', { name: /Còn việc đang chạy dở|Việc đang chạy sẽ bị ngắt/ });
   const background = () => dialog.getByRole('button', { name: 'Chạy nền và chuyển' }).click();
@@ -58,6 +58,7 @@ try {
   // Đồng bộ thuế trên máy chủ
   state.run = run('r1', 'RUNNING');
   await page.goto(`http://127.0.0.1:${app.address().port}/`);
+  await nav('Hóa đơn điện tử');
   await page.locator('.sync-progress-toast').getByText('Đồng bộ tự động').waitFor();
   await nav('Sao kê ngân hàng');
   await dialog.getByText('Đồng bộ tự động').waitFor();
@@ -76,13 +77,14 @@ try {
   await dock.getByText('Hóa đơn (4/40)').waitFor();
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'chuyen-tab-2-chay-nen.png') });
   assert.equal(state.cancels, 0, 'Running in background must not stop the sync');
-  await page.getByRole('button', { name: 'Chế độ kế toán' }).click();
+  await nav('Hóa đơn điện tử');
   await page.locator('.sync-progress-toast').waitFor();
   assert.equal(await dock.count(), 0, 'The tax screen shows the progress itself');
   console.log('PASS đồng bộ thuế: hỏi, ở lại, chạy nền, còn thanh tiến trình');
 
   state.run = run('r2', 'RUNNING');
   await page.reload();
+  await nav('Hóa đơn điện tử');
   await page.locator('.sync-progress-toast').waitFor();
   await nav('Phân loại & hạch toán');
   await dialog.getByRole('button', { name: 'Hủy việc và chuyển' }).click();

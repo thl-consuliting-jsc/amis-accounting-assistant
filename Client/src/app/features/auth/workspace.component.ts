@@ -88,7 +88,6 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     @media (max-width: 640px) {
       .brand-name, .mst-picker > .mst-picker-sep, .mst-picker > .mst-picker-pin { display: none; }
       header { gap: 6px; }
-      header [data-tour="btn-mode"]::first-letter { text-transform: uppercase; }
       button.brand-btn { padding: 4px 2px; }
       .mst-picker-trigger { border-radius: 8px; }
       .pending-wrap { padding: 20px 12px 40px; }
@@ -96,7 +95,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
       .onboard-intro h1 { font-size: 23px; }
     }
     @media (max-width: 345px) { .sidebar-toggle-btn + .brand-btn { display: none; } }
-    @media (max-width: 420px) { header .mode-word, header .mst-word { display: none; } .mst-picker-menu { right: auto; left: 50%; transform: translateX(-50%); } }
+    @media (max-width: 420px) { header .mst-word { display: none; } .mst-picker-menu { right: auto; left: 50%; transform: translateX(-50%); } }
     @media (prefers-reduced-motion: reduce) { .ws-sidebar.open { animation: none; } }
     article.state-card { margin: 6vh auto; background: #fff; padding: 24px 28px; border: 1px solid #d8e3eb; border-radius: 12px; max-width: min(640px, 92%); }
     .drive-hub { width: 100%; max-width: 1180px; margin: 0 auto; padding: 20px; box-sizing: border-box; }
@@ -232,7 +231,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
     @let w = access.current();
     <header>
       <div class="brand-left">
-        @if (w && !homeShown()) {
+        @if (w) {
           <button
             type="button"
             class="sidebar-toggle-btn"
@@ -308,11 +307,6 @@ export { describeDriveCallbackResult } from './drive-callback.util';
               </div>
             }
           </div>
-        }
-        @if (mst()) {
-          <button type="button" data-tour="btn-mode" (click)="homeShown() ? leaveHome() : openHome()">
-            <span class="mode-word">{{ homeShown() ? 'Chế độ ' : 'Màn hình ' }}</span>{{ homeShown() ? 'kế toán' : 'tổng quan' }}
-          </button>
         }
       }
       <button type="button" class="hd-more-btn" aria-label="Thêm lựa chọn" [attr.aria-expanded]="moreOpen()" (click)="moreOpen.set(!moreOpen())">
@@ -453,10 +447,13 @@ export { describeDriveCallbackResult } from './drive-callback.util';
       }
     } @else {
       <div class="ws-body">
-        @if (!homeShown()) {
         @if (navOpen()) { <button type="button" class="nav-backdrop" aria-label="Đóng thanh điều hướng" (click)="navOpen.set(false)"></button> }
         <aside class="ws-sidebar" [class.collapsed]="sidebarCollapsed()" [class.open]="navOpen()" aria-label="Điều hướng phân hệ" (click)="onNavClick($event)">
           @if (mst()) {
+            <button type="button" class="sb-item" title="Màn hình tổng quan" [class.active]="homeShown()" (click)="openHome()">
+              <i class="sb-ico fa-solid fa-house" aria-hidden="true"></i>
+              <span class="sb-label">Màn hình tổng quan</span>
+            </button>
             <div class="sb-group">
               <button type="button" class="sb-group-toggle" (click)="toggleGroup('monthly')" [attr.aria-expanded]="groupOpen().monthly">
                 <span class="sb-grp-left">
@@ -473,7 +470,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       class="sb-item"
                       data-tour="tab-invoices"
                       title="Hóa đơn điện tử"
-                      [class.active]="!drive() && !iamOpen() && (activeSection() === 'INVOICES' || activeSection() === 'SUPPLIERS')"
+                      [class.active]="!homeShown() && !drive() && !iamOpen() && (activeSection() === 'INVOICES' || activeSection() === 'SUPPLIERS')"
                       (click)="openSection('INVOICES')">
                       <i class="sb-ico fa-regular fa-file-lines" aria-hidden="true"></i>
                       <span class="sb-label">Hóa đơn điện tử</span>
@@ -485,7 +482,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       class="sb-item"
                       data-tour="tab-tax"
                       title="Tờ khai, giấy nộp tiền"
-                      [class.active]="!drive() && !iamOpen() && activeSection() === 'TAX'"
+                      [class.active]="!homeShown() && !drive() && !iamOpen() && activeSection() === 'TAX'"
                       (click)="openSection('TAX')">
                       <i class="sb-ico fa-solid fa-landmark" aria-hidden="true"></i>
                       <span class="sb-label">Tờ khai, giấy nộp tiền</span>
@@ -497,7 +494,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       class="sb-item"
                       data-tour="tab-bank"
                       title="Sao kê ngân hàng"
-                      [class.active]="!drive() && !iamOpen() && activeSection() === 'BANK'"
+                      [class.active]="!homeShown() && !drive() && !iamOpen() && activeSection() === 'BANK'"
                       (click)="openSection('BANK')">
                       <i class="sb-ico fa-solid fa-building-columns" aria-hidden="true"></i>
                       <span class="sb-label">Sao kê ngân hàng</span>
@@ -506,7 +503,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       type="button"
                       class="sb-item"
                       title="Bảng lương, BHXH"
-                      [class.active]="!drive() && !iamOpen() && activeSection() === 'STEP3'"
+                      [class.active]="!homeShown() && !drive() && !iamOpen() && activeSection() === 'STEP3'"
                       (click)="openSection('STEP3')">
                       <i class="sb-ico fa-solid fa-money-check-dollar" aria-hidden="true"></i>
                       <span class="sb-label">Bảng lương, BHXH</span>
@@ -515,7 +512,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       type="button"
                       class="sb-item"
                       title="Hồ sơ hợp đồng, nghiệm thu, quyết toán"
-                      [class.active]="!drive() && !iamOpen() && activeSection() === 'STEP4'"
+                      [class.active]="!homeShown() && !drive() && !iamOpen() && activeSection() === 'STEP4'"
                       (click)="openSection('STEP4')">
                       <i class="sb-ico fa-solid fa-file-signature" aria-hidden="true"></i>
                       <span class="sb-label">Hợp đồng, NT, QT</span>
@@ -524,7 +521,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       type="button"
                       class="sb-item"
                       title="Phân loại & hạch toán chứng từ"
-                      [class.active]="!drive() && !iamOpen() && activeSection() === 'STEP5'"
+                      [class.active]="!homeShown() && !drive() && !iamOpen() && activeSection() === 'STEP5'"
                       (click)="openSection('STEP5')">
                       <i class="sb-ico fa-solid fa-layer-group" aria-hidden="true"></i>
                       <span class="sb-label">Phân loại &amp; hạch toán</span>
@@ -533,7 +530,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       type="button"
                       class="sb-item"
                       title="Dữ liệu nền & Đồng bộ AMIS"
-                      [class.active]="!drive() && !iamOpen() && activeSection() === 'MASTER_A'"
+                      [class.active]="!homeShown() && !drive() && !iamOpen() && activeSection() === 'MASTER_A'"
                       (click)="openSection('MASTER_A')">
                       <i class="sb-ico fa-solid fa-database" aria-hidden="true"></i>
                       <span class="sb-label">Dữ liệu nền</span>
@@ -559,7 +556,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       type="button"
                       class="sb-item"
                       title="Lịch đồng bộ"
-                      [class.active]="!drive() && !iamOpen() && (activeSection() === 'SCHEDULES' || activeSection() === 'HISTORY')"
+                      [class.active]="!homeShown() && !drive() && !iamOpen() && (activeSection() === 'SCHEDULES' || activeSection() === 'HISTORY')"
                       (click)="openSection('SCHEDULES')">
                       <i class="sb-ico fa-regular fa-calendar" aria-hidden="true"></i>
                       <span class="sb-label">Lịch đồng bộ</span>
@@ -568,7 +565,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                       type="button"
                       class="sb-item"
                       title="Tổng quan"
-                      [class.active]="!drive() && !iamOpen() && activeSection() === 'OVERVIEW'"
+                      [class.active]="!homeShown() && !drive() && !iamOpen() && activeSection() === 'OVERVIEW'"
                       (click)="openSection('OVERVIEW')">
                       <i class="sb-ico fa-solid fa-chart-column" aria-hidden="true"></i>
                       <span class="sb-label">Tổng quan</span>
@@ -620,7 +617,6 @@ export { describeDriveCallbackResult } from './drive-callback.util';
             </div>
           }
         </aside>
-        }
 
         <div class="ws-main">
           @if (iamOpen() && w.permissions.includes('IAM:MANAGE')) {
@@ -971,8 +967,8 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     if (list.includes(this.pinnedMst())) return this.pinnedMst();
     return list[0];
   });
-  private readonly homeMode = signal(this.readHomePref());
-  /** Màn hình tổng quan cho người dùng cuối; tắt đi là về từng bước như trước. */
+  private readonly homeMode = signal(true);
+  /** Màn hình chính: mở web là vào đây, các bước chi tiết mở từ thanh bên. */
   readonly homeShown = computed(() => this.homeMode() && !this.drive() && !this.iamOpen() && !!this.mst());
   readonly isCurrentMstPinned = computed(() => {
     const cur = this.mst();
@@ -1230,26 +1226,12 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     }
   }
 
-  private readHomePref(): boolean {
-    try {
-      return localStorage.getItem('thl.home.mode') !== '0';
-    } catch {
-      return true;
-    }
-  }
-
-  private setHomeMode(on: boolean): void {
-    this.homeMode.set(on);
-    try {
-      localStorage.setItem('thl.home.mode', on ? '1' : '0');
-    } catch {}
-  }
-
   openHome(): void {
+    if (this.homeShown()) return;
     this.guardNavigation(() => {
       this.drive.set(false);
       this.iamOpen.set(false);
-      this.setHomeMode(true);
+      this.homeMode.set(true);
     });
   }
 
@@ -1288,10 +1270,6 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     else this.openFromHome(section);
   }
 
-  leaveHome(): void {
-    this.openSection(this.canMst('EINVOICE:VIEW') ? 'INVOICES' : 'TAX');
-  }
-
   openFromHome(section: string): void {
     this.openSection(section as Parameters<WorkspaceComponent['openSection']>[0]);
   }
@@ -1323,7 +1301,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     if (!this.homeShown() && !this.drive() && !this.iamOpen() && this.activeSection() === target) return;
     this.guardNavigation(() => {
       const wasOther = this.homeShown() || this.drive() || this.iamOpen();
-      this.setHomeMode(false);
+      this.homeMode.set(false);
       this.drive.set(false);
       this.iamOpen.set(false);
       this.activeSection.set(target);
@@ -1359,23 +1337,9 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
       return;
     }
     this.guardNavigation(() => {
-      if (this.homeMode()) {
-        this.drive.set(false);
-        this.iamOpen.set(false);
-      } else if (this.mst()) {
-        const homeTarget: 'INVOICES' | 'TAX' = this.canMst('EINVOICE:VIEW') ? 'INVOICES' : 'TAX';
-        const wasOther = this.drive() || this.iamOpen();
-        this.drive.set(false);
-        this.iamOpen.set(false);
-        this.activeSection.set(homeTarget);
-        if (wasOther) {
-          window.setTimeout(() => this.etaxView()?.navigateFromSidebar(homeTarget), 0);
-        } else {
-          this.etaxView()?.navigateFromSidebar(homeTarget);
-        }
-      } else {
-        this.drive.set(false);
-      }
+      this.drive.set(false);
+      this.iamOpen.set(false);
+      this.homeMode.set(true);
       if (this.router.url !== '/' && !this.router.url.startsWith('/?')) {
         void this.router.navigateByUrl('/');
       }

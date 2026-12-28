@@ -123,7 +123,9 @@ try {
   await page.addInitScript(() => { localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.tour.home.hidden.test@example.com', '1'); });
   await page.goto(`http://127.0.0.1:${app.address().port}/`);
   await page.getByRole('heading', { name: 'Tháng 4/2026 còn 3 việc cần bạn làm' }).waitFor();
-  assert.equal(await page.locator('.ws-sidebar').count(), 0, 'Overview must not show the step sidebar');
+  await page.locator('.ws-sidebar .sb-item.active').getByText('Màn hình tổng quan').waitFor();
+  assert.equal(await page.locator('.ws-sidebar .sb-item.active').count(), 1);
+  assert.equal(await page.getByRole('button', { name: 'Chế độ kế toán' }).count(), 0);
   assert.ok(await page.getByRole('button', { name: 'Tải tháng 4' }).isDisabled(), 'Unapproved month must not be downloadable');
   await shot('that-1-tong-quan.png');
 
@@ -256,14 +258,16 @@ try {
   await shot('that-4-dien-thoai.png');
   await page.setViewportSize({ width: 1440, height: 1000 });
 
-  await page.getByRole('button', { name: 'Sao kê ngân hàng' }).click();
+  await page.locator('app-month-home').getByRole('button', { name: 'Sao kê ngân hàng' }).click();
   await page.locator('app-bank-statements-panel').waitFor();
-  assert.equal(await page.locator('.ws-sidebar').count(), 1);
-  await page.reload();
-  await page.locator('.ws-sidebar').waitFor();
+  assert.equal(await page.locator('.ws-sidebar .sb-item.active').innerText(), 'Sao kê ngân hàng');
   await page.getByRole('button', { name: 'Màn hình tổng quan' }).click();
   await page.locator('app-month-home h1').waitFor();
-  console.log('PASS đổi qua lại chế độ kế toán, nhớ lựa chọn');
+  await page.locator('app-month-home').getByRole('button', { name: 'Sao kê ngân hàng' }).click();
+  await page.locator('app-bank-statements-panel').waitFor();
+  await page.reload();
+  await page.locator('app-month-home h1').waitFor();
+  console.log('PASS thanh bên đổi qua lại, mở web là vào tổng quan');
 
   await page.getByRole('button', { name: 'Phân loại, hạch toán' }).click();
   const panel = page.locator('app-step5-panel');

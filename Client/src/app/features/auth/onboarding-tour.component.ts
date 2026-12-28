@@ -73,10 +73,10 @@ const HOME_STEPS: TourStep[] = [
     tip: 'Nút bị mờ nghĩa là tháng đó chưa được duyệt.'
   },
   {
-    icon: 'fa-solid fa-table-columns', badge: 'Dành cho kế toán', title: 'Mở đầy đủ các bước nghiệp vụ',
-    targetHint: 'Nút “Chế độ kế toán”', targetSelector: '[data-tour="btn-mode"]',
-    description: 'Hóa đơn, tờ khai, sao kê, hợp đồng, phân loại và duyệt nằm ở chế độ này. Bấm lại để về Màn hình tổng quan.',
-    tip: 'Sang chế độ kế toán rồi bấm “Hướng dẫn” để xem hướng dẫn riêng của các bước đó.'
+    icon: 'fa-solid fa-table-columns', badge: 'Dành cho kế toán', title: 'Mở từng bước nghiệp vụ',
+    targetHint: 'Thanh bên trái, mở và thu bằng nút ☰', targetSelector: '.sidebar-toggle-btn',
+    description: 'Hóa đơn, tờ khai, sao kê, hợp đồng, phân loại và duyệt nằm ở thanh bên trái. Bấm “Màn hình tổng quan” trên cùng để quay lại đây.',
+    tip: 'Mở một bước rồi bấm “Hướng dẫn” để xem hướng dẫn riêng của các bước đó.'
   },
   ASSISTANT_STEP
 ];

@@ -36,7 +36,7 @@ try {
     if (url.endsWith('/companies/0123456789/tax/history')) { refreshes.tax++; return route.fulfill({ json: [] }); }
     return route.fulfill({ json: [] });
   });
-  await page.addInitScript(() => { localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.tour.home.hidden.test@example.com', '1'); localStorage.setItem('thl.home.mode', '0'); });
+  await page.addInitScript(() => { localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.tour.home.hidden.test@example.com', '1'); });
   await page.goto(`http://127.0.0.1:${port}/`);
   await page.getByRole('button', { name: 'Kho Google Drive' }).click();
   const labels = await page.locator('app-drive-panel select option').allTextContents();

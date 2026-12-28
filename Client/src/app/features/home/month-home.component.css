@@ -1,4 +1,5 @@
-:host { display: block; color: #153249; font-size: 15px; line-height: 1.45; }
+/* Co giãn theo chỗ còn lại cạnh thanh bên, không theo cỡ màn hình. */
+:host { display: block; container-type: inline-size; color: #153249; font-size: 15px; line-height: 1.45; }
 .home { max-width: 1360px; margin: 0 auto; padding: 28px 36px 40px; box-sizing: border-box; }
 h1, h2, p { margin: 0; }
 h1 { font-size: 30px; font-weight: 700; line-height: 1.2; text-wrap: balance; }
@@ -75,7 +76,7 @@ td.now { background: #eaf4f2; }
 .state { display: inline-flex; align-items: center; gap: 8px; color: #46616f; }
 .actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 22px; flex-wrap: wrap; }
 
-@media (max-width: 900px) {
+@container (max-width: 900px) {
   .home { padding: 18px 14px 32px; }
   h1 { font-size: 24px; }
   .head { flex-direction: column; gap: 4px; }

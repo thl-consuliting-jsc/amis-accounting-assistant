@@ -64,7 +64,7 @@ try {
     if (/latest|catch|overview|stats/i.test(p)) return route.fulfill({ json: null });
     return route.fulfill({ json: [] });
   });
-  await page.addInitScript(() => { localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.tour.home.hidden.test@example.com', '1'); localStorage.setItem('thl.home.mode', '0'); });
+  await page.addInitScript(() => { localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.tour.home.hidden.test@example.com', '1'); });
   const nav = name => page.locator('.ws-sidebar').getByRole('button', { name }).click();
   const shot = name => process.env.SHOTS ? page.screenshot({ path: path.join(process.env.SHOTS, name + '.png'), fullPage: true }) : undefined;
   await page.goto(`http://127.0.0.1:${app.address().port}/`);

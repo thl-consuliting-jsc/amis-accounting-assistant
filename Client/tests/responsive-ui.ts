@@ -84,7 +84,7 @@ const sidebar = (page, name) => page.locator('.ws-sidebar .sb-item').filter({ ha
 const panel = (tag, name) => page => page.locator(tag).getByRole('button', { name }).first().click();
 // Mỗi màn: tên, cách mở, rồi các tab con.
 const screens = [
-  ['TONG_QUAN', p => p.locator('[data-tour="btn-mode"]').click(), [['khoan-tien', p => p.getByRole('button', { name: 'Trả lời', exact: true }).first().click()]], p => p.locator('[data-tour="btn-mode"]').click()],
+  ['TONG_QUAN', p => p.locator('app-month-home h1').waitFor(), [['khoan-tien', p => p.getByRole('button', { name: 'Trả lời', exact: true }).first().click()]]],
   ['HOA_DON', p => sidebar(p, 'Hóa đơn điện tử'), [
     ['mua-vao', panel('app-etax-workspace', /Mua vào/)], ['ncc', panel('app-etax-workspace', /nhà cung cấp/)]]],
   ['TO_KHAI', p => sidebar(p, 'Tờ khai, giấy nộp tiền'), []],
@@ -155,7 +155,7 @@ const open = async signedIn => {
     if (p.endsWith('/identity/workspaces')) return route.fulfill(signedIn ? { json: { email: 'test.nhan.vien@example.com', workspaces: [workspace] } } : { status: 401, json: {} });
     return route.fulfill({ json: reply(p) });
   });
-  await page.addInitScript(() => { if (top !== self) return; for (const k of ['thl.tour.hidden.test.nhan.vien@example.com', 'thl.tour.home.hidden.test.nhan.vien@example.com']) localStorage.setItem(k, '1'); localStorage.setItem('thl.home.mode', '0'); });
+  await page.addInitScript(() => { if (top !== self) return; for (const k of ['thl.tour.hidden.test.nhan.vien@example.com', 'thl.tour.home.hidden.test.nhan.vien@example.com']) localStorage.setItem(k, '1'); });
   await page.goto(`http://127.0.0.1:${app.address().port}/${signedIn ? '' : 'login'}`);
   return page;
 };
