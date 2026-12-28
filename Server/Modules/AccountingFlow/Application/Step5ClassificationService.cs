@@ -118,6 +118,10 @@ public sealed class Step5ClassificationService(
 
         var missing = DetectMissingInvoices(startDate, endDate, contracts, milestones, purchaseInvoices, soldInvoices);
 
+        var thisMonth = new DateTime(year, month, 1);
+        var answered = (await AnswerMemory.LoadAsync(step5Repo, mst, thisMonth.AddMonths(-AnswerMemory.Months), thisMonth.AddMonths(-1), ct))
+            .Values.SelectMany(s => s.Entries).ToList();
+
         // Chạy phân loại mất vài giây. Lấy lại bản mới nhất lúc ghi để không đè câu trả lời hay dòng vừa sửa trong lúc đó.
         var saved = await step5Repo.UpdateSnapshotAsync(mst, month, year, latest =>
         {
@@ -126,6 +130,9 @@ public sealed class Step5ClassificationService(
                 .ThenBy(e => e.SourceType, StringComparer.Ordinal)
                 .ThenBy(e => e.DocNumber, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+            var same = SameEntries(latest?.Entries, ordered);
+            // Kỳ đã trình hoặc duyệt mà số liệu không đổi thì để nguyên, tự điền thêm là phải duyệt lại.
+            if (!preserveManualEdits || !same || !AnswerMemory.Locked(latest)) AnswerMemory.Fill(ordered, answered);
             return new Step5PeriodSnapshotDto(
                 CompanyTaxCode: mst,
                 Month: month,
@@ -136,7 +143,7 @@ public sealed class Step5ClassificationService(
                 MissingInvoices: missing,
                 GeneratedAtUtc: now,
                 Gate2: Step5ValidationService.Evaluate(ordered, master, contracts, milestones, missing),
-                Approval: (!preserveManualEdits ? null : SameEntries(latest?.Entries, ordered) ? latest?.Approval : IStep5Repository.Reopen(latest?.Approval))
+                Approval: (!preserveManualEdits ? null : same ? latest?.Approval : IStep5Repository.Reopen(latest?.Approval))
                     ?? new PeriodApprovalDto(PeriodApprovalStatus.Draft, null, null, null, null, null));
         }, ct);
         return saved!;
@@ -175,7 +182,7 @@ public sealed class Step5ClassificationService(
         if (latest == null) return fresh;
         static bool IsBank(Step5EntryDto e) => e.SourceType is Step5SourceType.BankIn or Step5SourceType.BankOut;
         var bank = BankEntryMatcher.Match(fresh.Where(IsBank).ToList(), latest.Entries.Where(e => IsBank(e) &&
-            (e.Status == Step5EntryStatus.ManuallyEdited || e.CustomerAnswer.Length > 0 || e.ConfirmedBy.Length > 0)));
+            (e.Status == Step5EntryStatus.ManuallyEdited || e.CustomerAnswer.Length > 0 || e.AutoFillOff || e.ConfirmedBy.Length > 0)));
         var manualInvoices = latest.Entries.Where(e => !IsBank(e) && e.Status == Step5EntryStatus.ManuallyEdited)
             .ToDictionary(e => e.EntryId, StringComparer.OrdinalIgnoreCase);
 
@@ -193,8 +200,9 @@ public sealed class Step5ClassificationService(
             }
             if (preserveManualEdits && old.ConfirmedBy.Length > 0 && (old.DebitAccount, old.CreditAccount) == (e.DebitAccount, e.CreditAccount))
                 e = Confirmed(e, old.ConfirmedBy);
+            if (old.AutoFillOff) e = e with { AutoFillOff = true };
             return old.CustomerAnswer.Length > 0
-                ? MonthOverviewService.WithAnswer(e, old.CustomerAnswer, old.AnsweredBy, old.AnsweredAtUtc)
+                ? MonthOverviewService.WithAnswer(e, old.CustomerAnswer, old.AnsweredBy, old.AnsweredAtUtc, old.AutoAnswered)
                 : e;
         });
     }

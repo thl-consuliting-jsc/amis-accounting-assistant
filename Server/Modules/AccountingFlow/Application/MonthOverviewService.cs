@@ -31,6 +31,7 @@ public sealed partial class MonthOverviewService(
     SqlIdentityRepository identityRepo)
 {
     public const string AnswerPrefix = "Khách trả lời: ";
+    public const string AutoAnswerPrefix = "Web tự điền theo các lần trước: ";
     public const string AskAccountant = "Nhờ kế toán xem giúp";
 
     public async Task<YearOverviewDto> GetAsync(Guid orgId, string taxCode, int year, CancellationToken ct)
@@ -202,7 +203,7 @@ public sealed partial class MonthOverviewService(
         // Nội dung không nói rõ thì gợi ý câu đã trả lời gần nhất cho cùng đối tác. Người dùng vẫn phải nhận.
         var earlier = new Dictionary<(bool, string), string>();
         var need = questions.Where(e => e.CustomerAnswer.Length == 0 && GuessAnswer(e).Length == 0).Select(PartnerKey).Where(k => k.Item2.Length > 0).ToHashSet();
-        for (var back = 0; back <= 6 && need.Count > 0; back++)
+        for (var back = 0; back <= AnswerMemory.Months && need.Count > 0; back++)
         {
             var period = new DateTime(year, month, 1).AddMonths(-back);
             var source = back == 0 ? snap : await step5Repo.GetSnapshotAsync(mst, period.Month, period.Year, ct);
@@ -212,15 +213,14 @@ public sealed partial class MonthOverviewService(
         return questions.Select(e => ToQuestion(e, e.CustomerAnswer.Length == 0 ? earlier.GetValueOrDefault(PartnerKey(e), "") : "")).ToList();
     }
 
-    private static (bool, string) PartnerKey(Step5EntryDto e) =>
-        (e.SourceType == Step5SourceType.BankIn, AmisMasterExcelParser.Norm(e.PartnerName));
+    private static (bool, string) PartnerKey(Step5EntryDto e) => AnswerMemory.PartnerKey(e);
 
     private static MoneyQuestionDto ToQuestion(Step5EntryDto e, string earlier = "")
     {
         var guess = GuessAnswer(e);
         return new(e.EntryId, e.SourceType == Step5SourceType.BankIn, e.DocDate, e.TotalAmount, e.PartnerName,
             Step5ClassificationService.IsForeignBank(e) ? $"(Tiền {e.Currency}) {e.Description}" : e.Description, e.CustomerAnswer,
-            guess.Length > 0 ? guess : earlier, guess.Length > 0 ? "CONTENT" : earlier.Length > 0 ? "HISTORY" : "", e.AnsweredBy, e.AnsweredAtUtc);
+            guess.Length > 0 ? guess : earlier, guess.Length > 0 ? "CONTENT" : earlier.Length > 0 ? "HISTORY" : "", e.AnsweredBy, e.AnsweredAtUtc, e.AutoAnswered);
     }
 
     /// <summary>Đoán từ chữ trong nội dung chuyển khoản. Trả về đúng nhãn lựa chọn trên màn hình, không chắc thì để trống.</summary>
@@ -249,14 +249,22 @@ public sealed partial class MonthOverviewService(
     }
 
     /// <summary>
-    /// Ghi các câu trả lời kèm dòng tiền trong một lần, để trống là bỏ chọn. Trả về những khoản đã ghi được.
+    /// Ghi các câu trả lời kèm dòng tiền trong một lần, để trống là bỏ chọn. Trả về những khoản đã ghi được,
+    /// kèm các khoản khác trong tháng được web tự điền hoặc tính lại theo câu vừa ghi.
     /// Không đổi tài khoản Nợ/Có: kế toán quyết định ở Bước 5.
     /// </summary>
     public async Task<List<MoneyQuestionDto>> AnswerAsync(string taxCode, int month, int year, IReadOnlyList<MoneyAnswerRequest> requests, string actor, CancellationToken ct)
     {
+        var mst = taxCode.Trim();
+        var current = new DateTime(year, month, 1);
+        var periods = await AnswerMemory.LoadAsync(step5Repo, mst, current.AddMonths(-AnswerMemory.Months), current.AddMonths(-1), ct);
+        IEnumerable<Step5EntryDto> Before(DateTime m) =>
+            periods.Where(p => p.Key < m && p.Key >= m.AddMonths(-AnswerMemory.Months)).SelectMany(p => p.Value.Entries);
+
         var saved = new List<MoneyQuestionDto>();
-        await step5Repo.UpdateSnapshotAsync(taxCode.Trim(), month, year, snap =>
+        var after = await step5Repo.UpdateSnapshotAsync(mst, month, year, snap =>
         {
+            saved.Clear();
             if (snap == null) return null;
             foreach (var req in requests)
             {
@@ -267,29 +275,46 @@ public sealed partial class MonthOverviewService(
                 if (idx < 0 || (req.Amount is { } amount && amount != snap.Entries[idx].TotalAmount)) continue;
                 if (snap.Approval?.Status is PeriodApprovalStatus.Approved or PeriodApprovalStatus.Submitted)
                     throw new InvalidOperationException("Kế toán đã chốt tháng này nên không sửa được câu trả lời.");
-                snap.Entries[idx] = WithAnswer(snap.Entries[idx], answer, actor, DateTime.UtcNow);
+                snap.Entries[idx] = WithAnswer(snap.Entries[idx], answer, actor, DateTime.UtcNow) with { AutoFillOff = answer.Length == 0 };
                 saved.Add(ToQuestion(snap.Entries[idx]));
             }
-            return saved.Count > 0 ? snap : null;
+            if (saved.Count == 0) return null;
+            var filled = AnswerMemory.Fill(snap.Entries, Before(current));
+            saved.AddRange(snap.Entries.Where(e => filled.Contains(e.EntryId)).Select(e => ToQuestion(e)));
+            return snap;
         }, ct);
+        if (after == null) return saved;
+
+        // Tháng sau đã phân loại từ trước thì cũng được tự điền hoặc tính lại, không phải chạy phân loại lần nữa.
+        periods[current] = after;
+        var today = DateTime.UtcNow.AddHours(7).Date;
+        for (var m = current.AddMonths(1); m <= today && m <= current.AddMonths(AnswerMemory.Months); m = m.AddMonths(1))
+        {
+            if (await step5Repo.GetSnapshotAsync(mst, m.Month, m.Year, ct) is not { } later) continue;
+            periods[m] = later;
+            if (AnswerMemory.Locked(later) || AnswerMemory.Fill([.. later.Entries], Before(m)).Count == 0) continue;
+            await step5Repo.UpdateSnapshotAsync(mst, m.Month, m.Year, snap =>
+                snap != null && !AnswerMemory.Locked(snap) && AnswerMemory.Fill(snap.Entries, Before(m)).Count > 0 ? snap : null, ct);
+        }
         return saved;
     }
 
-    public static Step5EntryDto WithAnswer(Step5EntryDto entry, string answer, string actor = "", DateTime? at = null)
+    public static Step5EntryDto WithAnswer(Step5EntryDto entry, string answer, string actor = "", DateTime? at = null, bool auto = false)
     {
         var reasons = entry.ReviewReason.Split(" · ", StringSplitOptions.RemoveEmptyEntries)
-            .Where(r => !r.StartsWith(AnswerPrefix, StringComparison.Ordinal)).ToList();
-        if (answer.Length > 0 && entry.Status == Step5EntryStatus.NeedsReview) reasons.Add(AnswerPrefix + answer);
+            .Where(r => !r.StartsWith(AnswerPrefix, StringComparison.Ordinal) && !r.StartsWith(AutoAnswerPrefix, StringComparison.Ordinal)).ToList();
+        if (answer.Length > 0 && entry.Status == Step5EntryStatus.NeedsReview) reasons.Add((auto ? AutoAnswerPrefix : AnswerPrefix) + answer);
         return entry with
         {
             CustomerAnswer = answer,
+            AutoAnswered = auto && answer.Length > 0,
             AnsweredBy = answer.Length > 0 ? actor : "",
             AnsweredAtUtc = answer.Length > 0 ? at : null,
             ReviewReason = string.Join(" · ", reasons)
         };
     }
 
-    private static bool IsQuestion(Step5EntryDto e) =>
+    internal static bool IsQuestion(Step5EntryDto e) =>
         e.SourceType is Step5SourceType.BankOut or Step5SourceType.BankIn &&
         e.Status == Step5EntryStatus.NeedsReview && e.MatchOrigin == "DEFAULT";
 

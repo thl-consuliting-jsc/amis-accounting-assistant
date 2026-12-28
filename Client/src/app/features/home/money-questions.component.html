@@ -20,6 +20,9 @@
         <button type="button" [attr.aria-pressed]="status() === 'ALL'" (click)="filterBy(status.set.bind(status, 'ALL'))">Tất cả {{ questions().length }}</button>
         <button type="button" [attr.aria-pressed]="status() === 'OPEN'" (click)="filterBy(status.set.bind(status, 'OPEN'))">Chưa trả lời {{ openCount() }}</button>
         <button type="button" [attr.aria-pressed]="status() === 'DONE'" (click)="filterBy(status.set.bind(status, 'DONE'))">Đã trả lời {{ doneCount() }}</button>
+        @if (auto().length || status() === 'AUTO') {
+          <button type="button" [attr.aria-pressed]="status() === 'AUTO'" (click)="filterBy(status.set.bind(status, 'AUTO'))">Web tự điền {{ auto().length }}</button>
+        }
         @if (checkCount() || status() === 'CHECK') {
           <button type="button" class="check" [attr.aria-pressed]="status() === 'CHECK'" (click)="filterBy(status.set.bind(status, 'CHECK'))">Nên xem lại {{ checkCount() }}</button>
         }
@@ -57,6 +60,9 @@
         } @else if (suggested().length) {
           <span>Web gợi ý được {{ suggested().length }} khoản, xem cột bên phải.</span>
           <button type="button" class="btn small line" [disabled]="saving().size > 0" (click)="acceptSuggestions()">Nhận cả {{ suggested().length }} gợi ý</button>
+        } @else if (auto().length) {
+          <span>Web tự điền {{ auto().length }} khoản theo các lần bạn trả lời trước. Sai thì chọn lại câu khác.</span>
+          <button type="button" class="btn small line" [disabled]="saving().size > 0" (click)="confirmAuto(auto())">Đúng cả {{ auto().length }} khoản</button>
         } @else {
           <span>Đánh dấu nhiều dòng để trả lời một lần.</span>
         }
@@ -97,6 +103,7 @@
               }
               @if (saving().has(q.entryId)) { <small>Đang lưu…</small> }
               @else if (mismatch(q)) { <small class="warn">Nội dung giống “{{ q.suggestion }}”. @if (canWrite()) { <button type="button" class="link" (click)="choose(q, q.suggestion)">Đổi lại</button> }</small> }
+              @else if (q.autoAnswered) { <small class="auto">Web tự điền theo lần trước. @if (canWrite()) { <button type="button" class="link" [disabled]="saving().size > 0" (click)="confirmAuto([q])">Đúng rồi</button> }</small> }
               @else if (q.answer) { <small class="saved" [title]="q.answeredBy">✓ Đã lưu{{ q.answeredAtUtc ? ' ' + (q.answeredAtUtc | date: 'HH:mm dd/MM') : '' }}</small> }
               @else if (q.suggestion) { <small>{{ q.suggestionFrom === 'CONTENT' ? 'Gợi ý' : 'Lần trước' }}: {{ q.suggestion }}. @if (canWrite()) { <button type="button" class="link" [disabled]="saving().size > 0" (click)="choose(q, q.suggestion)">Nhận</button> }</small> }
             </td>

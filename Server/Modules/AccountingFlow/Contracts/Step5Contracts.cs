@@ -83,7 +83,9 @@ public sealed record Step5EntryDto(
     DateTime? AnsweredAtUtc = null,
     string BankKey = "",                // Dấu nhận ra giao dịch theo nội dung, không đổi khi gửi lại sao kê
     string ConfirmedBy = "",            // Kế toán xác nhận định khoản web đề xuất là đúng
-    bool SharedVatChosen = false);      // Kế toán đã tự bật hoặc tắt "dùng chung", lúc xuất không suy lại
+    bool SharedVatChosen = false,       // Kế toán đã tự bật hoặc tắt "dùng chung", lúc xuất không suy lại
+    bool AutoAnswered = false,          // Câu trả lời do web tự điền theo các lần trước, chưa ai xác nhận
+    bool AutoFillOff = false);          // Người dùng đã bỏ câu trả lời ở khoản này nên web không tự điền lại
 
 public sealed record Step5MissingInvoiceAlertDto(
     string ContractId,

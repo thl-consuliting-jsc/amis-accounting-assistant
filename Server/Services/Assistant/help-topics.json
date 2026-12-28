@@ -268,10 +268,13 @@
       "nội dung giống tiền vay",
       "web đoán",
       "lần trước",
+      "tự điền câu trả lời",
+      "web tự học câu trả lời",
+      "nhớ câu trả lời lần sau",
       "gợi ý sai",
       "đổi lại"
     ],
-    "answer": "- **Gợi ý**: web đọc chữ trong nội dung chuyển khoản, ví dụ \"CHUYEN VAY\" là Tiền vay.\n- **Lần trước**: câu bạn đã trả lời cho cùng đối tác ở tháng trước.\n- **Nên xem lại**: câu đang chọn khác với nội dung chuyển khoản. Bấm **Đổi lại** nếu gợi ý đúng.\n\nGợi ý chỉ được ghi khi bạn bấm **Nhận**. Bạn là người biết rõ nhất, thấy sai thì chọn câu khác.",
+    "answer": "- **Gợi ý**: web đọc chữ trong nội dung chuyển khoản, ví dụ \"CHUYEN VAY\" là Tiền vay.\n- **Lần trước**: câu bạn đã trả lời cho cùng đối tác trong 12 tháng gần đây.\n- **Web tự điền**: bạn đã trả lời giống nhau từ 2 khoản trở lên cho đối tác đó. Đúng thì bấm **Đúng rồi**, sai thì chọn câu khác.\n- **Nên xem lại**: câu đang chọn khác với nội dung chuyển khoản. Bấm **Đổi lại** nếu gợi ý đúng.\n\nGợi ý chỉ được ghi khi bạn bấm **Nhận**. Đối tác từng có hai câu trả lời khác nhau thì web vẫn hỏi. Bạn là người biết rõ nhất, thấy sai thì chọn câu khác.",
     "section": "HOME",
     "next": [
       "tra-loi-khoan-tien",

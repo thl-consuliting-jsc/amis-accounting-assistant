@@ -343,6 +343,81 @@ public sealed class MonthOverviewTests
         Assert.Equal(("", "", (DateTime?)null), (cleared!.Answer, cleared.AnsweredBy, cleared.AnsweredAtUtc));
     }
 
+    private static Step5EntryDto Paid(string id, string partner, string answer = "", string text = "chuyen tien") =>
+        Entry(id, answer: answer) with { PartnerName = partner, Description = text };
+
+    [Fact]
+    public void FillsOnlyWhenPeopleAnsweredTheSamePartnerTheSameWayTwice()
+    {
+        static string[] Fill(params Step5EntryDto[] rows) { var l = rows.ToList(); AnswerMemory.Fill(l, []); return l.Select(e => e.CustomerAnswer).ToArray(); }
+
+        // Ngân hàng chèn khoảng trắng vào tên vẫn là một đối tác.
+        Assert.Equal(["Lương", "Lương", "Lương"], Fill(Paid("a", "CTY NHAT MINH", "Lương"), Paid("b", "Cty N hật Minh", "Lương"), Paid("c", "CTY N HAT MINH")));
+        Assert.Equal(["Lương", ""], Fill(Paid("a", "X", "Lương"), Paid("b", "X")));
+        Assert.Equal(["Lương", "Lương", "Tạm ứng", ""], Fill(Paid("a", "X", "Lương"), Paid("b", "X", "Lương"), Paid("c", "X", "Tạm ứng"), Paid("d", "X")));
+        Assert.Equal(["Lương", "Lương", ""], Fill(Paid("a", "", "Lương"), Paid("b", "", "Lương"), Paid("c", "")));
+        Assert.Equal(["Lương", "Lương", ""], Fill(Paid("a", "X", "Lương"), Paid("b", "X", "Lương"), Paid("c", "X", text: "nop BHXH T08")));
+        Assert.Equal(["Lương", "Lương", ""], Fill(Paid("a", "X", "Lương"), Paid("b", "X", "Lương"), Paid("c", "X") with { SourceType = Step5SourceType.BankIn }));
+        Assert.Equal(["Lương", "Lương", ""], Fill(Paid("a", "X", "Lương"), Paid("b", "X", "Lương"), Paid("c", "X") with { MatchOrigin = "RULE" }));
+        // Câu web tự điền không được tính là bằng chứng để tự điền tiếp.
+        Assert.Equal(["Lương", "", ""], Fill(Paid("a", "X", "Lương"), Paid("b", "X", "Lương") with { AutoAnswered = true }, Paid("c", "X")));
+        var ask = MonthOverviewService.AskAccountant;
+        Assert.Equal([ask, ask, ""], Fill(Paid("a", "X", ask), Paid("b", "X", ask), Paid("c", "X")));
+    }
+
+    [Fact]
+    public async Task RememberedAnswersCanBeConfirmedChangedAndTurnedOff()
+    {
+        using var f = new Flow();
+        await f.Upload(Tx(1, 100, 0, "dot 1", "Tran Van B"), Tx(2, 200, 0, "dot 2", "Tran Van B"), Tx(3, 300, 0, "dot 3", "TRAN VA N B"), Tx(4, 400, 0, "dot 4", "Tran Van B"));
+        await f.Run();
+        Task<List<MoneyQuestionDto>> Save(int row, string answer) => f.Overview.AnswerAsync(Mst, 4, 2026, [new($"BANK:ST1:0000{row}", answer)], "khach@test.vn", default);
+        async Task<string[]> State() => (await f.Overview.GetQuestionsAsync(Mst, 4, 2026, default)).OrderBy(q => q.EntryId).Select(q => q.Answer + (q.AutoAnswered ? "*" : "")).ToArray();
+
+        await Save(1, "Lương");
+        Assert.Equal(3, (await Save(2, "Lương")).Count); // khoản vừa ghi và hai khoản được tự điền
+        Assert.Equal(["Lương", "Lương", "Lương*", "Lương*"], await State());
+        var auto = (await f.Step5.GetSnapshotAsync(Mst, 4, 2026))!.Entries.Single(e => e.EntryId == "BANK:ST1:00003");
+        Assert.Contains(MonthOverviewService.AutoAnswerPrefix + "Lương", auto.ReviewReason);
+        Assert.Equal((Step5EntryStatus.NeedsReview, "", (DateTime?)null), (auto.Status, auto.AnsweredBy, auto.AnsweredAtUtc));
+
+        await Save(3, "Lương"); // xác nhận
+        await Save(4, "");      // bỏ, không được điền lại kể cả khi phân loại lại
+        Assert.Equal(["Lương", "Lương", "Lương", ""], await State());
+        await f.Run();
+        Assert.Equal(["Lương", "Lương", "Lương", ""], await State());
+    }
+
+    [Fact]
+    public async Task ReclassifyingAndLaterMonthsUseEarlierAnswersButClosedMonthsStayPut()
+    {
+        using var f = new Flow();
+        await f.Upload(Tx(1, 100, 0, "dot 1", "Tran Van B"));
+        Step5PeriodSnapshotDto Month(int m, string approval, params Step5EntryDto[] rows) => Period(approval, rows) with { Month = m, PeriodKey = $"T{m:D2}.2026" };
+        await f.Step5.SaveSnapshotAsync(Month(2, PeriodApprovalStatus.Approved, Paid("a", "Tran Van B", "Lương"), Paid("b", "Tran Van B", "Lương")));
+        await f.Step5.SaveSnapshotAsync(Month(5, PeriodApprovalStatus.Draft, Paid("c", "Tran Van B")));
+        await f.Step5.SaveSnapshotAsync(Month(6, PeriodApprovalStatus.Approved, Paid("d", "Tran Van B")));
+
+        Assert.Equal(("Lương", true), (await f.Run()).Entries.Select(e => (e.CustomerAnswer, e.AutoAnswered)).Single());
+
+        async Task<string> Of(int m) => (await f.Step5.GetSnapshotAsync(Mst, m, 2026))!.Entries.Single().CustomerAnswer;
+        await f.Answer("BANK:ST1:00001", "Lương");
+        Assert.Equal(("Lương", ""), (await Of(5), await Of(6)));
+        // Đổi ý thì câu đã tự điền ở tháng sau cũng phải được hỏi lại.
+        await f.Answer("BANK:ST1:00001", "Tạm ứng");
+        Assert.Equal(("", ""), (await Of(5), await Of(6)));
+
+        // Tháng đã duyệt mà số liệu không đổi thì chạy lại vẫn giữ duyệt.
+        await f.Answer("BANK:ST1:00001", "");
+        await f.Step5.UpdateSnapshotAsync(Mst, 4, 2026, s =>
+        {
+            s!.Entries[0] = s.Entries[0] with { AutoFillOff = false };
+            return s with { Approval = s.Approval! with { Status = PeriodApprovalStatus.Approved } };
+        });
+        var closed = await f.Run();
+        Assert.Equal((PeriodApprovalStatus.Approved, ""), (closed.Approval!.Status, closed.Entries.Single().CustomerAnswer));
+    }
+
     /// <summary>Giả lập khách bấm trả lời đúng lúc máy chủ sắp ghi kết quả phân loại.</summary>
     private sealed class AnswerArrivesDuringRun(IStep5Repository inner) : IStep5Repository
     {

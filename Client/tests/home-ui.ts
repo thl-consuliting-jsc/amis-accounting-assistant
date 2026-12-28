@@ -18,7 +18,7 @@ await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
 const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
 
 const mst = '0123456789';
-const state = { bank: false, payroll: false, skipped: false, classified: false, approved: false, answers: {}, confirmed: [], uploads: [], runs: 0, saves: [], failSave: false };
+const state = { bank: false, payroll: false, skipped: false, classified: false, approved: false, answers: {}, confirmed: [], uploads: [], runs: 0, saves: [], failSave: false, auto: {} };
 const Q = (n, isIncome, day, amount, partnerName, description, suggestion = '', suggestionFrom = suggestion ? 'CONTENT' : '') =>
   ({ entryId: 'BANK:a:' + n, isIncome, date: '2026-04-' + day, amount, partnerName, description, suggestion, suggestionFrom });
 const questions = [
@@ -95,17 +95,24 @@ try {
       return route.fulfill({ json: { companyTaxCode: mst, month: 4, year: 2026, periodKey: 'T04.2026', summary: { totalEntries: 2 }, entries: [entry('BANK:a:1', 'Lương'), entry('BANK:a:2', '')], missingInvoices: [], generatedAtUtc: '2026-05-01T00:00:00Z', gate2: null, approval: { status: 'DRAFT' } } });
     }
     if (at('/step5/run')) { state.runs++; return route.fulfill({ json: {} }); }
-    if (at('/overview/questions')) return route.fulfill({ json: questions.map(q => ({ ...q, answer: state.answers[q.entryId] ?? '', answeredBy: '', answeredAtUtc: null })) });
+    if (at('/overview/questions')) return route.fulfill({ json: questions.map(q => ({ ...q, answer: state.answers[q.entryId] ?? '', answeredBy: '', answeredAtUtc: null, autoAnswered: !!state.auto[q.entryId] })) });
     if (at('/overview/answers')) {
       if (state.failSave) return route.fulfill({ status: 500, json: { message: 'Máy chủ đang bận.' } });
       const rows = req.postDataJSON();
       state.saves.push(rows.length);
-      return route.fulfill({ json: rows.map(b => {
+      const saved = rows.map(b => {
         const q = questions.find(x => x.entryId === b.entryId);
         assert.equal(b.amount, q.amount, 'The server checks the amount so an answer cannot land on another transaction');
         if (b.answer) state.answers[b.entryId] = b.answer; else delete state.answers[b.entryId];
+        delete state.auto[b.entryId];
         return { ...q, answer: b.answer, answeredBy: b.answer ? 'test@example.com' : '', answeredAtUtc: b.answer ? '2026-05-02T03:00:00Z' : null };
-      }) });
+      });
+      // Máy chủ trả kèm khoản cùng đối tác vừa được tự điền.
+      if (rows.length === 1 && rows[0].entryId === 'BANK:a:2' && rows[0].answer === 'Tạm ứng') for (const id of ['BANK:a:6', 'BANK:a:8']) {
+        state.answers[id] = 'Tạm ứng'; state.auto[id] = true;
+        saved.push({ ...questions.find(q => q.entryId === id), answer: 'Tạm ứng', answeredBy: '', answeredAtUtc: null, autoAnswered: true });
+      }
+      return route.fulfill({ json: saved });
     }
     if (at('/overview/skips')) { state.skipped = req.postDataJSON().skipped; return route.fulfill({ status: 204 }); }
     if (at('/step5/export-amis-zip')) return route.fulfill({ body: Buffer.from('PK'), contentType: 'application/zip' });
@@ -168,6 +175,23 @@ try {
   await rows.nth(0).getByRole('button', { name: 'Đổi lại' }).click();
   await rows.nth(0).getByText('✓ Đã lưu 10:00 02/05').waitFor();
   assert.equal(state.answers['BANK:a:1'], 'Tiền vay');
+
+  const auto = page.locator('app-money-questions tbody tr').filter({ hasText: 'Web tự điền theo lần trước' });
+  await rows.nth(1).locator('select').selectOption('Tạm ứng');
+  await left(19);
+  assert.equal(await auto.count(), 2);
+  await shot('bang-5-tu-dien.png');
+  await page.getByRole('button', { name: 'Web tự điền 2' }).click();
+  await auto.first().getByRole('button', { name: 'Đúng rồi' }).click();
+  await page.getByRole('button', { name: 'Web tự điền 1' }).waitFor();
+  assert.equal(state.saves.at(-1), 1, 'Confirming saves the same answer as a real one');
+  assert.ok(!state.auto['BANK:a:6'] && state.answers['BANK:a:6'] === 'Tạm ứng');
+  await auto.first().locator('select').selectOption('');
+  await left(20);
+  await page.getByRole('button', { name: /^Tất cả/ }).click();
+  for (const text of ['TT PHI DV THANG 03', 'thanh toan dot 2']) await rows.filter({ hasText: text }).locator('select').selectOption('');
+  await left(22);
+  console.log('PASS web tự điền, xác nhận và bỏ');
 
   state.failSave = true;
   await rows.nth(1).locator('select').selectOption('Lương');

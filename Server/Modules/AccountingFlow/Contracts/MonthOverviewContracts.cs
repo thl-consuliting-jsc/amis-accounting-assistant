@@ -55,7 +55,8 @@ public sealed record MoneyQuestionDto(
     string Suggestion,      // Chỉ để gợi ý, người dùng vẫn phải nhận
     string SuggestionFrom,  // "CONTENT" theo nội dung chuyển khoản | "HISTORY" theo câu trả lời lần trước | ""
     string AnsweredBy,
-    DateTime? AnsweredAtUtc);
+    DateTime? AnsweredAtUtc,
+    bool AutoAnswered = false);         // Web tự điền theo các lần trước
 
 public sealed record MoneyAnswerRequest(string EntryId, string? Answer, decimal? Amount = null);
 

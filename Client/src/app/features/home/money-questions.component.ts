@@ -8,8 +8,10 @@ import { PaginationBarComponent } from '../../shared/pagination-bar.component';
 interface MoneyQuestion {
   entryId: string; isIncome: boolean; date: string; amount: number; partnerName: string; description: string;
   answer: string; suggestion: string; suggestionFrom: 'CONTENT' | 'HISTORY' | ''; answeredBy: string; answeredAtUtc: string | null;
+  /** Web tự điền theo các lần trước, chưa ai xác nhận. */
+  autoAnswered?: boolean;
 }
-type StatusFilter = 'ALL' | 'OPEN' | 'DONE' | 'CHECK';
+type StatusFilter = 'ALL' | 'OPEN' | 'DONE' | 'CHECK' | 'AUTO';
 
 const ASK_ACCOUNTANT = 'Nhờ kế toán xem giúp';
 const OTHER = '__other';
@@ -21,6 +23,8 @@ const OUT_OPTIONS = [
 const IN_OPTIONS = ['Khách trả tiền hàng', 'Khách ứng trước', 'Tiền vay', 'Góp vốn', 'Hoàn tiền'];
 
 const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+/** Ngân hàng hay chèn khoảng trắng giữa tên, nên chỉ so chữ và số như AnswerMemory trên máy chủ. */
+const partnerKey = (s: string) => plain(s).replace(/[^a-z0-9]+/g, '');
 
 /** Bảng các khoản tiền web chưa rõ: trả lời từng dòng hoặc nhiều dòng một lần. */
 @Component({
@@ -61,13 +65,14 @@ export class MoneyQuestionsComponent implements OnInit {
 
   readonly openCount = computed(() => this.questions().filter(q => !q.answer).length);
   readonly checkCount = computed(() => this.questions().filter(q => this.mismatch(q)).length);
+  readonly auto = computed(() => this.questions().filter(q => q.autoAnswered));
   readonly doneCount = computed(() => this.questions().length - this.openCount());
 
   readonly filtered = computed(() => {
     const words = plain(this.query()).split(/\s+/).filter(Boolean);
     const st = this.status(), dir = this.direction(), sort = this.sort();
     const rows = this.questions().filter(q => {
-      if (st === 'OPEN' && q.answer || st === 'DONE' && !q.answer || st === 'CHECK' && !this.mismatch(q)) return false;
+      if (st === 'OPEN' && q.answer || st === 'DONE' && !q.answer || st === 'CHECK' && !this.mismatch(q) || st === 'AUTO' && !q.autoAnswered) return false;
       if (dir !== 'ALL' && q.isIncome !== (dir === 'IN')) return false;
       const text = plain(`${q.partnerName} ${q.description} ${q.answer} ${q.amount} ${this.money(q.amount)}`);
       return words.every(w => text.includes(w));
@@ -151,14 +156,14 @@ export class MoneyQuestionsComponent implements OnInit {
   }
 
   pickSamePartner(q: MoneyQuestion): void {
-    const name = plain(q.partnerName);
-    this.selected.set(new Set(this.filtered().filter(x => x.isIncome === q.isIncome && plain(x.partnerName) === name).map(x => x.entryId)));
+    const name = partnerKey(q.partnerName);
+    this.selected.set(new Set(this.filtered().filter(x => x.isIncome === q.isIncome && partnerKey(x.partnerName) === name).map(x => x.entryId)));
   }
 
   samePartner(q: MoneyQuestion): number {
-    if (!q.partnerName) return 0;
-    const name = plain(q.partnerName);
-    return this.filtered().filter(x => x.isIncome === q.isIncome && plain(x.partnerName) === name).length;
+    const name = partnerKey(q.partnerName);
+    if (!name) return 0;
+    return this.filtered().filter(x => x.isIncome === q.isIncome && partnerKey(x.partnerName) === name).length;
   }
 
   startTyping(key: string, value = ''): void {
@@ -195,12 +200,17 @@ export class MoneyQuestionsComponent implements OnInit {
     void this.save(this.suggested().map(q => ({ q, answer: q.suggestion })), 'Đã nhận gợi ý cho');
   }
 
+  /** Người dùng xác nhận câu web tự điền, từ đó web coi như câu trả lời thật. */
+  confirmAuto(rows: MoneyQuestion[]): void {
+    void this.save(rows.map(q => ({ q, answer: q.answer })));
+  }
+
   async undoLast(): Promise<void> {
     await this.save(this.undo());
   }
 
   async save(items: { q: MoneyQuestion; answer: string }[], undoText = ''): Promise<boolean> {
-    const changes = items.map(x => ({ q: x.q, answer: x.answer.trim() })).filter(x => x.answer !== x.q.answer);
+    const changes = items.map(x => ({ q: x.q, answer: x.answer.trim() })).filter(x => x.answer !== x.q.answer || x.q.autoAnswered);
     if (!this.canWrite() || this.saving().size) return false;
     if (!changes.length) return true;
     this.saving.set(new Set(changes.map(x => x.q.entryId)));
@@ -209,7 +219,9 @@ export class MoneyQuestionsComponent implements OnInit {
     try {
       const saved = await firstValueFrom(this.http.put<MoneyQuestion[]>(`${this.baseUrl()}/answers`,
         changes.map(x => ({ entryId: x.q.entryId, answer: x.answer, amount: x.q.amount })), { params: this.period() }));
+      // Máy chủ trả thêm những khoản cùng đối tác vừa được tự điền theo câu này.
       const byId = new Map(saved.map(q => [q.entryId, q]));
+      const savedCount = changes.filter(x => byId.has(x.q.entryId)).length;
       this.questions.update(list => list.map(x => {
         const hit = byId.get(x.entryId);
         return hit ? { ...hit, suggestion: hit.suggestion || x.suggestion, suggestionFrom: hit.suggestionFrom || x.suggestionFrom } : x;
@@ -217,10 +229,10 @@ export class MoneyQuestionsComponent implements OnInit {
       changes.forEach(x => this.stopTyping(x.q.entryId));
       if (undoText) {
         this.undo.set(changes.filter(x => byId.has(x.q.entryId)).map(x => ({ q: byId.get(x.q.entryId)!, answer: x.q.answer })));
-        this.undoText.set(`${undoText} ${saved.length} khoản.`);
+        this.undoText.set(`${undoText} ${savedCount} khoản.`);
       }
-      if (saved.length < changes.length) {
-        this.error.set(`${changes.length - saved.length} khoản chưa lưu vì sao kê vừa được đọc lại. Hãy bấm Tải lại.`);
+      if (savedCount < changes.length) {
+        this.error.set(`${changes.length - savedCount} khoản chưa lưu vì sao kê vừa được đọc lại. Hãy bấm Tải lại.`);
       }
       return true;
     } catch (e: any) {
