@@ -2,7 +2,6 @@ import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, OnInit, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { CompanyDriveStatusDto, DriveVaultSummaryDto, IamAdminService } from '../../core/auth/iam-admin.service';
@@ -34,7 +33,7 @@ const DRIVE_FOLDERS = [
 @Component({
   standalone: true,
   selector: 'app-drive-panel',
-  imports: [CommonModule, FormsModule, RouterLink, PaginationBarComponent],
+  imports: [CommonModule, FormsModule, PaginationBarComponent],
   styles: [`
     :host { display: block; width: 100%; }
     .dp-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; margin-bottom: 16px; }
@@ -85,7 +84,7 @@ const DRIVE_FOLDERS = [
           <p style="margin:0 0 12px;color:var(--ui-sub);font-size:13px;">
             Hãy sang trang <strong>Quản trị tài khoản</strong> để gắn MST doanh nghiệp vào tổ chức và liên kết Kho Google Drive.
           </p>
-          <a routerLink="/admin/iam" class="dp-btn dp-btn-primary" style="text-decoration:none;display:inline-block;">Mở Quản trị tài khoản &amp; Kho Drive →</a>
+          <button type="button" class="dp-btn dp-btn-primary" (click)="openAdmin.emit()">Mở Quản trị tài khoản &amp; Kho Drive →</button>
         } @else {
           <p style="margin:0;color:var(--ui-muted);font-size:13px;">
             Tài khoản của bạn chưa được phân quyền đọc/tải chứng từ theo MST cụ thể. Nếu bạn là Quản lý Drive, xem danh sách kho dung lượng được giao ở mục bên dưới.
@@ -322,6 +321,7 @@ export class DrivePanelComponent implements OnInit {
   readonly workspace = input.required<Workspace>();
   readonly availableVaults = input<DriveVaultSummaryDto[]>([]);
   readonly vaultChanged = output<void>();
+  readonly openAdmin = output<void>();
 
   readonly allFolders = DRIVE_FOLDERS;
   readonly uploadFolders = DRIVE_FOLDERS.slice(1);

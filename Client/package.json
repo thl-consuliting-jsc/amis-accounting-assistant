@@ -14,6 +14,7 @@
     "test:responsive-ui": "node tests/responsive-ui.ts",
     "test:assistant-ui": "node tests/assistant-ui.ts",
     "test:running-work-ui": "node tests/running-work-ui.ts",
+    "test:back-button-ui": "node tests/back-button-ui.ts",
     "watch": "ng build --watch --configuration development",
     "tauri": "tauri"
   },

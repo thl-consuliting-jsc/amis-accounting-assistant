@@ -957,7 +957,7 @@
         <div class="suite-actions">
           <button type="button" [class.active]="overviewSubTab() === 'ALL_COMPANIES'" (click)="overviewSubTab.set('ALL_COMPANIES')">Toàn bộ công ty</button>
           <button type="button" [class.active]="overviewSubTab() === 'MONTHLY_12'" (click)="overviewSubTab.set('MONTHLY_12')">Chi tiết 12 tháng ({{overviewTaxCode() || currentTaxCode()}})</button>
-          <label class="inline-field"><span>Năm:</span><input type="number" [(ngModel)]="overviewYear" (ngModelChange)="loadOverview()" style="width:90px"></label>
+          <label class="inline-field"><span>Năm:</span><input data-no-draft type="number" [(ngModel)]="overviewYear" (ngModelChange)="loadOverview()" style="width:90px"></label>
         </div>
         <div class="suite-actions">
           <button type="button" (click)="loadOverview()" [disabled]="loading()">Làm mới số liệu</button>

@@ -1,4 +1,5 @@
 import { MonthTargetStore } from '../../core/work/month-target';
+import { ScreenHistory } from '../../core/work/screen-history';
 import { CommonModule } from '@angular/common';
 import { Component, computed, effect, inject, input, OnDestroy, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -23,6 +24,10 @@ import { MasterDataPanelComponent } from '../master-data/master-data-panel.compo
 import { Step5PanelComponent } from '../accounting-flow/step5-panel.component';
 import { StepDocumentsPanelComponent } from '../drive/step-documents-panel.component';
 import { InvoiceValidationResult, validateInvoice } from './invoice-validation';
+
+/** Màn có bảng riêng, tự tải dữ liệu của nó. */
+const OWN_PANEL = ['BANK', 'STEP3', 'STEP4', 'STEP5', 'MASTER_A'];
+const SCREENS_HERE = ['INVOICES', 'SUPPLIERS', 'TAX', 'SCHEDULES', 'HISTORY', 'OVERVIEW', ...OWN_PANEL];
 
 @Component({
   selector: 'app-etax-workspace',
@@ -1403,6 +1408,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
           if (!this.can('EINVOICE:VIEW')) this.section.set('TAX');
           if (!this.can('ETAX:VIEW')) this.taxSubTab.set('GNT');
           const target = this.monthTargets.take(taxCode, 'INVOICES', 'TAX');
+          const screen = this.screens.screen();
+          if (!target && screen !== 'INVOICES' && SCREENS_HERE.includes(screen)) this.section.set(screen as ReturnType<typeof this.section>);
+          if (!target) this.setView(this.screens.initial(screen), screen);
           if (target) {
             const last = new Date(target.year, target.month, 0).getDate();
             const prefix = `${target.year}-${String(target.month).padStart(2, '0')}`;
@@ -1410,7 +1418,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
             this.filter.to = this.taxSyncTo = `${prefix}-${last}`;
             this.section.set(target.section as 'INVOICES' | 'TAX');
           }
-          this.load();
+          if (!OWN_PANEL.includes(this.section())) this.load();
           if (target?.action === 'RUN' && target.section === 'INVOICES' && this.can('EINVOICE:SYNC')) {
             this.syncMonthNow(taxCode);
             return;
@@ -1428,6 +1436,44 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         untracked(() => this.applyStoredCredentials(taxCode, list));
       }
     });
+    this.screens.bind(s => ['INVOICES', 'TAX', 'OVERVIEW'].includes(s), (screen): Record<string, string | number> => {
+      const { type, from, to, year } = this.viewed();
+      if (screen === 'OVERVIEW') return { tab: this.overviewSubTab() === 'ALL_COMPANIES' ? '' : this.overviewSubTab(), nam: year };
+      if (!from) return {};
+      if (screen === 'TAX') return { tab: this.taxSubTab() === 'DVC' ? '' : this.taxSubTab(), tu: from, den: to };
+      return { tab: type === 'SOLD' ? '' : type, tu: from, den: to };
+    }, (v, screen) => this.setView(v, screen));
+  }
+
+  private readonly screens = inject(ScreenHistory);
+  /** Kỳ và loại hóa đơn của lần tải gần nhất, để ghi lên địa chỉ. */
+  private readonly viewed = signal({ type: 'SOLD', from: '', to: '', year: new Date().getFullYear() }, {
+    equal: (a, b) => a.type === b.type && a.from === b.from && a.to === b.to && a.year === b.year
+  });
+
+  /** Đặt lại tab và kỳ theo địa chỉ. Không tự tải, khung trang gọi navigateFromSidebar ngay sau đó. */
+  private setView(v: Record<string, string>, screen: string): void {
+    const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+    if ((screen === 'INVOICES' || screen === 'TAX') && isDate(v['tu']) && isDate(v['den'])) {
+      if (v['tu'] !== this.filter.from || v['den'] !== this.filter.to) this.activeQuickPeriod.set('');
+      this.filter.from = v['tu'];
+      this.filter.to = v['den'];
+      this.filter.offset = 0;
+    }
+    if (screen === 'INVOICES' && Object.keys(v).length) {
+      this.filter.type = v['tab'] === 'PURCHASE' ? 'PURCHASE' : 'SOLD';
+      this.invoiceSubTab.set(this.filter.type);
+    } else if (screen === 'SUPPLIERS') this.invoiceSubTab.set('SUPPLIERS');
+    else if (screen === 'TAX' && Object.keys(v).length) {
+      const tab = v['tab'] === 'TDT' || v['tab'] === 'GNT' ? v['tab'] : 'DVC';
+      this.taxSubTab.set(tab !== 'GNT' && !this.can('ETAX:VIEW') ? 'GNT' : tab);
+      this.taxPage.set(1);
+    } else if (screen === 'SCHEDULES' || screen === 'HISTORY') this.scheduleSubTab.set(screen);
+    else if (screen === 'OVERVIEW' && Object.keys(v).length) {
+      this.overviewSubTab.set(v['tab'] === 'MONTHLY_12' ? 'MONTHLY_12' : 'ALL_COMPANIES');
+      if (/^20\d{2}$/.test(v['nam'])) this.overviewYear = Number(v['nam']);
+      this.viewed.set({ ...this.viewed(), year: this.overviewYear });
+    }
   }
 
   /** Lấy hóa đơn của tháng đang lọc. Máy chủ đã giữ tài khoản thì chạy luôn, chưa có thì mở hộp đăng nhập. */
@@ -1719,7 +1765,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     this.notice(rawMsg || fallback, true);
   }
 
-  navigateFromSidebar(target: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'STEP5' | 'MASTER_A' | 'SCHEDULES' | 'OVERVIEW') {
+  navigateFromSidebar(target: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'STEP5' | 'MASTER_A' | 'SCHEDULES' | 'OVERVIEW' | 'SUPPLIERS' | 'HISTORY') {
     if (target === 'BANK' || target === 'STEP3' || target === 'STEP4' || target === 'STEP5' || target === 'MASTER_A') {
       this.section.set(target);
       this.sectionChange.emit(target);
@@ -1761,6 +1807,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   }
 
   load(forceServerSync = false) {
+    if (this.section() !== 'OVERVIEW') this.viewed.set({ ...this.viewed(), type: this.filter.type, from: this.filter.from, to: this.filter.to });
     const taxCode = this.currentTaxCode();
     if (this.section() === 'OVERVIEW') {
       this.loadOverview();
@@ -3841,6 +3888,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
 
   loadOverview() {
     if (!this.canViewCombined()) return;
+    this.viewed.set({ ...this.viewed(), year: this.overviewYear });
     this.loading.set(true);
     this.monthlyOverviewRows.set([]);
     this.api.overview(this.overviewYear).subscribe({

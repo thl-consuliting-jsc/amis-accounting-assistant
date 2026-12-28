@@ -1,3 +1,4 @@
+import { ScreenHistory } from '../../core/work/screen-history';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
@@ -226,7 +227,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
             Tải file bổ sung để import vào AMIS, sau đó bấm <strong>Xác nhận đã nhập AMIS</strong> để kỳ sau không xuất trùng nữa.
           </div>
           <div class="md-actions">
-            <input aria-label="Kỳ" type="text" class="md-input" style="width:110px;" [(ngModel)]="deltaPeriod" placeholder="T10.2026" />
+            <input aria-label="Kỳ" type="text" class="md-input" data-no-draft style="width:110px;" [(ngModel)]="deltaPeriod" placeholder="T10.2026" />
             <button type="button" class="md-btn" [disabled]="busy()" (click)="downloadPendingDeltas()">
               <i class="fa-solid fa-download" aria-hidden="true"></i> Tải file bổ sung AMIS
             </button>
@@ -609,6 +610,13 @@ export class MasterDataPanelComponent {
   });
 
   constructor() {
+    const screens = inject(ScreenHistory);
+    const tabs: MasterTab[] = ['A1', 'A2', 'A3', 'A4', 'A5', 'DELTA'];
+    const tabOf = (v: Record<string, string>) => tabs.find(t => t === v['tab']) ?? 'A2';
+    this.tab.set(tabOf(screens.initial('MASTER_A')));
+    screens.bind(s => s === 'MASTER_A', () => ({ tab: this.tab() === 'A2' ? '' : this.tab() }), v => {
+      if (tabOf(v) !== this.tab()) this.switchTab(tabOf(v));
+    });
     effect(() => {
       const code = this.taxCode();
       untracked(() => {

@@ -149,7 +149,7 @@
                 @for (b of banks(); track b.code) { <option [value]="b.code">{{ b.code === 'KHAC' ? 'Ngân hàng khác' : b.shortName }}</option> }
               </select>
               @if (f.askAccount) {
-                <input type="text" inputmode="numeric" [class.need]="!f.accountNumber.trim()" [ngModel]="f.accountNumber" (ngModelChange)="patchFile(f.id, { accountNumber: $event })" [disabled]="!!busy()" placeholder="Số tài khoản" [attr.aria-label]="'Số tài khoản của ' + f.fileName" />
+                <input data-no-draft type="text" inputmode="numeric" [class.need]="!f.accountNumber.trim()" [ngModel]="f.accountNumber" (ngModelChange)="patchFile(f.id, { accountNumber: $event })" [disabled]="!!busy()" placeholder="Số tài khoản" [attr.aria-label]="'Số tài khoản của ' + f.fileName" />
               } @else { <span class="acc">TK {{ f.accountNumber }}</span> }
             }
             <select [class.need]="!f.monthFound" [ngModel]="f.month" (ngModelChange)="patchFile(f.id, { month: +$event, monthFound: true })" [disabled]="!!busy()" [attr.aria-label]="'Tháng của ' + f.fileName">

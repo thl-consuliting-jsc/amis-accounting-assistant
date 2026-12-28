@@ -1,4 +1,5 @@
 import { MonthTarget, MonthTargetStore, monthUnknown, periodSuffix } from '../../core/work/month-target';
+import { ScreenHistory } from '../../core/work/screen-history';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
@@ -361,7 +362,7 @@ interface StagedStepFile {
                       </td>
                       @if (step() === 'STEP4') {
                         <td>
-                          <input aria-label="VD: BBHOUSE, VCI" type="text" class="thl-input" style="width:145px;" placeholder="VD: BBHOUSE, VCI" [(ngModel)]="item.partner" [disabled]="uploading()" />
+                          <input data-no-draft aria-label="VD: BBHOUSE, VCI" type="text" class="thl-input" style="width:145px;" placeholder="VD: BBHOUSE, VCI" [(ngModel)]="item.partner" [disabled]="uploading()" />
                         </td>
                       }
                       <td style="white-space:nowrap;">
@@ -370,7 +371,7 @@ interface StagedStepFile {
                             <option [ngValue]="m">T{{ m < 10 ? '0' + m : m }}</option>
                           }
                         </select>
-                        <input type="number" class="thl-input" style="width:74px;margin-left:4px;" min="2000" max="2100" [(ngModel)]="item.year" [disabled]="uploading()" aria-label="Năm" />
+                        <input data-no-draft type="number" class="thl-input" style="width:74px;margin-left:4px;" min="2000" max="2100" [(ngModel)]="item.year" [disabled]="uploading()" aria-label="Năm" />
                       </td>
                       <td><div class="path-text">{{ previewPath(item) }}</div></td>
                       <td>
@@ -402,6 +403,7 @@ export class StepDocumentsPanelComponent {
   private readonly http = inject(HttpClient);
   private readonly uploadManager = inject(DriveUploadManagerService);
   private readonly monthTargets = inject(MonthTargetStore);
+  private readonly screens = inject(ScreenHistory);
   /** Tháng người dùng đang cần gửi, khi mở từ Màn hình tổng quan. */
   readonly wanted = signal<MonthTarget | null>(null);
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -491,6 +493,7 @@ export class StepDocumentsPanelComponent {
           const target = this.monthTargets.take(code, s);
           this.wanted.set(target?.action === 'UPLOAD' ? target : null);
           if (target) this.activeTab.set(target.action === 'UPLOAD' ? 'UPLOAD' : 'FILES');
+          else if (this.screens.initial(s)['tab'] === 'UPLOAD') this.activeTab.set('UPLOAD');
           this.searchQuery.set(target?.action === 'VIEW' ? periodSuffix(target) : '');
           this.category.set(s === 'STEP3' ? '03_BangLuong_BHXH' : '04_HoSoHopDong');
           this.folderName.set(s === 'STEP3'
@@ -501,6 +504,9 @@ export class StepDocumentsPanelComponent {
         });
       }
     });
+    this.screens.bind(s => s === this.step(),
+      () => ({ tab: this.activeTab() === 'FILES' ? '' : this.activeTab() }),
+      v => this.activeTab.set(v['tab'] === 'UPLOAD' ? 'UPLOAD' : 'FILES'));
     let lastReloadTick = 0;
     effect(() => {
       const done = this.uploadManager.lastCompleted();

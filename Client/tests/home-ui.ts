@@ -266,8 +266,10 @@ try {
   await page.locator('app-month-home').getByRole('button', { name: 'Sao kê ngân hàng' }).click();
   await page.locator('app-bank-statements-panel').waitFor();
   await page.reload();
+  await page.locator('app-bank-statements-panel').waitFor();
+  await page.goto(new URL('/', page.url()).href);
   await page.locator('app-month-home h1').waitFor();
-  console.log('PASS thanh bên đổi qua lại, mở web là vào tổng quan');
+  console.log('PASS thanh bên đổi qua lại, F5 giữ nguyên màn, mở web là vào tổng quan');
 
   await page.getByRole('button', { name: 'Phân loại, hạch toán' }).click();
   const panel = page.locator('app-step5-panel');

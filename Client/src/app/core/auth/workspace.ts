@@ -47,7 +47,7 @@ export class Access {
   }
 }
 
-export const workspaceGuard: CanActivateFn = async route => {
+export const workspaceGuard: CanActivateFn = async () => {
   const access = inject(Access), router = inject(Router), http = inject(HttpClient);
   access.unavailable = false;
   try {
@@ -72,6 +72,5 @@ export const workspaceGuard: CanActivateFn = async route => {
     if (error.status===401) return router.parseUrl('/login');
     access.unavailable = true;
   }
-  return route.routeConfig?.path !== 'admin/iam' || access.current()?.permissions.includes('IAM:MANAGE')
-    ? true : router.parseUrl('/');
+  return true;
 };

@@ -1,6 +1,7 @@
-import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { HttpErrorResponse, HttpInterceptorFn, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, tap } from 'rxjs';
+import { TypedDrafts } from './typed-drafts';
 
 export interface TrackedRequest { id: string; label: string; taxCode: string; startedAt: number; cancel: () => void; }
 
@@ -21,6 +22,8 @@ const LABELS: [RegExp, string][] = [
   [/\/run$/i, 'Phân loại chứng từ'],
   [/drive/i, 'Cập nhật Kho Google Drive']
 ];
+// Các việc này không lưu những gì người dùng đang gõ trên màn hình.
+const NOT_SAVING = /inspect|extract|preview|sync|export|\/run$/i;
 let seq = 0;
 
 export const requestTrackerInterceptor: HttpInterceptorFn = (req, next) => {
@@ -29,10 +32,13 @@ export const requestTrackerInterceptor: HttpInterceptorFn = (req, next) => {
   if (!matters || IGNORED.test(url) || !url.includes('/api/')) return next(req);
 
   const tracker = inject(RequestTracker);
+  const drafts = inject(TypedDrafts);
+  const saves = req.method !== 'GET' && !NOT_SAVING.test(url);
   const id = `req_${++seq}`;
   const label = req.method === 'DELETE' ? 'Xóa dữ liệu' : LABELS.find(([re]) => re.test(url))?.[1] ?? 'Lưu thay đổi';
   return new Observable(out => {
-    const sub = next(req).subscribe(out);
+    const sentAt = Date.now();
+    const sub = next(req).pipe(tap(e => { if (saves && e instanceof HttpResponse) drafts.saved(sentAt); })).subscribe(out);
     tracker.active.set(id, {
       id, label, taxCode: /\/(\d{10}(?:-\d{3})?)(?=\/|$)/.exec(url)?.[1] ?? '', startedAt: Date.now(),
       // Báo lỗi thay vì chỉ ngắt, để màn hình đang chờ biết mà bỏ trạng thái "đang chạy".

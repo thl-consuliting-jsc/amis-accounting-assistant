@@ -1,4 +1,5 @@
 import { MonthTarget, MonthTargetStore, monthUnknown, periodSuffix } from '../../core/work/month-target';
+import { ScreenHistory } from '../../core/work/screen-history';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
@@ -637,7 +638,7 @@ interface StagedBankFile {
                         </div>
                       </td>
                       <td>
-                        <input aria-label="Số TK" type="text" class="thl-input" style="width:130px;" placeholder="Số TK..." [(ngModel)]="item.accountNumber" [disabled]="uploading()" />
+                        <input data-no-draft aria-label="Số TK" type="text" class="thl-input" style="width:130px;" placeholder="Số TK..." [(ngModel)]="item.accountNumber" [disabled]="uploading()" />
                       </td>
                       <td style="white-space:nowrap;">
                         <select class="thl-select" [(ngModel)]="item.month" [disabled]="uploading()" aria-label="Tháng">
@@ -645,7 +646,7 @@ interface StagedBankFile {
                             <option [ngValue]="m">T{{ m < 10 ? '0' + m : m }}</option>
                           }
                         </select>
-                        <input type="number" class="thl-input" style="width:74px;margin-left:4px;" min="2000" max="2100" [(ngModel)]="item.year" [disabled]="uploading()" aria-label="Năm" />
+                        <input data-no-draft type="number" class="thl-input" style="width:74px;margin-left:4px;" min="2000" max="2100" [(ngModel)]="item.year" [disabled]="uploading()" aria-label="Năm" />
                       </td>
                       <td><div class="path-text">{{ previewDrivePath(item) }}</div></td>
                       <td>
@@ -678,6 +679,7 @@ export class BankStatementsPanelComponent {
   private readonly pgliteVault = inject(PgliteVaultService);
 
   private readonly monthTargets = inject(MonthTargetStore);
+  private readonly screens = inject(ScreenHistory);
   /** Tháng người dùng đang cần gửi, khi mở từ Màn hình tổng quan. */
   readonly wanted = signal<MonthTarget | null>(null);
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -786,6 +788,8 @@ export class BankStatementsPanelComponent {
           }
           if (this.staged().length || this.inspecting()) this.activeTab.set('IMPORT');
           const target = this.monthTargets.take(code, 'BANK');
+          const saved = this.screens.initial('BANK');
+          if (!target && Object.keys(saved).length) this.setView(saved);
           this.wanted.set(target?.action === 'UPLOAD' ? target : null);
           if (target?.action === 'UPLOAD') this.activeTab.set('IMPORT');
           else if (target) {
@@ -812,6 +816,22 @@ export class BankStatementsPanelComponent {
         });
       }
     });
+    this.screens.bind(s => s === 'BANK',
+      () => ({
+        tab: this.activeTab() === 'FILES' ? '' : this.activeTab(),
+        nam: this.filterYear() === 'ALL' ? '' : this.filterYear(),
+        thang: this.txMonth()
+      }),
+      v => this.setView(v));
+  }
+
+  private setView(v: Record<string, string>): void {
+    this.filterYear.set(/^\d{4}$/.test(v['nam']) ? v['nam'] : 'ALL');
+    this.txMonth.set(/^\d{1,2}$/.test(v['thang']) ? v['thang'] : '');
+    this.filePage.set(1);
+    this.txPage.set(1);
+    if (v['tab'] === 'LEDGER') this.openLedgerTab();
+    else this.activeTab.set(v['tab'] === 'IMPORT' ? 'IMPORT' : 'FILES');
   }
 
   private buildPageWindow(current: number, total: number): number[] {

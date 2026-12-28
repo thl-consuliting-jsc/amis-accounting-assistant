@@ -1,4 +1,5 @@
 import { MonthTarget, MonthTargetStore } from '../../core/work/month-target';
+import { ScreenHistory } from '../../core/work/screen-history';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, ElementRef, HostListener, computed, effect, inject, input, signal, untracked } from '@angular/core';
@@ -752,6 +753,7 @@ export class Step5PanelComponent {
   });
 
   private readonly monthTargets = inject(MonthTargetStore);
+  private readonly screens = inject(ScreenHistory);
 
   constructor() {
     effect(() => {
@@ -760,9 +762,33 @@ export class Step5PanelComponent {
         if (!code) return;
         const target = this.monthTargets.take(code, 'STEP5');
         if (target) void this.openTarget(target);
-        else void this.load();
+        else {
+          const v = this.screens.initial('STEP5');
+          this.setView(v);
+          this.selectedMonths.set([this.month()]);
+          void this.load().then(() => { if (this.activeTab() === 'GATE2') this.openGate2(); });
+        }
       });
     });
+    this.screens.bind(s => s === 'STEP5',
+      () => ({ tab: this.activeTab() === 'B5' ? '' : this.activeTab(), thang: this.month(), nam: this.year() }),
+      v => {
+        const month = this.month(), year = this.year();
+        this.setView(v);
+        this.editingEntry.set(null);
+        if (month !== this.month() || year !== this.year()) {
+          this.selectedMonths.set([this.month()]);
+          this.changePeriod(this.month(), this.year());
+        }
+        if (this.activeTab() === 'GATE2') this.openGate2();
+      });
+  }
+
+  private setView(v: Record<string, string>): void {
+    const tab = v['tab'] as PanelTab, month = Number(v['thang']), year = Number(v['nam']);
+    this.activeTab.set((['GATE2', 'GATE3', 'STEP6'] as PanelTab[]).includes(tab) ? tab : 'B5');
+    if (month >= 1 && month <= 12) this.month.set(month);
+    if (year >= 2000 && year <= 2100) this.year.set(year);
   }
 
   /** Mở từ một ô ở Màn hình tổng quan: đúng tháng, đúng bước, và tự chạy nếu tháng đó cần phân loại. */

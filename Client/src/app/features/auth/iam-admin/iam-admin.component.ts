@@ -20,6 +20,7 @@ import {
   TeamSummaryDto
 } from '../../../core/auth/iam-admin.service';
 import { Access } from '../../../core/auth/workspace';
+import { ScreenHistory } from '../../../core/work/screen-history';
 import { describeDriveCallbackResult } from '../drive-callback.util';
 import { PaginationBarComponent } from '../../../shared/pagination-bar.component';
 
@@ -867,6 +868,9 @@ export class IamAdminComponent implements OnInit {
       const t = this.initialTab();
       if (t) this.activeTab.set(t);
     });
+    inject(ScreenHistory).bind(s => s === 'IAM',
+      () => ({ tab: this.activeTab() === 'dashboard' ? '' : this.activeTab() }),
+      v => this.activeTab.set((v['tab'] as AdminTab) || 'dashboard'));
   }
   readonly organizations = signal<OrganizationDto[]>([]);
   readonly selectedOrgId = signal<string>('');
@@ -982,10 +986,10 @@ export class IamAdminComponent implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
-    const requestedTab = this.route.snapshot.queryParamMap.get('tab') as AdminTab | null;
+    const requestedTab = this.embedded() ? null : this.route.snapshot.queryParamMap.get('tab') as AdminTab | null;
     if (requestedTab && ['dashboard', 'members', 'companies', 'teams', 'drives', 'audit'].includes(requestedTab)) {
       this.activeTab.set(requestedTab);
-    } else if (this.searchParams.get('drive')) {
+    } else if (!this.embedded() && this.searchParams.get('drive')) {
       this.activeTab.set('drives');
     }
 

@@ -6,6 +6,7 @@ import { httpErrorMessage } from '../../shared/http-error-message';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { MoneyQuestionsComponent } from './money-questions.component';
 import { DraftStore } from '../../core/work/draft-store';
+import { ScreenHistory } from '../../core/work/screen-history';
 import { DriveUploadManagerService, ManagedBatchContext } from '../../core/storage/drive-upload-manager.service';
 import { PgliteVaultService } from '../../core/storage/pglite-vault.service';
 import { MonthTarget, MonthTargetAction, MonthTargetSection } from '../../core/work/month-target';
@@ -153,6 +154,23 @@ export class MonthHomeComponent {
   private nextId = Date.now();
   private opened = false;
   private request = 0;
+  private readonly screens = inject(ScreenHistory);
+  private wanted: Record<string, string> | null = null;
+
+  /** Back hoặc Tiến giữa các tháng, các phần của chính màn này. */
+  private moveTo(v: Record<string, string>): void {
+    if (v['nam'] && Number(v['nam']) !== this.year()) {
+      this.wanted = v;
+      this.year.set(Number(v['nam']));
+      return;
+    }
+    const month = Number(v['thang']) || this.data()?.focusMonth || 0;
+    this.month.set(month);
+    const leavingWork = this.view() !== 'OVERVIEW';
+    if (v['tab'] === 'QUESTIONS') this.openQuestions();
+    else this.view.set(v['tab'] === 'FILES' && this.files().length ? 'FILES' : 'OVERVIEW');
+    if (leavingWork && this.view() === 'OVERVIEW') void this.load();
+  }
 
   constructor() {
     effect(() => {
@@ -161,17 +179,28 @@ export class MonthHomeComponent {
       untracked(() => {
         const draft = this.draft();
         const first = !this.opened;
+        const saved = this.wanted ?? (first ? this.screens.initial('HOME') : {});
+        this.wanted = null;
+        // Đổi năm thì effect này chạy lại, nên giữ phần còn phải làm cho lần sau.
+        const year = this.years.find(y => y === Number(saved['nam'])) ?? (first && !saved['nam'] && draft.year || this.year());
+        if (year !== this.year()) {
+          this.wanted = { ...saved, nam: String(year) };
+          this.year.set(year);
+          return;
+        }
         const resume = first && (!!draft.busy() || draft.files().some(f => f.state === 'READY' || f.state === 'ERROR'));
-        if (!this.opened && draft.year) this.year.set(draft.year);
         this.opened = true;
         this.data.set(null);
         // Làm xong ở tab khác quay về thì vẫn đứng ở tháng vừa bấm.
-        this.month.set(first ? draft.month : 0);
+        this.month.set(Number(saved['thang']) || (first && draft.year === year ? draft.month : 0));
         if (!resume && !draft.busy()) this.files.set([]);
-        this.view.set(resume && draft.files().length ? 'FILES' : 'OVERVIEW');
+        this.view.set(resume && draft.files().length ? 'FILES' : saved['tab'] === 'QUESTIONS' ? 'QUESTIONS' : 'OVERVIEW');
         void this.load();
       });
     });
+    this.screens.bind(s => s === 'HOME',
+      () => ({ thang: this.month(), nam: this.year(), tab: this.view() === 'OVERVIEW' ? '' : this.view() }),
+      v => this.moveTo(v));
     // Việc chạy nền từ màn hình khác vừa xong thì cập nhật lại bảng tháng.
     let seen = this.uploads.lastCompleted()?.tick ?? 0;
     effect(() => {
@@ -258,6 +287,8 @@ export class MonthHomeComponent {
       this.draft().year = this.year();
       this.draft().month = m.month;
     }
+    // Back từ màn sắp mở phải về đúng tháng vừa bấm.
+    this.screens.save('HOME', { thang: m.month, nam: this.year() });
     const section = ROWS.find(r => r.key === row)!.section;
     this.openSection.emit({ section, target: { section, year: this.year(), month: m.month, action } });
   }

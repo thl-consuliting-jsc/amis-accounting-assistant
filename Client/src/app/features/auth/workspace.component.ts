@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, ElementRef, HostListener, OnDestroy, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Component, DestroyRef, ElementRef, HostListener, OnDestroy, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { AuthService } from '../../core/auth/auth.service';
@@ -12,6 +12,8 @@ import { DriveUploadManagerService } from '../../core/storage/drive-upload-manag
 import { ETaxWorkspaceComponent } from '../etax/etax-workspace.component';
 import { MonthHomeComponent } from '../home/month-home.component';
 import { MonthTarget, MonthTargetStore } from '../../core/work/month-target';
+import { ScreenEntry, ScreenHistory } from '../../core/work/screen-history';
+import { TypedDrafts } from '../../core/work/typed-drafts';
 import { AssistantWidgetComponent } from './assistant-widget.component';
 import { describeDriveCallbackResult } from './drive-callback.util';
 import { DrivePanelComponent } from './drive-panel.component';
@@ -21,9 +23,11 @@ import { OnboardingTourComponent } from './onboarding-tour.component';
 
 export { describeDriveCallbackResult } from './drive-callback.util';
 
+const ADMIN_TABS: AdminTab[] = ['dashboard', 'members', 'companies', 'teams', 'drives', 'audit'];
+
 @Component({
   standalone: true,
-  imports: [CommonModule, RouterLink, ETaxWorkspaceComponent, MonthHomeComponent, DrivePanelComponent, IamAdminComponent, OnboardingTourComponent, AssistantWidgetComponent, FeedbackModalComponent],
+  imports: [CommonModule, ETaxWorkspaceComponent, MonthHomeComponent, DrivePanelComponent, IamAdminComponent, OnboardingTourComponent, AssistantWidgetComponent, FeedbackModalComponent],
   styles: [`
     :host { display: flex; flex-direction: column; height: 100dvh; background: var(--ui-surface-2); color: var(--ui-ink); font: 14px system-ui, -apple-system, sans-serif; overflow: hidden; }
     header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff; border-bottom: 1px solid var(--ui-border); padding: 9px 16px; position: sticky; top: 0; z-index: 25; flex-shrink: 0; }
@@ -649,7 +653,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
                 </div>
               }
 
-              <app-drive-panel [workspace]="w" [availableVaults]="drives()" (vaultChanged)="reloadDrives(w.orgId)" />
+              <app-drive-panel [workspace]="w" [availableVaults]="drives()" (vaultChanged)="reloadDrives(w.orgId)" (openAdmin)="openIam()" />
 
               @if (w.permissions.includes('DRIVE:MANAGE')) {
                 <section class="vaults-summary">
@@ -706,7 +710,7 @@ export { describeDriveCallbackResult } from './drive-callback.util';
               <h2 style="margin-top:0;">{{ w.orgName }}</h2>
               @if (w.role === 'OWNER') {
                 <p>Tổ chức chưa gắn Mã số thuế doanh nghiệp nào, hoặc chưa cấp quyền xem nghiệp vụ.</p>
-                <a class="top-btn" routerLink="/admin/iam">Vào Quản trị tài khoản để gắn MST →</a>
+                <button type="button" class="top-btn" (click)="openIam()">Vào Quản trị tài khoản để gắn MST →</button>
               } @else if (hasDrive()) {
                 <p>Tài khoản của bạn được phân công <strong>Quản lý Kho Google Drive</strong> (không xem chứng từ kế toán). Bấm <strong>Kho Google Drive</strong> ở thanh điều hướng bên trái để kiểm tra dung lượng kho.</p>
                 <button type="button" class="active-toggle" (click)="openDrive(w.orgId)">Mở Kho Drive</button>
@@ -794,6 +798,22 @@ export { describeDriveCallbackResult } from './drive-callback.util';
             </div>
             <div class="nav-confirm-foot">
               <button type="button" class="btn-primary-teal" (click)="taskDetailModal.set(null)">Đóng</button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (draftConfirmOpen()) {
+        <div class="nav-confirm-backdrop" role="dialog" aria-modal="true" aria-labelledby="draftConfirmTitle">
+          <div class="nav-confirm-modal">
+            <div class="nav-confirm-head" id="draftConfirmTitle">
+              <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+              <span>Bạn đang nhập dở, chưa lưu</span>
+            </div>
+            <div class="nav-confirm-body">Rời màn này thì phần vừa gõ sẽ mất. Muốn giữ lại thì ở lại và bấm lưu trước.</div>
+            <div class="nav-confirm-foot">
+              <button type="button" class="btn-danger-soft" (click)="discardDraftAndNavigate()">Bỏ phần đang nhập</button>
+              <button type="button" class="btn-primary-teal" (click)="stayOnCurrentTab()">Ở lại trang này</button>
             </div>
           </div>
         </div>
@@ -919,6 +939,81 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
         document.body.classList.toggle('has-upl-dock', hasDock);
       }
     });
+    // Màn hoặc công ty vừa đổi thì ghi thành một bước, để nút Back quay lại được.
+    effect(() => {
+      if (!this.access.current()) return;
+      const screen = this.assistantScreen(), company = this.mst() ?? '';
+      untracked(() => {
+        if (this.urlRead) this.screens.open(screen, company);
+        else this.openFromUrl();
+      });
+    });
+    const stopMoves = this.screens.onMove(entry => this.moveTo(entry));
+    inject(DestroyRef).onDestroy(stopMoves);
+  }
+
+  private readonly screens = inject(ScreenHistory);
+  private readonly drafts = inject(TypedDrafts);
+  private urlRead = false;
+  readonly draftConfirmOpen = signal(false);
+
+  /** Mở trang, F5 hoặc vào bằng liên kết: hiện đúng màn ghi trên địa chỉ. */
+  private openFromUrl(): void {
+    this.urlRead = true;
+    const entry = this.screens.start();
+    if (this.codes().includes(entry.company)) this.chosen.set(entry.company);
+    if (this.outcome && !entry.screen && this.hasDrive()) this.showScreen('DRIVE', entry);
+    else if (entry.screen) this.showScreen(entry.screen, entry);
+  }
+
+  /** Người dùng bấm Back hoặc Tiến trên trình duyệt. */
+  private moveTo(entry: ScreenEntry): void {
+    if (!this.access.current()) return;
+    if (this.screens.isCurrent(entry)) {
+      this.draftConfirmOpen.set(false);
+      this.navConfirmOpen.set(false);
+      this.pendingNavigation = null;
+      return;
+    }
+    this.guardNavigation(() => {
+      const sameCompany = !entry.company || entry.company === this.mst();
+      this.screens.accept(entry);
+      if (this.codes().includes(entry.company)) this.chosen.set(entry.company);
+      if (sameCompany) this.screens.restore();
+      this.showScreen(entry.screen || 'HOME', entry);
+    });
+  }
+
+  private mayOpen(screen: string): boolean {
+    const allowed = this.assistantSections();
+    if (screen === 'SUPPLIERS') return allowed.includes('INVOICES');
+    if (screen === 'HISTORY' || screen === 'OVERVIEW') return allowed.includes('SCHEDULES');
+    return allowed.includes(screen);
+  }
+
+  private showScreen(screen: string, entry: ScreenEntry): void {
+    const known = this.mayOpen(screen) ? screen : 'HOME';
+    const inEtax = !this.homeShown() && !this.drive() && !this.iamOpen();
+    this.iamOpen.set(known === 'IAM');
+    if (known === 'IAM') {
+      const tab = entry.values['tab'] as AdminTab;
+      this.iamInitialTab.set(ADMIN_TABS.includes(tab) ? tab : this.outcome && !this.navigated ? 'drives' : 'dashboard');
+    }
+    this.navigated = true;
+    if (known !== 'DRIVE') this.drive.set(false);
+    else if (!this.drive()) void this.toggleDrive(this.access.current()!.orgId);
+    if (known === 'IAM' || known === 'DRIVE') return;
+    this.homeMode.set(known === 'HOME');
+    if (known === 'HOME') return;
+    this.activeSection.set(known);
+    this.showEtaxSection(known, !inEtax);
+  }
+  private navigated = false;
+
+  private showEtaxSection(section: string, justOpened: boolean): void {
+    const go = () => this.etaxView()?.navigateFromSidebar(section as Parameters<ETaxWorkspaceComponent['navigateFromSidebar']>[0]);
+    if (justOpened) window.setTimeout(go, 0);
+    else go();
   }
 
   private readonly work = inject(RunningWorkService);
@@ -928,7 +1023,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   readonly canCancelLeaving = computed(() => this.leaving().some(x => x.cancel));
   private pendingNavigation: (() => void) | null = null;
   private readonly onBeforeUnload = (ev: BeforeUnloadEvent): void => {
-    if (this.work.items().some(x => x.inBrowser)) {
+    if (this.drafts.any() || this.work.items().some(x => x.inBrowser)) {
       ev.preventDefault();
       ev.returnValue = '';
     }
@@ -1118,17 +1213,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     this.loadPinnedMstFromCache();
     this.syncDockBodyClass();
     const w = this.access.current();
-    if (w && this.router.url.startsWith('/admin/iam') && w.permissions.includes('IAM:MANAGE')) {
-      const requestedTab = this.searchParams.get('tab') as AdminTab | null;
-      this.iamInitialTab.set(
-        requestedTab && ['dashboard', 'members', 'companies', 'teams', 'drives', 'audit'].includes(requestedTab)
-          ? requestedTab
-          : (this.outcome ? 'drives' : 'dashboard')
-      );
-      this.iamOpen.set(true);
-    } else if (this.outcome && w && this.hasDrive()) {
-      void this.toggleDrive(w.orgId);
-    }
+    if (w) this.openFromUrl();
     if (w) {
       try {
         if (localStorage.getItem(this.tourStorageKey()) !== '1') {
@@ -1145,7 +1230,16 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   }
 
   /** Mọi lệnh chuyển màn hình phải đi qua đây để không ngắt việc đang chạy. `exit`: việc trong trình duyệt không chạy nền được nữa. */
-  private guardNavigation(action: () => void, exit = false): void {
+  private guardNavigation(action: () => void, exit = false, dropDraft = false): void {
+    if (!dropDraft && this.drafts.any()) {
+      // Chỉ quên phần đang gõ khi thật sự rời màn, vì sau đây còn có thể hỏi về việc đang chạy.
+      this.pendingNavigation = () => this.guardNavigation(() => {
+        this.drafts.clear();
+        action();
+      }, exit, true);
+      this.draftConfirmOpen.set(true);
+      return;
+    }
     const running = exit ? this.work.items().filter(x => x.inBrowser) : this.work.toAsk();
     if (running.length) {
       this.leaving.set(running);
@@ -1159,7 +1253,16 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
 
   stayOnCurrentTab(): void {
     this.navConfirmOpen.set(false);
+    this.draftConfirmOpen.set(false);
     this.pendingNavigation = null;
+    this.screens.stay();
+  }
+
+  discardDraftAndNavigate(): void {
+    const action = this.pendingNavigation;
+    this.draftConfirmOpen.set(false);
+    this.pendingNavigation = null;
+    action?.();
   }
 
   runInBackgroundAndNavigate(): void {
@@ -1309,11 +1412,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
       this.drive.set(false);
       this.iamOpen.set(false);
       this.activeSection.set(target);
-      if (wasOther) {
-        window.setTimeout(() => this.etaxView()?.navigateFromSidebar(target), 0);
-      } else {
-        this.etaxView()?.navigateFromSidebar(target);
-      }
+      this.showEtaxSection(target, wasOther);
     });
   }
 
@@ -1344,9 +1443,6 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
       this.drive.set(false);
       this.iamOpen.set(false);
       this.homeMode.set(true);
-      if (this.router.url !== '/' && !this.router.url.startsWith('/?')) {
-        void this.router.navigateByUrl('/');
-      }
       document.querySelector('.ws-main')?.scrollTo({ top: 0, behavior: 'smooth' });
     });
   }

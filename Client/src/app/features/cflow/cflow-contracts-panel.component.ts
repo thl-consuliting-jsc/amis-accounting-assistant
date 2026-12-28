@@ -8,6 +8,7 @@ import { apiBaseUrl } from '../../core/api-base-url';
 import { DriveUploadManagerService, ManagedBatchContext } from '../../core/storage/drive-upload-manager.service';
 import { PgliteVaultService } from '../../core/storage/pglite-vault.service';
 import { DraftStore } from '../../core/work/draft-store';
+import { ScreenHistory } from '../../core/work/screen-history';
 import { PaginationBarComponent } from '../../shared/pagination-bar.component';
 
 interface ProjectRow {
@@ -675,6 +676,11 @@ export class CFlowContractsPanelComponent {
         });
       }
     });
+    const screens = inject(ScreenHistory);
+    const tabs = ['EXTRACT', 'CONTRACTS', 'PNL', 'AI_DATA'] as const;
+    const setTab = (v: Record<string, string>) => this.tab.set(tabs.find(t => t === v['hd']) ?? 'EXTRACT');
+    setTab(screens.initial('STEP4'));
+    screens.bind(s => s === 'STEP4', () => ({ hd: this.tab() === 'EXTRACT' ? '' : this.tab() }), setTab);
     // Vừa gửi thêm hoặc xóa hồ sơ ở bảng phía trên thì cập nhật danh sách chờ đọc.
     let seen = this.uploads.lastCompleted()?.tick ?? 0;
     effect(() => {
