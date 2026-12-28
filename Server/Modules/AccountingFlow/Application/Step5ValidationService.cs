@@ -161,12 +161,14 @@ public static class Step5ValidationService
                 : $"{missingInvoices.Count} đợt BBNT/ĐNTT chưa thấy hóa đơn khớp số tiền trong kỳ.",
             []));
 
+        var payrollEntries = activeEntries.Where(e => e.SourceType == Step5SourceType.Payroll).ToList();
         // 9. Khoán nhân công cá nhân phải có khấu trừ TNCN 331/3335
         var personalOuts = activeEntries
             .Where(e => e.SourceType == Step5SourceType.BankOut &&
-                        (e.Description.Contains("luong", StringComparison.OrdinalIgnoreCase) ||
-                         e.Description.Contains("nhan cong", StringComparison.OrdinalIgnoreCase) ||
-                         e.Description.Contains("khoan", StringComparison.OrdinalIgnoreCase)) &&
+                        AmisMasterExcelParser.Norm(e.Description) is var text &&
+                        (BankPaymentHints.IsSalary(text) || text.Contains("NHAN CONG") || (text.Contains("KHOAN") && !text.Contains("TAI KHOAN") && !text.Contains("CHUYEN KHOAN"))) &&
+                        // Trả lương mà tháng này đã hạch toán bảng lương thì không thiếu chứng từ.
+                        !(e.DebitAccount.StartsWith("334", StringComparison.Ordinal) && payrollEntries.Count > 0) &&
                         string.IsNullOrWhiteSpace(e.PartnerTaxCode))
             .Select(e => e.EntryId)
             .ToList();
@@ -272,6 +274,24 @@ public static class Step5ValidationService
                     noRate.Count > 0 ? $"{noRate.Count} giao dịch ngoại tệ chưa có tỷ giá." : ""
                 }.Where(x => x.Length > 0)),
             moneyErrors));
+
+        // 16. Bảng lương và BHXH
+        var payrollReview = payrollEntries.Where(e => e.Status == Step5EntryStatus.NeedsReview).ToList();
+        var salaryPaid = activeEntries.Where(e => e.SourceType == Step5SourceType.BankOut && e.DebitAccount.StartsWith("334", StringComparison.Ordinal)).ToList();
+        var salaryWithoutSheet = payrollEntries.Count == 0 ? salaryPaid : [];
+        checks.Add(new Gate2CheckItemDto(
+            16, "XD16_PAYROLL", "Bảng lương và BHXH",
+            "Có trả lương thì phải có bảng lương: chi phí 642/334, thuế TNCN 334/3335, BHXH 3383, 3384, 3385.",
+            payrollReview.Count == 0 && salaryWithoutSheet.Count == 0 ? GateCheckStatus.Pass : GateCheckStatus.Warning,
+            payrollReview.Count + salaryWithoutSheet.Count,
+            salaryWithoutSheet.Count > 0
+                ? $"Đã trả lương {salaryWithoutSheet.Sum(e => e.TotalAmount):#,##0} đ nhưng chưa hạch toán bảng lương. Gửi bảng lương Excel ở Bước 3 rồi chạy phân loại lại."
+                : payrollReview.Count > 0
+                    ? $"{payrollReview.Count} bút toán từ bảng lương cần kế toán xem lại."
+                    : payrollEntries.Count == 0
+                        ? "Kỳ này chưa có bảng lương và không có khoản trả lương."
+                        : $"Đã hạch toán {payrollEntries.Count} bút toán từ bảng lương.",
+            payrollReview.Concat(salaryWithoutSheet).Select(e => e.EntryId).ToList()));
 
         int passCount = checks.Count(c => c.Status == GateCheckStatus.Pass);
         int warnCount = checks.Count(c => c.Status == GateCheckStatus.Warning);

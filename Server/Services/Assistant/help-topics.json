@@ -404,7 +404,7 @@
       "phê duyệt kỳ",
       "chưa được duyệt"
     ],
-    "answer": "1. Xử lý hết lỗi chặn ở tab **Kiểm tra đối chiếu**.\n2. Mở tab **Phê duyệt KTT**, bấm **Trình Kế toán trưởng duyệt**.\n3. Kế toán trưởng hoặc chủ công ty bấm **Phê duyệt kỳ**, hoặc **Trả lại nhân viên** kèm ghi chú.\n\nDuyệt áp dụng cho từng tháng đang xem.",
+    "answer": "1. Xử lý hết lỗi chặn ở tab **Kiểm tra đối chiếu**.\n2. Mở tab **Phê duyệt KTT**, bấm **Trình Kế toán trưởng duyệt**.\n3. Kế toán trưởng hoặc chủ công ty bấm **Phê duyệt kỳ**, hoặc **Trả lại nhân viên** kèm ghi chú.\n\nDuyệt áp dụng cho từng tháng đang xem. Duyệt xong web tự đẩy bộ file nhập AMIS lên Google Drive. Kế toán viên không thấy nút phê duyệt.",
     "section": "STEP5",
     "next": [
       "loi-chan",
@@ -590,7 +590,7 @@
       "hồ sơ lương",
       "nộp bảng lương"
     ],
-    "answer": "Thả vào **Màn hình tổng quan**, hoặc mở **Bảng lương, BHXH** và bấm **Tải tài liệu**.\n\nWeb nhận bảng lương, BHXH, chấm công, khấu trừ thuế TNCN và thông báo C12, rồi tự đổi tên và lưu theo năm trên Drive. Tháng không trả lương thì bấm **Tháng này không có** ở Màn hình tổng quan.",
+    "answer": "Thả vào **Màn hình tổng quan**, hoặc mở **Bảng lương, BHXH** và bấm **Tải tài liệu**.\n\nWeb nhận bảng lương, BHXH, chấm công, khấu trừ thuế TNCN và thông báo C12, rồi tự đổi tên và lưu theo năm trên Drive.\n\nBảng lương gửi bằng **Excel .xlsx** thì khi phân loại, web tự ghi lương (642/334), thuế TNCN (334/3335) và BHXH. Người làm khoán cần kế toán chọn công trình. PDF và .xls thì web chỉ lưu, chưa đọc được số. Tháng không trả lương thì bấm **Tháng này không có** ở Màn hình tổng quan.",
     "section": "STEP3",
     "next": [
       "thang-khong-co",

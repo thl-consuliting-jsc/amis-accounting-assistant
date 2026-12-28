@@ -9,6 +9,7 @@ namespace AmisAssistant.Server.Modules.AccountingFlow.Endpoints;
 [Route("api/accounting-flow/{taxCode}/step5")]
 public sealed class Step5Controller(
     Step5ClassificationService service,
+    PayrollReader payrollReader,
     Step6ExportService exportService) : ControllerBase
 {
     private Workspace Scope => (Workspace)HttpContext.Items[typeof(Workspace)]!;
@@ -24,7 +25,7 @@ public sealed class Step5Controller(
         CancellationToken ct = default)
     {
         var (m, y) = ResolvePeriod(month, year);
-        return Ok(await service.GetOrEmptyAsync(taxCode.Trim(), m, y, ct));
+        return Ok(await service.GetCurrentAsync(taxCode.Trim(), m, y, ct));
     }
 
     [HttpPost("run")]
@@ -36,7 +37,8 @@ public sealed class Step5Controller(
         CancellationToken ct = default)
     {
         var (m, y) = ResolvePeriod(month, year);
-        return Ok(await service.RunClassificationAsync(taxCode.Trim(), m, y, preserveManualEdits, ct));
+        var payroll = new PayrollInput(await payrollReader.ReadAsync(Scope.OrgId, taxCode.Trim(), m, y, ct));
+        return Ok(await service.RunClassificationAsync(taxCode.Trim(), m, y, preserveManualEdits, ct, payroll));
     }
 
     [HttpPut("entries/{entryId}")]

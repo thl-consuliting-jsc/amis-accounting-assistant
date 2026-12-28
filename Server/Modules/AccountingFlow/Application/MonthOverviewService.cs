@@ -21,7 +21,8 @@ public sealed record MonthOverviewInput(
     IReadOnlyList<string> PayrollFiles,
     IReadOnlyList<string> ContractFiles,
     IReadOnlyDictionary<int, Step5PeriodSnapshotDto> Periods,
-    IReadOnlySet<(int Month, string Row)> Skips);
+    IReadOnlySet<(int Month, string Row)> Skips,
+    IReadOnlyDictionary<(int Year, int Month), DateTime>? PayrollSentAt = null);
 
 public sealed partial class MonthOverviewService(
     IStep5Repository step5Repo,
@@ -45,6 +46,7 @@ public sealed partial class MonthOverviewService(
             if (snap != null) periods[m] = snap;
         }
 
+        var payrollDocs = await identityRepo.Documents(orgId, mst, ct, "03_BangLuong_BHXH");
         var months = Build(new MonthOverviewInput(
             year,
             today,
@@ -52,10 +54,11 @@ public sealed partial class MonthOverviewService(
             await scheduleRepo.GetCoverageAsync(mst),
             await bankRepo.GetAccountsAsync(mst, ct),
             await bankRepo.GetStatementsAsync(mst, null, null, ct),
-            (await identityRepo.Documents(orgId, mst, ct, "03_BangLuong_BHXH")).Select(d => d.Name).ToList(),
+            payrollDocs.Select(d => d.Name).ToList(),
             (await identityRepo.Documents(orgId, mst, ct, "04_HoSoHopDong")).Select(d => d.Name).ToList(),
             periods,
-            await skipRepo.GetAsync(mst, year, ct)));
+            await skipRepo.GetAsync(mst, year, ct),
+            payrollDocs.GroupBy(d => Period(d.Name)).ToDictionary(g => g.Key, g => g.Max(d => d.Created))));
 
         // Mở vào tháng gần nhất đã kết thúc; kế toán luôn làm sau khi hết tháng.
         var focus = months.LastOrDefault(m => m.Ended)?.Month ?? 1;
@@ -138,7 +141,13 @@ public sealed partial class MonthOverviewService(
                 }
             }
 
-            if (payroll.Contains((x.Year, m)))
+            var payrollNote = snap?.Notes?.FirstOrDefault(n => n.StartsWith(PayrollPosting.NotePrefix, StringComparison.Ordinal))?[PayrollPosting.NotePrefix.Length..];
+            if (payroll.Contains((x.Year, m)) && payrollNote != null && !closed && !x.Skips.Contains((m, MonthRow.Payroll)))
+            {
+                cells[MonthRow.Payroll] = new(MonthCellStatus.Todo, "Xem lại", $"Web {payrollNote}");
+                tasks.Add(new(MonthRow.Payroll, MonthTaskAction.Upload, $"Xem lại bảng lương tháng {m}", $"Web {payrollNote}", true));
+            }
+            else if (payroll.Contains((x.Year, m)))
                 cells[MonthRow.Payroll] = new(MonthCellStatus.Ok, "✓", "Đã có bảng lương");
             else if (x.Skips.Contains((m, MonthRow.Payroll)))
                 cells[MonthRow.Payroll] = new(MonthCellStatus.Ok, "Không có", "Đã báo tháng này không có bảng lương");
@@ -147,7 +156,7 @@ public sealed partial class MonthOverviewService(
             else
             {
                 cells[MonthRow.Payroll] = new(MonthCellStatus.Todo, "Thiếu", "Chưa có bảng lương");
-                tasks.Add(new(MonthRow.Payroll, MonthTaskAction.Upload, $"Gửi bảng lương tháng {m}", "File Excel hoặc PDF đều được.", true));
+                tasks.Add(new(MonthRow.Payroll, MonthTaskAction.Upload, $"Gửi bảng lương tháng {m}", "Gửi file Excel để web tự hạch toán lương, thuế TNCN và BHXH.", true));
             }
 
             var contractCount = contracts[(x.Year, m)].Count();
@@ -158,17 +167,23 @@ public sealed partial class MonthOverviewService(
             var questions = snap == null ? 0 : OpenQuestions(snap).Count();
             var stale = snap?.GeneratedAtUtc is { } generated &&
                         x.Statements.Any(s => Covers(s, x.Year, m) && Utc(s.UpdatedAtUtc) > Utc(generated));
+            // Có bảng lương mà chưa vào sổ, hoặc vừa gửi bản mới hơn lần phân loại gần nhất.
+            var newPayroll = snap?.GeneratedAtUtc is { } last && payroll.Contains((x.Year, m)) &&
+                ((payrollNote == null && !snap.Entries.Any(e => e.SourceType == Step5SourceType.Payroll)) ||
+                 (x.PayrollSentAt?.GetValueOrDefault((x.Year, m)) is { } sent && Utc(sent) > Utc(last)));
+            var newInput = stale ? "sao kê" : "bảng lương";
+            stale |= newPayroll;
             var hasInput = invoicesDone || x.Statements.Any(s => Covers(s, x.Year, m));
             if (closed)
                 cells[MonthRow.Classify] = new(MonthCellStatus.Ok, "✓", "Đã phân loại xong");
             else if (snap?.GeneratedAtUtc == null || stale)
             {
                 cells[MonthRow.Classify] = hasInput
-                    ? new(MonthCellStatus.Todo, "Cần chạy", stale ? "Có sao kê mới, cần phân loại lại" : "Chưa phân loại")
+                    ? new(MonthCellStatus.Todo, "Cần chạy", stale ? $"Có {newInput} mới, cần phân loại lại" : "Chưa phân loại")
                     : new(MonthCellStatus.None, "–", "Chưa có dữ liệu để phân loại");
                 if (hasInput)
                     tasks.Add(new(MonthRow.Classify, MonthTaskAction.Classify, $"Cho web phân loại tháng {m}",
-                        stale ? "Vừa có thêm sao kê. Web đọc lại và giữ nguyên những dòng kế toán đã sửa." : "Web tự ghép hóa đơn với giao dịch ngân hàng."));
+                        stale ? $"Vừa có thêm {newInput}. Web đọc lại và giữ nguyên những dòng kế toán đã sửa." : "Web tự ghép hóa đơn với giao dịch ngân hàng."));
             }
             else if (questions > 0)
             {
@@ -186,7 +201,10 @@ public sealed partial class MonthOverviewService(
             cells[MonthRow.Amis] = approval == PeriodApprovalStatus.Approved
                 ? new(MonthCellStatus.Ok, "✓", "Kế toán đã duyệt, tải được file")
                 : tasks.Count == 0
-                    ? new(MonthCellStatus.Wait, "Chờ duyệt", "Chờ kế toán duyệt")
+                    ? approval == PeriodApprovalStatus.Submitted
+                        ? new(MonthCellStatus.Wait, "Chờ duyệt", "Đã trình, chờ kế toán trưởng duyệt")
+                        : new(MonthCellStatus.Wait, "Chờ trình", approval == PeriodApprovalStatus.Rejected
+                            ? "Kế toán trưởng trả lại, kế toán cần sửa rồi trình lại" : "Chờ kế toán kiểm tra và trình kế toán trưởng")
                     : new(MonthCellStatus.None, "–", "Có sau khi xong các việc cần làm và kế toán duyệt");
             result.Add(new MonthOverviewDto(m, ended, cells, tasks, approval));
         }

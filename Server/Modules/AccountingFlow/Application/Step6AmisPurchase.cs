@@ -179,13 +179,18 @@ public sealed partial class Step6ExportService
         return s.Bytes();
     }
 
-    private static byte[] RenderJournal(List<Step5EntryDto> interest, Step5PeriodSnapshotDto snap)
+    private static int PayrollOrder(string key) => key switch
+    {
+        "PAYROLL:LUONG" => 0, "PAYROLL:TNCN" => 1, "PAYROLL:BHNLD" => 2, "PAYROLL:BHDN" => 3, _ => 4
+    };
+
+    private static byte[] RenderJournal(List<Step5EntryDto> interest, List<Step5EntryDto> payroll, Step5PeriodSnapshotDto snap)
     {
         using var s = new AmisSheet("Chung tu NVK", "", 1, JournalHeaders);
-        void Row(string date, string no, string text, string debit, string credit, string debitPartner, decimal amount, string note, string project) =>
+        void Row(string date, string no, string text, string debit, string credit, string debitPartner, decimal amount, string note, string project, string creditPartner = "") =>
             s.Add(("Ngày hạch toán (*)", date), ("Ngày chứng từ (*)", date), ("Số chứng từ (*)", no), ("Diễn giải", Cut(text)),
                 ("Loại tiền", "VND"), ("Diễn giải (Hạch toán)", Cut(text)), ("TK Nợ (*)", Account(debit)), ("TK Có (*)", Account(credit)),
-                ("Mã đối tượng Nợ", debitPartner), ("Số tiền", amount), ("Ghi chú", note), (Project, project));
+                ("Mã đối tượng Nợ", debitPartner), ("Mã đối tượng Có", creditPartner), ("Số tiền", amount), ("Ghi chú", note), (Project, project));
 
         int voucher = 0;
         foreach (var e in interest.OrderBy(e => e.DocDate, StringComparer.Ordinal))
@@ -194,6 +199,18 @@ public sealed partial class Step6ExportService
             Row(AmisDate(e.DocDate), $"{snap.Month}NV{++voucher:00}", e.Description, e.DebitAccount, e.CreditAccount,
                 First(e.PartnerCode, e.PartnerTaxCode), e.TotalAmount, Notes($"HĐ {First(number, e.DocNumber)} – {e.PartnerName}",
                     e.DebitAccount.StartsWith("1388") ? "" : $"Kế toán chốt TK Nợ: đang là {e.DebitAccount}, phần mềm cũ dùng 1388", InvoiceNotes(e)), e.ProjectCode);
+        }
+
+        // Mỗi loại bút toán lương là một chứng từ: PAYROLL:LUONG, PAYROLL:BHNLD:3383, PAYROLL:KHOAN:<người>:TNCN.
+        foreach (var group in payroll.GroupBy(e => string.Join(':', e.EntryId.Split(':').Take(e.EntryId.Contains(":KHOAN:") ? 3 : 2))).OrderBy(g => PayrollOrder(g.Key)))
+        {
+            var no = $"{snap.Month}NV{++voucher:00}";
+            foreach (var e in group)
+            {
+                bool Debt(string account) => account.StartsWith("331", StringComparison.Ordinal);
+                Row(AmisDate(e.DocDate), no, e.Description, e.DebitAccount, e.CreditAccount, Debt(e.DebitAccount) ? e.PartnerCode : "", e.TotalAmount,
+                    Notes(e.ReviewReason, e.PartnerPendingAmis ? "Đối tượng chưa có trong AMIS, nhập tệp 7 trước" : ""), e.ProjectCode, Debt(e.CreditAccount) ? e.PartnerCode : "");
+            }
         }
 
         var end = new DateTime(snap.Year, snap.Month, DateTime.DaysInMonth(snap.Year, snap.Month)).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);

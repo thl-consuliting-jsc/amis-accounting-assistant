@@ -14,13 +14,26 @@ using FdiEInvoice.Core.Services;
 
 namespace AmisAssistant.Server.Modules.AccountingFlow.Application;
 
+/// <summary>Đã tìm bảng lương của tháng. Month null là tháng này không có file nào.</summary>
+public sealed record PayrollInput(PayrollMonth? Month);
+
 public sealed class Step5ClassificationService(
     IStep5Repository step5Repo,
     IMasterDataRepository masterRepo,
     IEInvoiceRepository invoiceRepo,
     IBankStatementRepository bankRepo,
-    ICFlowRepository cflowRepo)
+    ICFlowRepository cflowRepo,
+    ITaxDocumentRepository? taxRepo = null)
 {
+    /// <summary>Kỳ chưa chốt thì chấm lại đối chiếu theo quy tắc hiện tại, để màn hình không hiện kết quả cũ.</summary>
+    public async Task<Step5PeriodSnapshotDto> GetCurrentAsync(string taxCode, int month, int year, CancellationToken ct = default)
+    {
+        var snap = await GetOrEmptyAsync(taxCode, month, year, ct);
+        return snap.GeneratedAtUtc == null || AnswerMemory.Locked(snap)
+            ? snap
+            : snap with { Gate2 = (await PrepareGate2Async(taxCode.Trim(), ct))(snap) };
+    }
+
     public async Task<Step5PeriodSnapshotDto> GetOrEmptyAsync(string taxCode, int month, int year, CancellationToken ct = default)
     {
         var existing = await step5Repo.GetSnapshotAsync(taxCode, month, year, ct);
@@ -46,7 +59,8 @@ public sealed class Step5ClassificationService(
         int month,
         int year,
         bool preserveManualEdits = true,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        PayrollInput? payroll = null)
     {
         var mst = taxCode.Trim();
         var startDate = new DateTime(year, month, 1);
@@ -109,12 +123,40 @@ public sealed class Step5ClassificationService(
         // 3. Giao dịch sao kê ngân hàng
         var paidInvoices = allPurchasePool.ToLookup(i => i.Shdon);
         var collectedInvoices = allSoldPool.ToLookup(i => i.Shdon);
+        var receipts = taxRepo == null ? [] : BankPaymentHints.Receipts(await taxRepo.QueryGiayNopTienAsync(new GiayNopTienFilter
+        {
+            UserName = mst, NgayLapGNTFrom = startDate.AddDays(-31), NgayLapGNTTo = endDate.AddDays(1).AddSeconds(-1)
+        }));
+        var paidTaxes = BankPaymentHints.Match(receipts, bankTxs);
         foreach (var tx in bankTxs)
         {
             var isIn = tx.CreditAmount > 0m && tx.DebitAmount <= 0m;
             entries.Add(await BuildBankEntryAsync(mst, $"BANK:{tx.Id}", isIn ? Step5SourceType.BankIn : Step5SourceType.BankOut, tx, master,
-                contracts, projectLookup, isIn ? collectedInvoices : paidInvoices, now, ct));
+                contracts, projectLookup, isIn ? collectedInvoices : paidInvoices, paidTaxes.GetValueOrDefault(tx.Id), now, ct));
         }
+
+        // 4. Bảng lương và BHXH của tháng
+        var notes = new List<string>();
+        var keepPayroll = payroll == null || payroll.Month?.Problem == PayrollReader.Unavailable;
+        if (payroll?.Month is { } sheet)
+        {
+            var people = new Dictionary<string, (string, bool)>();
+            foreach (var p in sheet.People.Where(p => p.Contractor))
+            {
+                var (code, pending, _) = await ResolvePartnerAsync(mst, MasterPartnerKind.Supplier, p.TaxCode, p.Name, master,
+                    !manualIds.Contains($"{PayrollPosting.Prefix}KHOAN:{PayrollPosting.KeyOf(p)}"), ct);
+                people[PayrollPosting.KeyOf(p)] = (code, pending);
+            }
+            entries.AddRange(PayrollPosting.Build(sheet, master, month, year, now, p => people.GetValueOrDefault(PayrollPosting.KeyOf(p), ("", false))));
+            if (PayrollPosting.NoteFor(sheet, month) is { Length: > 0 } note) notes.Add(note);
+        }
+        else if (payroll == null && previousSnap?.Notes is { } old)
+            notes.AddRange(old.Where(n => n.StartsWith(PayrollPosting.NotePrefix, StringComparison.Ordinal)));
+
+        // Chỉ nhắc khi tháng này đã có sao kê, chưa gửi sao kê thì đương nhiên chưa ghép được.
+        if (bankTxs.Count > 0)
+            notes.AddRange(receipts.Where(r => r.PaidOn >= startDate && r.PaidOn <= endDate && !paidTaxes.Values.Contains(r))
+                .Select(r => $"Giấy nộp tiền thuế {r.Number} ngày {r.PaidOn:dd/MM/yyyy} số tiền {r.Amount:#,##0} đ chưa thấy trên sao kê."));
 
         var missing = DetectMissingInvoices(startDate, endDate, contracts, milestones, purchaseInvoices, soldInvoices);
 
@@ -125,7 +167,11 @@ public sealed class Step5ClassificationService(
         // Chạy phân loại mất vài giây. Lấy lại bản mới nhất lúc ghi để không đè câu trả lời hay dòng vừa sửa trong lúc đó.
         var saved = await step5Repo.UpdateSnapshotAsync(mst, month, year, latest =>
         {
-            var ordered = CarryOver(entries, latest, preserveManualEdits)
+            var fresh = keepPayroll
+                ? entries.Where(e => e.SourceType != Step5SourceType.Payroll)
+                    .Concat((latest?.Entries ?? []).Where(e => e.SourceType == Step5SourceType.Payroll)).ToList()
+                : entries;
+            var ordered = CarryOver(fresh, latest, preserveManualEdits)
                 .OrderBy(e => e.DocDate, StringComparer.Ordinal)
                 .ThenBy(e => e.SourceType, StringComparer.Ordinal)
                 .ThenBy(e => e.DocNumber, StringComparer.OrdinalIgnoreCase)
@@ -144,7 +190,8 @@ public sealed class Step5ClassificationService(
                 GeneratedAtUtc: now,
                 Gate2: Step5ValidationService.Evaluate(ordered, master, contracts, milestones, missing),
                 Approval: (!preserveManualEdits ? null : same ? latest?.Approval : IStep5Repository.Reopen(latest?.Approval))
-                    ?? new PeriodApprovalDto(PeriodApprovalStatus.Draft, null, null, null, null, null));
+                    ?? new PeriodApprovalDto(PeriodApprovalStatus.Draft, null, null, null, null, null),
+                Notes: notes);
         }, ct);
         return saved!;
     }
@@ -157,6 +204,7 @@ public sealed class Step5ClassificationService(
     }
 
     private const string InvoiceChanged = "Hóa đơn đã đổi trên cổng thuế sau khi sửa tay, kế toán xem lại";
+    private const string PayrollChanged = "Bảng lương đã đổi sau khi sửa tay, kế toán xem lại";
 
     /// <summary>Giữ phần kế toán sửa, nhưng số tiền và trạng thái luôn theo hóa đơn mới nhất.</summary>
     private static Step5EntryDto KeepInvoiceEdit(Step5EntryDto fresh, Step5EntryDto edited)
@@ -172,7 +220,7 @@ public sealed class Step5ClassificationService(
             VatRateText = fresh.VatRateText, Currency = fresh.Currency, ExchangeRate = fresh.ExchangeRate,
             OriginalTotal = fresh.OriginalTotal, OriginalPreTax = fresh.OriginalPreTax, OriginalVat = fresh.OriginalVat,
             InspectionResult = fresh.InspectionResult, InformationNote = fresh.InformationNote,
-            ReviewReason = InvoiceChanged
+            ReviewReason = fresh.SourceType == Step5SourceType.Payroll ? PayrollChanged : InvoiceChanged
         };
     }
 
@@ -185,10 +233,19 @@ public sealed class Step5ClassificationService(
             (e.Status == Step5EntryStatus.ManuallyEdited || e.CustomerAnswer.Length > 0 || e.AutoFillOff || e.ConfirmedBy.Length > 0)));
         var manualInvoices = latest.Entries.Where(e => !IsBank(e) && e.Status == Step5EntryStatus.ManuallyEdited)
             .ToDictionary(e => e.EntryId, StringComparer.OrdinalIgnoreCase);
+        var confirmed = latest.Entries.Where(e => !IsBank(e) && e.ConfirmedBy.Length > 0).ToDictionary(e => e.EntryId, StringComparer.OrdinalIgnoreCase);
 
         return fresh.Select(e =>
         {
-            if (!IsBank(e)) return preserveManualEdits && manualInvoices.TryGetValue(e.EntryId, out var edited) ? KeepInvoiceEdit(e, edited) : e;
+            if (!IsBank(e))
+            {
+                if (!preserveManualEdits) return e;
+                if (manualInvoices.TryGetValue(e.EntryId, out var edited)) return KeepInvoiceEdit(e, edited);
+                // Đã bấm Đúng mà số tiền, tài khoản không đổi thì khỏi hỏi lại.
+                return e.Status == Step5EntryStatus.NeedsReview && confirmed.TryGetValue(e.EntryId, out var ok) &&
+                       (ok.DebitAccount, ok.CreditAccount, ok.TotalAmount, ok.InvoiceStatusCode) == (e.DebitAccount, e.CreditAccount, e.TotalAmount, e.InvoiceStatusCode)
+                    ? Confirmed(e, ok.ConfirmedBy) : e;
+            }
             if (!bank.TryGetValue(e.EntryId, out var old)) return e;
             if (preserveManualEdits && old.Status == Step5EntryStatus.ManuallyEdited)
             {
@@ -266,6 +323,8 @@ public sealed class Step5ClassificationService(
         return (await step5Repo.UpdateSnapshotAsync(mst, month, year, snap =>
         {
             if (snap == null) throw new InvalidOperationException(NoData);
+            if (snap.Approval?.Status == PeriodApprovalStatus.Approved)
+                throw new InvalidOperationException("Kỳ này Kế toán trưởng đã duyệt, không cần trình lại.");
             var gate2 = evaluate(snap);
             if (!gate2.CanSubmit)
                 throw new InvalidOperationException($"Không thể trình Kế toán trưởng duyệt: {BlockedBy(gate2)}");
@@ -624,6 +683,7 @@ public sealed class Step5ClassificationService(
         IReadOnlyList<ContractRowDto> contracts,
         Dictionary<string, string> projectLookup,
         ILookup<int, FdiInvoiceEntity> invoicesByNo,
+        TaxReceipt? taxReceipt,
         DateTime now,
         CancellationToken ct)
     {
@@ -650,7 +710,7 @@ public sealed class Step5ClassificationService(
         var counterAccount = isIn ? credit : debit;
         var needsPartner = ruleCode != InternalTransferCode && counterAccount.Length > 0 &&
             counterAccount[0] is '1' or '3' or '4' && !counterAccount.StartsWith("11", StringComparison.Ordinal) &&
-            !counterAccount.StartsWith("333", StringComparison.Ordinal);
+            !counterAccount.StartsWith("333", StringComparison.Ordinal) && !counterAccount.StartsWith("334", StringComparison.Ordinal);
         var (partnerCode, pendingAmis, partnerNote) = await ResolvePartnerAsync(
             companyTaxCode, isIn ? MasterPartnerKind.Customer : MasterPartnerKind.Supplier, partnerTax, partnerName, master, needsPartner, ct);
 
@@ -664,6 +724,8 @@ public sealed class Step5ClassificationService(
         var reasons = new List<string>();
         if (origin == "DEFAULT") reasons.Add("Chưa khớp quy tắc hạch toán");
         if (BuiltInBankReasons.TryGetValue(ruleCode, out var guess)) reasons.Add(guess);
+        if (taxReceipt != null && (ruleCode == "AUTO_NOP_THUE" || origin == "DEFAULT"))
+            reasons.Add($"Khớp giấy nộp tiền thuế {taxReceipt.Number}" + (origin == "DEFAULT" ? ", chọn 33311, 3335 hoặc 3334" : ""));
         if (ruleCode != InternalTransferCode && (debit is "131" or "331" || credit is "131" or "331") && string.IsNullOrEmpty(partnerCode))
             reasons.Add("Thiếu mã đối tượng công nợ");
         if (pendingAmis) reasons.Add("Đối tượng mới (Chờ nhập AMIS)");
@@ -906,6 +968,10 @@ public sealed class Step5ClassificationService(
                     return ("AUTO_BHXH", "BUILTIN", "3383", credit, voucher);
                 if (ContainsAnyPhrase(normDesc, "RT NOP QUY", "RUT TIEN NOP QUY", "RUT TIEN MAT", "RUT TIEN VE QUY", "RUT TM NOP QUY"))
                     return ("AUTO_RUT_QUY", "BUILTIN", "1111", credit, voucher);
+                if (BankPaymentHints.TaxAccount(normDesc) is { Length: > 0 } tax)
+                    return ("AUTO_NOP_THUE", "BUILTIN", tax, credit, voucher);
+                if (BankPaymentHints.IsSalary(normDesc))
+                    return ("AUTO_TRA_LUONG", "BUILTIN", "334", credit, voucher);
             }
         }
         return null;
@@ -918,7 +984,9 @@ public sealed class Step5ClassificationService(
     {
         [InternalTransferCode] = "Chuyển tiền nội bộ, web tự ghép hai đầu khi xuất AMIS",
         ["AUTO_BHXH"] = "Web nhận là nộp BHXH, kế toán xác nhận",
-        ["AUTO_RUT_QUY"] = "Web nhận là rút tiền nộp quỹ, kế toán xác nhận"
+        ["AUTO_RUT_QUY"] = "Web nhận là rút tiền nộp quỹ, kế toán xác nhận",
+        ["AUTO_NOP_THUE"] = "Web nhận là nộp thuế, kế toán xác nhận",
+        ["AUTO_TRA_LUONG"] = "Web nhận là trả lương, kế toán xác nhận"
     };
 
     private static bool ContainsWholePhrase(string haystack, string phrase)

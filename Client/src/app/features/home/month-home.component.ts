@@ -315,6 +315,7 @@ export class MonthHomeComponent {
     this.busy.set('SEND');
     this.error.set('');
     const bankMonths = new Set<string>();
+    const payrollMonths = new Set<string>();
     let stopped = false;
     try {
       ({ stopped } = await this.managed('DRIVE', `Tài liệu (${batch.length} file)`, batch.length, async ctx => {
@@ -328,12 +329,13 @@ export class MonthHomeComponent {
       }));
       for (const f of this.files()) {
         if (batch.some(b => b.id === f.id) && f.choice === 'BANK|' && (f.state === 'SAVED' || f.state === 'REPLACED')) bankMonths.add(`${f.year}-${f.month}`);
+        if (batch.some(b => b.id === f.id) && f.choice.startsWith('STEP3') && (f.state === 'SAVED' || f.state === 'REPLACED')) payrollMonths.add(`${f.year}-${f.month}`);
       }
     } finally {
       this.busy.set('');
     }
-    // Có sao kê mới thì phân loại lại ngay để ra câu hỏi, khỏi bắt người dùng bấm thêm bước.
-    const months = [...bankMonths].map(k => k.split('-').map(Number)).filter(([y]) => y === this.year()).map(([, m]) => m);
+    // Có sao kê hoặc bảng lương mới thì phân loại lại ngay để ra câu hỏi, khỏi bắt người dùng bấm thêm bước.
+    const months = [...new Set([...bankMonths, ...payrollMonths])].map(k => k.split('-').map(Number)).filter(([y]) => y === this.year()).map(([, m]) => m);
     // Sao kê vừa lưu đã vào gói đồng bộ trên Drive, kéo về kho dữ liệu trên máy này.
     if (bankMonths.size) void this.vault.checkAndSyncBankFromDrive(this.taxCode()).catch(() => undefined);
     await this.load();

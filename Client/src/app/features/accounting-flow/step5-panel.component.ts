@@ -131,6 +131,7 @@ interface Step5PeriodSnapshotDto {
   generatedAtUtc?: string | null;
   gate2?: Gate2ReportDto | null;
   approval?: PeriodApprovalDto | null;
+  notes?: string[] | null;
 }
 
 type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
@@ -301,6 +302,14 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             <strong style="font-size:15px;">{{ approvalLabel(snap.approval?.status) }}</strong>
           </div>
         </div>
+        @if (snap.notes?.length) {
+          <div class="s5-banner warn" role="status">
+            <strong>Việc web cần kế toán xem:</strong>
+            <ul style="margin:4px 0 0;padding-left:18px;">
+              @for (n of snap.notes; track n) { <li>{{ n }}</li> }
+            </ul>
+          </div>
+        }
       }
     </div>
 
@@ -334,6 +343,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
               <option value="INVOICE_SOLD">HĐ Bán ra</option>
               <option value="BANK_OUT">NH · Chi tiền</option>
               <option value="BANK_IN">NH · Thu tiền</option>
+              <option value="PAYROLL">Lương, BHXH</option>
             </select>
             <select class="s5-select" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); page.set(1); filteredIds.set(null)">
               <option value="ALL">Mọi trạng thái</option>
@@ -594,9 +604,11 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
                 <label style="font-size:12.5px;font-weight:600;color:#334155;">Ghi chú của Kế toán trưởng:</label>
                 <textarea class="s5-textarea" style="margin-top:6px;" [(ngModel)]="gate3Note" placeholder="Nhập ghi chú phê duyệt hoặc lý do trả lại..."></textarea>
                 <div class="s5-actions" style="margin-top:10px;">
-                  <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy() || !(snap.gate2?.canSubmit)" (click)="approveGate3()">
-                    <i class="fa-solid fa-check-double" aria-hidden="true"></i> Phê duyệt kỳ {{ snap.periodKey }}
-                  </button>
+                  @if (snap.approval?.status !== 'APPROVED') {
+                    <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy() || !(snap.gate2?.canSubmit)" (click)="approveGate3()">
+                      <i class="fa-solid fa-check-double" aria-hidden="true"></i> Phê duyệt kỳ {{ snap.periodKey }}
+                    </button>
+                  }
                   <button type="button" class="s5-btn s5-btn-danger" [disabled]="busy()" (click)="rejectGate3()">
                     Trả lại nhân viên
                   </button>
@@ -637,7 +649,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             <div>
               <h4 style="margin:0 0 6px;">Lưu lên Google Drive</h4>
               <p style="margin:0;font-size:12.5px;color:#475569;">
-                Tự động đẩy toàn bộ bộ file nhập AMIS &amp; bảng kê thuế kỳ <code>Năm {{ year() }}/Tháng {{ month() }}</code> lên kho Google Drive của MST.
+                Kế toán trưởng duyệt xong thì web tự đẩy. Bấm nút này khi muốn đẩy lại bộ file nhập AMIS &amp; bảng kê thuế kỳ <code>Năm {{ year() }}/Tháng {{ month() }}</code> lên kho Google Drive của MST.
               </p>
             </div>
             <button type="button" class="s5-btn" [disabled]="busy() || !canWrite() || !(snapshot()?.entries?.length)" (click)="publishDrive()">
@@ -1033,7 +1045,10 @@ export class Step5PanelComponent {
       );
       this.snapshot.set(snap);
       this.gate3Note = '';
-      this.notice.set(`Kế toán trưởng đã phê duyệt kỳ ${snap.periodKey}.`);
+      const archive = this.canWrite();
+      this.notice.set(`Kế toán trưởng đã phê duyệt kỳ ${snap.periodKey}.${archive ? ' Web đang đẩy bộ file AMIS lên Google Drive.' : ''}`);
+      // Bản trên Drive luôn là bản đã duyệt. Lỗi thì thanh tiến trình báo, và vẫn còn nút đẩy lại ở tab Xuất AMIS.
+      if (archive) void this.publishDrive();
     } catch (e: any) {
       this.error.set(e?.error?.message || 'Không thể phê duyệt.');
     } finally {

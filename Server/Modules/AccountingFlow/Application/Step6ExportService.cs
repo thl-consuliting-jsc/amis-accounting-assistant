@@ -1399,6 +1399,14 @@ public sealed partial class Step6ExportService(
             }
         }
 
+        if (snap.Notes?.Count > 0)
+        {
+            r += 2;
+            ws.Cell(r, 1).Value = "VIỆC KẾ TOÁN CẦN XEM";
+            ws.Cell(r, 1).Style.Font.Bold = true;
+            foreach (var note in snap.Notes) ws.Cell(++r, 1).Value = note;
+        }
+
         if (snap.Gate2?.ProjectBreakdowns.Count > 0)
         {
             r += 2;

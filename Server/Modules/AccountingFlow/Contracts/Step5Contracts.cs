@@ -159,7 +159,8 @@ public sealed record Step5PeriodSnapshotDto(
     List<Step5MissingInvoiceAlertDto> MissingInvoices,
     DateTime? GeneratedAtUtc,
     Gate2ReportDto? Gate2 = null,
-    PeriodApprovalDto? Approval = null);
+    PeriodApprovalDto? Approval = null,
+    List<string>? Notes = null);         // Việc web chưa tự làm được, kế toán cần xem
 
 public sealed record UpdateStep5EntryRequest(
     string? DebitAccount,

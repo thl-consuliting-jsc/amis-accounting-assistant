@@ -96,7 +96,7 @@ public sealed partial class Step6ExportService
         return new(RenderReceipts(NumberVouchers(receipts, true, month)),
             RenderPayments(NumberVouchers(payments, false, month)), transfers.Bytes(), services, tools,
             RenderSales(sold.Where(e => !IsLoanInterest(e)).ToList(), invoices, rules, month),
-            RenderJournal(sold.Where(IsLoanInterest).ToList(), snap));
+            RenderJournal(sold.Where(IsLoanInterest).ToList(), active.Where(e => e.SourceType == Payroll).ToList(), snap));
     }
 
     private static bool Automatic(Step5EntryDto e) =>

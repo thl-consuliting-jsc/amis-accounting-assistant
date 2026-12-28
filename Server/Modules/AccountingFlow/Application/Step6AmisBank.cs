@@ -109,9 +109,21 @@ public sealed partial class Step6ExportService
                 Pay(fee.TotalAmount, fee.PartnerCode, fee.PartnerName, fee.CreditAccount,
                     $"Phí dịch vụ thẻ theo hóa đơn số {First(fee.InvoiceNo, fee.DocNumber)}", "");
             }
+            else if (e.MatchedRuleCode == "AUTO_BHXH" && e.Status != Step5EntryStatus.ManuallyEdited && SplitInsurance(e.TotalAmount) is { } parts)
+                foreach (var (account, amount) in parts) Pay(amount, e.PartnerCode, e.PartnerName, account, e.Description, note);
             else Pay(e.TotalAmount, e.PartnerCode, e.PartnerName, e.DebitAccount, e.Description,
                 First(note, Automatic(e) && b.IsCard && !b.IsFee ? "Kiểm tra phí thẻ, giữ nguyên số tiền sao kê" : ""));
         }
+    }
+
+    /// <summary>
+    /// Tách tiền nộp BHXH theo tỷ lệ 25,5% BHXH, 4,5% BHYT, 2% BHTN. Chỉ tách khi lương đóng bảo hiểm suy ra là số chẵn nghìn,
+    /// nếu lẻ là có tiền phạt hoặc truy thu thì để nguyên cho kế toán.
+    /// </summary>
+    private static (string Account, decimal Amount)[]? SplitInsurance(decimal total)
+    {
+        var salary = total / 0.32m;
+        return salary > 0 && salary % 1000m == 0m ? [("3383", salary * 0.255m), ("3384", salary * 0.045m), ("3385", salary * 0.02m)] : null;
     }
 
     /// <summary>Flags bank accounts posted to more than one ledger account. The accountant decides which one is right.</summary>

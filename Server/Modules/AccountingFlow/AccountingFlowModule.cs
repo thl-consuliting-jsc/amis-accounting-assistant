@@ -26,6 +26,7 @@ public static class AccountingFlowModule
                 : new PostgresMonthSkipRepository(pg);
         });
         services.AddScoped<MonthOverviewService>();
+        services.AddScoped<PayrollReader>();
         services.AddScoped<Step5ClassificationService>();
         services.AddScoped<Step6ExportService>();
         return services;
