@@ -8,6 +8,7 @@ import { MoneyQuestionsComponent } from './money-questions.component';
 import { DraftStore } from '../../core/work/draft-store';
 import { DriveUploadManagerService, ManagedBatchContext } from '../../core/storage/drive-upload-manager.service';
 import { PgliteVaultService } from '../../core/storage/pglite-vault.service';
+import { MonthTarget, MonthTargetAction, MonthTargetSection } from '../../core/work/month-target';
 
 type CellStatus = 'OK' | 'TODO' | 'WAIT' | 'NONE';
 interface MonthCell { status: CellStatus; text: string; detail: string; }
@@ -26,7 +27,7 @@ interface IntakeFile extends IntakeResult {
   id: number; file: File; choice: string; askAccount: boolean; state: 'READY' | 'SENDING' | 'SAVED' | 'REPLACED' | 'ERROR'; error: string;
 }
 
-const ROWS: { key: string; label: string; who: string; section: string }[] = [
+const ROWS: { key: string; label: string; who: string; section: MonthTargetSection }[] = [
   { key: 'INVOICE', label: 'Hóa đơn điện tử', who: 'web tự lấy', section: 'INVOICES' },
   { key: 'TAX', label: 'Tờ khai, giấy nộp tiền', who: 'web tự lấy', section: 'TAX' },
   { key: 'BANK', label: 'Sao kê ngân hàng', who: 'bạn gửi', section: 'BANK' },
@@ -66,7 +67,9 @@ export class MonthHomeComponent {
   private readonly drafts = inject(DraftStore);
   readonly taxCode = input.required<string>();
   readonly canWrite = input(false);
-  readonly openSection = output<string>();
+  /** Kế toán không có quyền gửi tệp vẫn chạy phân loại và rà soát được. */
+  readonly canClassify = input(false);
+  readonly openSection = output<{ section: MonthTargetSection; target?: MonthTarget }>();
 
   private readonly http = inject(HttpClient);
   private readonly uploads = inject(DriveUploadManagerService);
@@ -157,11 +160,13 @@ export class MonthHomeComponent {
       this.year();
       untracked(() => {
         const draft = this.draft();
-        const resume = !this.opened && (!!draft.busy() || draft.files().some(f => f.state === 'READY' || f.state === 'ERROR'));
+        const first = !this.opened;
+        const resume = first && (!!draft.busy() || draft.files().some(f => f.state === 'READY' || f.state === 'ERROR'));
         if (!this.opened && draft.year) this.year.set(draft.year);
         this.opened = true;
         this.data.set(null);
-        this.month.set(resume ? draft.month : 0);
+        // Làm xong ở tab khác quay về thì vẫn đứng ở tháng vừa bấm.
+        this.month.set(first ? draft.month : 0);
         if (!resume && !draft.busy()) this.files.set([]);
         this.view.set(resume && draft.files().length ? 'FILES' : 'OVERVIEW');
         void this.load();
@@ -208,6 +213,53 @@ export class MonthHomeComponent {
   selectMonth(month: number): void {
     this.month.set(month);
     this.notice.set('');
+  }
+
+  /** Bấm một ô là sang đúng chỗ làm việc đó, đúng tháng. Trả về null thì chỉ chọn tháng. */
+  private cellAction(row: string, m: MonthOverview): MonthTargetAction | 'QUESTIONS' | null {
+    const cell = m.cells[row];
+    if (!m.ended || cell.text === 'Không có') return null;
+    const closed = m.approvalStatus === 'APPROVED' || m.approvalStatus === 'SUBMITTED';
+    switch (row) {
+      case 'INVOICE':
+      case 'TAX':
+        return cell.status === 'WAIT' ? 'RUN' : cell.status === 'OK' ? 'VIEW' : null;
+      case 'BANK':
+      case 'PAYROLL':
+        return cell.status === 'TODO' ? 'UPLOAD' : cell.status === 'NONE' ? null : 'VIEW';
+      case 'CONTRACT':
+        return cell.status === 'NONE' && !closed ? 'UPLOAD' : 'VIEW';
+      case 'CLASSIFY':
+        if (cell.status === 'NONE') return null;
+        if (cell.status === 'OK') return 'VIEW';
+        if (m.tasks.some(t => t.action === 'CLASSIFY')) return 'RUN';
+        return this.canWrite() && m.tasks.some(t => t.action === 'ANSWER') ? 'QUESTIONS' : 'REVIEW';
+      default:
+        return cell.status === 'OK' ? 'EXPORT' : cell.status === 'WAIT' ? 'APPROVE' : null;
+    }
+  }
+
+  cellHint(row: string, m: MonthOverview): string {
+    const next: Record<string, string> = {
+      RUN: row === 'TAX' ? 'Bấm để mở phần lấy tờ khai' : 'Bấm để web chạy ngay', UPLOAD: 'Bấm để gửi tài liệu', QUESTIONS: 'Bấm để trả lời',
+      REVIEW: 'Bấm để xem các dòng cần kiểm tra', APPROVE: 'Bấm để sang phần duyệt', EXPORT: 'Bấm để sang phần xuất file', VIEW: 'Bấm để xem'
+    };
+    const action = this.cellAction(row, m);
+    return action ? `${m.cells[row].detail}. ${next[action]}.` : m.cells[row].detail;
+  }
+
+  openCell(row: string, m: MonthOverview): void {
+    this.selectMonth(m.month);
+    const action = this.cellAction(row, m);
+    if (!action) return;
+    if (action === 'QUESTIONS') { this.openQuestions(); return; }
+    // Đang đọc hoặc gửi tệp dở thì tháng của việc đó phải giữ nguyên.
+    if (!this.busy()) {
+      this.draft().year = this.year();
+      this.draft().month = m.month;
+    }
+    const section = ROWS.find(r => r.key === row)!.section;
+    this.openSection.emit({ section, target: { section, year: this.year(), month: m.month, action } });
   }
 
   showOverview(): void {

@@ -34,6 +34,8 @@
                 <button type="button" class="btn" [disabled]="!!busy()" (click)="runTask(t)">
                   {{ t.action === 'UPLOAD' ? 'Chọn file' : t.action === 'ANSWER' ? 'Trả lời' : (busy() === 'CLASSIFY' ? 'Đang chạy…' : 'Phân loại') }}
                 </button>
+              } @else if (canClassify() && t.action !== 'UPLOAD') {
+                <button type="button" class="btn" [disabled]="!!busy()" (click)="openCell(t.row, m)">{{ t.action === 'ANSWER' ? 'Xem các khoản này' : 'Phân loại' }}</button>
               }
             </div>
           } @empty {
@@ -58,7 +60,9 @@
           </section>
         }
       </div>
-      @if (!canWrite()) { <p class="hint">Tài khoản của bạn chỉ được xem. Muốn gửi tài liệu, hãy nhờ quản trị cấp quyền tải lên kho Drive.</p> }
+      @if (!canWrite()) {
+        <p class="hint">{{ canClassify() ? 'Tài khoản của bạn chạy được phân loại nhưng chưa được gửi tài liệu.' : 'Tài khoản của bạn chỉ được xem.' }} Muốn gửi tài liệu, hãy nhờ quản trị cấp quyền tải lên kho Drive.</p>
+      }
 
       <section class="card grid" aria-label="Tình trạng cả năm">
         <div class="grid-head">
@@ -85,9 +89,11 @@
             <tbody>
               @for (r of rows; track r.key) {
                 <tr>
-                  <th scope="row"><button type="button" class="row-link" (click)="openSection.emit(r.section)" title="Mở chi tiết">{{ r.label }}</button> <small>{{ r.who }}</small></th>
+                  <th scope="row"><button type="button" class="row-link" (click)="openSection.emit({ section: r.section })" title="Mở chi tiết">{{ r.label }}</button> <small>{{ r.who }}</small></th>
                   @for (x of data()!.months; track x.month) {
-                    <td [class.now]="x.month === month()" [title]="x.cells[r.key].detail" (click)="selectMonth(x.month)"><i class="chip {{ x.cells[r.key].status }}">{{ x.cells[r.key].text }}</i></td>
+                    <td [class.now]="x.month === month()">
+                      <button type="button" class="cell" [title]="cellHint(r.key, x)" [attr.aria-label]="'Tháng ' + x.month + ': ' + x.cells[r.key].detail" (click)="openCell(r.key, x)"><i class="chip {{ x.cells[r.key].status }}">{{ x.cells[r.key].text }}</i></button>
+                    </td>
                   }
                 </tr>
               }
@@ -161,7 +167,7 @@
       <button type="button" class="btn line" [disabled]="!!busy()" (click)="showOverview()">{{ pendingFiles().length ? 'Hủy, về tổng quan' : 'Về tổng quan' }}</button>
       <button type="button" class="btn line" [disabled]="!!busy()" (click)="fileInput.click()">Thêm file</button>
       @if (contractsToRead() && !sendable().length) {
-        <button type="button" class="btn line" [disabled]="!!busy()" (click)="openSection.emit('STEP4')">Đọc và duyệt {{ contractsToRead() }} hồ sơ hợp đồng</button>
+        <button type="button" class="btn line" [disabled]="!!busy()" (click)="openSection.emit({ section: 'STEP4' })">Đọc và duyệt {{ contractsToRead() }} hồ sơ hợp đồng</button>
       }
       @if (sendable().length) {
         <button type="button" class="btn" [disabled]="!!busy() || unresolved() > 0 || duplicateIds().size > 0" (click)="sendFiles()">Lưu {{ sendable().length }} file</button>

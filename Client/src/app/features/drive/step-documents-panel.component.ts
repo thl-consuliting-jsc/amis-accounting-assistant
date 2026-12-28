@@ -1,3 +1,4 @@
+import { MonthTarget, MonthTargetStore, monthUnknown, periodSuffix } from '../../core/work/month-target';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
@@ -288,6 +289,9 @@ interface StagedStepFile {
       <!-- TAB: TẢI TÀI LIỆU LÊN -->
       @if (activeTab() === 'UPLOAD') {
         <section class="surface-card">
+          @if (wanted(); as w) {
+            <div class="thl-alert" role="status"><span>{{ step() === 'STEP3' ? 'Gửi bảng lương' : 'Gửi hợp đồng, nghiệm thu' }} tháng {{ w.month }}/{{ w.year }}. Tệp không ghi tháng sẽ được xếp vào tháng này, bạn xem lại trước khi lưu.</span></div>
+          }
           @if (canWrite()) {
             <div class="dropzone"
                  [class.dragging]="isDragging()"
@@ -397,6 +401,9 @@ export class StepDocumentsPanelComponent {
 
   private readonly http = inject(HttpClient);
   private readonly uploadManager = inject(DriveUploadManagerService);
+  private readonly monthTargets = inject(MonthTargetStore);
+  /** Tháng người dùng đang cần gửi, khi mở từ Màn hình tổng quan. */
+  readonly wanted = signal<MonthTarget | null>(null);
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
   readonly activeTab = signal<'FILES' | 'UPLOAD'>('FILES');
@@ -481,6 +488,10 @@ export class StepDocumentsPanelComponent {
           }
           this.page.set(1);
           this.activeTab.set(this.staged().length || this.inspecting() ? 'UPLOAD' : 'FILES');
+          const target = this.monthTargets.take(code, s);
+          this.wanted.set(target?.action === 'UPLOAD' ? target : null);
+          if (target) this.activeTab.set(target.action === 'UPLOAD' ? 'UPLOAD' : 'FILES');
+          this.searchQuery.set(target?.action === 'VIEW' ? periodSuffix(target) : '');
           this.category.set(s === 'STEP3' ? '03_BangLuong_BHXH' : '04_HoSoHopDong');
           this.folderName.set(s === 'STEP3'
             ? 'Bước 3 - Bảng lương, BHXH'
@@ -575,6 +586,7 @@ export class StepDocumentsPanelComponent {
 
   private async inspectFiles(files: File[]): Promise<void> {
     const draft = this.draft();
+    const wanted = this.wanted();
     draft.inspecting.set(true);
     draft.statusError.set(false);
     draft.statusMessage.set('');
@@ -593,8 +605,8 @@ export class StepDocumentsPanelComponent {
         inspect: insp,
         docType: insp.docType,
         partner: insp.partner || '',
-        year: insp.year,
-        month: insp.month,
+        year: (monthUnknown(insp.warnings) && wanted?.year) || insp.year,
+        month: (monthUnknown(insp.warnings) && wanted?.month) || insp.month,
         uploadStatus: 'PENDING'
       }));
       draft.staged.update(prev => [...prev, ...next]);

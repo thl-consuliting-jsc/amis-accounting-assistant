@@ -63,8 +63,8 @@ const HOME_STEPS: TourStep[] = [
   {
     icon: 'fa-solid fa-table-cells', badge: 'Cả năm', title: 'Xem tình trạng 12 tháng',
     targetHint: 'Bảng “Cả năm nhìn một lần”', targetSelector: 'app-month-home .grid',
-    description: 'Dấu ✓ là đã đủ, dấu ! là cần bạn làm, dấu … là web hoặc kế toán đang làm. Bấm vào tháng để xem việc của tháng đó.',
-    tip: 'Bấm tên dòng ở cột đầu để mở màn hình chi tiết.'
+    description: 'Dấu ✓ là đã đủ, dấu ! là cần bạn làm, dấu … là web hoặc kế toán đang làm. Bấm vào một ô để sang đúng chỗ làm việc đó, đúng tháng.',
+    tip: 'Bấm tên tháng ở hàng đầu để xem việc của tháng đó.'
   },
   {
     icon: 'fa-solid fa-file-export', badge: 'Kết quả', title: 'Tải file nhập MISA',

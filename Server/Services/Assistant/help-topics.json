@@ -183,7 +183,7 @@
       "cần bạn làm nghĩa là gì",
       "xem tháng khác"
     ],
-    "answer": "- **✓** đã đủ.\n- **!** cần bạn làm.\n- **…** web hoặc kế toán đang làm.\n- **–** chưa có.\n\nBấm vào một tháng để xem việc của tháng đó. Bấm tên dòng ở cột đầu để mở màn hình chi tiết.",
+    "answer": "- **✓** đã đủ.\n- **!** cần bạn làm.\n- **…** web hoặc kế toán đang làm.\n- **–** chưa có.\n\nBấm vào một ô để sang đúng chỗ làm việc đó, đúng tháng: ô **Cần chạy** thì web phân loại luôn, hóa đơn **Đang lấy** thì web lấy luôn, ô **Thiếu** thì mở chỗ gửi tài liệu. Bấm tên tháng để xem việc của tháng đó.",
     "section": "HOME",
     "next": [
       "bat-dau",

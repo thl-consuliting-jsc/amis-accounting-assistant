@@ -11,6 +11,7 @@ import { RunningWork, RunningWorkService } from '../../core/work/running-work.se
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { ETaxWorkspaceComponent } from '../etax/etax-workspace.component';
 import { MonthHomeComponent } from '../home/month-home.component';
+import { MonthTarget, MonthTargetStore } from '../../core/work/month-target';
 import { AssistantWidgetComponent } from './assistant-widget.component';
 import { describeDriveCallbackResult } from './drive-callback.util';
 import { DrivePanelComponent } from './drive-panel.component';
@@ -689,7 +690,8 @@ export { describeDriveCallbackResult } from './drive-callback.util';
               <app-month-home
                 [taxCode]="code"
                 [canWrite]="canMst('DRIVE:WRITE') || canMst('DRIVE:MANAGE')"
-                (openSection)="openFromHome($event)" />
+                [canClassify]="canMst('DRIVE:WRITE') || canMst('DRIVE:MANAGE') || canMst('EINVOICE:SYNC') || canMst('ETAX:SYNC')"
+                (openSection)="openSection($event.section, $event.target)" />
             }
           } @else if (mst()) {
             @for (code of [mst()]; track code) {
@@ -967,6 +969,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     if (list.includes(this.pinnedMst())) return this.pinnedMst();
     return list[0];
   });
+  private readonly monthTargets = inject(MonthTargetStore);
   private readonly homeMode = signal(true);
   /** Màn hình chính: mở web là vào đây, các bước chi tiết mở từ thanh bên. */
   readonly homeShown = computed(() => this.homeMode() && !this.drive() && !this.iamOpen() && !!this.mst());
@@ -1297,10 +1300,11 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     return this.canMst('EINVOICE:VIEW') && this.canMst('ETAX:VIEW') && this.canMst('GNT:VIEW');
   }
 
-  openSection(target: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'STEP5' | 'MASTER_A' | 'SCHEDULES' | 'OVERVIEW'): void {
+  openSection(target: 'INVOICES' | 'TAX' | 'BANK' | 'STEP3' | 'STEP4' | 'STEP5' | 'MASTER_A' | 'SCHEDULES' | 'OVERVIEW', month?: MonthTarget): void {
     if (!this.homeShown() && !this.drive() && !this.iamOpen() && this.activeSection() === target) return;
     this.guardNavigation(() => {
       const wasOther = this.homeShown() || this.drive() || this.iamOpen();
+      this.monthTargets.set(this.mst()!, month ?? null);
       this.homeMode.set(false);
       this.drive.set(false);
       this.iamOpen.set(false);

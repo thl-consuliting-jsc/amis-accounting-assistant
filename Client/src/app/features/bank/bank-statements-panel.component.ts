@@ -1,3 +1,4 @@
+import { MonthTarget, MonthTargetStore, monthUnknown, periodSuffix } from '../../core/work/month-target';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
@@ -555,6 +556,9 @@ interface StagedBankFile {
       <!-- TAB: TẢI SAO KÊ LÊN -->
       @if (activeTab() === 'IMPORT') {
         <section class="surface-card">
+          @if (wanted(); as w) {
+            <div class="thl-alert" role="status"><span>Gửi sao kê tháng {{ w.month }}/{{ w.year }}. Tệp không ghi tháng sẽ được xếp vào tháng này, bạn xem lại trước khi lưu.</span></div>
+          }
           @if (canWrite()) {
             <div class="dropzone"
                  [class.dragging]="isDragging()"
@@ -673,6 +677,9 @@ export class BankStatementsPanelComponent {
   private readonly uploadManager = inject(DriveUploadManagerService);
   private readonly pgliteVault = inject(PgliteVaultService);
 
+  private readonly monthTargets = inject(MonthTargetStore);
+  /** Tháng người dùng đang cần gửi, khi mở từ Màn hình tổng quan. */
+  readonly wanted = signal<MonthTarget | null>(null);
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   readonly activeTab = signal<'IMPORT' | 'LEDGER' | 'FILES'>('FILES');
   readonly catalog = signal<BankCatalogItem[]>([]);
@@ -778,6 +785,13 @@ export class BankStatementsPanelComponent {
             this.statusError.set(false);
           }
           if (this.staged().length || this.inspecting()) this.activeTab.set('IMPORT');
+          const target = this.monthTargets.take(code, 'BANK');
+          this.wanted.set(target?.action === 'UPLOAD' ? target : null);
+          if (target?.action === 'UPLOAD') this.activeTab.set('IMPORT');
+          else if (target) {
+            this.activeTab.set('FILES');
+            this.searchQuery.set(periodSuffix(target));
+          }
           this.syncNotice.set('');
           this.filePage.set(1);
           this.txPage.set(1);
@@ -947,6 +961,7 @@ export class BankStatementsPanelComponent {
   async inspectFiles(files: File[]): Promise<void> {
     if (!files.length || this.inspecting() || this.uploading()) return;
     const draft = this.draft();
+    const wanted = this.wanted();
     draft.inspecting.set(true);
     draft.statusError.set(false);
     draft.statusMessage.set(`Đang nhận diện ${files.length} tệp sao kê…`);
@@ -964,8 +979,8 @@ export class BankStatementsPanelComponent {
         inspect: res,
         bankCode: res.bankCode || 'KHAC',
         accountNumber: res.accountNumber || '',
-        year: res.year,
-        month: res.month,
+        year: (monthUnknown(res.warnings) && wanted?.year) || res.year,
+        month: (monthUnknown(res.warnings) && wanted?.month) || res.month,
         uploadStatus: 'PENDING'
       }));
       draft.staged.update(prev => [...prev, ...newItems]);

@@ -1,3 +1,4 @@
+import { MonthTargetStore } from '../../core/work/month-target';
 import { CommonModule } from '@angular/common';
 import { Component, computed, effect, inject, input, OnDestroy, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -1332,6 +1333,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   });
 
   private readonly work = inject(RunningWorkService);
+  private readonly monthTargets = inject(MonthTargetStore);
 
   /** Các việc máy chủ đang làm cho công ty này, để khung trang hỏi trước khi chuyển tab. */
   private readonly serverWork = computed<ServerWork[]>(() => {
@@ -1400,9 +1402,22 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         untracked(() => {
           if (!this.can('EINVOICE:VIEW')) this.section.set('TAX');
           if (!this.can('ETAX:VIEW')) this.taxSubTab.set('GNT');
+          const target = this.monthTargets.take(taxCode, 'INVOICES', 'TAX');
+          if (target) {
+            const last = new Date(target.year, target.month, 0).getDate();
+            const prefix = `${target.year}-${String(target.month).padStart(2, '0')}`;
+            this.filter.from = this.taxSyncFrom = `${prefix}-01`;
+            this.filter.to = this.taxSyncTo = `${prefix}-${last}`;
+            this.section.set(target.section as 'INVOICES' | 'TAX');
+          }
           this.load();
+          if (target?.action === 'RUN' && target.section === 'INVOICES' && this.can('EINVOICE:SYNC')) {
+            this.syncMonthNow(taxCode);
+            return;
+          }
           if (this.can('EINVOICE:SYNC')) this.loadLatestJob(taxCode);
           this.checkLoginCatchUp(taxCode);
+          if (target?.action === 'RUN' && target.section === 'TAX' && this.can('ETAX:SYNC') && this.can('GNT:SYNC')) this.openTaxSyncWithAccount(taxCode);
         });
       }
     });
@@ -1412,6 +1427,38 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       if (taxCode) {
         untracked(() => this.applyStoredCredentials(taxCode, list));
       }
+    });
+  }
+
+  /** Lấy hóa đơn của tháng đang lọc. Máy chủ đã giữ tài khoản thì chạy luôn, chưa có thì mở hộp đăng nhập. */
+  private syncMonthNow(taxCode: string) {
+    forkJoin({ companies: this.api.companies(), job: this.api.latestSyncJob(taxCode) }).subscribe({
+      next: ({ companies, job }) => {
+        if (this.currentTaxCode() !== taxCode) return;
+        this.companies.set(companies);
+        this.syncJob.set(job);
+        if (job && ['PENDING', 'RUNNING'].includes(job.status)) {
+          this.beginPolling(taxCode, job.id);
+          this.notice('Web đang lấy hóa đơn cho công ty này rồi. Chờ xong rồi bấm lại nếu tháng vẫn thiếu.');
+          return;
+        }
+        const company = companies.find(c => c.taxCode.toLowerCase() === taxCode.toLowerCase());
+        if (company?.hasToken || company?.gdtPassword) this.sync();
+        else this.openSync('RANGE');
+      },
+      error: value => this.failed(value, 'Chưa bắt đầu lấy hóa đơn được. Hãy bấm "Đồng bộ GDT" để thử lại.')
+    });
+  }
+
+  /** Cổng thuế đòi mã CAPTCHA nên không tự chạy được, chỉ mở sẵn hộp đồng bộ đúng tháng. */
+  private openTaxSyncWithAccount(taxCode: string) {
+    this.api.companies().subscribe({
+      next: list => {
+        if (this.currentTaxCode() !== taxCode) return;
+        this.companies.set(list);
+        this.openTaxSync();
+      },
+      error: () => { if (this.currentTaxCode() === taxCode) this.openTaxSync(); }
     });
   }
 

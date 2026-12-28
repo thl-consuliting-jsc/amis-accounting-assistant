@@ -1,3 +1,4 @@
+import { MonthTarget, MonthTargetStore } from '../../core/work/month-target';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, ElementRef, HostListener, computed, effect, inject, input, signal, untracked } from '@angular/core';
@@ -748,13 +749,32 @@ export class Step5PanelComponent {
     return this.filteredEntries().slice(start, start + this.pageSize());
   });
 
+  private readonly monthTargets = inject(MonthTargetStore);
+
   constructor() {
     effect(() => {
       const code = this.taxCode();
       untracked(() => {
-        if (code) void this.load();
+        if (!code) return;
+        const target = this.monthTargets.take(code, 'STEP5');
+        if (target) void this.openTarget(target);
+        else void this.load();
       });
     });
+  }
+
+  /** Mở từ một ô ở Màn hình tổng quan: đúng tháng, đúng bước, và tự chạy nếu tháng đó cần phân loại. */
+  private async openTarget(target: MonthTarget): Promise<void> {
+    const code = this.taxCode();
+    this.month.set(target.month);
+    this.year.set(target.year);
+    this.selectedMonths.set([target.month]);
+    this.activeTab.set(target.action === 'EXPORT' ? 'STEP6' : target.action === 'APPROVE' ? 'GATE3' : 'B5');
+    await this.load();
+    // Người dùng có thể đã đổi kỳ trong lúc tải.
+    if (this.error() || code !== this.taxCode() || this.month() !== target.month || this.year() !== target.year) return;
+    if (target.action === 'REVIEW' && this.snapshot()?.entries?.some(e => e.status === 'NEEDS_REVIEW')) this.statusFilter.set('NEEDS_REVIEW');
+    if (target.action === 'RUN' && this.canWrite() && !this.isClosed()) await this.runClassification();
   }
 
   private endpoint(suffix = ''): string {
