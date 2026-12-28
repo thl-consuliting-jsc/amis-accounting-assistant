@@ -120,6 +120,8 @@ export class MonthHomeComponent {
     if (!m) return '';
     if (!m.ended) return 'Hết tháng web sẽ báo những việc cần làm. Có tài liệu nào bạn vẫn gửi trước được.';
     if (m.tasks.length) {
+      // Cổng thuế đang không vào được thì không khẳng định đã lấy đủ.
+      if (this.loginProblem()) return 'Làm hết các việc dưới đây rồi kế toán duyệt là có file nhập MISA.';
       return this.waitingForWeb()
         ? 'Web vẫn đang lấy hóa đơn, tờ khai. Bạn cứ làm các việc dưới đây trước.'
         : 'Hóa đơn và tờ khai web đã lấy xong. Làm hết các việc dưới đây rồi kế toán duyệt là có file nhập MISA.';

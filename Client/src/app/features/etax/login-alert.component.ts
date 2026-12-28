@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
-import { Component, input, output } from '@angular/core';
-import { LoginPortal, LoginProblem } from './login-problem';
+import { Component, computed, input, output } from '@angular/core';
+import { LoginPortal, LoginProblem, groupReasons } from './login-problem';
 
 /** Báo web không vào được cổng thuế. Hiện tới khi đăng nhập lại được, không tự tắt. */
 @Component({
@@ -9,15 +9,14 @@ import { LoginPortal, LoginProblem } from './login-problem';
   imports: [DatePipe],
   template: `
     <div class="login-alert" role="alert">
-      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+      <span class="icon"><i class="fa-solid fa-lock" aria-hidden="true"></i></span>
       <div class="text">
-        <b>{{ problem().missing ? 'Chưa đồng bộ được: chưa có mật khẩu cổng thuế' : 'Chưa đồng bộ được: web không đăng nhập được cổng thuế' }} (MST {{ taxCode() }})</b>
-        @for (r of problem().reasons; track r) { <span>{{ r }}</span> }
+        <b>{{ problem().missing ? 'Chưa có mật khẩu cổng thuế nên web chưa lấy được dữ liệu mới' : 'Web không đăng nhập được cổng thuế nên chưa lấy được dữ liệu mới' }}</b>
+        @for (r of reasons(); track r) { <span>{{ r }}</span> }
         <span class="sub">
-          @if (problem().at) { Lần chạy {{ problem().at | date:'HH:mm dd/MM/yyyy' }}. }
-          Dữ liệu mới từ cổng thuế có thể đang thiếu.
+          @if (problem().at) { Lần thử gần nhất: {{ problem().at | date:'HH:mm, dd/MM/yyyy' }}. }
           @if (!canFixGdt() && !canFixTax()) { Nhờ người có quyền đồng bộ nhập lại mật khẩu. }
-          @else if (!canStore()) { Nhờ chủ công ty lưu lại mật khẩu để lịch tự động chạy được. }
+          @else if (!canStore()) { Để lịch tự động chạy lại, nhờ chủ công ty lưu mật khẩu mới. }
         </span>
       </div>
       <div class="acts">
@@ -26,20 +25,23 @@ import { LoginPortal, LoginProblem } from './login-problem';
       </div>
     </div>`,
   styles: `
-    .login-alert { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; padding: 12px 16px; border: 1px solid var(--ui-danger-line); border-left: 4px solid var(--ui-danger); border-radius: 10px; background: var(--ui-danger-soft); color: #7f1d1d; font-size: 14px; line-height: 1.45; }
-    i { margin-top: 3px; color: var(--ui-danger); }
-    .text { flex: 1 1 260px; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
-    .sub { font-size: 13px; }
+    :host { display: block; margin-bottom: 20px; }
+    .login-alert { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 14px; padding: 14px 18px; border: 1px solid var(--ui-danger-line); border-radius: 12px; background: #fff; color: var(--ui-body); font-size: 14px; line-height: 1.5; }
+    .icon { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--ui-danger-soft); color: var(--ui-danger); font-size: 15px; }
+    .text { flex: 1 1 280px; min-width: 0; display: grid; gap: 1px; overflow-wrap: anywhere; }
+    b { font-size: 15px; font-weight: 700; color: var(--ui-ink); }
+    .sub { color: var(--ui-sub); font-size: 13px; }
     .acts { display: flex; flex-wrap: wrap; gap: 8px; }
-    button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--ui-danger); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    button { min-height: 38px; padding: 0 16px; border: 1px solid var(--ui-danger); border-radius: 8px; background: #fff; color: var(--ui-danger); font: inherit; font-weight: 600; cursor: pointer; }
+    button:hover { background: var(--ui-danger-soft); }
     button:focus-visible { outline: 3px solid var(--ui-danger-line); outline-offset: 2px; }
   `
 })
 export class LoginAlertComponent {
   readonly problem = input.required<LoginProblem>();
-  readonly taxCode = input.required<string>();
   readonly canFixGdt = input(false);
   readonly canFixTax = input(false);
   readonly canStore = input(true);
   readonly fix = output<LoginPortal>();
+  readonly reasons = computed(() => groupReasons(this.problem().reasons));
 }

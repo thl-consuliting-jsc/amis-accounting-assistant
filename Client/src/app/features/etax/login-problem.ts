@@ -31,6 +31,16 @@ export function jobLoginProblem(job: FdiSuiteSyncJob | null | undefined): LoginP
     ? { portals: ['GDT'], missing: /chưa lưu|Thiếu token/i.test(job.error!), reasons: [job.error!], at: job.createdAt } : null;
 }
 
+/** "Dịch vụ công: X" và "Thuế điện tử: X" gộp thành một dòng, vì thường hai cổng hỏng cùng một lý do. */
+export function groupReasons(reasons: string[]): string[] {
+  const groups = new Map<string, string[]>();
+  for (const r of reasons) {
+    const [, portal, why] = r.match(/^(Dịch vụ công|Thuế điện tử|Thuế cá nhân):\s*(.+)$/) ?? [null, '', r];
+    groups.set(why!, [...(groups.get(why!) ?? []), ...(portal ? [portal] : [])]);
+  }
+  return [...groups].map(([why, portals]) => portals.length ? `${portals.join(', ')}: ${why.charAt(0).toLowerCase()}${why.slice(1)}` : why);
+}
+
 const STATUS: Record<string, string> = {
   PENDING: 'Đang chờ', RUNNING: 'Đang chạy', COMPLETED: 'Đã xong', SUCCESS: 'Đã xong', PARTIAL: 'Mới được một phần', FAILED: 'Bị lỗi',
   NEED_REAUTH: 'Không đăng nhập được', SKIPPED: 'Bỏ qua, chưa có tài khoản', CANCELLED: 'Đã dừng'

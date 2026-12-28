@@ -26,7 +26,7 @@ const schedule = {
   id: 'l1', companyTaxCode: mst, companyName: 'Công ty Mẫu', scheduleName: 'Lịch hằng ngày', targetGroup: 'ALL', enabled: true, frequency: 'DAILY', timeSlots: ['12:00'], daysOfWeek: [1],
   purchaseRegular: true, purchaseSco: true, soldRegular: true, soldSco: true, taxToKhaiDvc: true, taxToKhaiTdt: true, taxGiayNopTien: true, streams: [], retryCount: 0,
   connectionState: 'NEED_REAUTH', lastRunStatus: 'NEED_REAUTH', lastRunAt: '2026-12-28T05:00:00Z',
-  lastError: 'Thuế điện tử: Không đăng nhập được. Vui lòng kiểm tra tài khoản thuế đã lưu. — Phiên đăng nhập / Token cổng Thuế đã hết hạn.'
+  lastError: 'Dịch vụ công: Không đăng nhập được. Vui lòng kiểm tra tài khoản thuế đã lưu. | Thuế điện tử: Không đăng nhập được. Vui lòng kiểm tra tài khoản thuế đã lưu. — Phiên đăng nhập / Token cổng Thuế đã hết hạn.'
 };
 
 const open = async ({ api = {}, url = '?view=invoices', rights = undefined, slowAccounts = 0 } = {}) => {
@@ -61,6 +61,9 @@ const onTop = async locator => {
 };
 const shot = (page, name) => process.env.SHOTS ? page.screenshot({ path: path.join(process.env.SHOTS, name) }) : null;
 
+const history = Array.from({ length: 9 }, (_, i) => ({ id: 'h' + i, createdAt: '2026-12-28T08:09:00Z', dateFrom: '2026-12-20', dateTo: '2026-12-28', syncedDocument: 0, status: 'NEED_REAUTH', description: '[Lịch tự động] ' + (i % 2 ? 'Dịch vụ công' : 'Thuế điện tử') + ': Không đăng nhập được. Vui lòng kiểm tra tài khoản thuế đã lưu.' }));
+const noSideScroll = async dialog => assert.deepEqual(await dialog.evaluate(el => [el, ...el.querySelectorAll('.modal-body, .table-scroll')].filter(x => x.scrollWidth > x.clientWidth + 1).map(x => x.className)), [], 'The dialog must not scroll sideways');
+
 const invoiceDialog = async () => {
   const t = await open({ api: { ...noAccount, '/gdt/login': { success: false, message: 'Sai mật khẩu' } } }), { page } = t;
   await page.getByRole('button', { name: 'Đồng bộ GDT' }).click();
@@ -83,10 +86,17 @@ const invoiceDialog = async () => {
 };
 
 const taxDialog = async () => {
-  const t = await open({ url: '?view=tax-returns', api: { ...noAccount, '/portal/login': { success: false, message: wrong } } }), { page } = t;
+  const t = await open({ url: '?view=tax-returns', api: { ...noAccount, '/tax/history': history, '/portal/login': { success: false, message: wrong } } }), { page } = t;
   await page.getByRole('button', { name: /Đồng bộ thuế điện tử/ }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Đồng bộ dữ liệu thuế điện tử' });
   const start = dialog.getByRole('button', { name: 'Đồng bộ thuế điện tử' });
+  await dialog.locator('.sync-history tbody tr').nth(7).waitFor();
+  for (const width of [1440, 1006, 768, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await noSideScroll(dialog);
+    await shot(page, `hop-thue-${width}.png`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await start.click();
   await onTop(dialog.getByRole('alert'));
   assert.match(await dialog.getByRole('alert').innerText(), /mật khẩu cổng thuế, mã Captcha cổng Dịch vụ công, mã Captcha cổng Thuế điện tử/);
@@ -111,7 +121,7 @@ const banner = async () => {
   const t = await open({ url: '', api }), { page } = t;
   const alert = page.locator('app-login-alert');
   await onTop(alert);
-  assert.match(await alert.innerText(), /Thuế điện tử: Không đăng nhập được/);
+  assert.match(await alert.innerText(), /Dịch vụ công, Thuế điện tử: không đăng nhập được/);
   await shot(page, 'bao-o-tong-quan.png');
   assert.equal(await alert.getByRole('button', { name: 'Đăng nhập cổng hóa đơn' }).count(), 0, 'Only the failing portal');
   await alert.getByRole('button', { name: 'Đăng nhập cổng thuế' }).click();

@@ -86,7 +86,7 @@
 
   @if (loginProblem(); as problem) {
     @if (['INVOICES', 'SUPPLIERS', 'TAX', 'SCHEDULES', 'HISTORY', 'OVERVIEW'].includes(section())) {
-      <app-login-alert [problem]="problem" [taxCode]="currentTaxCode()" [canFixGdt]="can('EINVOICE:SYNC')"
+      <app-login-alert class="in-suite" [problem]="problem" [canFixGdt]="can('EINVOICE:SYNC')"
         [canFixTax]="can('ETAX:SYNC') && can('GNT:SYNC')" [canStore]="canStoreCredentials()" (fix)="fixLogin($event)" />
     }
   }
@@ -1878,10 +1878,10 @@
 
 @if (taxSyncOpen()) {
   <div class="modal-shade" (click)="closeTaxSync()">
-    <section class="modal sync-modal" role="dialog" aria-modal="true" aria-label="Đồng bộ dữ liệu thuế điện tử" (click)="$event.stopPropagation()">
+    <section class="modal sync-modal tax-sync" role="dialog" aria-modal="true" aria-label="Đồng bộ dữ liệu thuế điện tử" (click)="$event.stopPropagation()">
       <header>
         <div>
-          <small class="eyebrow">CỔNG THUẾ ĐIỆN TỬ &amp; DỊCH VỤ CÔNG - {{currentTaxCode()}} — {{currentCompanyObj()?.companyName || companyName()}}</small>
+          <small class="eyebrow">CỔNG THUẾ ĐIỆN TỬ &amp; DỊCH VỤ CÔNG - MST {{currentTaxCode()}}@if (currentCompanyObj()?.companyName; as name) { · {{name}} }</small>
           <h3>Đồng bộ dữ liệu thuế điện tử ({{taxAccountType === 'CN' ? 'Hộ kinh doanh / Cá nhân' : 'Doanh nghiệp'}})</h3>
         </div>
         <button type="button" (click)="closeTaxSync()">Đóng</button>
@@ -1889,10 +1889,9 @@
 
       <div class="modal-body">
         <div class="sync-section">
-          <div class="sync-section-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-            <span class="field-lbl">1. Kỳ đồng bộ &amp; Loại giấy tờ</span>
-            <div class="quick-periods" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <span class="muted" style="font-size:12px;">Chọn nhanh:</span>
+          <div class="sync-section-head">
+            <h4>1. Kỳ đồng bộ và loại giấy tờ</h4>
+            <div class="quick-periods" role="group" aria-label="Chọn nhanh kỳ đồng bộ">
               <button type="button" class="chip-btn" (click)="applyTaxSyncQuickPeriod('MONTH')">Tháng này</button>
               <button type="button" class="chip-btn" (click)="applyTaxSyncQuickPeriod('QUARTER')">Quý này</button>
               <button type="button" class="chip-btn" (click)="applyTaxSyncQuickPeriod('YEAR')">Năm nay</button>
@@ -1900,7 +1899,7 @@
               <button type="button" class="chip-btn" (click)="applyTaxSyncQuickPeriod('SINCE_2022')">Từ 2022</button>
             </div>
           </div>
-          <div class="filter-grid" style="margin-top:8px;">
+          <div class="filter-grid">
             <label>Từ ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(taxSyncFrom)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="taxSyncFrom"></span></label>
             <label>Đến ngày<span class="vn-date-wrap"><span class="vn-date-text">{{formatDateVi(taxSyncTo)}}</span><i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i><input class="vn-date-native" type="date" [(ngModel)]="taxSyncTo"></span></label>
             <label>Loại giấy tờ
@@ -1921,33 +1920,33 @@
         </div>
 
         <div class="sync-section">
-          <span class="field-lbl">2. Tài khoản cổng thuế dùng chung</span>
-          <div class="filter-grid" style="margin-top:8px;">
+          <h4>2. Tài khoản cổng thuế</h4>
+          <div class="filter-grid">
             <label>Tên đăng nhập (dùng chung 2 cổng)<input [(ngModel)]="taxUsername" [placeholder]="taxAccountType === 'DN' ? currentTaxCode() + '-ql' : currentTaxCode()"></label>
             <label>Mật khẩu cổng thuế<input type="password" [(ngModel)]="taxPassword"></label>
           </div>
 
-          <div class="stream-matrix" style="margin-top:10px;">
+          <div class="stream-matrix">
             @if (needsDvcPortal()) {
               <div class="matrix-card">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                  <h5 style="margin:0;">Cổng Dịch vụ công (dichvucong.gdt.gov.vn)</h5>
+                <div class="sync-section-head">
+                  <h5>Cổng Dịch vụ công (dichvucong.gdt.gov.vn)</h5>
                   <button type="button" (click)="refreshDvcCaptcha(true)">Đổi mã</button>
                 </div>
                 <div class="captcha-row">
-                  @if (dvcCaptchaImg()) { <img [src]="dvcCaptchaImg()" alt="Captcha Dịch vụ công" style="height:38px;border:1px solid var(--ui-border-strong);border-radius:4px;" /> }
+                  @if (dvcCaptchaImg()) { <img [src]="dvcCaptchaImg()" alt="Captcha Dịch vụ công" /> }
                   <input aria-label="Nhập mã Captcha DVC" [ngModel]="dvcCaptchaValue" (ngModelChange)="onTaxCaptchaManualInput('DICH_VU_CONG', $event)" placeholder="Nhập mã Captcha DVC">
                 </div>
               </div>
             }
             @if (needsTdtPortal()) {
               <div class="matrix-card">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                  <h5 style="margin:0;">{{taxAccountType === 'CN' ? 'Cổng Thuế cá nhân (canhan.gdt.gov.vn)' : 'Cổng Thuế điện tử (thuedientu.gdt.gov.vn)'}}</h5>
+                <div class="sync-section-head">
+                  <h5>{{taxAccountType === 'CN' ? 'Cổng Thuế cá nhân (canhan.gdt.gov.vn)' : 'Cổng Thuế điện tử (thuedientu.gdt.gov.vn)'}}</h5>
                   <button type="button" (click)="refreshTdtCaptcha(true)">Đổi mã</button>
                 </div>
                 <div class="captcha-row">
-                  @if (tdtCaptchaImg()) { <img [src]="tdtCaptchaImg()" alt="Captcha Thuế điện tử" style="height:38px;border:1px solid var(--ui-border-strong);border-radius:4px;" /> }
+                  @if (tdtCaptchaImg()) { <img [src]="tdtCaptchaImg()" alt="Captcha Thuế điện tử" /> }
                   <input aria-label="Nhập mã Captcha TĐT" [ngModel]="tdtCaptchaValue" (ngModelChange)="onTaxCaptchaManualInput('THUE_DIEN_TU', $event)" placeholder="Nhập mã Captcha TĐT">
                 </div>
               </div>
@@ -1956,27 +1955,26 @@
         </div>
 
         <div class="sync-section">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-            <span class="field-lbl">Lịch sử đồng bộ theo từng tab giấy tờ</span>
-            <span class="muted" style="font-size:12px;">{{taxHistory().length}} lượt đồng bộ</span>
+          <div class="sync-section-head">
+            <h4>Các lần đồng bộ gần đây</h4>
+            <span class="count">{{taxHistory().length}} lượt</span>
           </div>
-          <div class="table-scroll" style="max-height:170px;">
-            <table>
+          <div class="table-scroll">
+            <table class="sync-history">
               <thead>
-                <tr><th>Từ ngày</th><th>Đến ngày</th><th class="num">Số lượng</th><th>Trạng thái</th><th>Diễn giải</th><th>Ngày đồng bộ</th></tr>
+                <tr><th>Lúc chạy</th><th>Kỳ</th><th class="num">Số hồ sơ</th><th>Trạng thái</th><th>Diễn giải</th></tr>
               </thead>
               <tbody>
                 @for (h of taxHistory().slice(0, 8); track h.id) {
                   <tr>
-                    <td>{{h.dateFrom | date:'dd/MM/yyyy'}}</td>
-                    <td>{{h.dateTo | date:'dd/MM/yyyy'}}</td>
+                    <td>{{h.createdAt | date:'dd/MM HH:mm'}}</td>
+                    <td>{{h.dateFrom | date:'dd/MM/yy'}} – {{h.dateTo | date:'dd/MM/yy'}}</td>
                     <td class="num">{{h.syncedDocument}}</td>
                     <td><span class="pill" [class.active]="h.status === 'COMPLETED'" [class.reauth]="h.status === 'NEED_REAUTH'">{{statusLabel(h.status)}}</span></td>
-                    <td>{{h.description || h.documentTye}}</td>
-                    <td>{{h.createdAt | date:'dd/MM/yyyy HH:mm'}}</td>
+                    <td class="why">{{h.description || h.documentTye}}</td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="6" class="empty">Chưa có lịch sử đồng bộ cổng thuế.</td></tr>
+                  <tr><td colspan="5" class="empty">Chưa có lịch sử đồng bộ cổng thuế.</td></tr>
                 }
               </tbody>
             </table>
@@ -1989,11 +1987,11 @@
           <i class="fa-solid" [class.fa-circle-exclamation]="n.error" [class.fa-circle-check]="!n.error" aria-hidden="true"></i> {{n.text}}
         </p>
       }
-      <footer class="modal-foot" style="justify-content:space-between;">
-        <button type="button" style="background:var(--ui-danger);color:#fff;border-color:var(--ui-danger);" (click)="deleteSyncedTaxData()" [disabled]="busy()">
-          🗑 Xóa dữ liệu đã đồng bộ
+      <footer class="modal-foot split">
+        <button type="button" class="danger-line" (click)="deleteSyncedTaxData()" [disabled]="busy()">
+          <i class="fa-regular fa-trash-can" aria-hidden="true"></i> Xóa dữ liệu đã đồng bộ
         </button>
-        <div style="display:flex;gap:8px;">
+        <div class="foot-main">
           <button type="button" (click)="closeTaxSync()">Đóng</button>
           <button type="button" class="active" (click)="runTaxSync()" [disabled]="busy()">Đồng bộ thuế điện tử</button>
         </div>

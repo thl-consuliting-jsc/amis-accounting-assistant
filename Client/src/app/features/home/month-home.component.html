@@ -8,7 +8,7 @@
     <div class="msg err" role="alert"><span>{{ error() }}</span> <button type="button" class="link" (click)="load()">Tải lại</button></div>
   }
   @if (loginProblem(); as problem) {
-    <app-login-alert [problem]="problem" [taxCode]="taxCode()" [canFixGdt]="can('EINVOICE:SYNC')"
+    <app-login-alert [problem]="problem" [canFixGdt]="can('EINVOICE:SYNC')"
       [canFixTax]="can('ETAX:SYNC', 'GNT:SYNC')" [canStore]="canStoreLogin" (fix)="fixLogin($event)" />
   }
   @if (notice()) { <div class="msg" role="status">{{ notice() }}</div> }
