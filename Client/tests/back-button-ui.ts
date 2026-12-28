@@ -54,27 +54,27 @@ const activeTab = (panel, name) => panel.locator('button.active', { hasText: nam
 const walk = async () => {
   const t = await open(), { page } = t;
   await home(page).locator('h1').waitFor();
-  await t.at({ man: 'tong-quan', thang: '4' });
+  await t.at({ view: 'home', month: '4' });
   await t.nav('Hóa đơn điện tử');
-  await t.at({ man: 'hoa-don' });
+  await t.at({ view: 'invoices' });
   await page.getByRole('button', { name: 'Mua vào', exact: true }).first().click();
-  await t.at({ man: 'hoa-don', tab: 'PURCHASE' });
+  await t.at({ view: 'invoices', tab: 'PURCHASE' });
   await t.nav('Phân loại & hạch toán');
   await step5(page).waitFor();
   await step5(page).getByLabel('Năm', { exact: true }).selectOption({ index: 1 });
   const year = await step5(page).getByLabel('Năm', { exact: true }).inputValue();
   await step5(page).getByRole('button', { name: /Phê duyệt KTT/ }).click();
-  await t.at({ man: 'phan-loai', tab: 'GATE3' });
+  await t.at({ view: 'journal-entries', tab: 'GATE3' });
   assert.ok(!page.url().includes(first) && !page.url().includes(second), 'The tax code must not be on the address');
   const steps = await page.evaluate(() => history.length);
 
   await t.back();
   await activeTab(step5(page), 'Phân loại & Hạch toán');
   await t.back();
-  await t.at({ man: 'phan-loai', tab: '' });
+  await t.at({ view: 'journal-entries', tab: '' });
   assert.notEqual(await step5(page).getByLabel('Năm', { exact: true }).inputValue(), year, 'Back must undo the year change');
   await t.back();
-  await t.at({ man: 'hoa-don', tab: 'PURCHASE' });
+  await t.at({ view: 'invoices', tab: 'PURCHASE' });
   await activeTab(page.locator('app-etax-workspace'), 'Mua vào');
   await t.back();
   await activeTab(page.locator('app-etax-workspace'), 'Bán ra');
@@ -99,20 +99,20 @@ const everyScreen = async () => {
   const t = await open(), { page } = t;
   await home(page).locator('h1').waitFor();
   const list = [
-    ['Tờ khai, giấy nộp tiền', 'to-khai', 'app-etax-workspace'], ['Sao kê ngân hàng', 'sao-ke', 'app-bank-statements-panel'],
-    ['Bảng lương, BHXH', 'bang-luong', 'app-step-documents-panel'], ['Hợp đồng, NT, QT', 'hop-dong', 'app-cflow-contracts-panel'],
-    ['Dữ liệu nền', 'du-lieu-nen', 'app-master-data-panel'], ['Lịch đồng bộ', 'lich-dong-bo', 'app-etax-workspace'], ['Tổng quan', 'tong-hop', 'app-etax-workspace'],
-    ['Kho Google Drive', 'kho-drive', 'app-drive-panel'], ['Quản trị tài khoản', 'quan-tri', 'app-iam-admin']
+    ['Tờ khai, giấy nộp tiền', 'tax-returns', 'app-etax-workspace'], ['Sao kê ngân hàng', 'bank-statements', 'app-bank-statements-panel'],
+    ['Bảng lương, BHXH', 'payroll', 'app-step-documents-panel'], ['Hợp đồng, NT, QT', 'contracts', 'app-cflow-contracts-panel'],
+    ['Dữ liệu nền', 'master-data', 'app-master-data-panel'], ['Lịch đồng bộ', 'sync-schedules', 'app-etax-workspace'], ['Tổng quan', 'summary', 'app-etax-workspace'],
+    ['Kho Google Drive', 'drive', 'app-drive-panel'], ['Quản trị tài khoản', 'admin', 'app-iam-admin']
   ];
-  for (const [name, man, tag] of list) { await t.nav(name); await t.at({ man }); await page.locator(tag).first().waitFor(); await page.waitForTimeout(150); }
+  for (const [name, man, tag] of list) { await t.nav(name); await t.at({ view: man }); await page.locator(tag).first().waitFor(); await page.waitForTimeout(150); }
   for (const [name, man, tag] of [...list].reverse()) {
-    await t.at({ man });
+    await t.at({ view: man });
     await page.locator(tag).first().waitFor();
     assert.equal(await page.locator('.ws-sidebar .sb-item.active').innerText(), name);
     await page.reload();
     await page.locator(tag).first().waitFor();
     assert.equal(await page.locator('.ws-sidebar .sb-item.active').innerText(), name, 'F5 on ' + man);
-    await t.at({ man });
+    await t.at({ view: man });
     await t.back();
   }
   await home(page).locator('h1').waitFor();
@@ -125,7 +125,7 @@ const tabs = async () => {
   await home(page).locator('h1').waitFor();
   const cases = [
     ['Sao kê ngân hàng', 'app-bank-statements-panel', /Sổ chi tiết/, { tab: 'LEDGER' }],
-    ['Hợp đồng, NT, QT', 'app-cflow-contracts-panel', /^\s*Hợp đồng \(/, { hd: 'CONTRACTS' }],
+    ['Hợp đồng, NT, QT', 'app-cflow-contracts-panel', /^\s*Hợp đồng \(/, { section: 'CONTRACTS' }],
     ['Bảng lương, BHXH', 'app-step-documents-panel', /Tải|Gửi/, { tab: 'UPLOAD' }],
     ['Dữ liệu nền', 'app-master-data-panel', /^\s*Công trình/, { tab: 'A3' }],
     ['Quản trị tài khoản', 'app-iam-admin', /Nhóm nhân sự/, { tab: 'teams' }]
@@ -176,7 +176,7 @@ const drafts = async () => {
   await ask.waitFor();
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'back-dang-go.png') });
   await ask.getByRole('button', { name: 'Ở lại trang này' }).click();
-  await t.at({ man: 'phan-loai' });
+  await t.at({ view: 'journal-entries' });
   assert.equal(await debit.inputValue(), '6423', 'Staying keeps what was typed');
   await t.nav('Dữ liệu nền');
   await ask.getByRole('button', { name: 'Ở lại trang này' }).click();
@@ -188,7 +188,7 @@ const drafts = async () => {
   await t.back();
   await ask.getByRole('button', { name: 'Bỏ phần đang nhập' }).click();
   await home(page).locator('h1').waitFor();
-  await t.at({ man: 'tong-quan' });
+  await t.at({ view: 'home' });
 
   await t.nav('Phân loại & hạch toán');
   await step5(page).getByPlaceholder(/^Tìm số CT/).fill('abc');
@@ -218,7 +218,7 @@ const running = async () => {
   await page.waitForTimeout(900);
   await t.back();
   await ask.getByRole('button', { name: 'Ở lại trang này' }).click();
-  await t.at({ man: 'phan-loai' });
+  await t.at({ view: 'journal-entries' });
   assert.equal(await step5(page).count(), 1);
   const typing = page.getByRole('dialog', { name: 'Bạn đang nhập dở' });
   await step5(page).getByRole('button', { name: 'Sửa', exact: true }).first().click();
@@ -226,7 +226,7 @@ const running = async () => {
   await t.back();
   await typing.getByRole('button', { name: 'Bỏ phần đang nhập' }).click();
   await ask.getByRole('button', { name: 'Ở lại trang này' }).click();
-  await t.at({ man: 'phan-loai' });
+  await t.at({ view: 'journal-entries' });
   await t.back();
   await typing.getByRole('button', { name: 'Bỏ phần đang nhập' }).click();
   await ask.getByRole('button', { name: 'Chạy nền và chuyển' }).click();
@@ -240,7 +240,7 @@ const running = async () => {
 const links = async () => {
   let t = await open('admin/iam?tab=teams');
   await activeTab(t.page.locator('app-iam-admin'), 'Nhóm nhân sự');
-  await t.at({ man: 'quan-tri', tab: 'teams' });
+  await t.at({ view: 'admin', tab: 'teams' });
   await t.page.context().close();
   t = await open('admin/iam?drive=linked');
   await activeTab(t.page.locator('app-iam-admin'), 'Kho Google Drive');
@@ -248,11 +248,15 @@ const links = async () => {
   t = await open('etax');
   await home(t.page).locator('h1').waitFor();
   await t.page.context().close();
-  t = await open('?man=quan-tri', { ...twoCompanies, role: 'ACCOUNTANT', permissions: [] });
+  t = await open('?view=admin', { ...twoCompanies, role: 'ACCOUNTANT', permissions: [] });
   await home(t.page).locator('h1').waitFor();
   assert.equal(await t.page.locator('app-iam-admin').count(), 0, 'No permission, no screen');
   await t.page.context().close();
-  t = await open('?man=linh-tinh&thang=99&tab=x');
+  t = await open('?man=phan-loai&tab=GATE3&thang=4&nam=2026');
+  await activeTab(step5(t.page), 'Phê duyệt KTT');
+  await t.at({ view: 'journal-entries', man: '', month: '4', year: '2026', thang: '' });
+  await t.page.context().close();
+  t = await open('?view=linh-tinh&month=99&tab=x');
   await home(t.page).locator('h1').waitFor();
   await t.page.context().close();
   console.log('PASS đường dẫn cũ, đường dẫn sai, không có quyền');
@@ -262,12 +266,12 @@ const homeMonth = async () => {
   const t = await open(), { page } = t;
   await home(page).locator('h1').waitFor();
   await home(page).getByRole('button', { name: 'Xem tháng 2' }).click();
-  await t.at({ man: 'tong-quan', thang: '2' });
+  await t.at({ view: 'home', month: '2' });
   const cell = home(page).locator('tbody tr').filter({ hasText: 'Sao kê' }).locator('.cell').nth(2);
   await cell.click();
   await page.locator('app-bank-statements-panel').waitFor();
   await t.back();
-  await t.at({ man: 'tong-quan', thang: '3' });
+  await t.at({ view: 'home', month: '3' });
   await page.reload();
   await home(page).getByRole('heading', { name: /Tháng 3/ }).first().waitFor();
   console.log('PASS tháng ở Màn hình tổng quan');

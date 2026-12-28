@@ -5,6 +5,10 @@ import { firstValueFrom } from 'rxjs';
 import { httpErrorMessage } from '../../shared/http-error-message';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { MoneyQuestionsComponent } from './money-questions.component';
+import { Access } from '../../core/auth/workspace';
+import { ETaxApiService, FdiScheduleView } from '../etax/etax-api.service';
+import { LoginAlertComponent } from '../etax/login-alert.component';
+import { LoginPortal, scheduleLoginProblem } from '../etax/login-problem';
 import { DraftStore } from '../../core/work/draft-store';
 import { ScreenHistory } from '../../core/work/screen-history';
 import { DriveUploadManagerService, ManagedBatchContext } from '../../core/storage/drive-upload-manager.service';
@@ -60,7 +64,7 @@ const DOC_CHOICES = [
 @Component({
   selector: 'app-month-home',
   standalone: true,
-  imports: [FormsModule, MoneyQuestionsComponent],
+  imports: [FormsModule, MoneyQuestionsComponent, LoginAlertComponent],
   styleUrl: './month-home.component.css',
   templateUrl: './month-home.component.html'
 })
@@ -155,6 +159,31 @@ export class MonthHomeComponent {
   private opened = false;
   private request = 0;
   private readonly screens = inject(ScreenHistory);
+  private readonly access = inject(Access);
+  private readonly etax = inject(ETaxApiService);
+  private readonly schedule = signal<FdiScheduleView | null>(null);
+  readonly loginProblem = computed(() => scheduleLoginProblem(this.schedule()));
+
+  can(...rights: string[]): boolean {
+    const mine = this.access.current()?.companies[this.taxCode()] ?? [];
+    return rights.every(r => mine.includes(r));
+  }
+
+  get canStoreLogin(): boolean { return this.access.current()?.role === 'OWNER' && this.can('SECRET:MANAGE'); }
+
+  fixLogin(portal: LoginPortal): void {
+    this.openSection.emit({ section: portal === 'GDT' ? 'INVOICES' : 'TAX' });
+  }
+
+  private loadSchedule(code: string): void {
+    this.schedule.set(null);
+    if (!this.can('EINVOICE:VIEW', 'ETAX:VIEW', 'GNT:VIEW')) return;
+    // Không xem được lịch thì thôi, màn tổng quan vẫn dùng bình thường.
+    this.etax.companySchedules(code).subscribe({
+      next: list => { if (code === this.taxCode()) this.schedule.set(list?.find(s => s.enabled) ?? null); },
+      error: () => {}
+    });
+  }
   private wanted: Record<string, string> | null = null;
 
   /** Back hoặc Tiến giữa các tháng, các phần của chính màn này. */
@@ -197,6 +226,10 @@ export class MonthHomeComponent {
         this.view.set(resume && draft.files().length ? 'FILES' : saved['tab'] === 'QUESTIONS' ? 'QUESTIONS' : 'OVERVIEW');
         void this.load();
       });
+    });
+    effect(() => {
+      const code = this.taxCode();
+      untracked(() => this.loadSchedule(code));
     });
     this.screens.bind(s => s === 'HOME',
       () => ({ thang: this.month(), nam: this.year(), tab: this.view() === 'OVERVIEW' ? '' : this.view() }),

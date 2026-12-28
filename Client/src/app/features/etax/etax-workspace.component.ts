@@ -23,6 +23,8 @@ import { CFlowContractsPanelComponent } from '../cflow/cflow-contracts-panel.com
 import { MasterDataPanelComponent } from '../master-data/master-data-panel.component';
 import { Step5PanelComponent } from '../accounting-flow/step5-panel.component';
 import { StepDocumentsPanelComponent } from '../drive/step-documents-panel.component';
+import { LoginAlertComponent } from './login-alert.component';
+import { LoginPortal, jobLoginProblem, scheduleLoginProblem, syncStatusLabel } from './login-problem';
 import { InvoiceValidationResult, validateInvoice } from './invoice-validation';
 
 /** Màn có bảng riêng, tự tải dữ liệu của nó. */
@@ -32,7 +34,7 @@ const SCREENS_HERE = ['INVOICES', 'SUPPLIERS', 'TAX', 'SCHEDULES', 'HISTORY', 'O
 @Component({
   selector: 'app-etax-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent, MasterDataPanelComponent, Step5PanelComponent],
+  imports: [CommonModule, FormsModule, LoginAlertComponent, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent, MasterDataPanelComponent, Step5PanelComponent],
   templateUrl: './etax-workspace.component.html',
   styleUrl: './etax-workspace.component.css'
 })
@@ -336,6 +338,8 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         next: b => {
           this.batchSyncJob.set(b);
           if (b.status !== 'RUNNING') {
+            const failed = b.items.filter(i => i.status === 'FAILED');
+            if (failed.length) this.notice(`${failed.length} công ty chưa đồng bộ được: ${failed.map(i => i.taxCode).join(', ')}. Mở lại Đồng bộ nhiều công ty để xem lý do.`, true);
             if (this.batchSyncTimer) { clearInterval(this.batchSyncTimer); this.batchSyncTimer = null; }
             this.load();
           }
@@ -1337,6 +1341,25 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     return this.allSchedules().find(x => x.companyTaxCode.toLowerCase() === tax.toLowerCase()) || null;
   });
 
+  readonly statusLabel = syncStatusLabel;
+  /** Lần đồng bộ hỏng mà sau đó người dùng đã đăng nhập lại được. */
+  private readonly loginFixedJob = signal('');
+  readonly loginProblem = computed(() => {
+    const schedule = this.currentCompanySchedule();
+    const job = this.syncJob();
+    const mine = job && job.companyTaxCode.toLowerCase() === this.currentTaxCode().toLowerCase() && job.id !== this.loginFixedJob();
+    // Lịch tự động chạy tốt sau lần hỏng đó thì không báo nữa.
+    const recovered = schedule?.lastRunStatus === 'COMPLETED' && Date.parse(schedule.lastRunAt || '') > Date.parse(job?.createdAt || '');
+    return (mine && !recovered ? jobLoginProblem(job) : null) ?? scheduleLoginProblem(schedule);
+  });
+  /** Thông báo ngay trong hộp đồng bộ, vì thông báo góc màn hình bị hộp che mất. */
+  readonly dialogNotice = signal<{ text: string; error: boolean } | null>(null);
+
+  fixLogin(portal: LoginPortal) {
+    if (portal === 'GDT') this.openSync('RANGE');
+    else this.openTaxSync();
+  }
+
   private readonly work = inject(RunningWorkService);
   private readonly monthTargets = inject(MonthTargetStore);
 
@@ -1419,6 +1442,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
             this.section.set(target.section as 'INVOICES' | 'TAX');
           }
           if (!OWN_PANEL.includes(this.section())) this.load();
+          this.loadLoginState(taxCode);
           if (target?.action === 'RUN' && target.section === 'INVOICES' && this.can('EINVOICE:SYNC')) {
             this.syncMonthNow(taxCode);
             return;
@@ -1433,7 +1457,11 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       const taxCode = this.currentTaxCode();
       const list = this.companies();
       if (taxCode) {
-        untracked(() => this.applyStoredCredentials(taxCode, list));
+        untracked(() => {
+          // Danh sách tải xong muộn không được xóa mật khẩu người dùng đang gõ trong hộp đồng bộ.
+          if ((this.syncOpen() && this.password) || (this.taxSyncOpen() && this.taxPassword)) return;
+          this.applyStoredCredentials(taxCode, list);
+        });
       }
     });
     this.screens.bind(s => ['INVOICES', 'TAX', 'OVERVIEW'].includes(s), (screen): Record<string, string | number> => {
@@ -1615,6 +1643,19 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     };
   }
 
+  /** Tài khoản đã lưu để điền sẵn hộp đồng bộ, và lịch tự động có đang hỏng đăng nhập không. Lỗi mạng thì bỏ qua. */
+  private loadLoginState(taxCode: string) {
+    if (this.can('EINVOICE:SYNC') || this.can('ETAX:SYNC')) {
+      this.api.companies().subscribe({ next: list => this.companies.set(list), error: () => {} });
+    }
+    if (this.canViewCombined() && this.section() !== 'SCHEDULES') {
+      this.api.companySchedules(taxCode).subscribe({
+        next: list => this.allSchedules.update(all => [...all.filter(s => s.companyTaxCode !== taxCode), ...(list || [])]),
+        error: () => {}
+      });
+    }
+  }
+
   private loadCompanies() {
     this.api.companies().subscribe({
       next: list => {
@@ -1728,6 +1769,10 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     if (this.noticeTimer) clearTimeout(this.noticeTimer);
     // Không đẩy lỗi mạng rải rác ("Failed to fetch", "Http failure") thành banner đỏ chình ình trên đầu trang
     if (error && /Failed to fetch|Http failure response|0 Unknown Error/i.test(text || '')) {
+      return;
+    }
+    if (text && (this.syncOpen() || this.taxSyncOpen())) {
+      this.dialogNotice.set({ text, error });
       return;
     }
     this.message.set(text);
@@ -2666,6 +2711,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     if (this.currentTaxCode()) {
       this.applyStoredCredentials(this.currentTaxCode());
     }
+    this.dialogNotice.set(null);
     this.syncOpen.set(true);
     this.refreshCaptcha();
   }
@@ -2776,10 +2822,16 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     });
   }
 
+  /** Nói đúng ô nào còn trống thay vì nhắc chung chung. */
+  private missingText(fields: [string, unknown][]) {
+    const missing = fields.filter(([, value]) => !String(value || '').trim()).map(([name]) => name);
+    return missing.length ? `Chưa đồng bộ được: bạn chưa nhập ${missing.join(', ')}.` : '';
+  }
+
   login() {
-    if (!this.username || !this.password || !this.captchaValue || !this.captchaKey) {
-      this.notice('Nhập tài khoản, mật khẩu và CAPTCHA.', true); return;
-    }
+    this.dialogNotice.set(null);
+    const missing = this.missingText([['tài khoản GDT', this.username], ['mật khẩu', this.password], ['mã CAPTCHA', this.captchaKey && this.captchaValue]]);
+    if (missing) { this.notice(missing, true); return; }
     const taxCode = this.currentTaxCode();
     if (taxCode) this.persistGdtCredentialsIfNeeded(taxCode);
     this.busy.set(true);
@@ -2788,6 +2840,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         this.busy.set(false);
         if (value.success) {
           this.token = value.token;
+          this.loginFixedJob.set(this.syncJob()?.id || '');
           this.loadCompanies();
           this.loadSchedules();
           if (!this.syncOpen() && taxCode) {
@@ -2805,7 +2858,8 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     });
   }
 
-  sync() {
+  sync(accountsChecked = false) {
+    this.dialogNotice.set(null);
     const cleanToken = this.token.trim().replace(/^Bearer\s+/i, '');
     const taxCode = this.currentTaxCode();
     if (!taxCode) { this.notice('Chưa chọn công ty.', true); return; }
@@ -2824,6 +2878,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
           next: res => {
             if (res.success && res.token) {
               this.token = res.token;
+              this.loginFixedJob.set(this.syncJob()?.id || '');
               this.busy.set(false);
               this.sync();
             } else {
@@ -2839,8 +2894,22 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         });
         return;
       }
+      if (!curComp && !accountsChecked) {
+        // Chưa biết công ty đã lưu tài khoản chưa thì hỏi máy chủ trước, không vội báo thiếu.
+        this.busy.set(true);
+        this.api.companies().subscribe({
+          next: list => {
+            this.busy.set(false);
+            this.companies.set(list);
+            if (this.currentTaxCode() === taxCode) this.sync(true);
+          },
+          error: e => this.failed(e, 'Không kiểm tra được tài khoản đã lưu. Vui lòng thử lại.')
+        });
+        return;
+      }
       if (!canServerAutoAuth) {
-        this.notice('Vui lòng nhập tài khoản, mật khẩu và mã CAPTCHA (hoặc dán Token GDT).', true);
+        this.notice(this.missingText([['tài khoản GDT', this.username], ['mật khẩu', this.password], ['mã CAPTCHA', this.captchaKey && this.captchaValue]])
+          || 'Chưa đăng nhập được cổng hóa đơn. Hãy bấm Đổi mã rồi thử lại.', true);
         return;
       }
     }
@@ -3049,7 +3118,8 @@ export class ETaxWorkspaceComponent implements OnDestroy {
             const hasWarn = job.status === 'FAILED' || errCount > 0;
             this.showSyncDoneToast(
               job.status === 'FAILED'
-                ? `Đồng bộ MST ${taxCode} gặp sự cố — xem tại tab Lịch đồng bộ`
+                ? `Chưa đồng bộ được MST ${taxCode}: ${job.error || 'cổng thuế báo lỗi.'}`
+                : job.error ? `Mới lấy được một phần MST ${taxCode} (${job.fetched} HĐ): ${job.error}`
                 : `Hoàn tất MST ${taxCode}: ${job.fetched} HĐ (${job.inserted} mới, ${job.updated} cập nhật)`,
               hasWarn
             );
@@ -3093,10 +3163,13 @@ export class ETaxWorkspaceComponent implements OnDestroy {
             }
             this.loadCompanies();
             if (run.status !== 'CANCELLED') {
-              const hasIssue = run.status === 'FAILED' || run.status === 'NEED_REAUTH' || run.status === 'PARTIAL';
+              const done = run.status === 'COMPLETED';
+              const why = (run.error || (run.status === 'SKIPPED' ? 'công ty chưa lưu mật khẩu cổng thuế.' : run.progressMessage) || '').split(' — ')[0];
               this.showSyncDoneToast(
-                `Hoàn tất đồng bộ MST ${targetMst} (${run.totalFetched} chứng từ)`,
-                hasIssue
+                done ? `Hoàn tất đồng bộ MST ${targetMst} (${run.totalFetched} chứng từ)`
+                  : run.status === 'PARTIAL' ? `Mới đồng bộ được một phần MST ${targetMst} (${run.totalFetched} chứng từ): ${why}`
+                  : `Chưa đồng bộ được MST ${targetMst}: ${why}`,
+                !done
               );
             }
           }
@@ -3144,7 +3217,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     if (item.activeRun?.status === 'RUNNING') return 'Đang chạy song song...';
     if (item.activeRun?.status === 'PENDING') return 'Chờ luồng trống...';
     if (item.connectionState === 'SKIPPED_NO_ACCOUNT' || item.lastRunStatus === 'SKIPPED') return 'Bỏ qua (Chưa có TK)';
-    if (item.connectionState === 'NEED_REAUTH') return 'Cần kết nối lại';
+    if (item.connectionState === 'NEED_REAUTH') return 'Không đăng nhập được';
     if (item.retryCount > 0 && item.nextRetryAt) return `Chờ thử lại (${item.retryCount}/4)`;
     if (item.lastRunStatus === 'PARTIAL') return 'Đủ một phần (Chờ lấy bù)';
     return 'Đang hoạt động';
@@ -3497,6 +3570,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     this.applyStoredCredentials(this.currentTaxCode());
     this.dvcCaptchaValue = '';
     this.tdtCaptchaValue = '';
+    this.dialogNotice.set(null);
     this.taxSyncOpen.set(true);
     if (this.needsDvcPortal()) this.refreshDvcCaptcha(true);
     if (this.needsTdtPortal()) this.refreshTdtCaptcha(true);
@@ -3646,18 +3720,19 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   runTaxSync() {
     const taxCode = this.currentTaxCode();
     if (!taxCode) return;
-    if (!this.taxUsername.trim() || !this.taxPassword) {
-      this.notice('Vui lòng nhập Tên đăng nhập và Mật khẩu cổng thuế.', true);
-      return;
-    }
-    if (this.needsDvcPortal() && (!this.dvcSessionId || !this.dvcCaptchaValue.trim())) {
-      this.notice('Vui lòng nhập mã Captcha cổng Dịch vụ công.', true);
-      return;
-    }
-    if (this.needsTdtPortal() && (!this.tdtSessionId || !this.tdtCaptchaValue.trim())) {
-      this.notice('Vui lòng nhập mã Captcha cổng Thuế điện tử.', true);
-      return;
-    }
+    this.dialogNotice.set(null);
+    const tdtName = this.taxAccountType === 'CN' ? 'cổng Thuế cá nhân' : 'cổng Thuế điện tử';
+    const missing = this.missingText([
+      ['tên đăng nhập', this.taxUsername], ['mật khẩu cổng thuế', this.taxPassword],
+      ...(this.needsDvcPortal() ? [['mã Captcha cổng Dịch vụ công', this.dvcSessionId && this.dvcCaptchaValue] as [string, unknown]] : []),
+      ...(this.needsTdtPortal() ? [[`mã Captcha ${tdtName}`, this.tdtSessionId && this.tdtCaptchaValue] as [string, unknown]] : [])
+    ]);
+    if (missing) { this.notice(missing, true); return; }
+    // Mã Captcha chỉ dùng được một lần nên đăng nhập hỏng là phải lấy mã mới.
+    const newCaptchas = () => {
+      if (needDvc) this.refreshDvcCaptcha(true);
+      if (needTdt) this.refreshTdtCaptcha(true);
+    };
 
     this.busy.set(true);
     const loginCalls: Array<ReturnType<ETaxApiService['taxPortalLogin']>> = [];
@@ -3688,10 +3763,12 @@ export class ETaxWorkspaceComponent implements OnDestroy {
 
     forkJoin(loginCalls).subscribe({
       next: results => {
-        const failed = results.find(r => !r.success);
-        if (failed) {
+        const names = [...(needDvc ? ['Cổng Dịch vụ công'] : []), ...(needTdt ? [tdtName.replace('cổng', 'Cổng')] : [])];
+        const failed = results.map((r, i) => r.success ? '' : `${names[i]}: ${r.message || 'không đăng nhập được, kiểm tra lại tên đăng nhập và mật khẩu.'}`).filter(Boolean);
+        if (failed.length) {
           this.busy.set(false);
-          this.notice(failed.message || 'Đăng nhập cổng Thuế thất bại.', true);
+          this.notice('Chưa đồng bộ. ' + failed.join(' '), true);
+          newCaptchas();
           return;
         }
         let idx = 0;
@@ -3759,7 +3836,10 @@ export class ETaxWorkspaceComponent implements OnDestroy {
           error: err => this.failed(err, 'Không khởi tạo được tác vụ đồng bộ Thuế.')
         });
       },
-      error: err => this.failed(err, 'Đăng nhập cổng Thuế thất bại.')
+      error: err => {
+        this.failed(err, 'Đăng nhập cổng Thuế thất bại.');
+        newCaptchas();
+      }
     });
   }
   deleteSyncedTaxData() {

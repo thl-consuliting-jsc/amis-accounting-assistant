@@ -255,9 +255,10 @@ public sealed class FdiSyncJobService : BackgroundService
                 var (_, inserted, updated, warnings, fetchResult) = await suite.SyncDetailedAsync(mst, req, liveProgress, ct);
 
                 // Nếu Token đã lưu bị 401 và có mật khẩu -> tự đăng nhập mới và chạy lại ngay
+                string? reloginError = null;
                 if (fetchResult.AnyAuthFailure && !string.IsNullOrWhiteSpace(comp?.GdtPassword))
                 {
-                    var (fresh, _) = await suite.TryAutoAcquireGdtTokenAsync(
+                    (string? fresh, reloginError) = await suite.TryAutoAcquireGdtTokenAsync(
                         mst, comp,
                         msg => UpdateBatchItem(batchId, mst, i => i with { Message = $"Token cũ hết hạn — {msg}" }),
                         ct);
@@ -269,6 +270,9 @@ public sealed class FdiSyncJobService : BackgroundService
                 }
 
                 int fetched = fetchResult.Invoices.Count;
+                string? loginProblem = LoginProblem(fetchResult.AnyAuthFailure, reloginError);
+                if (loginProblem != null && fetched == 0)
+                    throw new ArgumentException(loginProblem);
                 bool hasWarn = warnings.Any(x => !x.StartsWith("OK ", StringComparison.OrdinalIgnoreCase));
                 UpdateBatchItem(batchId, mst, i => i with
                 {
@@ -277,7 +281,7 @@ public sealed class FdiSyncJobService : BackgroundService
                     Inserted = inserted,
                     Updated = updated,
                     Warnings = warnings.ToArray(),
-                    Message = $"Lấy {fetched} · Mới {inserted} · Cập nhật {updated}"
+                    Message = loginProblem ?? $"Lấy {fetched} · Mới {inserted} · Cập nhật {updated}"
                 });
             }
             catch (OperationCanceledException)
@@ -415,9 +419,10 @@ public sealed class FdiSyncJobService : BackgroundService
 
                 var (_, inserted, updated, warnings, fetchResult) = await suite.SyncDetailedAsync(taxCode, request, progress, jobCt);
 
+                string? reloginError = null;
                 if (fetchResult.AnyAuthFailure && !string.IsNullOrWhiteSpace(comp?.GdtPassword))
                 {
-                    var (fresh, _) = await suite.TryAutoAcquireGdtTokenAsync(
+                    (string? fresh, reloginError) = await suite.TryAutoAcquireGdtTokenAsync(
                         taxCode, comp,
                         msg => UpdateJob(id, j => j with { ProgressMessage = $"[Luồng #{workerIndex}] Token hết hạn — {msg}" }),
                         jobCt);
@@ -429,6 +434,9 @@ public sealed class FdiSyncJobService : BackgroundService
                 }
 
                 int fetched = fetchResult.Invoices.Count;
+                string? loginProblem = LoginProblem(fetchResult.AnyAuthFailure, reloginError);
+                if (loginProblem != null && fetched == 0)
+                    throw new ArgumentException(loginProblem);
                 bool hasWarn = warnings.Any(x => !x.StartsWith("OK ", StringComparison.OrdinalIgnoreCase));
                 UpdateJob(id, j => j with
                 {
@@ -438,7 +446,8 @@ public sealed class FdiSyncJobService : BackgroundService
                     Inserted = inserted,
                     Updated = updated,
                     Warnings = warnings.ToArray(),
-                    ProgressMessage = $"Hoàn tất: {fetched} hóa đơn ({inserted} mới, {updated} cập nhật)."
+                    Error = loginProblem,
+                    ProgressMessage = loginProblem ?? $"Hoàn tất: {fetched} hóa đơn ({inserted} mới, {updated} cập nhật)."
                 });
             }
             catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
@@ -495,6 +504,14 @@ public sealed class FdiSyncJobService : BackgroundService
             if (_jobs.TryUpdate(id, next, cur)) return;
         }
     }
+
+    /// <summary>Cổng thuế không nhận phiên đăng nhập và cũng không tự đăng nhập lại được: phải báo người dùng, không coi là chạy xong.</summary>
+    public static string? LoginProblem(bool authFailed, string? reloginError) =>
+        !authFailed ? null
+        : !string.IsNullOrWhiteSpace(reloginError) ? reloginError
+        : reloginError == null
+            ? "Phiên đăng nhập cổng hóa đơn đã hết hạn và chưa lưu mật khẩu GDT. Vui lòng đăng nhập lại."
+            : "Cổng hóa đơn vẫn từ chối sau khi đăng nhập lại. Vui lòng kiểm tra tài khoản GDT.";
 
     private static int ParsePartialFetched(string? message)
     {

@@ -3,11 +3,20 @@ import { DestroyRef, Injectable, effect, inject, signal, untracked } from '@angu
 
 /** Tên màn hình trên địa chỉ. Địa chỉ chỉ ghi màn, tab, kỳ; không ghi MST hay số liệu. */
 const SLUGS: Record<string, string> = {
-  HOME: 'tong-quan', INVOICES: 'hoa-don', SUPPLIERS: 'nha-cung-cap', TAX: 'to-khai', BANK: 'sao-ke', STEP3: 'bang-luong',
-  STEP4: 'hop-dong', STEP5: 'phan-loai', MASTER_A: 'du-lieu-nen', SCHEDULES: 'lich-dong-bo', HISTORY: 'lich-su-dong-bo',
-  OVERVIEW: 'tong-hop', DRIVE: 'kho-drive', IAM: 'quan-tri'
+  HOME: 'home', INVOICES: 'invoices', SUPPLIERS: 'suppliers', TAX: 'tax-returns', BANK: 'bank-statements', STEP3: 'payroll',
+  STEP4: 'contracts', STEP5: 'journal-entries', MASTER_A: 'master-data', SCHEDULES: 'sync-schedules', HISTORY: 'sync-history',
+  OVERVIEW: 'summary', DRIVE: 'drive', IAM: 'admin'
 };
-const SCREENS = Object.fromEntries(Object.entries(SLUGS).map(([screen, slug]) => [slug, screen]));
+// Địa chỉ tiếng Việt của bản đầu, giữ lại để liên kết đã lưu vẫn mở được.
+const OLD_SLUGS: Record<string, string> = {
+  'tong-quan': 'HOME', 'hoa-don': 'INVOICES', 'nha-cung-cap': 'SUPPLIERS', 'to-khai': 'TAX', 'sao-ke': 'BANK', 'bang-luong': 'STEP3',
+  'hop-dong': 'STEP4', 'phan-loai': 'STEP5', 'du-lieu-nen': 'MASTER_A', 'lich-dong-bo': 'SCHEDULES', 'lich-su-dong-bo': 'HISTORY',
+  'tong-hop': 'OVERVIEW', 'kho-drive': 'DRIVE', 'quan-tri': 'IAM'
+};
+const SCREENS: Record<string, string> = { ...OLD_SLUGS, ...Object.fromEntries(Object.entries(SLUGS).map(([screen, slug]) => [slug, screen])) };
+/** Tên trong mã và tên trên địa chỉ. */
+const PARAMS: Record<string, string> = { thang: 'month', nam: 'year', tu: 'from', den: 'to', hd: 'section' };
+const KEYS = Object.fromEntries(Object.entries(PARAMS).map(([key, param]) => [param, key]));
 // Kết quả liên kết Google Drive do máy chủ gắn vào, giữ tới khi người dùng sang bước khác.
 const KEPT = ['drive', 'drive_detail'];
 const DATES_MS = 2000;
@@ -52,9 +61,9 @@ export class ScreenHistory {
   read(): ScreenEntry {
     const query = new URLSearchParams(location.search);
     const values: ScreenValues = {};
-    query.forEach((value, key) => { if (key !== 'man' && !KEPT.includes(key) && /^[\w-]{1,20}$/.test(value)) values[key] = value; });
+    query.forEach((value, key) => { if (!['view', 'man', ...KEPT].includes(key) && /^[\w-]{1,20}$/.test(value)) values[KEYS[key] ?? key] = value; });
     const saved = history.state?.thl;
-    return { index: saved?.index ?? 0, company: saved?.company ?? '', screen: SCREENS[query.get('man') ?? ''] ?? '', values };
+    return { index: saved?.index ?? 0, company: saved?.company ?? '', screen: SCREENS[query.get('view') ?? query.get('man') ?? ''] ?? '', values };
   }
 
   /** Tab, kỳ đã ghi cho màn này. Rỗng nếu vừa mở mới từ thanh bên. */
@@ -148,7 +157,11 @@ export class ScreenHistory {
       this.acted = false;
       this.pushedAt = Date.now();
     }
-    const query = new URLSearchParams({ man: SLUGS[untracked(this.screen)] ?? SLUGS['HOME'], ...this.values, ...this.kept }).toString();
+    const query = new URLSearchParams({
+      view: SLUGS[untracked(this.screen)] ?? SLUGS['HOME'],
+      ...Object.fromEntries(Object.entries(this.values).map(([key, value]) => [PARAMS[key] ?? key, value])),
+      ...this.kept
+    }).toString();
     const thl = { index: this.index, company: this.company };
     if (push) this.location.go('/', query, { thl });
     else this.location.replaceState('/', query, { ...history.state, thl });

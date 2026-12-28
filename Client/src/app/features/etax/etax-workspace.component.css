@@ -931,6 +931,8 @@ tr.selected-row td { background: var(--ui-softer); }
   line-height: 1;
 }
 
+.dialog-notice { flex: 0 0 auto; margin: 0; padding: 11px 20px; border-top: 1px solid var(--ui-border); background: var(--ui-soft, #f0fdfa); font-size: 14px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.dialog-notice.err { border-color: var(--ui-danger-line); background: var(--ui-danger-soft); color: var(--ui-danger); }
 .sched-diagnostics-card {
   display: flex;
   align-items: center;
@@ -1001,7 +1003,7 @@ tr.selected-row td { background: var(--ui-softer); }
   position: fixed;
   right: 20px;
   bottom: 76px;
-  z-index: 1950;
+  z-index: 2050;
   transition: bottom .18s ease;
   display: flex;
   flex-direction: column;

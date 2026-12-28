@@ -84,6 +84,13 @@
     </div>
   }
 
+  @if (loginProblem(); as problem) {
+    @if (['INVOICES', 'SUPPLIERS', 'TAX', 'SCHEDULES', 'HISTORY', 'OVERVIEW'].includes(section())) {
+      <app-login-alert [problem]="problem" [taxCode]="currentTaxCode()" [canFixGdt]="can('EINVOICE:SYNC')"
+        [canFixTax]="can('ETAX:SYNC') && can('GNT:SYNC')" [canStore]="canStoreCredentials()" (fix)="fixLogin($event)" />
+    }
+  }
+
   @if (section() === 'BANK') {
     <app-bank-statements-panel
       [taxCode]="currentTaxCode()"
@@ -371,7 +378,7 @@
       }
 
       @if (currentCompanySchedule(); as curSched) {
-        @if (curSched.lastError && (curSched.lastRunStatus === 'FAILED' || curSched.lastRunStatus === 'PARTIAL' || curSched.connectionState === 'NEED_REAUTH')) {
+        @if (curSched.lastError && curSched.connectionState !== 'NEED_REAUTH' && (curSched.lastRunStatus === 'FAILED' || curSched.lastRunStatus === 'PARTIAL')) {
           <div class="sched-diagnostics-card warn">
             <div class="sched-diag-left">
               <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
@@ -640,6 +647,7 @@
                         [class.gap]="item.retryCount > 0 || item.lastRunStatus === 'PARTIAL'"
                         [class.off]="!item.enabled">
                     @if (!item.enabled) { <i class="fa-regular fa-circle-pause" style="margin-right:5px;" aria-hidden="true"></i> }
+                    @else if (item.connectionState !== 'READY') { <i class="fa-solid fa-circle-exclamation" style="margin-right:5px;" aria-hidden="true"></i> }
                     @else if (item.retryCount > 0) { <i class="fa-solid fa-arrows-rotate" style="margin-right:5px;" aria-hidden="true"></i> }
                     @else { <i class="fa-solid fa-circle-check" style="margin-right:5px;" aria-hidden="true"></i> }
                     {{statusBadgeLabel(item)}}
@@ -767,14 +775,14 @@
     <div class="table-scroll"><table>
       <thead><tr><th>Thời gian</th><th>Loại</th><th>Tài liệu</th><th>Từ ngày</th><th>Đến ngày</th><th>Tổng lấy</th><th>Đã lưu</th><th>Trạng thái</th><th>Mô tả</th></tr></thead>
       <tbody>@for (item of history(); track item.id) {
-        <tr><td>{{item.createdAt | date:'dd/MM/yyyy HH:mm'}}</td><td>{{item.type}}</td><td>{{item.documentTye}}</td><td>{{item.dateFrom | date:'dd/MM/yyyy'}}</td><td>{{item.dateTo | date:'dd/MM/yyyy'}}</td><td>{{item.totalDocument}}</td><td>{{item.syncedDocument}}</td><td>{{item.status}}</td><td>{{item.description}}</td></tr>
+        <tr><td>{{item.createdAt | date:'dd/MM/yyyy HH:mm'}}</td><td>{{item.type}}</td><td>{{item.documentTye}}</td><td>{{item.dateFrom | date:'dd/MM/yyyy'}}</td><td>{{item.dateTo | date:'dd/MM/yyyy'}}</td><td>{{item.totalDocument}}</td><td>{{item.syncedDocument}}</td><td>{{statusLabel(item.status)}}</td><td>{{item.description}}</td></tr>
       } @empty { <tr><td colspan="9" class="empty">Chưa có lịch sử đồng bộ hóa đơn.</td></tr> }</tbody>
     </table></div>
     <h4 style="margin-top:16px">Lịch sử đồng bộ Tờ khai &amp; Giấy nộp tiền</h4>
     <div class="table-scroll"><table>
       <thead><tr><th>Thời gian</th><th>Loại</th><th>Tài liệu</th><th>Từ ngày</th><th>Đến ngày</th><th>Tổng lấy</th><th>Đã lưu</th><th>Trạng thái</th><th>Mô tả</th></tr></thead>
       <tbody>@for (item of taxHistory(); track item.id) {
-        <tr><td>{{item.createdAt | date:'dd/MM/yyyy HH:mm'}}</td><td>{{item.type}}</td><td>{{item.documentTye}}</td><td>{{item.dateFrom | date:'dd/MM/yyyy'}}</td><td>{{item.dateTo | date:'dd/MM/yyyy'}}</td><td>{{item.totalDocument}}</td><td>{{item.syncedDocument}}</td><td>{{item.status}}</td><td>{{item.description}}</td></tr>
+        <tr><td>{{item.createdAt | date:'dd/MM/yyyy HH:mm'}}</td><td>{{item.type}}</td><td>{{item.documentTye}}</td><td>{{item.dateFrom | date:'dd/MM/yyyy'}}</td><td>{{item.dateTo | date:'dd/MM/yyyy'}}</td><td>{{item.totalDocument}}</td><td>{{item.syncedDocument}}</td><td>{{statusLabel(item.status)}}</td><td>{{item.description}}</td></tr>
       } @empty { <tr><td colspan="9" class="empty">Chưa có lịch sử đồng bộ tờ khai / GNT.</td></tr> }</tbody>
     </table></div>
   }
@@ -1771,6 +1779,11 @@
         </div>
       </div>
 
+      @if (dialogNotice(); as n) {
+        <p class="dialog-notice" [class.err]="n.error" [attr.role]="n.error ? 'alert' : 'status'">
+          <i class="fa-solid" [class.fa-circle-exclamation]="n.error" [class.fa-circle-check]="!n.error" aria-hidden="true"></i> {{n.text}}
+        </p>
+      }
       <footer class="modal-foot">
         <button type="button" (click)="syncOpen.set(false)">Đóng</button>
         <button type="button" class="active" (click)="sync()" [disabled]="busy()">
@@ -1874,7 +1887,7 @@
         <button type="button" (click)="closeTaxSync()">Đóng</button>
       </header>
 
-      <div class="sync-body">
+      <div class="modal-body">
         <div class="sync-section">
           <div class="sync-section-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
             <span class="field-lbl">1. Kỳ đồng bộ &amp; Loại giấy tờ</span>
@@ -1958,7 +1971,7 @@
                     <td>{{h.dateFrom | date:'dd/MM/yyyy'}}</td>
                     <td>{{h.dateTo | date:'dd/MM/yyyy'}}</td>
                     <td class="num">{{h.syncedDocument}}</td>
-                    <td><span class="pill" [class.active]="h.status === 'COMPLETED'">{{h.status}}</span></td>
+                    <td><span class="pill" [class.active]="h.status === 'COMPLETED'" [class.reauth]="h.status === 'NEED_REAUTH'">{{statusLabel(h.status)}}</span></td>
                     <td>{{h.description || h.documentTye}}</td>
                     <td>{{h.createdAt | date:'dd/MM/yyyy HH:mm'}}</td>
                   </tr>
@@ -1971,13 +1984,18 @@
         </div>
       </div>
 
+      @if (dialogNotice(); as n) {
+        <p class="dialog-notice" [class.err]="n.error" [attr.role]="n.error ? 'alert' : 'status'">
+          <i class="fa-solid" [class.fa-circle-exclamation]="n.error" [class.fa-circle-check]="!n.error" aria-hidden="true"></i> {{n.text}}
+        </p>
+      }
       <footer class="modal-foot" style="justify-content:space-between;">
         <button type="button" style="background:var(--ui-danger);color:#fff;border-color:var(--ui-danger);" (click)="deleteSyncedTaxData()" [disabled]="busy()">
           🗑 Xóa dữ liệu đã đồng bộ
         </button>
         <div style="display:flex;gap:8px;">
           <button type="button" (click)="closeTaxSync()">Đóng</button>
-          <button type="button" class="active" (click)="runTaxSync()" [disabled]="busy() || (needsDvcPortal() && !dvcCaptchaValue.trim()) || (needsTdtPortal() && !tdtCaptchaValue.trim())">Đồng bộ thuế điện tử</button>
+          <button type="button" class="active" (click)="runTaxSync()" [disabled]="busy()">Đồng bộ thuế điện tử</button>
         </div>
       </footer>
     </section>
@@ -2382,7 +2400,7 @@
         @if (batchSyncJob(); as bj) {
           <div class="cfg-block">
             <div class="cfg-title">
-              <span>Tiến trình đồng bộ ({{bj.status}} - {{bj.parallelism}} luồng)</span>
+              <span>Tiến trình đồng bộ ({{statusLabel(bj.status)}} - {{bj.parallelism}} luồng)</span>
               @if (bj.status === 'RUNNING') {
                 <button type="button" class="danger-btn" (click)="cancelBatchSyncRun()">Hủy tất cả</button>
               }
@@ -2395,7 +2413,7 @@
                     <tr>
                       <td>{{it.taxCode}}</td>
                       <td>{{it.companyName}}</td>
-                      <td><span class="pill" [class.ok]="it.status === 'COMPLETED'" [class.running]="it.status === 'RUNNING'" [class.gap]="it.status === 'PARTIAL' || it.status === 'FAILED'">{{it.status}}</span></td>
+                      <td><span class="pill" [class.ok]="it.status === 'COMPLETED'" [class.running]="it.status === 'RUNNING'" [class.gap]="it.status === 'PARTIAL' || it.status === 'FAILED'">{{statusLabel(it.status)}}</span></td>
                       <td>{{it.message || 'Đang chờ...'}}</td>
                     </tr>
                   }
