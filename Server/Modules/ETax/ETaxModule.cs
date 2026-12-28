@@ -19,13 +19,16 @@ public static class FdiEInvoiceModule
         services.AddSingleton<IModuleDescriptor>(sp => sp.GetRequiredService<ETaxModuleDescriptor>());
         services.AddSingleton<IClientMigrationProvider>(sp => sp.GetRequiredService<ETaxModuleDescriptor>());
         services.AddSingleton<IETaxClientSyncRelay, ZeroRetentionETaxSyncRelay>();
-        services.AddSingleton<IEInvoiceRepository>(_ =>
+        services.AddDataProtection();
+        services.AddSingleton<CredentialCipher>();
+        services.AddSingleton<IEInvoiceRepository>(sp =>
         {
+            var cipher = sp.GetRequiredService<CredentialCipher>();
             var mode = config["FdiEInvoice:StorageMode"]?.Trim().ToUpperInvariant() ?? "LOCAL";
             if (mode == "LOCAL")
             {
                 var path = config["FdiEInvoice:LocalJsonPath"];
-                return new LocalJsonFdiRepository(path);
+                return new LocalJsonFdiRepository(path, cipher);
             }
 
             if (mode != "POSTGRES")
@@ -34,7 +37,7 @@ public static class FdiEInvoiceModule
             var connection = config.GetConnectionString("FdiEInvoicePostgres");
             if (string.IsNullOrWhiteSpace(connection))
                 throw new InvalidOperationException("Chưa cấu hình ConnectionStrings:FdiEInvoicePostgres cho module FDI.");
-            return new PostgresFdiRepository(connection);
+            return new PostgresFdiRepository(connection, cipher);
         });
         services.AddSingleton<ITaxDocumentRepository>(sp => (ITaxDocumentRepository)sp.GetRequiredService<IEInvoiceRepository>());
         services.AddSingleton<ISyncScheduleRepository>(sp => (ISyncScheduleRepository)sp.GetRequiredService<IEInvoiceRepository>());
@@ -53,6 +56,7 @@ public static class FdiEInvoiceModule
         services.AddSingleton<FdiSyncJobService>();
         services.AddSingleton<FdiTaxSyncJobService>();
         services.AddSingleton<FdiSyncRetryQueueService>();
+        services.AddHostedService<CredentialEncryptionService>();
         services.AddHostedService(sp => sp.GetRequiredService<FdiSyncJobService>());
         services.AddHostedService(sp => sp.GetRequiredService<FdiTaxSyncJobService>());
         services.AddHostedService(sp => sp.GetRequiredService<FdiSyncSchedulerService>());

@@ -26,9 +26,11 @@ namespace FdiEInvoice.Core.Services
         private readonly SemaphoreSlim _lock = new(1, 1);
         private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
         private LocalDbSnapshot _db;
+        private readonly CredentialCipher? _cipher;
 
-        public LocalJsonFdiRepository(string? customDbPath = null)
+        public LocalJsonFdiRepository(string? customDbPath = null, CredentialCipher? cipher = null)
         {
+            _cipher = cipher;
             if (string.IsNullOrWhiteSpace(customDbPath))
             {
                 string dir = Path.Combine(AppContext.BaseDirectory, "FdiEInvoiceData");
@@ -70,12 +72,41 @@ namespace FdiEInvoice.Core.Services
         public async Task<List<CompanyAccountEntity>> GetCompaniesAsync()
         {
             await _lock.WaitAsync();
-            try { return _db.Companies.OrderBy(c => c.TaxCode).ToList(); }
+            try { return _db.Companies.OrderBy(c => c.TaxCode).Select(Open).ToList(); }
+            finally { _lock.Release(); }
+        }
+
+        /// <summary>Trong bộ nhớ và trên đĩa đều giữ bản mã hóa, chỉ giải mã ở bản sao trả ra ngoài.</summary>
+        private CompanyAccountEntity Open(CompanyAccountEntity c) => _cipher?.Open(c) ?? c;
+
+        public async Task<int> EncryptStoredCredentialsAsync()
+        {
+            if (_cipher == null) return 0;
+            await _lock.WaitAsync();
+            try
+            {
+                var changed = 0;
+                string? Seal(string? value)
+                {
+                    if (string.IsNullOrEmpty(value) || CredentialCipher.IsProtected(value)) return value;
+                    changed++;
+                    return _cipher.Protect(value);
+                }
+                foreach (var c in _db.Companies)
+                {
+                    c.GdtPassword = Seal(c.GdtPassword);
+                    c.TdtPassword = Seal(c.TdtPassword);
+                    c.SavedToken = Seal(c.SavedToken);
+                }
+                if (changed > 0) SaveToDisk();
+                return changed;
+            }
             finally { _lock.Release(); }
         }
 
         public async Task<CompanyAccountEntity> UpsertCompanyAsync(CompanyAccountEntity comp)
         {
+            comp = _cipher?.Seal(comp) ?? comp;
             await _lock.WaitAsync();
             try
             {
@@ -103,7 +134,7 @@ namespace FdiEInvoice.Core.Services
                     }
                 }
                 SaveToDisk();
-                return existing;
+                return Open(existing);
             }
             finally { _lock.Release(); }
         }
@@ -116,7 +147,7 @@ namespace FdiEInvoice.Core.Services
                 var comp = _db.Companies.FirstOrDefault(c => c.TaxCode.Equals(taxCode.Trim(), StringComparison.OrdinalIgnoreCase));
                 if (comp != null)
                 {
-                    comp.SavedToken = token.Trim();
+                    comp.SavedToken = _cipher?.Protect(token.Trim()) ?? token.Trim();
                     comp.TokenUpdatedAt = DateTime.UtcNow;
                     SaveToDisk();
                 }

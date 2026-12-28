@@ -13,6 +13,7 @@ namespace FdiEInvoice.Core.Services
     public partial class PostgresFdiRepository : IEInvoiceRepository, ITaxDocumentRepository
     {
         private readonly string _connectionString;
+        private readonly CredentialCipher? _cipher;
 
         public PostgresFdiRepository(PostgresConfig config)
         {
@@ -28,10 +29,13 @@ namespace FdiEInvoice.Core.Services
             }.ConnectionString;
         }
 
-        public PostgresFdiRepository(string connectionString)
+        public PostgresFdiRepository(string connectionString, CredentialCipher? cipher = null)
         {
             _connectionString = connectionString;
+            _cipher = cipher;
         }
+
+        private CompanyAccountEntity Open(CompanyAccountEntity c) => _cipher?.Open(c) ?? c;
 
         public async Task<bool> TestConnectionAsync()
         {
@@ -54,7 +58,34 @@ namespace FdiEInvoice.Core.Services
             var list = (await conn.QueryAsync<CompanyAccountEntity>(
                 "SELECT * FROM \"CompanyAccount\" ORDER BY \"taxCode\";")).ToList();
 
-            return list;
+            return list.Select(Open).ToList();
+        }
+
+        public async Task<int> EncryptStoredCredentialsAsync()
+        {
+            if (_cipher == null) return 0;
+            await using var conn = new NpgsqlConnection(_connectionString);
+            await conn.OpenAsync();
+            if (!await conn.ExecuteScalarAsync<bool>("SELECT to_regclass('\"CompanyAccount\"') IS NOT NULL;")) return 0;
+
+            var changed = 0;
+            foreach (var column in new[] { "gdtPassword", "tdtPassword", "savedToken" })
+            {
+                var rows = (await conn.QueryAsync<(string Id, string Value)>(
+                    $"SELECT \"id\", \"{column}\" FROM \"CompanyAccount\" WHERE \"{column}\" <> '' AND \"{column}\" NOT LIKE @Protected;",
+                    new { Protected = CredentialCipher.Prefix + "%" })).ToList();
+                foreach (var (id, plain) in rows)
+                {
+                    var sealedValue = _cipher.Protect(plain);
+                    // Đọc lại được mới ghi đè. So giá trị cũ để không đè mật khẩu vừa được đổi.
+                    if (_cipher.Unprotect(sealedValue, id) != plain)
+                        throw new InvalidOperationException("Khóa mã hóa chưa dùng được, giữ nguyên dữ liệu cũ.");
+                    changed += await conn.ExecuteAsync(
+                        $"UPDATE \"CompanyAccount\" SET \"{column}\" = @Sealed WHERE \"id\" = @Id AND \"{column}\" = @Plain;",
+                        new { Sealed = sealedValue, Id = id, Plain = plain });
+                }
+            }
+            return changed;
         }
 
         public async Task<CompanyAccountEntity> UpsertCompanyAsync(CompanyAccountEntity comp)
@@ -74,11 +105,11 @@ namespace FdiEInvoice.Core.Services
                     ""savedToken"" = COALESCE(NULLIF(@SavedToken, ''), ""CompanyAccount"".""savedToken""),
                     ""tokenUpdatedAt"" = COALESCE(@TokenUpdatedAt, ""CompanyAccount"".""tokenUpdatedAt""),
                     ""defaultExportFolder"" = COALESCE(NULLIF(@DefaultExportFolder, ''), ""CompanyAccount"".""defaultExportFolder"");",
-                comp);
+                _cipher?.Seal(comp) ?? comp);
 
-            return await conn.QueryFirstAsync<CompanyAccountEntity>(
+            return Open(await conn.QueryFirstAsync<CompanyAccountEntity>(
                 "SELECT * FROM \"CompanyAccount\" WHERE \"taxCode\" = @TaxCode;",
-                new { comp.TaxCode });
+                new { comp.TaxCode }));
         }
 
         public async Task SaveCompanyTokenAsync(string taxCode, string token)
@@ -87,7 +118,7 @@ namespace FdiEInvoice.Core.Services
             await conn.ExecuteAsync(@"
                 UPDATE ""CompanyAccount"" SET ""savedToken"" = @Token, ""tokenUpdatedAt"" = NOW()
                 WHERE ""taxCode"" = @TaxCode;",
-                new { TaxCode = taxCode.Trim(), Token = token.Trim() });
+                new { TaxCode = taxCode.Trim(), Token = _cipher?.Protect(token.Trim()) ?? token.Trim() });
         }
 
         // ==================== INVOICES UPSERT + RELATIVE GROUP ====================

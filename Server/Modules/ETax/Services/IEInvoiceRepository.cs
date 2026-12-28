@@ -11,6 +11,8 @@ namespace FdiEInvoice.Core.Services
         Task<List<CompanyAccountEntity>> GetCompaniesAsync();
         Task<CompanyAccountEntity> UpsertCompanyAsync(CompanyAccountEntity comp);
         Task SaveCompanyTokenAsync(string taxCode, string token);
+        /// <summary>Mã hóa các mật khẩu, mã phiên còn lưu dạng chữ thường. Trả về số giá trị đã đổi.</summary>
+        Task<int> EncryptStoredCredentialsAsync();
 
         Task<(int Inserted, int Updated)> UpsertInvoicesAsync(string companyTaxCode, IEnumerable<FdiInvoiceEntity> incoming);
         Task<(List<FdiInvoiceEntity> Items, int TotalCount)> QueryInvoicesAsync(InvoiceFilter f, bool includeLines = false);
