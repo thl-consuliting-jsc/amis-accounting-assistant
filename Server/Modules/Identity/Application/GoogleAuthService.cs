@@ -122,6 +122,16 @@ public sealed class GoogleAuthService
         return new GoogleOAuthStartResponse($"https://accounts.google.com/o/oauth2/v2/auth?{qs}");
     }
 
+    /// <summary>
+    /// Bấm Back hoặc tải lại thì trình duyệt mở lại địa chỉ đăng nhập đã dùng. Không xử lý mã trong đó,
+    /// chỉ đưa người dùng về web: còn đăng nhập thì vào thẳng, hết thì về trang đăng nhập kèm lời nhắc.
+    /// </summary>
+    public string StaleCallbackUrl(string serverBaseUrl, AuthUserSessionDto? current)
+    {
+        var (_, _, _, frontend) = ReadOAuthSettingsOrDefault(serverBaseUrl);
+        return current != null ? $"{frontend}/" : $"{frontend}/login?error=invalid_state";
+    }
+
     public async Task<OAuthCallbackOutcome> HandleGoogleCallbackAsync(
         string? code,
         string? state,
@@ -140,7 +150,7 @@ public sealed class GoogleAuthService
 
         if (string.IsNullOrWhiteSpace(state) || !_pendingStates.TryRemove(state, out var pending) || pending.ExpiresAtUtc < DateTime.UtcNow)
         {
-            return new OAuthCallbackOutcome($"{defaultFrontend}/login?error=invalid_state");
+            return new OAuthCallbackOutcome(StaleCallbackUrl(serverBaseUrl, current));
         }
 
         var frontendBase = pending.FrontendBaseUrl;

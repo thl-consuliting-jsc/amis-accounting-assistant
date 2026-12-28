@@ -55,6 +55,28 @@ public sealed class IdentityAuthTests
         Assert.Null(invalidState.ProtectedSessionCookieValue);
     }
 
+    [Theory]
+    [InlineData(true, "http://localhost:1420/")]
+    [InlineData(false, "http://localhost:1420/login?error=invalid_state")]
+    public async Task ReopeningAUsedSignInAddressReturnsToTheApp(bool signedIn, string expected)
+    {
+        var auth = CreateAuthService(new Dictionary<string, string?>
+        {
+            ["Authentication:Google:ClientId"] = "test-client-id",
+            ["Authentication:Google:ClientSecret"] = "test-secret",
+            ["Authentication:Google:FrontendBaseUrl"] = "http://localhost:1420"
+        });
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        if (signedIn)
+            http.Request.Headers.Cookie = $"{GoogleAuthService.SessionCookieName}={Uri.EscapeDataString(auth.ProtectSession("sub-1", "user@example.com", "Kế toán", null))}";
+        var controller = new AmisAssistant.Server.Modules.Identity.Endpoints.AuthController(auth) { ControllerContext = new() { HttpContext = http } };
+
+        var result = await controller.GoogleCallback(code: "used-code", state: "used-state");
+
+        Assert.Equal(expected, Assert.IsType<Microsoft.AspNetCore.Mvc.RedirectResult>(result).Url);
+        Assert.False(http.Response.Headers.ContainsKey("Set-Cookie"), "Mã cũ không được tạo phiên đăng nhập mới");
+    }
+
     [Fact]
     public void SessionCookie_AuthenticatesIdentityWithoutEmbeddingPermissions()
     {

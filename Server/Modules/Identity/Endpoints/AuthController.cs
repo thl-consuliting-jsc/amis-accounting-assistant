@@ -72,12 +72,13 @@ public sealed class AuthController : ControllerBase
     {
         try
         {
-            if (string.IsNullOrEmpty(state) || Request.Cookies["thl_oauth_state"] != state)
-                return BadRequest(new { message = "Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại." });
-            Response.Cookies.Delete("thl_oauth_state",new CookieOptions { Path = "/api/identity/auth/google" });
             string serverBaseUrl = $"{Request.Scheme}://{Request.Host}";
+            var current = _auth.ReadSession(Request.Cookies[GoogleAuthService.SessionCookieName]).User;
+            if (string.IsNullOrEmpty(state) || Request.Cookies["thl_oauth_state"] != state)
+                return Redirect(_auth.StaleCallbackUrl(serverBaseUrl, current));
+            Response.Cookies.Delete("thl_oauth_state",new CookieOptions { Path = "/api/identity/auth/google" });
             var outcome = await _auth.HandleGoogleCallbackAsync(
-                code, state, error, errorDescription, serverBaseUrl, ct, _auth.ReadSession(Request.Cookies[GoogleAuthService.SessionCookieName]).User);
+                code, state, error, errorDescription, serverBaseUrl, ct, current);
 
             if (!string.IsNullOrWhiteSpace(outcome.ProtectedSessionCookieValue))
             {
