@@ -34,43 +34,43 @@ const STARTERS = ['Màn này để làm gì?', 'Mới dùng thì làm gì trư�
   standalone: true,
   styles: [`
     button { font: inherit; }
-    .ai-fab { position: fixed; right: 20px; bottom: 20px; z-index: 1100; border: 0; border-radius: 999px; background: #0f766e; color: #fff; padding: 11px 16px; font-size: 13.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 8px 22px rgba(7, 94, 97, .3); }
-    .ai-fab:hover { background: #0d5f59; }
+    .ai-fab { position: fixed; right: 20px; bottom: 20px; z-index: 1100; border: 0; border-radius: 999px; background: var(--ui-primary); color: #fff; padding: 11px 16px; font-size: 14px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; box-shadow: 0 8px 22px rgba(7, 94, 97, .3); }
+    .ai-fab:hover { background: var(--ui-primary-dark); }
     @media (max-width: 640px), (max-height: 480px) { .ai-fab { right: 12px; bottom: 12px; width: 46px; height: 46px; padding: 0; justify-content: center; } .ai-fab .ai-fab-text { display: none; } }
-    .ai-panel { position: fixed; right: 20px; bottom: 72px; z-index: 1100; width: min(410px, calc(100vw - 28px)); height: min(600px, calc(100dvh - 96px)); background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; box-shadow: 0 20px 50px rgba(15, 23, 42, .22); display: flex; flex-direction: column; overflow: hidden; }
-    .ai-head { background: #075e61; color: #fff; padding: 12px 14px 0; }
+    .ai-panel { position: fixed; right: 20px; bottom: 72px; z-index: 1100; width: min(410px, calc(100vw - 28px)); height: min(600px, calc(100dvh - 96px)); background: #fff; border: 1px solid var(--ui-border-strong); border-radius: 12px; box-shadow: 0 20px 50px rgba(15, 23, 42, .22); display: flex; flex-direction: column; overflow: hidden; }
+    .ai-head { background: var(--ui-primary-dark); color: #fff; padding: 12px 14px 0; }
     .ai-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .ai-title strong { font-size: 15px; }
-    .ai-icon-btn { background: rgba(255,255,255,.16); border: 0; color: #fff; border-radius: 7px; padding: 5px 9px; font-size: 12.5px; font-weight: 600; cursor: pointer; margin-left: 4px; }
+    .ai-title strong { font-size: 16px; }
+    .ai-icon-btn { background: rgba(255,255,255,.16); border: 0; color: #fff; border-radius: 8px; padding: 5px 9px; font-size: 13px; font-weight: 600; cursor: pointer; margin-left: 4px; }
     .ai-icon-btn:hover { background: rgba(255,255,255,.28); }
     .ai-tabs { display: flex; gap: 4px; margin-top: 10px; }
     .ai-tabs button { border: 0; background: transparent; color: #d5ebe9; padding: 8px 12px; font-size: 13px; font-weight: 600; border-radius: 8px 8px 0 0; cursor: pointer; }
-    .ai-tabs button[aria-pressed="true"] { background: #fff; color: #075e61; }
-    .ai-body { flex: 1; overflow-y: auto; padding: 14px; background: #f8fafc; }
+    .ai-tabs button[aria-pressed="true"] { background: #fff; color: var(--ui-primary-dark); }
+    .ai-body { flex: 1; overflow-y: auto; padding: 14px; background: var(--ui-surface); }
     .ai-messages { display: flex; flex-direction: column; gap: 10px; }
-    .ai-msg { max-width: 92%; padding: 10px 12px; border-radius: 11px; font-size: 13.5px; line-height: 1.55; word-break: break-word; }
-    .ai-msg.user { align-self: flex-end; background: #0f766e; color: #fff; white-space: pre-wrap; }
-    .ai-msg.assistant { align-self: flex-start; background: #fff; color: #1e293b; border: 1px solid #dfe7ee; }
+    .ai-msg { max-width: 92%; padding: 10px 12px; border-radius: 12px; font-size: 14px; line-height: 1.55; word-break: break-word; }
+    .ai-msg.user { align-self: flex-end; background: var(--ui-primary); color: #fff; white-space: pre-wrap; }
+    .ai-msg.assistant { align-self: flex-start; background: #fff; color: var(--ui-ink); border: 1px solid var(--ui-border); }
     .ai-answer { white-space: pre-line; }
     .ai-choices { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-    .ai-choices button, .faq-q { text-align: left; border: 1px solid #b9d3d6; background: #fff; color: #075e61; border-radius: 9px; padding: 9px 11px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
-    .ai-choices button:hover, .faq-q:hover { background: #eef8f7; }
+    .ai-choices button, .faq-q { text-align: left; border: 1px solid #b9d3d6; background: #fff; color: var(--ui-primary-dark); border-radius: 8px; padding: 9px 11px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .ai-choices button:hover, .faq-q:hover { background: var(--ui-softer); }
     .ai-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; }
-    .ai-open { border: 0; background: #0f766e; color: #fff; border-radius: 8px; padding: 7px 11px; font-size: 13px; font-weight: 700; cursor: pointer; }
-    .ai-link { border: 0; background: none; padding: 4px 0; color: #475569; font-size: 12.5px; text-decoration: underline; cursor: pointer; }
-    .ai-mode { font-size: 12px; color: #64748b; margin-top: 6px; }
-    .ai-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 12px; border-top: 1px solid #e2e8f0; max-height: 116px; overflow-y: auto; }
-    .ai-chip { border: 1px solid #c9dce3; background: #f0fdfa; color: #075e61; border-radius: 8px; padding: 5px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: left; }
-    .ai-chip:hover { background: #ccfbf1; }
-    .ai-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #e2e8f0; }
-    .ai-input { flex: 1; min-width: 0; border: 1px solid #94a3b8; border-radius: 9px; padding: 9px 11px; font: inherit; font-size: 14px; color: #0f172a; box-sizing: border-box; }
-    .ai-send { border: 0; background: #0f766e; color: #fff; border-radius: 9px; padding: 8px 14px; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+    .ai-open { border: 0; background: var(--ui-primary); color: #fff; border-radius: 8px; padding: 7px 11px; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .ai-link { border: 0; background: none; padding: 4px 0; color: var(--ui-sub); font-size: 13px; text-decoration: underline; cursor: pointer; }
+    .ai-mode { font-size: 12px; color: var(--ui-muted); margin-top: 6px; }
+    .ai-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 12px; border-top: 1px solid var(--ui-border); max-height: 116px; overflow-y: auto; }
+    .ai-chip { border: 1px solid var(--ui-border-strong); background: var(--ui-softer); color: var(--ui-primary-dark); border-radius: 8px; padding: 5px 10px; font-size: 13px; font-weight: 600; cursor: pointer; text-align: left; }
+    .ai-chip:hover { background: var(--ui-soft); }
+    .ai-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--ui-border); }
+    .ai-input { flex: 1; min-width: 0; border: 1px solid #94a3b8; border-radius: 8px; padding: 9px 11px; font: inherit; font-size: 14px; color: var(--ui-ink); box-sizing: border-box; }
+    .ai-send { border: 0; background: var(--ui-primary); color: #fff; border-radius: 8px; padding: 8px 14px; font-size: 14px; font-weight: 700; cursor: pointer; }
     button:disabled { opacity: .5; cursor: not-allowed; }
-    button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid #14b8a6; outline-offset: 1px; }
+    button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--ui-bright); outline-offset: 1px; }
     .faq-find { width: 100%; margin-bottom: 10px; }
-    details { background: #fff; border: 1px solid #dfe7ee; border-radius: 10px; margin-bottom: 8px; }
-    summary { padding: 11px 12px; font-size: 14px; font-weight: 700; color: #0f172a; cursor: pointer; }
-    summary small { font-weight: 500; color: #64748b; }
+    details { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; margin-bottom: 8px; }
+    summary { padding: 11px 12px; font-size: 14px; font-weight: 700; color: var(--ui-ink); cursor: pointer; }
+    summary small { font-weight: 500; color: var(--ui-muted); }
     .faq-list { display: flex; flex-direction: column; gap: 6px; padding: 0 10px 10px; }
   `],
   template: `

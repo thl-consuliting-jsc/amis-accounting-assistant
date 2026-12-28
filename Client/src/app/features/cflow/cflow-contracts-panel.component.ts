@@ -128,47 +128,47 @@ interface ExtractResponse {
     :host { display: block; margin-top: 14px; }
     .cf-shell { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
     .cf-tabs { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .cf-tab { padding: 8px 14px; border-radius: 9px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 13px; font-weight: 600; cursor: pointer; }
-    .cf-tab.active { background: #0f766e; border-color: #0f766e; color: #fff; }
-    .cf-card { background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    .cf-tab { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-body); font-size: 13px; font-weight: 600; cursor: pointer; }
+    .cf-tab.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
+    .cf-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
     .cf-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
-    .cf-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: #0f172a; }
-    .cf-btn { padding: 7px 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .cf-head h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--ui-ink); }
+    .cf-btn { padding: 7px 13px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
     .cf-btn { max-width: 100%; overflow-wrap: anywhere; text-align: left; }
-    .cf-btn:hover:not(:disabled) { background: #f1f5f9; }
+    .cf-btn:hover:not(:disabled) { background: var(--ui-surface-2); }
     .cf-btn:disabled { opacity: .55; cursor: not-allowed; }
-    .cf-btn-primary { background: #0f766e; border-color: #0f766e; color: #fff; }
-    .cf-btn-primary:hover:not(:disabled) { background: #0d5f59; }
+    .cf-btn-primary { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
+    .cf-btn-primary:hover:not(:disabled) { background: var(--ui-primary-dark); }
     .cf-split { display: grid; grid-template-columns: 1fr 1.15fr; gap: 14px; align-items: start; }
-    .cf-pdf-box { border: 1px solid #dbe5ee; border-radius: 10px; overflow: hidden; background: #f8fafc; height: 560px; display: flex; flex-direction: column; }
+    .cf-pdf-box { border: 1px solid var(--ui-border); border-radius: 12px; overflow: hidden; background: var(--ui-surface); height: 560px; display: flex; flex-direction: column; }
     .cf-pdf-box iframe { width: 100%; flex: 1; border: 0; }
     .cf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .cf-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #334155; }
-    .origin { float:right; font-size:11px; padding:1px 6px; border-radius:6px; color:#475569; background:#eef2f6 }
-    .origin.pdf { background:#ccfbef;color:#065f46 }
-    .origin.contract { background:#dbeafe;color:#1e40af }
+    .cf-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ui-body); }
+    .origin { float:right; font-size:12px; padding:1px 6px; border-radius:8px; color:var(--ui-sub); background:var(--ui-surface-2) }
+    .origin.pdf { background:var(--ui-soft);color:var(--ui-ok) }
+    .origin.contract { background:var(--ui-info-chip);color:var(--ui-info) }
     .origin.acceptance { background:#ede9fe;color:#5b21b6 }
-    .origin.rule { background:#fef3c7;color:#92400e }
-    .origin.conflict { background:#fee2e2;color:#991b1b }
+    .origin.rule { background:var(--ui-warn-chip);color:var(--ui-warn) }
+    .origin.conflict { background:var(--ui-danger-chip);color:var(--ui-danger) }
     .cf-field.full { grid-column: 1 / -1; }
-    .cf-input, .cf-select { padding: 7px 9px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; width: 100%; box-sizing: border-box; }
-    .cf-alert { padding: 10px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 500; border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; margin-bottom: 10px; }
-    .cf-alert.warn { border-color: #fde68a; background: #fffbeb; color: #92400e; }
-    .cf-alert.err { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
-    .cf-table-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
-    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-    th, td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: middle; }
-    th { background: #f8fafc; color: #475569; font-weight: 600; white-space: nowrap; font-size: 11.5px; }
+    .cf-input, .cf-select { padding: 7px 9px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 13px; width: 100%; box-sizing: border-box; }
+    .cf-alert { padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 500; border: 1px solid var(--ui-line); background: var(--ui-softer); color: var(--ui-primary); margin-bottom: 10px; }
+    .cf-alert.warn { border-color: var(--ui-warn-line); background: var(--ui-warn-soft); color: var(--ui-warn); }
+    .cf-alert.err { border-color: var(--ui-danger-line); background: var(--ui-danger-soft); color: var(--ui-danger); }
+    .cf-table-wrap { overflow-x: auto; border: 1px solid var(--ui-border); border-radius: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--ui-border); text-align: left; vertical-align: middle; }
+    th { background: var(--ui-surface); color: var(--ui-sub); font-weight: 600; white-space: nowrap; font-size: 12px; }
     tr:last-child td { border-bottom: 0; }
     @media (max-width: 1100px) { .cf-table-wrap > table { min-width: 1040px; } }
     .cf-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .cf-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #e0f2fe; color: #0369a1; }
-    .cf-pill.ok { background: #dcfce7; color: #166534; }
-    .cf-pill.warn { background: #fef3c7; color: #92400e; }
+    .cf-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--ui-info-soft); color: var(--ui-info); }
+    .cf-pill.ok { background: var(--ui-ok-chip); color: var(--ui-ok); }
+    .cf-pill.warn { background: var(--ui-warn-chip); color: var(--ui-warn); }
     .cf-kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px; }
-    .cf-kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; background: #f8fafc; }
-    .cf-kpi small { display: block; font-size: 11.5px; color: #64748b; }
-    .cf-kpi strong { font-size: 18px; color: #0f172a; }
+    .cf-kpi { border: 1px solid var(--ui-border); border-radius: 12px; padding: 10px 12px; background: var(--ui-surface); }
+    .cf-kpi small { display: block; font-size: 12px; color: var(--ui-muted); }
+    .cf-kpi strong { font-size: 18px; color: var(--ui-ink); }
     @media (max-width: 960px) { .cf-split { grid-template-columns: minmax(0, 1fr); } }
     @media (max-width: 640px) { .cf-card { padding: 12px 10px; } .cf-grid { grid-template-columns: minmax(0, 1fr); } .cf-pdf-box { height: 60dvh; } }
   `],
@@ -257,14 +257,14 @@ interface ExtractResponse {
           @if (selectedFileName() && !extracting()) {
             <div class="cf-split">
               <div class="cf-pdf-box">
-                <div style="padding:8px 12px;border-bottom:1px solid #dbe5ee;font-size:12px;font-weight:600;display:flex;justify-content:space-between;gap:8px;">
+                <div style="padding:8px 12px;border-bottom:1px solid var(--ui-border);font-size:12px;font-weight:600;display:flex;justify-content:space-between;gap:8px;">
                   <span style="min-width:0;overflow-wrap:anywhere;">{{ selectedFileName() }}</span>
                   <span class="cf-pill">{{ form.engineUsed }}</span>
                 </div>
                 @if (previewUrl()) {
                   <iframe [src]="previewUrl()" title="Xem trước hồ sơ"></iframe>
                 } @else {
-                  <div style="padding:24px;text-align:center;color:#64748b;">Không có bản xem trước.</div>
+                  <div style="padding:24px;text-align:center;color:var(--ui-muted);">Không có bản xem trước.</div>
                 }
               </div>
 
@@ -352,7 +352,7 @@ interface ExtractResponse {
                 </div>
 
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:10px;flex-wrap:wrap;">
-                  <label style="font-size:12.5px;color:#334155;display:inline-flex;align-items:center;gap:6px;">
+                  <label style="font-size:13px;color:var(--ui-body);display:inline-flex;align-items:center;gap:6px;">
                     @if (isChild() && batch.length > 1) { Xác nhận chung khi duyệt bộ hồ sơ } @else if (isChild()) {
                       <input type="checkbox" [(ngModel)]="reviewedWarnings" /> Đã đối chiếu bản gốc và các cảnh báo
                     } @else {
@@ -367,7 +367,7 @@ interface ExtractResponse {
               </div>
             </div>
           } @else {
-            <div style="padding:22px;text-align:center;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
+            <div style="padding:22px;text-align:center;color:var(--ui-muted);background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:12px;">
               Chưa chọn tệp PDF.
             </div>
           }
@@ -382,7 +382,7 @@ interface ExtractResponse {
             <button type="button" class="cf-btn" (click)="loadContracts()">Làm mới</button>
           </div>
           @if (contracts().length === 0) {
-            <div style="padding:20px;text-align:center;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
+            <div style="padding:20px;text-align:center;color:var(--ui-muted);background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:12px;">
               Chưa có hợp đồng nào được duyệt.
             </div>
           } @else {
@@ -437,7 +437,7 @@ interface ExtractResponse {
             <button type="button" class="cf-btn" (click)="loadPnl()">Làm mới</button>
           </div>
           @if (pnlRows().length === 0) {
-            <div style="padding:20px;text-align:center;color:#64748b;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
+            <div style="padding:20px;text-align:center;color:var(--ui-muted);background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:12px;">
               Chưa có công trình nào.
             </div>
           } @else {
@@ -518,7 +518,7 @@ interface ExtractResponse {
               <div class="cf-kpi"><small>Local AI</small><strong>{{ st.localModelCount }}</strong></div>
               <div class="cf-kpi"><small>Gemini Vision</small><strong>{{ st.cloudApiCount }}</strong></div>
             </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;">
+            <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:13px;">
               <span class="cf-pill" [class.ok]="st.cloudApiConfigured" [class.warn]="!st.cloudApiConfigured">
                 Gemini: {{ st.cloudApiConfigured ? 'Đã kết nối' : 'Chưa kết nối' }}
               </span>

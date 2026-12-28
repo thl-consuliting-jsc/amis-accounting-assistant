@@ -89,20 +89,20 @@ const HOME_STEPS: TourStep[] = [
     .tour-click-shield { position: fixed; inset: 0; z-index: 1200; background: transparent; pointer-events: auto; }
     .tour-fallback-dim { position: fixed; inset: 0; z-index: 1201; background: rgba(15, 23, 42, .48); backdrop-filter: blur(2px); transition: opacity .3s ease; pointer-events: none; }
     .tour-spotlight {
-      position: fixed; z-index: 1202; border-radius: 11px; pointer-events: none;
-      border: 2px solid #14b8a6;
-      box-shadow: 0 0 0 9999px rgba(15, 23, 42, .52), 0 0 0 5px rgba(20, 184, 166, .28), 0 8px 28px rgba(15, 118, 110, .35);
+      position: fixed; z-index: 1202; border-radius: 12px; pointer-events: none;
+      border: 2px solid var(--ui-bright);
+      box-shadow: 0 0 0 9999px rgba(15, 23, 42, .52), 0 0 0 5px rgba(20, 184, 166, .28), 0 8px 28px color-mix(in srgb, var(--ui-primary) 35%, transparent);
       transition: top .38s cubic-bezier(.22, 1, .36, 1), left .38s cubic-bezier(.22, 1, .36, 1),
                   width .38s cubic-bezier(.22, 1, .36, 1), height .38s cubic-bezier(.22, 1, .36, 1);
       animation: spotlightPulse 1.9s ease-in-out infinite;
     }
     @keyframes spotlightPulse {
-      0%, 100% { box-shadow: 0 0 0 9999px rgba(15, 23, 42, .52), 0 0 0 4px rgba(20, 184, 166, .26), 0 6px 24px rgba(15, 118, 110, .3); }
+      0%, 100% { box-shadow: 0 0 0 9999px rgba(15, 23, 42, .52), 0 0 0 4px rgba(20, 184, 166, .26), 0 6px 24px color-mix(in srgb, var(--ui-primary) 30%, transparent); }
       50% { box-shadow: 0 0 0 9999px rgba(15, 23, 42, .52), 0 0 0 9px rgba(20, 184, 166, .42), 0 10px 32px rgba(20, 184, 166, .45); }
     }
     .tour-card {
       position: fixed; z-index: 1205; pointer-events: auto;
-      background: #fff; border-radius: 16px; border: 1px solid #dbe5ee;
+      background: #fff; border-radius: 16px; border: 1px solid var(--ui-border);
       box-shadow: 0 22px 54px rgba(15, 23, 42, .26);
       display: flex; flex-direction: column;
       transition: top .38s cubic-bezier(.22, 1, .36, 1), left .38s cubic-bezier(.22, 1, .36, 1),
@@ -118,36 +118,36 @@ const HOME_STEPS: TourStep[] = [
       pointer-events: none; transition: left .38s cubic-bezier(.22, 1, .36, 1);
     }
     .tour-arrow.top {
-      top: -7px; background: #0a6361; border-left: 1px solid rgba(255,255,255,.15); border-top: 1px solid rgba(255,255,255,.15);
+      top: -7px; background: var(--ui-primary-dark); border-left: 1px solid rgba(255,255,255,.15); border-top: 1px solid rgba(255,255,255,.15);
     }
     .tour-arrow.bottom {
-      bottom: -7px; background: #f8fafc; border-right: 1px solid #dbe5ee; border-bottom: 1px solid #dbe5ee;
+      bottom: -7px; background: var(--ui-surface); border-right: 1px solid var(--ui-border); border-bottom: 1px solid var(--ui-border);
     }
-    .tour-head { background: linear-gradient(135deg, #064e52 0%, #0f766e 100%); color: #fff; padding: 15px 18px; border-radius: 15px 15px 0 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .tour-head { background: linear-gradient(135deg, var(--ui-primary-dark) 0%, var(--ui-primary) 100%); color: #fff; padding: 15px 18px; border-radius: 16px 16px 0 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .tour-badge-row { display: flex; align-items: center; gap: 8px; }
-    .tour-step-badge { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; background: rgba(255,255,255,.18); padding: 3px 9px; border-radius: 999px; }
+    .tour-step-badge { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; background: rgba(255,255,255,.18); padding: 3px 9px; border-radius: 999px; }
     .tour-close { background: rgba(255,255,255,.15); border: 0; color: #fff; width: 28px; height: 28px; border-radius: 8px; font-size: 16px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     .tour-close:hover { background: rgba(255,255,255,.28); }
     .tour-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 11px; animation: tourFade .22s ease-out; }
     @keyframes tourFade { from { opacity: .45; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
     .tour-icon-title { display: flex; align-items: center; gap: 12px; }
-    .tour-icon { width: 40px; height: 40px; border-radius: 11px; background: #e6f4f1; color: #0f766e; display: inline-flex; align-items: center; justify-content: center; font-size: 17px; flex-shrink: 0; }
-    .tour-icon-title h3 { margin: 0; font-size: 16.5px; font-weight: 800; color: #0f172a; line-height: 1.25; }
-    .tour-target { font-size: 12px; font-weight: 600; color: #0f766e; margin-top: 2px; }
-    .tour-desc { margin: 0; font-size: 13.5px; line-height: 1.58; color: #334155; }
-    .tour-tip { background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 10px; padding: 9px 12px; font-size: 12.5px; color: #115e59; line-height: 1.48; }
+    .tour-icon { width: 40px; height: 40px; border-radius: 12px; background: var(--ui-soft); color: var(--ui-primary); display: inline-flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+    .tour-icon-title h3 { margin: 0; font-size: 16px; font-weight: 800; color: var(--ui-ink); line-height: 1.25; }
+    .tour-target { font-size: 12px; font-weight: 600; color: var(--ui-primary); margin-top: 2px; }
+    .tour-desc { margin: 0; font-size: 14px; line-height: 1.58; color: var(--ui-body); }
+    .tour-tip { background: var(--ui-softer); border: 1px solid var(--ui-line); border-radius: 12px; padding: 9px 12px; font-size: 13px; color: var(--ui-primary-dark); line-height: 1.48; }
     .tour-dots { display: flex; align-items: center; justify-content: center; gap: 6px; padding-top: 2px; }
-    .tour-dot { width: 8px; height: 8px; border-radius: 999px; background: #cbd5e1; border: 0; padding: 0; cursor: pointer; transition: all .2s ease; }
-    .tour-dot.active { width: 22px; background: #0f766e; }
-    .tour-foot { border-top: 1px solid #e2e8f0; background: #f8fafc; padding: 12px 18px; border-radius: 0 0 15px 15px; display: flex; flex-direction: column; gap: 10px; }
-    .tour-dont-show { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: #475569; cursor: pointer; user-select: none; }
-    .tour-dont-show input { width: 15px; height: 15px; accent-color: #0f766e; cursor: pointer; }
+    .tour-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--ui-border-strong); border: 0; padding: 0; cursor: pointer; transition: all .2s ease; }
+    .tour-dot.active { width: 22px; background: var(--ui-primary); }
+    .tour-foot { border-top: 1px solid var(--ui-border); background: var(--ui-surface); padding: 12px 18px; border-radius: 0 0 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+    .tour-dont-show { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ui-sub); cursor: pointer; user-select: none; }
+    .tour-dont-show input { width: 15px; height: 15px; accent-color: var(--ui-primary); cursor: pointer; }
     .tour-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .btn-tour { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 9px; padding: 7px 13px; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-    .btn-tour:hover:not(:disabled) { background: #f1f5f9; }
+    .btn-tour { border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-body); border-radius: 8px; padding: 7px 13px; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .btn-tour:hover:not(:disabled) { background: var(--ui-surface-2); }
     .btn-tour:disabled { opacity: .45; cursor: not-allowed; }
-    .btn-tour.primary { background: #0f766e; border-color: #0f766e; color: #fff; }
-    .btn-tour.primary:hover { background: #0d5f59; }
+    .btn-tour.primary { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
+    .btn-tour.primary:hover { background: var(--ui-primary-dark); }
   `],
   template: `
     @if (open()) {

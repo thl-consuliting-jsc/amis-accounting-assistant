@@ -38,46 +38,46 @@ interface PreviewApiResult {
   },
   styles: [`
     .pv-backdrop { position: fixed; inset: 0; z-index: 1400; background: rgba(15, 23, 42, .58); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 18px; }
-    .pv-modal { width: min(1240px, 100%); height: min(88dvh, 860px); background: #fff; border-radius: 14px; border: 1px solid #cbd5e1; box-shadow: 0 24px 64px rgba(15, 23, 42, .32); display: flex; flex-direction: column; overflow: hidden; }
-    .pv-modal.excel { width: 100%; height: 100%; border-radius: 6px; }
+    .pv-modal { width: min(1240px, 100%); height: min(88dvh, 860px); background: #fff; border-radius: 12px; border: 1px solid var(--ui-border-strong); box-shadow: 0 24px 64px rgba(15, 23, 42, .32); display: flex; flex-direction: column; overflow: hidden; }
+    .pv-modal.excel { width: 100%; height: 100%; border-radius: 8px; }
     .excel .pv-head { background: #217346; padding: 7px 12px; border-bottom: 0; }
     .excel .pv-title strong { color: white; font-size: 13px; }
     .excel .pv-badge, .excel .pv-close, .excel .pv-btn { background: white; color: #185c37; border-color: transparent; }
     .excel .pv-body { overflow: hidden; }
     .pv-readonly { background: #fff4ce; color: #473c16; padding: 5px 14px; font-size: 12px; }
-    .pv-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }
+    .pv-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--ui-border); background: var(--ui-surface); }
     @media (max-width: 580px) {
       .pv-backdrop { padding: 4px; }
       .pv-head { padding: 8px; gap: 6px; }
     }
     .pv-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .pv-title strong { font-size: 14.5px; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .pv-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #e6f4f1; color: #0f766e; text-transform: uppercase; flex-shrink: 0; }
+    .pv-title strong { font-size: 14px; color: var(--ui-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pv-badge { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--ui-soft); color: var(--ui-primary); text-transform: uppercase; flex-shrink: 0; }
     .pv-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-    .pv-btn { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; border-radius: 8px; padding: 6px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-    .pv-btn:hover { background: #f1f5f9; }
-    .pv-btn.primary { background: #0f766e; border-color: #0f766e; color: #fff; }
-    .pv-btn.primary:hover { background: #0d5f59; }
-    .pv-close { width: 32px; height: 32px; border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 8px; font-size: 18px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-    .pv-close:hover { background: #f1f5f9; color: #0f172a; }
-    .pv-sheets { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-bottom: 1px solid #e2e8f0; background: #fff; overflow-x: auto; }
-    .pv-sheet-tab { border: 1px solid #cbd5e1; background: #f8fafc; color: #475569; border-radius: 7px; padding: 5px 11px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-    .pv-sheet-tab.active { background: #0f766e; border-color: #0f766e; color: #fff; }
-    .pv-sheet-meta { margin-left: auto; font-size: 12px; color: #64748b; white-space: nowrap; }
-    .pv-body { flex: 1; min-height: 0; overflow: auto; background: #f8fafc; position: relative; }
-    .pv-center { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 28px; text-align: center; color: #475569; font-size: 13.5px; }
+    .pv-btn { border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .pv-btn:hover { background: var(--ui-surface-2); }
+    .pv-btn.primary { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
+    .pv-btn.primary:hover { background: var(--ui-primary-dark); }
+    .pv-close { width: 32px; height: 32px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-body); border-radius: 8px; font-size: 18px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .pv-close:hover { background: var(--ui-surface-2); color: var(--ui-ink); }
+    .pv-sheets { display: flex; align-items: center; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--ui-border); background: #fff; overflow-x: auto; }
+    .pv-sheet-tab { border: 1px solid var(--ui-border-strong); background: var(--ui-surface); color: var(--ui-sub); border-radius: 8px; padding: 5px 11px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .pv-sheet-tab.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
+    .pv-sheet-meta { margin-left: auto; font-size: 12px; color: var(--ui-muted); white-space: nowrap; }
+    .pv-body { flex: 1; min-height: 0; overflow: auto; background: var(--ui-surface); position: relative; }
+    .pv-center { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 28px; text-align: center; color: var(--ui-sub); font-size: 14px; }
     .pv-pdf { width: 100%; height: 100%; border: 0; display: block; background: #525659; }
     .pv-img-wrap { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; }
     .pv-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; box-shadow: 0 8px 24px rgba(15,23,42,.12); background: #fff; }
-    .pv-text { margin: 0; padding: 18px 20px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.55; color: #0f172a; white-space: pre-wrap; word-break: break-word; background: #fff; min-height: 100%; box-sizing: border-box; }
+    .pv-text { margin: 0; padding: 18px 20px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.55; color: var(--ui-ink); white-space: pre-wrap; word-break: break-word; background: #fff; min-height: 100%; box-sizing: border-box; }
     .pv-grid-wrap { width: 100%; height: 100%; overflow: auto; background: #fff; }
     .pv-grid { border-collapse: collapse; font-size: 12px; min-width: 100%; font-variant-numeric: tabular-nums; }
-    .pv-grid td, .pv-grid th { border: 1px solid #e2e8f0; padding: 5px 9px; white-space: nowrap; max-width: 340px; overflow: hidden; text-overflow: ellipsis; color: #0f172a; }
-    .pv-grid thead th { background: #f1f5f9; color: #475569; font-weight: 700; text-align: center; position: sticky; top: 0; z-index: 3; font-size: 11px; }
+    .pv-grid td, .pv-grid th { border: 1px solid var(--ui-border); padding: 5px 9px; white-space: nowrap; max-width: 340px; overflow: hidden; text-overflow: ellipsis; color: var(--ui-ink); }
+    .pv-grid thead th { background: var(--ui-surface-2); color: var(--ui-sub); font-weight: 700; text-align: center; position: sticky; top: 0; z-index: 3; font-size: 12px; }
     .pv-grid thead th.row-num { left: 0; z-index: 4; min-width: 40px; }
-    .pv-grid tbody td.row-num { background: #f8fafc; color: #64748b; text-align: right; position: sticky; left: 0; z-index: 1; min-width: 40px; font-weight: 600; }
-    .pv-grid tbody tr:hover td { background: #f0fdfa; }
-    .pv-spin { width: 22px; height: 22px; border: 3px solid #ccfbf1; border-top-color: #0f766e; border-radius: 50%; animation: pvSpin .75s linear infinite; }
+    .pv-grid tbody td.row-num { background: var(--ui-surface); color: var(--ui-muted); text-align: right; position: sticky; left: 0; z-index: 1; min-width: 40px; font-weight: 600; }
+    .pv-grid tbody tr:hover td { background: var(--ui-softer); }
+    .pv-spin { width: 22px; height: 22px; border: 3px solid var(--ui-soft); border-top-color: var(--ui-primary); border-radius: 50%; animation: pvSpin .75s linear infinite; }
     @keyframes pvSpin { to { transform: rotate(360deg); } }
   `],
   template: `
@@ -131,7 +131,7 @@ interface PreviewApiResult {
               </div>
             } @else if (error()) {
               <div class="pv-center">
-                <div style="color:#b91c1c;font-weight:600;">{{ error() }}</div>
+                <div style="color:var(--ui-danger);font-weight:600;">{{ error() }}</div>
                 <button type="button" class="pv-btn primary" (click)="downloadCurrent()">Tải xuống tệp</button>
               </div>
             } @else if (data(); as d) {
@@ -181,7 +181,7 @@ interface PreviewApiResult {
             }
           </div>
           @if (isExcel() && !basicPreview() && error()) {
-            <div role="alert" style="padding:8px 16px;color:#b91c1c">{{ error() }}</div>
+            <div role="alert" style="padding:8px 16px;color:var(--ui-danger)">{{ error() }}</div>
           }
         </div>
       </div>

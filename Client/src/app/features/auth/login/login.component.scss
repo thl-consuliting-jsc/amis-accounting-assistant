@@ -4,7 +4,7 @@
   min-height: 0;
   overflow-y: auto;
   background-color: #faf8f5;
-  color: #0f172a;
+  color: var(--ui-ink);
 }
 
 .login-page {
@@ -70,7 +70,7 @@
   font-size: 1.25rem;
   font-weight: 700;
   letter-spacing: -0.015em;
-  color: #0b1f3a;
+  color: var(--ui-ink);
 }
 
 .brand-divider {
@@ -82,14 +82,14 @@
 .brand-product {
   font-size: 1.15rem;
   font-weight: 600;
-  color: #0d7364;
+  color: var(--ui-primary-dark);
 }
 
 .header-help-btn {
   appearance: none;
   border: 1px solid transparent;
   background: transparent;
-  color: #334155;
+  color: var(--ui-body);
   font-size: 0.95rem;
   font-weight: 600;
   padding: 0.45rem 0.75rem;
@@ -98,12 +98,12 @@
   transition: color 0.15s ease, background-color 0.15s ease;
 
   &:hover {
-    color: #0b1f3a;
+    color: var(--ui-ink);
     background-color: rgba(15, 23, 42, 0.05);
   }
 
   &:focus-visible {
-    outline: 2px solid #0d7364;
+    outline: 2px solid var(--ui-primary-dark);
     outline-offset: 2px;
   }
 }
@@ -149,9 +149,9 @@
   align-items: center;
   padding: 0.35rem 1rem;
   border-radius: 999px;
-  background-color: #e4f2ef;
-  color: #0d7364;
-  font-size: 0.78rem;
+  background-color: var(--ui-soft);
+  color: var(--ui-primary-dark);
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -163,7 +163,7 @@
   font-size: 2.25rem;
   line-height: 1.18;
   font-weight: 700;
-  color: #0b1f3a;
+  color: var(--ui-ink);
   letter-spacing: -0.02em;
 }
 
@@ -172,7 +172,7 @@
   font-size: 1.05rem;
   line-height: 1.5;
   font-weight: 500;
-  color: #334155;
+  color: var(--ui-body);
 }
 
 /* Feedback states: Pending Approval & Error */
@@ -190,15 +190,15 @@
 }
 
 .status-banner--pending {
-  background-color: #fef9ec;
-  border: 1px solid #f5d08a;
-  color: #7c4a03;
+  background-color: var(--ui-warn-soft);
+  border: 1px solid var(--ui-warn-line);
+  color: var(--ui-warn);
 }
 
 .status-banner--error {
-  background-color: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #991b1b;
+  background-color: var(--ui-danger-soft);
+  border: 1px solid var(--ui-danger-line);
+  color: var(--ui-danger);
 }
 
 .status-icon {
@@ -232,9 +232,9 @@
   width: 100%;
   min-height: 3.35rem;
   padding: 0.75rem 1.5rem;
-  border: 1px solid #095e52;
+  border: 1px solid var(--ui-primary-dark);
   border-radius: 0.65rem;
-  background-color: #0d7364;
+  background-color: var(--ui-primary-dark);
   color: #ffffff;
   font-size: 1.08rem;
   font-weight: 700;
@@ -246,7 +246,7 @@
   transition: background-color 0.16s ease, box-shadow 0.16s ease, transform 0.08s ease;
 
   &:hover:not(:disabled) {
-    background-color: #095e52;
+    background-color: var(--ui-primary-dark);
     box-shadow: 0 6px 16px -4px rgba(13, 115, 100, 0.35);
   }
 
@@ -255,7 +255,7 @@
   }
 
   &:focus-visible {
-    outline: 3px solid #0d7364;
+    outline: 3px solid var(--ui-primary-dark);
     outline-offset: 3px;
   }
 
@@ -293,7 +293,7 @@
   margin: 1.15rem 0 0;
   font-size: 0.92rem;
   line-height: 1.45;
-  color: #475569;
+  color: var(--ui-sub);
   font-weight: 500;
 }
 
@@ -321,17 +321,17 @@
 .step-icon {
   width: 1.75rem;
   height: 1.75rem;
-  color: #0d7364;
+  color: var(--ui-primary-dark);
 }
 
 .step-label {
   font-size: 0.92rem;
   font-weight: 600;
-  color: #1e293b;
+  color: var(--ui-ink);
 }
 
 .step-arrow {
-  color: #64748b;
+  color: var(--ui-muted);
   font-size: 1.1rem;
   font-weight: 600;
   margin-bottom: 1.4rem;
@@ -360,7 +360,7 @@
   margin: 0;
   font-size: 0.9rem;
   font-weight: 500;
-  color: #475569;
+  color: var(--ui-sub);
 }
 
 .footer-links {
@@ -375,25 +375,25 @@
   background: transparent;
   padding: 0.25rem 0.35rem;
   border-radius: 0.35rem;
-  color: #334155;
+  color: var(--ui-body);
   font-size: 0.9rem;
   font-weight: 500;
   cursor: pointer;
 
   &:hover {
-    color: #0b1f3a;
+    color: var(--ui-ink);
     text-decoration: underline;
   }
 
   &:focus-visible {
-    outline: 2px solid #0d7364;
+    outline: 2px solid var(--ui-primary-dark);
     outline-offset: 2px;
   }
 }
 
 .footer-dot {
-  color: #64748b;
-  font-size: 0.85rem;
+  color: var(--ui-muted);
+  font-size: 12px;
 }
 
 /* Accessible lightweight info modal */
@@ -429,7 +429,7 @@
     margin: 0;
     font-size: 1.15rem;
     font-weight: 700;
-    color: #0b1f3a;
+    color: var(--ui-ink);
   }
 }
 
@@ -437,7 +437,7 @@
   appearance: none;
   border: 1px solid rgba(15, 23, 42, 0.12);
   background: #ffffff;
-  color: #334155;
+  color: var(--ui-body);
   width: 2rem;
   height: 2rem;
   border-radius: 0.5rem;
@@ -445,12 +445,12 @@
   cursor: pointer;
 
   &:hover {
-    background-color: #f1f5f9;
-    color: #0b1f3a;
+    background-color: var(--ui-surface-2);
+    color: var(--ui-ink);
   }
 
   &:focus-visible {
-    outline: 2px solid #0d7364;
+    outline: 2px solid var(--ui-primary-dark);
     outline-offset: 2px;
   }
 }
@@ -458,7 +458,7 @@
 .info-dialog-body {
   font-size: 0.95rem;
   line-height: 1.55;
-  color: #334155;
+  color: var(--ui-body);
 
   p {
     margin: 0 0 0.75rem;
@@ -507,7 +507,7 @@
   }
 
   .step-label {
-    font-size: 0.82rem;
+    font-size: 12px;
   }
 
   .step-arrow {

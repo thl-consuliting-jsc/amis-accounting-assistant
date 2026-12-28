@@ -16,8 +16,8 @@ import { forkJoin } from 'rxjs';
     .formula textarea { flex: 1; min-width: 0; min-height: 28px; max-height: 25vh; resize: vertical; }
     .status { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center;
       gap: 12px; padding: 16px; font-size: 14px; color: #475569; text-align: center; background: white; }
-    progress { accent-color: #0f766e; }
-    button { border: 1px solid #0f766e; color: #0f766e; background: white; border-radius: 8px;
+    progress { accent-color: var(--ui-primary); }
+    button { border: 1px solid var(--ui-primary); color: var(--ui-primary); background: white; border-radius: 8px;
       padding: 7px 12px; cursor: pointer; }
   `],
   template: `

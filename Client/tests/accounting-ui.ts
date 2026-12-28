@@ -125,7 +125,7 @@ try {
   const panel = page.locator('app-master-data-panel');
   await panel.getByRole('button', { name: /Quy tắc hạch toán/ }).click();
   await panel.getByRole('button', { name: 'Sửa quy tắc QT00001' }).click();
-  await panel.getByPlaceholder(/TK Nợ/).fill('6423');
+  await panel.getByLabel(/TK Nợ/).fill('6423');
   await shot('ke-toan-2-sua-quy-tac');
   await panel.getByRole('button', { name: 'Lưu thay đổi' }).click();
   await panel.getByText('6423').waitFor();

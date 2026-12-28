@@ -238,9 +238,9 @@
                 <td class="num"><strong>{{format(invoice.tgtttbso)}}</strong></td>
                 <td>
                   <span class="pill" [class.ok]="invoice.tthai === 1" [class.reauth]="invoice.tthai === 6" [class.running]="invoice.tthai !== 1 && invoice.tthai !== 6">
-                    @if (invoice.tthai === 1) { <i class="fa-solid fa-circle" style="font-size:6px;margin-right:5px;" aria-hidden="true"></i> }
+                    @if (invoice.tthai === 1) { <i class="fa-solid fa-circle" style="font-size:12px;margin-right:5px;" aria-hidden="true"></i> }
                     @else if (invoice.tthai === 6) { <i class="fa-solid fa-xmark" style="margin-right:4px;" aria-hidden="true"></i> }
-                    @else { <i class="fa-solid fa-rotate" style="font-size:10px;margin-right:4px;" aria-hidden="true"></i> }
+                    @else { <i class="fa-solid fa-rotate" style="font-size:12px;margin-right:4px;" aria-hidden="true"></i> }
                     {{invoiceStatusLabel(invoice.tthai)}}
                   </span>
                 </td>
@@ -261,11 +261,11 @@
                 </td>
                 @if (showInvoiceFlags()) {
                   <td>{{invoice.khmshdon}}</td>
-                  <td class="chk-col"><input type="checkbox" [checked]="invoice.isNotForDeclaration" (change)="setFlag(invoice, 'isNotForDeclaration', $any($event.target).checked)"></td>
-                  <td class="chk-col"><input type="checkbox" [checked]="invoice.isTuChoiKeKhai" (change)="setFlag(invoice, 'isRejectedForDeclaration', $any($event.target).checked)"></td>
+                  <td class="chk-col"><input aria-label="Không kê khai" type="checkbox" [checked]="invoice.isNotForDeclaration" (change)="setFlag(invoice, 'isNotForDeclaration', $any($event.target).checked)"></td>
+                  <td class="chk-col"><input aria-label="Từ chối kê khai" type="checkbox" [checked]="invoice.isTuChoiKeKhai" (change)="setFlag(invoice, 'isRejectedForDeclaration', $any($event.target).checked)"></td>
                   <td class="chk-col">
                     @if (invoice.invoiceType === 'PURCHASE') {
-                      <input type="checkbox" [checked]="invoice.isKhongDuDieuKienKhauTru" (change)="setFlag(invoice, 'isNotDeductible', $any($event.target).checked)">
+                      <input aria-label="Không đủ điều kiện khấu trừ" type="checkbox" [checked]="invoice.isKhongDuDieuKienKhauTru" (change)="setFlag(invoice, 'isNotDeductible', $any($event.target).checked)">
                     } @else { — }
                   </td>
                 }
@@ -284,7 +284,7 @@
       </div>
       <footer class="pager">
         <span>Hiển thị {{filter.offset + (invoices().length ? 1 : 0)}} – {{filter.offset + invoices().length}} / {{format(total())}} hóa đơn</span>
-        <select [ngModel]="filter.limit" (ngModelChange)="setPageSize($event)" style="width:auto;min-width:96px;height:30px;min-height:30px;">
+        <select aria-label="Số dòng mỗi trang" [ngModel]="filter.limit" (ngModelChange)="setPageSize($event)" style="width:auto;min-width:96px;height:30px;min-height:30px;">
           <option [value]="10">10 / trang</option>
           <option [value]="20">20 / trang</option>
           <option [value]="50">50 / trang</option>
@@ -393,12 +393,12 @@
         <div class="sched-top-grid">
           <div class="sched-left-col">
             @if (retryQueueItems().length > 0) {
-              <div style="margin-bottom:14px;background:#fff;border:1px solid #f5d08a;border-left:4px solid #d97706;border-radius:10px;padding:12px 14px;">
+              <div style="margin-bottom:14px;background:#fff;border:1px solid var(--ui-warn-line);border-left:4px solid #d97706;border-radius:12px;padding:12px 14px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
                   <div style="display:flex;align-items:center;gap:8px;">
-                    <i class="fa-solid fa-rotate" style="color:#b45309;" aria-hidden="true"></i>
-                    <strong style="font-size:13.5px;color:#0f172a;">Hàng đợi lỗi tự động thử lại ({{retryQueueItems().length}} mục)</strong>
-                    <span style="font-size:12px;color:#64748b;">Tự động lưu log &amp; chạy nền thử lại giãn cách cho đến khi hoàn tất</span>
+                    <i class="fa-solid fa-rotate" style="color:var(--ui-warn);" aria-hidden="true"></i>
+                    <strong style="font-size:14px;color:var(--ui-ink);">Hàng đợi lỗi tự động thử lại ({{retryQueueItems().length}} mục)</strong>
+                    <span style="font-size:12px;color:var(--ui-muted);">Tự động lưu log &amp; chạy nền thử lại giãn cách cho đến khi hoàn tất</span>
                   </div>
                   <div style="display:flex;gap:6px;">
                     @if (can('EINVOICE:SYNC')) {
@@ -408,7 +408,7 @@
                   </div>
                 </div>
                 <div class="table-scroll" style="margin:0;max-height:220px;">
-                  <table style="min-width:580px;font-size:12.5px;">
+                  <table style="min-width:580px;font-size:13px;">
                     <thead>
                       <tr>
                         <th>Loại</th>
@@ -423,30 +423,30 @@
                       @for (rq of retryQueueItems(); track rq.id) {
                         <tr>
                           <td>
-                            <span style="font-weight:600;color:#92400e;">{{rq.kind === 'MISSING_XML' ? 'Thiếu XML gốc' : 'Lát lỗi (429/mạng)'}}</span>
+                            <span style="font-weight:600;color:var(--ui-warn);">{{rq.kind === 'MISSING_XML' ? 'Thiếu XML gốc' : 'Lát lỗi (429/mạng)'}}</span>
                           </td>
                           <td>
                             <div style="font-weight:600;">{{formatRetryStream(rq.stream)}}</div>
-                            <div style="font-size:11.5px;color:#64748b;">{{rq.dateFrom | date:'dd/MM/yyyy'}} – {{rq.dateTo | date:'dd/MM/yyyy'}}@if (rq.invoiceCount > 0) { · {{rq.invoiceCount}} HĐ }</div>
+                            <div style="font-size:12px;color:var(--ui-muted);">{{rq.dateFrom | date:'dd/MM/yyyy'}} – {{rq.dateTo | date:'dd/MM/yyyy'}}@if (rq.invoiceCount > 0) { · {{rq.invoiceCount}} HĐ }</div>
                           </td>
-                          <td style="max-width:260px;min-width:180px;white-space:normal;overflow-wrap:anywhere;line-height:1.35;color:#475569;">{{rq.lastError}}</td>
+                          <td style="max-width:260px;min-width:180px;white-space:normal;overflow-wrap:anywhere;line-height:1.35;color:var(--ui-sub);">{{rq.lastError}}</td>
                           <td>
                             @if (rq.status === 'RUNNING') {
-                              <span style="color:#0f766e;font-weight:600;">Đang thử lại…</span>
+                              <span style="color:var(--ui-primary);font-weight:600;">Đang thử lại…</span>
                             } @else if (rq.status === 'WAITING_AUTH') {
-                              <span style="color:#b91c1c;font-weight:600;">Chờ đăng nhập lại</span>
+                              <span style="color:var(--ui-danger);font-weight:600;">Chờ đăng nhập lại</span>
                             } @else if (rq.status === 'EXHAUSTED') {
-                              <span style="color:#b91c1c;font-weight:600;">Đã thử tối đa ({{rq.attemptCount}}/{{rq.maxAttempts}})</span>
+                              <span style="color:var(--ui-danger);font-weight:600;">Đã thử tối đa ({{rq.attemptCount}}/{{rq.maxAttempts}})</span>
                             } @else {
-                              <span style="color:#b45309;font-weight:600;">Chờ thử ({{rq.attemptCount}}/{{rq.maxAttempts}})</span>
+                              <span style="color:var(--ui-warn);font-weight:600;">Chờ thử ({{rq.attemptCount}}/{{rq.maxAttempts}})</span>
                             }
                           </td>
-                          <td style="white-space:nowrap;color:#475569;">
+                          <td style="white-space:nowrap;color:var(--ui-sub);">
                             {{rq.nextRetryAtUtc ? (rq.nextRetryAtUtc | date:'HH:mm dd/MM') : '—'}}
                           </td>
                           @if (can('EINVOICE:SYNC')) {
                             <td>
-                              <button type="button" style="padding:3px 7px;font-size:11.5px;" (click)="dismissRetryItem(rq.id)" title="Bỏ qua mục này">×</button>
+                              <button type="button" style="padding:3px 7px;font-size:12px;" (click)="dismissRetryItem(rq.id)" title="Bỏ qua mục này">×</button>
                             </td>
                           }
                         </tr>
@@ -496,7 +496,7 @@
                               [class.gap]="stream.enabled && stream.missingDaysCount > 0"
                               [class.off]="!stream.enabled">
                           @if (!stream.enabled) {
-                            <i class="fa-solid fa-power-off" style="margin-right:5px;font-size:10px;" aria-hidden="true"></i> Đang tắt
+                            <i class="fa-solid fa-power-off" style="margin-right:5px;font-size:12px;" aria-hidden="true"></i> Đang tắt
                           } @else if (stream.missingDaysCount === 0) {
                             <i class="fa-solid fa-circle-check" style="margin-right:5px;" aria-hidden="true"></i> Đã đồng bộ đủ
                           } @else {
@@ -518,7 +518,7 @@
 
           <div class="sched-panel-card">
             <div class="sched-panel-head">
-              <i class="fa-regular fa-calendar" style="color:#0d9488;" aria-hidden="true"></i>
+              <i class="fa-regular fa-calendar" style="color:var(--ui-primary);" aria-hidden="true"></i>
               <span>Lịch chạy của {{currentCompanyObj()?.companyName || currentTaxCode()}}</span>
             </div>
             @if (currentCompanySchedule(); as curSched) {
@@ -530,24 +530,24 @@
                 </div>
               </div>
               <div class="sched-run-box">
-                <span class="kpi-icon blue" style="border-radius:50%;width:40px;height:40px;flex:0 0 40px;background:#e2e8f0;color:#334155;"><i class="fa-regular fa-clock" style="font-size:15px;" aria-hidden="true"></i></span>
+                <span class="kpi-icon blue" style="border-radius:50%;width:40px;height:40px;flex:0 0 40px;background:var(--ui-border);color:var(--ui-body);"><i class="fa-regular fa-clock" style="font-size:16px;" aria-hidden="true"></i></span>
                 <div>
                   <small>Lần chạy gần nhất</small>
                   <strong>{{curSched.lastRunAt ? (curSched.lastRunAt | date:'dd/MM/yyyy HH:mm') : 'Chưa chạy'}}</strong>
                 </div>
               </div>
-              <div style="border-top:1px solid #edf2f7;padding-top:10px;display:grid;gap:8px;">
+              <div style="border-top:1px solid var(--ui-surface-2);padding-top:10px;display:grid;gap:8px;">
                 <div class="sched-meta-line">
-                  <i class="fa-regular fa-calendar" style="color:#475569;" aria-hidden="true"></i>
+                  <i class="fa-regular fa-calendar" style="color:var(--ui-sub);" aria-hidden="true"></i>
                   <span>Gối đầu <strong>{{curSched.overlapDays}} ngày</strong></span>
                 </div>
                 <div class="sched-meta-line">
-                  <i class="fa-solid fa-arrows-rotate" style="color:#475569;" aria-hidden="true"></i>
+                  <i class="fa-solid fa-arrows-rotate" style="color:var(--ui-sub);" aria-hidden="true"></i>
                   <span>{{curSched.autoResumeOnLogin ? 'Chạy bù khi kết nối lại' : 'Chạy theo khung giờ cố định'}}</span>
                 </div>
               </div>
             } @else {
-              <p style="font-size:12.5px;color:#64748b;margin:4px 0;">Công ty chưa có lịch đồng bộ tự động.</p>
+              <p style="font-size:13px;color:var(--ui-muted);margin:4px 0;">Công ty chưa có lịch đồng bộ tự động.</p>
               @if (canManageSchedule()) {
                 <button type="button" class="btn-green" (click)="openScheduleModal(null)">Cài đặt lịch ngay</button>
               }
@@ -558,7 +558,7 @@
 
       <div class="batch-sched-bar" style="margin:6px 0 4px;">
         <div class="batch-sched-left">
-          <h4 class="sched-section-title"><i class="fa-solid fa-layer-group" style="color:#0d9488;" aria-hidden="true"></i>Lịch đồng bộ của các công ty</h4>
+          <h4 class="sched-section-title"><i class="fa-solid fa-layer-group" style="color:var(--ui-primary);" aria-hidden="true"></i>Lịch đồng bộ của các công ty</h4>
           @if (selectedScheduleIds().length > 0) {
             <span class="slot-pill">Đã chọn {{selectedScheduleIds().length}} công ty</span>
           }
@@ -578,7 +578,7 @@
           <thead>
             <tr>
               <th style="width:36px;text-align:center">
-                <input type="checkbox" [disabled]="!editableSchedules().length" [checked]="allSchedulesSelected()" (change)="toggleAllScheduleRows($any($event.target).checked)" title="Chọn các MST được quyền đồng bộ">
+                <input aria-label="Chọn tất cả lịch" type="checkbox" [disabled]="!editableSchedules().length" [checked]="allSchedulesSelected()" (change)="toggleAllScheduleRows($any($event.target).checked)" title="Chọn các MST được quyền đồng bộ">
               </th>
               <th>Công ty</th>
               <th>Luồng hóa đơn</th>
@@ -593,7 +593,7 @@
             @for (item of allSchedules(); track item.id) {
               <tr [class.selected-row]="isScheduleRowSelected(item.id)">
                 <td style="text-align:center">
-                  <input type="checkbox" [disabled]="!canManageSchedule(item.companyTaxCode)" [checked]="isScheduleRowSelected(item.id)" (change)="toggleScheduleRow(item.id)">
+                  <input aria-label="Chọn lịch này" type="checkbox" [disabled]="!canManageSchedule(item.companyTaxCode)" [checked]="isScheduleRowSelected(item.id)" (change)="toggleScheduleRow(item.id)">
                 </td>
                 <td>
                   <strong class="code-link">{{item.scheduleName}}</strong>
@@ -621,7 +621,7 @@
                   </span>
                 </td>
                 <td>
-                  <i class="fa-regular fa-calendar" style="color:#64748b;margin-right:6px;" aria-hidden="true"></i>
+                  <i class="fa-regular fa-calendar" style="color:var(--ui-muted);margin-right:6px;" aria-hidden="true"></i>
                   <span>{{item.timeSlots.join(', ')}} {{weekdaySummary(item.daysOfWeek) | lowercase}}</span>
                 </td>
                 <td>
@@ -647,8 +647,8 @@
                 </td>
                 <td class="row-btns">
                   @if (canManageSchedule(item.companyTaxCode)) {
-                  <button type="button" class="btn-soft-blue" (click)="runScheduleNow(item)" [disabled]="busy()"><i class="fa-solid fa-play" style="font-size:10px;" aria-hidden="true"></i> Chạy ngay</button>
-                  <button type="button" (click)="openScheduleModal(item)"><i class="fa-solid fa-pen" style="font-size:10px;" aria-hidden="true"></i> Sửa</button>
+                  <button type="button" class="btn-soft-blue" (click)="runScheduleNow(item)" [disabled]="busy()"><i class="fa-solid fa-play" style="font-size:12px;" aria-hidden="true"></i> Chạy ngay</button>
+                  <button type="button" (click)="openScheduleModal(item)"><i class="fa-solid fa-pen" style="font-size:12px;" aria-hidden="true"></i> Sửa</button>
                   <button type="button" class="icon-action-btn" (click)="toggleScheduleActive(item)" [title]="item.enabled ? 'Tạm dừng' : 'Bật'">
                     <i class="fa-solid" [class.fa-pause]="item.enabled" [class.fa-play]="!item.enabled" aria-hidden="true"></i>
                   </button>
@@ -938,7 +938,7 @@
     }
     <footer class="pager">
       <span>Hiển thị {{taxStartIndex()}} – {{taxEndIndex()}} trên {{format(taxTotalCount())}} {{taxSubTab() === 'GNT' ? 'chứng từ' : 'tờ khai'}}</span>
-      <select [ngModel]="taxPageSize()" (ngModelChange)="setTaxPageSize($event)" style="width:auto;min-width:96px;height:30px;min-height:30px;">
+      <select aria-label="Số dòng mỗi trang" [ngModel]="taxPageSize()" (ngModelChange)="setTaxPageSize($event)" style="width:auto;min-width:96px;height:30px;min-height:30px;">
         <option [value]="10">10 / trang</option>
         <option [value]="20">20 / trang</option>
         <option [value]="50">50 / trang</option>
@@ -970,20 +970,20 @@
       @if (overviewSubTab() === 'ALL_COMPANIES') {
         <div class="kpi-strip" style="padding:0;margin-bottom:14px;">
           <div class="kpi-card"><small>Doanh nghiệp</small><strong>{{overviewStats().companies}} doanh nghiệp</strong><small>Đủ TK: {{overviewStats().withAuth}} - Thiếu TK: {{overviewStats().missingAuth}}</small></div>
-          <div class="kpi-card"><small>Hóa đơn bán ra</small><strong style="color:#0369a1">{{overviewStats().soldCount}} hóa đơn</strong><small>Tổng: {{format(overviewStats().soldTotal)}} đ</small></div>
-          <div class="kpi-card"><small>Hóa đơn mua vào</small><strong style="color:#15803d">{{overviewStats().purchaseCount}} hóa đơn</strong><small>Tổng: {{format(overviewStats().purchaseTotal)}} đ</small></div>
-          <div class="kpi-card"><small>Tờ khai &amp; XML gốc</small><strong style="color:#b45309">{{overviewStats().taxDocs}} tờ khai &amp; GNT</strong><small>Thiếu XML: {{overviewStats().missingXml}} HĐ - {{overviewStats().missingData}} Cty thiếu kỳ</small></div>
+          <div class="kpi-card"><small>Hóa đơn bán ra</small><strong style="color:var(--ui-info)">{{overviewStats().soldCount}} hóa đơn</strong><small>Tổng: {{format(overviewStats().soldTotal)}} đ</small></div>
+          <div class="kpi-card"><small>Hóa đơn mua vào</small><strong style="color:var(--ui-ok)">{{overviewStats().purchaseCount}} hóa đơn</strong><small>Tổng: {{format(overviewStats().purchaseTotal)}} đ</small></div>
+          <div class="kpi-card"><small>Tờ khai &amp; XML gốc</small><strong style="color:var(--ui-warn)">{{overviewStats().taxDocs}} tờ khai &amp; GNT</strong><small>Thiếu XML: {{overviewStats().missingXml}} HĐ - {{overviewStats().missingData}} Cty thiếu kỳ</small></div>
         </div>
 
         <div class="suite-actions" style="justify-content: space-between; margin-bottom: 10px;">
           <div class="suite-actions">
-            <span style="font-size:12px;color:#64748b;">Lọc tình trạng:</span>
+            <span style="font-size:12px;color:var(--ui-muted);">Lọc tình trạng:</span>
             <button type="button" class="chip-btn" [class.active]="overviewFilterMode() === 'ALL'" (click)="overviewFilterMode.set('ALL')">Tất cả ({{overviewStats().companies}})</button>
             <button type="button" class="chip-btn" [class.active]="overviewFilterMode() === 'MISSING'" (click)="overviewFilterMode.set('MISSING')">Thiếu dữ liệu ({{overviewStats().missingData}})</button>
             <button type="button" class="chip-btn" [class.active]="overviewFilterMode() === 'NO_AUTH'" (click)="overviewFilterMode.set('NO_AUTH')">Thiếu TK ({{overviewStats().missingAuth}})</button>
             <button type="button" class="chip-btn" [class.active]="overviewFilterMode() === 'COMPLETE'" (click)="overviewFilterMode.set('COMPLETE')">Đầy đủ ({{overviewStats().complete}})</button>
           </div>
-          <input [(ngModel)]="overviewSearch" placeholder="Tìm tên công ty hoặc MST..." style="width:260px">
+          <input aria-label="Tìm tên công ty hoặc MST" [(ngModel)]="overviewSearch" placeholder="Tìm tên công ty hoặc MST..." style="width:260px">
         </div>
 
         <div class="table-scroll">
@@ -1009,9 +1009,9 @@
                   <td class="num">TK: {{row.toKhaiCount}} - GNT: {{row.gntCount}}<div class="muted-sub">DVC: {{row.dvcCount}} - TĐT: {{row.tdtCount}}</div></td>
                   <td><strong>{{row.coveredMonths}} / 12 tháng</strong></td>
                   <td style="white-space:normal;max-width:220px;">
-                    @if (!row.hasGdtAccount) { <span style="color:#b45309">Thiếu TK HĐĐT</span> }
-                    @if (row.missingXmlCount > 0) { <span style="color:#dc2626"> - Thiếu {{row.missingXmlCount}} XML</span> }
-                    @if (row.hasGdtAccount && row.missingXmlCount === 0 && row.coveredMonths === 12) { <span style="color:#15803d">Đầy đủ</span> }
+                    @if (!row.hasGdtAccount) { <span style="color:var(--ui-warn)">Thiếu TK HĐĐT</span> }
+                    @if (row.missingXmlCount > 0) { <span style="color:var(--ui-danger)"> - Thiếu {{row.missingXmlCount}} XML</span> }
+                    @if (row.hasGdtAccount && row.missingXmlCount === 0 && row.coveredMonths === 12) { <span style="color:var(--ui-ok)">Đầy đủ</span> }
                   </td>
                   <td class="suite-actions">
                     <button type="button" (click)="overviewTaxCode.set(row.taxCode); overviewSubTab.set('MONTHLY_12'); loadOverview()">Chi tiết 12T</button>
@@ -1026,14 +1026,14 @@
         </div>
       } @else {
         @if (selectedOverviewCompany(); as co) {
-          <div class="suite-actions" style="justify-content:space-between;background:#f8fbfc;border:1px solid #d9e5ed;border-radius:10px;padding:10px 14px;margin-bottom:12px;">
+          <div class="suite-actions" style="justify-content:space-between;background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:12px;padding:10px 14px;margin-bottom:12px;">
             <div class="suite-actions">
               <button type="button" (click)="overviewSubTab.set('ALL_COMPANIES')">← Tất cả công ty</button>
               <strong>{{co.taxCode}} - {{co.companyName}}</strong>
               <span class="pill" [class.ok]="co.hasGdtAccount && co.hasTdtAccount" [class.gap]="!co.hasGdtAccount || !co.hasTdtAccount">
                 {{co.hasGdtAccount && co.hasTdtAccount ? 'Đủ TK HĐ & Thuế' : 'Thiếu TK cổng Thuế'}}
               </span>
-              <small style="color:#64748b;">Năm {{overviewYear}} - Độ phủ {{co.coveredMonths}}/12 tháng</small>
+              <small style="color:var(--ui-muted);">Năm {{overviewYear}} - Độ phủ {{co.coveredMonths}}/12 tháng</small>
             </div>
             @if (can('EINVOICE:SYNC', co.taxCode)) {
               <button type="button" class="active" (click)="openBatchSync([co.taxCode])">Đồng bộ HĐ công ty này</button>
@@ -1041,9 +1041,9 @@
           </div>
 
           <div class="kpi-strip" style="padding:0;margin-bottom:14px;">
-            <div class="kpi-card"><small>Hóa đơn Bán ra</small><strong style="color:#0369a1">{{co.soldCount}} HĐ</strong><small>{{format(co.soldTotal)}} đ (Thường {{co.soldRegularCount}} - MTT {{co.soldScoCount}})</small></div>
-            <div class="kpi-card"><small>Hóa đơn Mua vào</small><strong style="color:#15803d">{{co.purchaseCount}} HĐ</strong><small>{{format(co.purchaseTotal)}} đ (Thường {{co.purchaseRegularCount}} - MTT {{co.purchaseScoCount}})</small></div>
-            <div class="kpi-card"><small>XML gốc &amp; Dòng hàng</small><strong style="color:#b45309">{{co.missingXmlCount === 0 ? 'Đủ 100%' : 'Thiếu ' + co.missingXmlCount + ' HĐ'}}</strong><small>Thiếu {{co.missingXmlCount}} XML</small></div>
+            <div class="kpi-card"><small>Hóa đơn Bán ra</small><strong style="color:var(--ui-info)">{{co.soldCount}} HĐ</strong><small>{{format(co.soldTotal)}} đ (Thường {{co.soldRegularCount}} - MTT {{co.soldScoCount}})</small></div>
+            <div class="kpi-card"><small>Hóa đơn Mua vào</small><strong style="color:var(--ui-ok)">{{co.purchaseCount}} HĐ</strong><small>{{format(co.purchaseTotal)}} đ (Thường {{co.purchaseRegularCount}} - MTT {{co.purchaseScoCount}})</small></div>
+            <div class="kpi-card"><small>XML gốc &amp; Dòng hàng</small><strong style="color:var(--ui-warn)">{{co.missingXmlCount === 0 ? 'Đủ 100%' : 'Thiếu ' + co.missingXmlCount + ' HĐ'}}</strong><small>Thiếu {{co.missingXmlCount}} XML</small></div>
             <div class="kpi-card"><small>Tờ khai &amp; Giấy nộp tiền</small><strong>{{co.toKhaiCount + co.gntCount}} chứng từ</strong><small>DVC: {{co.dvcCount}} - TĐT: {{co.tdtCount}} - GNT: {{co.gntCount}}</small></div>
             <div class="kpi-card"><small>Nhà cung cấp đầu vào</small><strong>{{co.supplierCount}} NCC</strong><small>Đã kiểm tra: {{co.verifiedSupplierCount}}</small></div>
           </div>
@@ -1073,11 +1073,11 @@
           </div>
 
           @if (selectedOverviewCompany(); as co) {
-            <div style="background:#f8fbfc;border:1px solid #d9e5ed;border-radius:10px;padding:14px;display:grid;gap:10px;">
+            <div style="background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:12px;padding:14px;display:grid;gap:10px;">
               <h4 style="margin:0">Mục còn thiếu</h4>
               @if (co.missingXmlCount > 0) {
-                <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px;display:grid;gap:6px;">
-                  <small style="color:#92400e;font-weight:800;">THIẾU HỒ SƠ GỐC</small>
+                <div style="background:var(--ui-warn-soft);border:1px solid var(--ui-warn-line);border-radius:8px;padding:10px;display:grid;gap:6px;">
+                  <small style="color:var(--ui-warn);font-weight:800;">THIẾU HỒ SƠ GỐC</small>
                   <strong>Có {{co.missingXmlCount}} hóa đơn thiếu tệp XML gốc</strong>
                   @if (can('EINVOICE:SYNC', co.taxCode)) {
                     <button type="button" class="active" (click)="openBatchSync([co.taxCode])">Tải bù XML &amp; Chi tiết</button>
@@ -1085,8 +1085,8 @@
                 </div>
               }
               @if (co.supplierCount > co.verifiedSupplierCount) {
-                <div style="background:#fff;border:1px solid #dbe7ee;border-radius:8px;padding:10px;display:grid;gap:6px;">
-                  <small style="color:#0369a1;font-weight:800;">TRA CỨU NCC</small>
+                <div style="background:#fff;border:1px solid var(--ui-border);border-radius:8px;padding:10px;display:grid;gap:6px;">
+                  <small style="color:var(--ui-info);font-weight:800;">TRA CỨU NCC</small>
                   <strong>Còn {{co.supplierCount - co.verifiedSupplierCount}}/{{co.supplierCount}} NCC chưa kiểm tra trạng thái MST</strong>
                   @if (co.taxCode === currentTaxCode()) {
                     <button type="button" (click)="setInvoiceSubTab('SUPPLIERS')">Mở Kiểm tra NCC</button>
@@ -1469,7 +1469,7 @@
           @if (scheduleTargetMode === 'MULTI') {
             <div class="multi-company-box">
               <div class="multi-company-toolbar">
-                <input placeholder="Tìm nhanh MST hoặc tên công ty..." [ngModel]="batchCompanyFilter()" (ngModelChange)="batchCompanyFilter.set($event)">
+                <input aria-label="Tìm nhanh MST hoặc tên công ty" placeholder="Tìm nhanh MST hoặc tên công ty..." [ngModel]="batchCompanyFilter()" (ngModelChange)="batchCompanyFilter.set($event)">
                 <button type="button" (click)="selectAllBatchCompanies()">Chọn tất cả</button>
                 <button type="button" (click)="clearBatchCompanies()">Bỏ chọn</button>
               </div>
@@ -1498,7 +1498,7 @@
               </button>
             }
             <div class="custom-slot-add">
-              <input type="time" [(ngModel)]="customTimeSlot">
+              <input aria-label="Giờ chạy" type="time" [(ngModel)]="customTimeSlot">
               <button type="button" (click)="addCustomTimeSlot()"><i class="fa-solid fa-plus" aria-hidden="true"></i> Thêm giờ</button>
             </div>
           </div>
@@ -1698,7 +1698,7 @@
               Lưu mật khẩu cho đồng bộ tự động
             </label>
             @if (gdtPasswordSavedHint()) {
-              <small class="captcha-ocr-status" style="color: #0f766e">
+              <small class="captcha-ocr-status" style="color: var(--ui-primary)">
                 <i class="fa-solid fa-circle-check" aria-hidden="true"></i> Đã lưu mật khẩu cho MST {{currentTaxCode()}}
               </small>
             }
@@ -1851,7 +1851,7 @@
         @if (previewFrameUrl(); as frameUrl) {
           <iframe class="preview-frame" [src]="frameUrl" title="Bản thể hiện hóa đơn điện tử"></iframe>
         } @else {
-          <div style="display:grid;place-items:center;height:100%;color:#475569;font-size:13px;">Đang dựng bản thể hiện hóa đơn...</div>
+          <div style="display:grid;place-items:center;height:100%;color:var(--ui-sub);font-size:13px;">Đang dựng bản thể hiện hóa đơn...</div>
         }
       </div>
 
@@ -1922,8 +1922,8 @@
                   <button type="button" (click)="refreshDvcCaptcha(true)">Đổi mã</button>
                 </div>
                 <div class="captcha-row">
-                  @if (dvcCaptchaImg()) { <img [src]="dvcCaptchaImg()" alt="Captcha Dịch vụ công" style="height:38px;border:1px solid #cbd5e1;border-radius:4px;" /> }
-                  <input [ngModel]="dvcCaptchaValue" (ngModelChange)="onTaxCaptchaManualInput('DICH_VU_CONG', $event)" placeholder="Nhập mã Captcha DVC">
+                  @if (dvcCaptchaImg()) { <img [src]="dvcCaptchaImg()" alt="Captcha Dịch vụ công" style="height:38px;border:1px solid var(--ui-border-strong);border-radius:4px;" /> }
+                  <input aria-label="Nhập mã Captcha DVC" [ngModel]="dvcCaptchaValue" (ngModelChange)="onTaxCaptchaManualInput('DICH_VU_CONG', $event)" placeholder="Nhập mã Captcha DVC">
                 </div>
               </div>
             }
@@ -1934,8 +1934,8 @@
                   <button type="button" (click)="refreshTdtCaptcha(true)">Đổi mã</button>
                 </div>
                 <div class="captcha-row">
-                  @if (tdtCaptchaImg()) { <img [src]="tdtCaptchaImg()" alt="Captcha Thuế điện tử" style="height:38px;border:1px solid #cbd5e1;border-radius:4px;" /> }
-                  <input [ngModel]="tdtCaptchaValue" (ngModelChange)="onTaxCaptchaManualInput('THUE_DIEN_TU', $event)" placeholder="Nhập mã Captcha TĐT">
+                  @if (tdtCaptchaImg()) { <img [src]="tdtCaptchaImg()" alt="Captcha Thuế điện tử" style="height:38px;border:1px solid var(--ui-border-strong);border-radius:4px;" /> }
+                  <input aria-label="Nhập mã Captcha TĐT" [ngModel]="tdtCaptchaValue" (ngModelChange)="onTaxCaptchaManualInput('THUE_DIEN_TU', $event)" placeholder="Nhập mã Captcha TĐT">
                 </div>
               </div>
             }
@@ -1972,7 +1972,7 @@
       </div>
 
       <footer class="modal-foot" style="justify-content:space-between;">
-        <button type="button" style="background:#dc2626;color:#fff;border-color:#dc2626;" (click)="deleteSyncedTaxData()" [disabled]="busy()">
+        <button type="button" style="background:var(--ui-danger);color:#fff;border-color:var(--ui-danger);" (click)="deleteSyncedTaxData()" [disabled]="busy()">
           🗑 Xóa dữ liệu đã đồng bộ
         </button>
         <div style="display:flex;gap:8px;">
@@ -2364,13 +2364,13 @@
           </label>
           <button type="button" (click)="selectCompaniesWithToken()">+ Chọn Cty đã có Token</button>
         </div>
-        <div class="table-scroll" style="max-height:240px;border:1px solid #e2e8f0;border-radius:8px;">
+        <div class="table-scroll" style="max-height:240px;border:1px solid var(--ui-border);border-radius:8px;">
           <table style="min-width:100%;">
             <thead><tr><th class="chk-col">Chọn</th><th>MST</th><th>Doanh nghiệp</th><th>Token GDT</th></tr></thead>
             <tbody>
               @for (c of invoiceSyncCompanies(); track c.taxCode) {
                 <tr>
-                  <td class="chk-col"><input type="checkbox" [checked]="batchSyncSelected.has(c.taxCode)" (change)="toggleBatchSyncCompany(c.taxCode)"></td>
+                  <td class="chk-col"><input aria-label="Chọn công ty này" type="checkbox" [checked]="batchSyncSelected.has(c.taxCode)" (change)="toggleBatchSyncCompany(c.taxCode)"></td>
                   <td>{{c.taxCode}}</td>
                   <td>{{c.companyName}}</td>
                   <td><span class="pill" [class.ok]="c.hasToken" [class.gap]="!c.hasToken">{{c.hasToken ? 'Đã có Token' : 'Chưa có Token'}}</span></td>
@@ -2499,7 +2499,7 @@
         <p><strong>Trạng thái:</strong> {{job.status}} - Lấy {{job.fetched}} HĐ - Mới {{job.inserted}} - Cập nhật {{job.updated}}</p>
         <div style="max-height:320px;overflow:auto;display:grid;gap:6px;">
           @for (w of (job.warnings || []); track $index) {
-            <div style="padding:8px 10px;background:#fff7ed;border:1px solid #fed7aa;border-radius:6px;font-size:12.5px;">{{w}}</div>
+            <div style="padding:8px 10px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;font-size:13px;">{{w}}</div>
           }
         </div>
       </div>

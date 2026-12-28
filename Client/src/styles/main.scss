@@ -62,8 +62,84 @@
   --app-base-font-size: calc(16px * var(--app-design-scale));
 }
 
+// Màu dùng chung cho mọi màn. Đổi màu web thì sửa ở đây, không ghi mã màu trong từng màn.
+// Cỡ chữ dùng 12, 13, 14, 16, 18, 20, 24, 28. Bo góc dùng 4, 8, 12, 16, 999.
+:root {
+  --ui-primary: #0f766e;
+  --ui-primary-dark: #075e61;
+  --ui-bright: #14b8a6;
+  --ui-line: #99d5cc;
+  --ui-soft: #e1f4f0;
+  --ui-softer: #f0faf8;
+  --ui-muted: #56657a;
+
+  --ui-ink: #0f172a;
+  --ui-body: #334155;
+  --ui-sub: #475569;
+  --ui-border: #e2e8f0;
+  --ui-border-strong: #cbd5e1;
+  --ui-surface-2: #f1f5f9;
+  --ui-surface: #f8fafc;
+  --ui-danger: #b91c1c;
+  --ui-danger-line: #fecaca;
+  --ui-danger-soft: #fef2f2;
+  --ui-danger-chip: #fee2e2;
+  --ui-warn: #92400e;
+  --ui-warn-line: #fde68a;
+  --ui-warn-soft: #fffbeb;
+  --ui-warn-chip: #fef3c7;
+  --ui-ok: #166534;
+  --ui-ok-line: #a7f3d0;
+  --ui-ok-soft: #f0fdf4;
+  --ui-ok-chip: #dcfce7;
+  --ui-info: #1d4ed8;
+  --ui-info-line: #bfdbfe;
+  --ui-info-soft: #eff6ff;
+  --ui-info-chip: #dbeafe;
+}
+
+// Ô nhập có nhãn phía trên và lỗi ngay bên dưới.
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ui-body);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ui-field [aria-invalid] {
+  border-color: var(--ui-danger) !important;
+}
+
+.ui-field-btn {
+  margin-top: 20px;
+}
+
+.ui-error {
+  color: var(--ui-danger);
+  font-size: 12px;
+}
+
 * {
   box-sizing: border-box;
+}
+
+// Người dùng phím Tab phải luôn thấy mình đang ở đâu.
+:is(a, button, input, select, textarea, summary, [role='button'], [tabindex='0']):focus-visible {
+  outline: 2px solid var(--ui-primary) !important;
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
 }
 
 html,

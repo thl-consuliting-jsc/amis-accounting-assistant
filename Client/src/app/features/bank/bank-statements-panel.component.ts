@@ -159,103 +159,103 @@ interface StagedBankFile {
   selector: 'app-bank-statements-panel',
   imports: [CommonModule, FormsModule, DocumentPreviewModalComponent],
   styles: [`
-    :host { display: block; color: #0f172a; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; padding-bottom: 88px; }
+    :host { display: block; color: var(--ui-ink); font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; padding-bottom: 88px; }
     .subtab-strip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px 20px 8px; }
-    .subtab-left { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; background: #fff; border: 1px solid #e2e8f0; border-radius: 9px; padding: 3px; }
-    .subtab-left button { height: 30px; padding: 0 13px; border-radius: 6px; border: 0; background: transparent; color: #475569; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all .14s; }
-    .subtab-left button:hover { color: #0f172a; background: #f1f5f9; }
-    .subtab-left button.active { background: #e6f7f5; color: #0f766e; font-weight: 700; }
-    .tab-count { background: #f1f5f9; color: #475569; padding: 1px 6px; border-radius: 99px; font-size: 11px; font-weight: 700; }
-    .subtab-left button.active .tab-count { background: #ccfbf1; color: #0f766e; }
+    .subtab-left { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; background: #fff; border: 1px solid var(--ui-border); border-radius: 8px; padding: 3px; }
+    .subtab-left button { height: 30px; padding: 0 13px; border-radius: 8px; border: 0; background: transparent; color: var(--ui-sub); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all .14s; }
+    .subtab-left button:hover { color: var(--ui-ink); background: var(--ui-surface-2); }
+    .subtab-left button.active { background: var(--ui-soft); color: var(--ui-primary); font-weight: 700; }
+    .tab-count { background: var(--ui-surface-2); color: var(--ui-sub); padding: 1px 6px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+    .subtab-left button.active .tab-count { background: var(--ui-soft); color: var(--ui-primary); }
     .subtab-right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-    .thl-btn { height: 34px; padding: 0 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; transition: all .14s; }
-    .thl-btn:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
+    .thl-btn { height: 34px; padding: 0 13px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; transition: all .14s; }
+    .thl-btn:hover:not(:disabled) { background: var(--ui-surface-2); border-color: #94a3b8; }
     .thl-btn:disabled { opacity: .55; cursor: not-allowed; }
-    .thl-btn.primary { background: #0d9488; border-color: #0d9488; color: #fff; }
-    .thl-btn.primary:hover:not(:disabled) { background: #0f766e; border-color: #0f766e; }
-    .thl-btn.danger { background: #fef2f2; border-color: #fecaca; color: #dc2626; }
-    .thl-btn.danger:hover:not(:disabled) { background: #fee2e2; }
-    .thl-btn.sm { height: 29px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
-    .icon-action-btn { width: 30px; height: 30px; padding: 0; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #475569; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: all .14s; }
-    .icon-action-btn:hover { background: #f0fdfa; border-color: #99f6e4; color: #0f766e; }
+    .thl-btn.primary { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
+    .thl-btn.primary:hover:not(:disabled) { background: var(--ui-primary-dark); border-color: var(--ui-primary-dark); }
+    .thl-btn.danger { background: var(--ui-danger-soft); border-color: var(--ui-danger-line); color: var(--ui-danger); }
+    .thl-btn.danger:hover:not(:disabled) { background: var(--ui-danger-chip); }
+    .thl-btn.sm { height: 29px; padding: 0 10px; font-size: 12px; border-radius: 8px; }
+    .icon-action-btn { width: 30px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-sub); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: all .14s; }
+    .icon-action-btn:hover { background: var(--ui-softer); border-color: var(--ui-line); color: var(--ui-primary); }
 
     .kpi-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding: 8px 20px 14px; }
-    .kpi-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
-    .kpi-icon { width: 44px; height: 44px; border-radius: 11px; display: inline-grid; place-items: center; font-size: 17px; flex: 0 0 44px; }
-    .kpi-icon.teal { background: #dff7f2; color: #0d9488; }
-    .kpi-icon.green { background: #e2f7eb; color: #16a34a; }
-    .kpi-icon.amber { background: #fef3c7; color: #d97706; }
-    .kpi-icon.blue { background: #e5edff; color: #2563eb; }
+    .kpi-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 14px 16px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
+    .kpi-icon { width: 44px; height: 44px; border-radius: 12px; display: inline-grid; place-items: center; font-size: 18px; flex: 0 0 44px; }
+    .kpi-icon.teal { background: var(--ui-soft); color: var(--ui-primary); }
+    .kpi-icon.green { background: var(--ui-ok-chip); color: #16a34a; }
+    .kpi-icon.amber { background: var(--ui-warn-chip); color: #d97706; }
+    .kpi-icon.blue { background: var(--ui-info-soft); color: var(--ui-info); }
     .kpi-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .kpi-text small { font-size: 12px; color: #64748b; font-weight: 500; }
-    .kpi-text strong { font-size: 18px; font-weight: 800; color: #0f172a; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .kpi-text small { font-size: 12px; color: var(--ui-muted); font-weight: 500; }
+    .kpi-text strong { font-size: 18px; font-weight: 800; color: var(--ui-ink); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     .panel-wrap { padding: 0 20px 14px; display: flex; flex-direction: column; gap: 14px; }
-    .thl-alert { padding: 10px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 600; border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .thl-alert.err { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+    .thl-alert { padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid var(--ui-line); background: var(--ui-softer); color: var(--ui-primary); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .thl-alert.err { border-color: var(--ui-danger-line); background: var(--ui-danger-soft); color: var(--ui-danger); }
 
     .acc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; }
-    .acc-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
-    .acc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid #f1f5f9; }
-    .acc-title { font-size: 14px; font-weight: 700; color: #0f172a; }
-    .acc-sub { font-size: 12px; color: #64748b; margin-top: 2px; font-family: ui-monospace, Consolas, monospace; }
-    .acc-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; font-size: 12.5px; }
-    .acc-metric { display: flex; justify-content: space-between; gap: 8px; color: #475569; padding: 2px 0; }
-    .acc-metric strong { color: #0f172a; font-variant-numeric: tabular-nums; }
-    .acc-metric.in strong { color: #15803d; }
-    .acc-metric.out strong { color: #dc2626; }
-    .acc-metric.calc strong { color: #1d4ed8; }
-    .pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; background: #e8f1f5; color: #245060; white-space: nowrap; }
-    .pill.ok { background: #dcfce7; color: #15803d; }
-    .pill.warn { background: #fef3c7; color: #b45309; }
-    .pill.err { background: #fee2e2; color: #b91c1c; }
-    .pill.info { background: #e0f2fe; color: #0369a1; }
+    .acc-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
+    .acc-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--ui-surface-2); }
+    .acc-title { font-size: 14px; font-weight: 700; color: var(--ui-ink); }
+    .acc-sub { font-size: 12px; color: var(--ui-muted); margin-top: 2px; font-family: ui-monospace, Consolas, monospace; }
+    .acc-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px; font-size: 13px; }
+    .acc-metric { display: flex; justify-content: space-between; gap: 8px; color: var(--ui-sub); padding: 2px 0; }
+    .acc-metric strong { color: var(--ui-ink); font-variant-numeric: tabular-nums; }
+    .acc-metric.in strong { color: var(--ui-ok); }
+    .acc-metric.out strong { color: var(--ui-danger); }
+    .acc-metric.calc strong { color: var(--ui-info); }
+    .pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--ui-surface-2); color: var(--ui-body); white-space: nowrap; }
+    .pill.ok { background: var(--ui-ok-chip); color: var(--ui-ok); }
+    .pill.warn { background: var(--ui-warn-chip); color: var(--ui-warn); }
+    .pill.err { background: var(--ui-danger-chip); color: var(--ui-danger); }
+    .pill.info { background: var(--ui-info-soft); color: var(--ui-info); }
 
-    .surface-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
-    .filter-bar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; padding: 14px 16px; border-bottom: 1px solid #e2e8f0; background: #fff; }
+    .surface-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
+    .filter-bar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--ui-border); background: #fff; }
     .filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 140px; }
     .filter-field.grow { flex: 1 1 220px; }
-    .filter-field label { font-size: 11.5px; font-weight: 600; color: #475569; }
-    .thl-input, .thl-select { height: 34px; padding: 0 10px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font: inherit; font-size: 12.5px; outline: none; box-sizing: border-box; }
-    .thl-input:focus, .thl-select:focus { border-color: #0d9488; box-shadow: 0 0 0 2px rgba(13, 148, 136, .12); }
+    .filter-field label { font-size: 12px; font-weight: 600; color: var(--ui-sub); }
+    .thl-input, .thl-select { height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font: inherit; font-size: 13px; outline: none; box-sizing: border-box; }
+    .thl-input:focus, .thl-select:focus { border-color: var(--ui-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-primary) 12%, transparent); }
 
-    .dropzone { margin: 16px; border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 26px 18px; text-align: center; background: #f8fafc; transition: all .15s; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-    .dropzone:hover, .dropzone.dragging { border-color: #0d9488; background: #f0fdfa; }
-    .dropzone-icon { width: 44px; height: 44px; border-radius: 11px; background: #e6f7f5; color: #0d9488; display: inline-grid; place-items: center; font-size: 18px; }
-    .dropzone-title { font-size: 14px; font-weight: 700; color: #0f172a; }
-    .dropzone-sub { font-size: 12.5px; color: #64748b; }
+    .dropzone { margin: 16px; border: 1.5px dashed var(--ui-border-strong); border-radius: 12px; padding: 26px 18px; text-align: center; background: var(--ui-surface); transition: all .15s; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    .dropzone:hover, .dropzone.dragging { border-color: var(--ui-primary); background: var(--ui-softer); }
+    .dropzone-icon { width: 44px; height: 44px; border-radius: 12px; background: var(--ui-soft); color: var(--ui-primary); display: inline-grid; place-items: center; font-size: 18px; }
+    .dropzone-title { font-size: 14px; font-weight: 700; color: var(--ui-ink); }
+    .dropzone-sub { font-size: 13px; color: var(--ui-muted); }
 
-    .table-head-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid #e2e8f0; background: #fff; }
-    .table-head-bar strong { font-size: 14px; color: #0f172a; }
+    .table-head-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--ui-border); background: #fff; }
+    .table-head-bar strong { font-size: 14px; color: var(--ui-ink); }
     .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-    th, td { padding: 10px 12px; border-bottom: 1px solid #eef2f6; text-align: left; vertical-align: middle; }
-    th { background: #f8fafc; color: #475569; font-weight: 600; white-space: nowrap; font-size: 12px; }
-    tbody tr:hover td { background: #f8fafc; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--ui-surface-2); text-align: left; vertical-align: middle; }
+    th { background: var(--ui-surface); color: var(--ui-sub); font-weight: 600; white-space: nowrap; font-size: 12px; }
+    tbody tr:hover td { background: var(--ui-surface); }
     tbody tr:last-child td { border-bottom: 0; }
     .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .num.in { color: #15803d; font-weight: 600; }
-    .num.out { color: #dc2626; font-weight: 600; }
+    .num.in { color: var(--ui-ok); font-weight: 600; }
+    .num.out { color: var(--ui-danger); font-weight: 600; }
     .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
-    .path-text { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; color: #0f766e; word-break: break-all; }
-    .muted { font-size: 11.5px; color: #64748b; }
-    .warn-list { margin: 4px 0 0; padding-left: 16px; color: #b45309; font-size: 11px; }
-    .warn-list li.mismatch { color: #b91c1c; font-weight: 700; }
+    .path-text { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--ui-primary); word-break: break-all; }
+    .muted { font-size: 12px; color: var(--ui-muted); }
+    .warn-list { margin: 4px 0 0; padding-left: 16px; color: var(--ui-warn); font-size: 12px; }
+    .warn-list li.mismatch { color: var(--ui-danger); font-weight: 700; }
     .row-actions { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; }
-    .empty-state { padding: 32px 20px; text-align: center; color: #64748b; font-size: 13px; }
+    .empty-state { padding: 32px 20px; text-align: center; color: var(--ui-muted); font-size: 13px; }
 
-    .pager { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 160px 18px 16px; border-top: 1px solid #e2e8f0; background: #fff; font-size: 12.5px; color: #475569; }
+    .pager { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 160px 18px 16px; border-top: 1px solid var(--ui-border); background: #fff; font-size: 13px; color: var(--ui-sub); }
     .pager-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .page-btn { min-width: 30px; height: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid #e2e8f0; background: #fff; color: #334155; font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-    .page-btn:hover:not(:disabled) { background: #f1f5f9; }
-    .page-btn.active { background: #0d9488; border-color: #0d9488; color: #fff; font-weight: 700; }
+    .page-btn { min-width: 30px; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--ui-border); background: #fff; color: var(--ui-body); font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .page-btn:hover:not(:disabled) { background: var(--ui-surface-2); }
+    .page-btn.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; font-weight: 700; }
     .page-btn:disabled { opacity: .45; cursor: not-allowed; }
 
     @media (max-width: 1100px) { .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 640px) {
       .kpi-strip { gap: 8px; padding-left: 12px; padding-right: 12px; }
       .kpi-icon { display: none; }
-      .kpi-text strong { font-size: 15px; white-space: normal; overflow-wrap: anywhere; }
+      .kpi-text strong { font-size: 16px; white-space: normal; overflow-wrap: anywhere; }
       .panel-wrap, .subtab-strip { padding-left: 12px; padding-right: 12px; }
       .acc-rows { grid-template-columns: 1fr; }
       .pager { padding: 12px 16px 18px; }
@@ -369,7 +369,7 @@ interface StagedBankFile {
           <div class="filter-bar">
             <div class="filter-field">
               <label>Năm</label>
-              <select class="thl-select" [ngModel]="filterYear()" (ngModelChange)="filterYear.set($event); filePage.set(1)">
+              <select aria-label="Năm" class="thl-select" [ngModel]="filterYear()" (ngModelChange)="filterYear.set($event); filePage.set(1)">
                 <option value="ALL">Tất cả năm</option>
                 @for (y of availableYears(); track y) {
                   <option [value]="y">Năm {{ y }}</option>
@@ -378,7 +378,7 @@ interface StagedBankFile {
             </div>
             <div class="filter-field">
               <label>Ngân hàng</label>
-              <select class="thl-select" [ngModel]="filterBank()" (ngModelChange)="filterBank.set($event); filePage.set(1)">
+              <select aria-label="Ngân hàng" class="thl-select" [ngModel]="filterBank()" (ngModelChange)="filterBank.set($event); filePage.set(1)">
                 <option value="ALL">Tất cả ngân hàng</option>
                 @for (b of availableBanks(); track b) {
                   <option [value]="b">{{ b }}</option>
@@ -387,7 +387,7 @@ interface StagedBankFile {
             </div>
             <div class="filter-field grow">
               <label>Tìm kiếm</label>
-              <input type="text" class="thl-input" placeholder="Tìm tên tệp hoặc số tài khoản..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event); filePage.set(1)" />
+              <input aria-label="Tìm kiếm" type="text" class="thl-input" placeholder="Tìm tên tệp hoặc số tài khoản..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event); filePage.set(1)" />
             </div>
             <button type="button" class="thl-btn" [disabled]="loadingList()" (click)="loadRecords()">
               <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới
@@ -428,7 +428,7 @@ interface StagedBankFile {
                       <td class="mono">{{ rec.accountNumber || '—' }}</td>
                       <td style="font-weight:600;word-break:break-word;">{{ rec.fileName }}</td>
                       <td class="muted">{{ rec.year ? ('Năm ' + rec.year) : '—' }}</td>
-                      <td style="white-space:nowrap;color:#475569;">{{ formatBytes(rec.bytes) }}</td>
+                      <td style="white-space:nowrap;color:var(--ui-sub);">{{ formatBytes(rec.bytes) }}</td>
                       <td class="muted">{{ rec.uploadedBy || '—' }}</td>
                       <td style="white-space:nowrap;" class="muted">{{ rec.created | date:'dd/MM/yyyy HH:mm' }}</td>
                       <td style="text-align:right;white-space:nowrap;">
@@ -450,7 +450,7 @@ interface StagedBankFile {
             <div class="pager">
               <span>Hiển thị {{ fileStartIdx() }} – {{ fileEndIdx() }} / {{ filteredRecords().length }} tệp sao kê</span>
               <div class="pager-controls">
-                <select class="thl-select" style="height:30px;" [ngModel]="filePageSize()" (ngModelChange)="filePageSize.set(+$event); filePage.set(1)">
+                <select aria-label="Số dòng mỗi trang" class="thl-select" style="height:30px;" [ngModel]="filePageSize()" (ngModelChange)="filePageSize.set(+$event); filePage.set(1)">
                   <option [ngValue]="10">10 / trang</option>
                   <option [ngValue]="20">20 / trang</option>
                   <option [ngValue]="50">50 / trang</option>
@@ -473,7 +473,7 @@ interface StagedBankFile {
           <div class="filter-bar">
             <div class="filter-field">
               <label>Số tài khoản</label>
-              <select class="thl-select" [ngModel]="txAccount()" (ngModelChange)="txAccount.set($event); txPage.set(1); loadTransactions()">
+              <select aria-label="Số tài khoản" class="thl-select" [ngModel]="txAccount()" (ngModelChange)="txAccount.set($event); txPage.set(1); loadTransactions()">
                 <option value="">Tất cả STK</option>
                 @for (acc of overview()?.accounts || []; track acc.accountId) {
                   <option [value]="acc.accountNumber">{{ acc.bankCode }} · {{ acc.accountNumber }}</option>
@@ -482,7 +482,7 @@ interface StagedBankFile {
             </div>
             <div class="filter-field">
               <label>Tháng</label>
-              <select class="thl-select" [ngModel]="txMonth()" (ngModelChange)="txMonth.set($event); txPage.set(1); loadTransactions()">
+              <select aria-label="Tháng" class="thl-select" [ngModel]="txMonth()" (ngModelChange)="txMonth.set($event); txPage.set(1); loadTransactions()">
                 <option value="">Tất cả tháng</option>
                 @for (m of months; track m) {
                   <option [value]="m">Tháng {{ m < 10 ? '0' + m : m }}</option>
@@ -491,7 +491,7 @@ interface StagedBankFile {
             </div>
             <div class="filter-field grow">
               <label>Tìm kiếm</label>
-              <input type="text" class="thl-input" placeholder="Nội dung giao dịch, đối tác, số bút toán..." [ngModel]="txSearch()" (ngModelChange)="txSearch.set($event)" (keyup.enter)="txPage.set(1); loadTransactions()" />
+              <input aria-label="Tìm kiếm" type="text" class="thl-input" placeholder="Nội dung giao dịch, đối tác, số bút toán..." [ngModel]="txSearch()" (ngModelChange)="txSearch.set($event)" (keyup.enter)="txPage.set(1); loadTransactions()" />
             </div>
             <button type="button" class="thl-btn primary" [disabled]="loadingTx()" (click)="txPage.set(1); loadTransactions()">
               <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Tìm kiếm
@@ -522,7 +522,7 @@ interface StagedBankFile {
                     <tr>
                       <td style="white-space:nowrap;">{{ t.txDate | date:'dd/MM/yyyy HH:mm' }}</td>
                       <td class="mono">{{ t.accountNumber }}</td>
-                      <td class="mono" style="color:#475569;">{{ t.refNo || '—' }}</td>
+                      <td class="mono" style="color:var(--ui-sub);">{{ t.refNo || '—' }}</td>
                       <td class="num out">{{ t.debitAmount > 0 ? formatMoney(t.debitAmount) : '' }}</td>
                       <td class="num in">{{ t.creditAmount > 0 ? formatMoney(t.creditAmount) : '' }}</td>
                       <td class="num">{{ t.runningBalance != null ? formatMoney(t.runningBalance) : '—' }}</td>
@@ -537,7 +537,7 @@ interface StagedBankFile {
             <div class="pager">
               <span>Hiển thị {{ txStartIdx() }} – {{ txEndIdx() }} / {{ transactions().length }} giao dịch</span>
               <div class="pager-controls">
-                <select class="thl-select" style="height:30px;" [ngModel]="txPageSize()" (ngModelChange)="txPageSize.set(+$event); txPage.set(1)">
+                <select aria-label="Số dòng mỗi trang" class="thl-select" style="height:30px;" [ngModel]="txPageSize()" (ngModelChange)="txPageSize.set(+$event); txPage.set(1)">
                   <option [ngValue]="20">20 / trang</option>
                   <option [ngValue]="50">50 / trang</option>
                   <option [ngValue]="100">100 / trang</option>
@@ -607,7 +607,7 @@ interface StagedBankFile {
                   @for (item of staged(); track item.id) {
                     <tr>
                       <td>
-                        <div style="font-weight:600;color:#0f172a;">{{ item.inspect.originalFileName }}</div>
+                        <div style="font-weight:600;color:var(--ui-ink);">{{ item.inspect.originalFileName }}</div>
                         <div class="muted">
                           {{ formatBytes(item.inspect.sizeBytes) }}
                           @if (item.inspect.transactionCount > 0) {
@@ -626,7 +626,7 @@ interface StagedBankFile {
                       </td>
                       <td>
                         <div style="display:flex;flex-direction:column;gap:4px;">
-                          <select class="thl-select" [(ngModel)]="item.bankCode" [disabled]="uploading()">
+                          <select aria-label="Ngân hàng" class="thl-select" [(ngModel)]="item.bankCode" [disabled]="uploading()">
                             @for (b of catalog(); track b.code) {
                               <option [value]="b.code">{{ b.code }} — {{ b.shortName }}</option>
                             }
@@ -637,7 +637,7 @@ interface StagedBankFile {
                         </div>
                       </td>
                       <td>
-                        <input type="text" class="thl-input" style="width:130px;" placeholder="Số TK..." [(ngModel)]="item.accountNumber" [disabled]="uploading()" />
+                        <input aria-label="Số TK" type="text" class="thl-input" style="width:130px;" placeholder="Số TK..." [(ngModel)]="item.accountNumber" [disabled]="uploading()" />
                       </td>
                       <td style="white-space:nowrap;">
                         <select class="thl-select" [(ngModel)]="item.month" [disabled]="uploading()" aria-label="Tháng">

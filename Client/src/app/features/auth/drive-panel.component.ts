@@ -38,40 +38,40 @@ const DRIVE_FOLDERS = [
   styles: [`
     :host { display: block; width: 100%; }
     .dp-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; margin-bottom: 16px; }
-    .dp-card { background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    .dp-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
     .dp-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
-    .dp-card-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: #0f172a; }
+    .dp-card-head h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--ui-ink); }
     .dp-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-    .dp-badge.ok { background: #dcfce7; color: #166534; }
-    .dp-badge.warn { background: #fef3c7; color: #92400e; }
+    .dp-badge.ok { background: var(--ui-ok-chip); color: var(--ui-ok); }
+    .dp-badge.warn { background: var(--ui-warn-chip); color: var(--ui-warn); }
     .dp-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-    .dp-select, .dp-input { padding: 8px 11px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; }
-    .dp-btn { padding: 8px 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .15s; }
-    .dp-btn:hover:not(:disabled) { background: #f1f5f9; }
+    .dp-select, .dp-input { padding: 8px 11px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 13px; }
+    .dp-btn { padding: 8px 13px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 13px; font-weight: 600; cursor: pointer; transition: background .15s; }
+    .dp-btn:hover:not(:disabled) { background: var(--ui-surface-2); }
     .dp-btn:disabled { opacity: .55; cursor: not-allowed; }
-    .dp-btn-primary { background: #0f766e; border-color: #0f766e; color: #fff; }
-    .dp-btn-primary:hover:not(:disabled) { background: #0d5f59; }
-    .dp-btn-danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
-    .dp-btn-danger:hover:not(:disabled) { background: #fee2e2; }
-    .dp-meta-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; margin: 10px 0; font-size: 13px; }
-    .dp-bar-track { height: 8px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin: 8px 0 6px; }
-    .dp-bar-fill { height: 100%; background: #0f766e; border-radius: 999px; transition: width .25s ease; }
+    .dp-btn-primary { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
+    .dp-btn-primary:hover:not(:disabled) { background: var(--ui-primary-dark); }
+    .dp-btn-danger { background: var(--ui-danger-soft); border-color: var(--ui-danger-line); color: var(--ui-danger); }
+    .dp-btn-danger:hover:not(:disabled) { background: var(--ui-danger-chip); }
+    .dp-meta-box { background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 12px; padding: 12px 14px; margin: 10px 0; font-size: 13px; }
+    .dp-bar-track { height: 8px; border-radius: 999px; background: var(--ui-border); overflow: hidden; margin: 8px 0 6px; }
+    .dp-bar-fill { height: 100%; background: var(--ui-primary); border-radius: 999px; transition: width .25s ease; }
     .dp-bar-fill.warn { background: #d97706; }
-    .dp-bar-fill.err { background: #dc2626; }
-    .dp-dropzone { border: 1.5px dashed #94a3b8; border-radius: 10px; padding: 16px; text-align: center; background: #f8fafc; transition: border-color .15s, background .15s; }
-    .dp-dropzone.dragging { border-color: #0f766e; background: #f0fdfa; }
+    .dp-bar-fill.err { background: var(--ui-danger); }
+    .dp-dropzone { border: 1.5px dashed #94a3b8; border-radius: 12px; padding: 16px; text-align: center; background: var(--ui-surface); transition: border-color .15s, background .15s; }
+    .dp-dropzone.dragging { border-color: var(--ui-primary); background: var(--ui-softer); }
     .dp-folders { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
-    .dp-folder-tab { padding: 7px 12px; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-    .dp-folder-tab.active { background: #0f766e; border-color: #0f766e; color: #fff; }
-    .dp-status-msg { margin: 8px 0 0; font-size: 13px; color: #0f766e; font-weight: 500; overflow-wrap: anywhere; }
-    .dp-status-msg.err { color: #b91c1c; }
-    .dp-table-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+    .dp-folder-tab { padding: 7px 12px; border-radius: 8px; border: 1px solid var(--ui-border); background: var(--ui-surface); color: var(--ui-sub); font-size: 13px; font-weight: 600; cursor: pointer; }
+    .dp-folder-tab.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
+    .dp-status-msg { margin: 8px 0 0; font-size: 13px; color: var(--ui-primary); font-weight: 500; overflow-wrap: anywhere; }
+    .dp-status-msg.err { color: var(--ui-danger); }
+    .dp-table-wrap { overflow-x: auto; border: 1px solid var(--ui-border); border-radius: 12px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; text-align: left; }
-    th { background: #f8fafc; color: #64748b; font-weight: 600; white-space: nowrap; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--ui-border); text-align: left; }
+    th { background: var(--ui-surface); color: var(--ui-muted); font-weight: 600; white-space: nowrap; }
     tr:last-child td { border-bottom: 0; }
     @media (max-width: 900px) { .dp-table-wrap > table { min-width: 780px; } }
-    .dp-cat-tag { display: inline-block; padding: 2px 8px; border-radius: 6px; background: #f1f5f9; color: #334155; font-size: 11.5px; font-weight: 600; }
+    .dp-cat-tag { display: inline-block; padding: 2px 8px; border-radius: 8px; background: var(--ui-surface-2); color: var(--ui-body); font-size: 12px; font-weight: 600; }
     .dp-select, .dp-input, .dp-dropzone input { max-width: 100%; box-sizing: border-box; }
     @media (max-width: 1100px) {
       .dp-grid { grid-template-columns: minmax(0, 1fr); }
@@ -80,14 +80,14 @@ const DRIVE_FOLDERS = [
   template: `
     @if (!codes().length) {
       <div class="dp-card">
-        <h3 style="margin:0 0 8px;font-size:15px;">Chưa có doanh nghiệp (MST) nào được cấp quyền Kho Drive</h3>
+        <h3 style="margin:0 0 8px;font-size:16px;">Chưa có doanh nghiệp (MST) nào được cấp quyền Kho Drive</h3>
         @if (workspace().role === 'OWNER') {
-          <p style="margin:0 0 12px;color:#475569;font-size:13px;">
+          <p style="margin:0 0 12px;color:var(--ui-sub);font-size:13px;">
             Hãy sang trang <strong>Quản trị tài khoản</strong> để gắn MST doanh nghiệp vào tổ chức và liên kết Kho Google Drive.
           </p>
           <a routerLink="/admin/iam" class="dp-btn dp-btn-primary" style="text-decoration:none;display:inline-block;">Mở Quản trị tài khoản &amp; Kho Drive →</a>
         } @else {
-          <p style="margin:0;color:#64748b;font-size:13px;">
+          <p style="margin:0;color:var(--ui-muted);font-size:13px;">
             Tài khoản của bạn chưa được phân quyền đọc/tải chứng từ theo MST cụ thể. Nếu bạn là Quản lý Drive, xem danh sách kho dung lượng được giao ở mục bên dưới.
           </p>
         }
@@ -105,7 +105,7 @@ const DRIVE_FOLDERS = [
           </div>
 
           <div class="dp-row">
-            <label style="font-size:13px;font-weight:600;color:#334155;">
+            <label style="font-size:13px;font-weight:600;color:var(--ui-body);">
               Chứng từ theo MST
               <select class="dp-select" style="margin-left:6px;" [value]="mst()" (change)="pick($any($event.target).value)" [disabled]="busy()">
                 @for (code of codes(); track code) {
@@ -120,7 +120,7 @@ const DRIVE_FOLDERS = [
               <div class="dp-meta-box">
                 <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                   <span>Gmail chủ kho: <strong>{{ st.ownerEmail }}</strong></span>
-                  <span style="color:#0f766e;font-weight:600;">{{ st.documentCount }} chứng từ ({{ formatBytes(st.totalDocumentBytes) }})</span>
+                  <span style="color:var(--ui-primary);font-weight:600;">{{ st.documentCount }} chứng từ ({{ formatBytes(st.totalDocumentBytes) }})</span>
                 </div>
                 <div class="dp-bar-track">
                   <div class="dp-bar-fill"
@@ -128,23 +128,23 @@ const DRIVE_FOLDERS = [
                        [class.err]="usagePercent(st) >= 90"
                        [style.width.%]="usagePercent(st)"></div>
                 </div>
-                <div style="display:flex;justify-content:space-between;font-size:12px;color:#64748b;flex-wrap:wrap;gap:6px;">
+                <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ui-muted);flex-wrap:wrap;gap:6px;">
                   <span>Đã dùng: <strong>{{ formatGb(st.usageBytes) }}</strong>@if (st.limitBytes) { / {{ formatGb(st.limitBytes) }} }</span>
-                  <span>Còn trống: <strong style="color:#0f172a;">{{ st.freeBytes != null ? formatGb(st.freeBytes) : 'Chưa xác minh' }}</strong></span>
+                  <span>Còn trống: <strong style="color:var(--ui-ink);">{{ st.freeBytes != null ? formatGb(st.freeBytes) : 'Chưa xác minh' }}</strong></span>
                 </div>
                 @if (st.updatedAtUtc) {
-                  <div style="margin-top:6px;font-size:11.5px;color:#64748b;">
+                  <div style="margin-top:6px;font-size:12px;color:var(--ui-muted);">
                     Kiểm tra dung lượng gần nhất: <strong>{{ st.updatedAtUtc | date:'dd/MM/yyyy HH:mm' }}</strong> (tự động làm mới định kỳ)
                   </div>
                 }
                 @if (st.refreshWarning) {
-                  <div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:12px;line-height:1.45;">
+                  <div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--ui-danger-soft);border:1px solid var(--ui-danger-line);color:var(--ui-danger);font-size:12px;line-height:1.45;">
                     <strong>Chưa đồng bộ được dung lượng mới từ Google Drive:</strong> {{ st.refreshWarning }}
                   </div>
                 }
               </div>
             } @else {
-              <div class="dp-meta-box" style="background:#fffbeb;border-color:#fde68a;color:#92400e;">
+              <div class="dp-meta-box" style="background:var(--ui-warn-soft);border-color:var(--ui-warn-line);color:var(--ui-warn);">
                 MST <strong>{{ mst() }}</strong> chưa được gắn với kho Google Drive nào.
                 @if (workspace().role === 'OWNER' && can('MANAGE')) {
                   Hãy chọn kho Drive sẵn có bên dưới hoặc bấm <strong>Liên kết hoặc đổi Gmail kho</strong> để kết nối Gmail mới (cần trống ≥ 10 GB).
@@ -157,8 +157,8 @@ const DRIVE_FOLDERS = [
 
           @if (['OWNER', 'DRIVE_MANAGER'].includes(workspace().role) && can('MANAGE')) {
             @if (workspace().role === 'OWNER' && availableVaults().length > 0) {
-              <div class="dp-row" style="margin-top:10px;padding-top:10px;border-top:1px dashed #e2e8f0;">
-                <select class="dp-select" style="flex:1;min-width:180px;" [(ngModel)]="selectedExistingVaultId" [disabled]="busy()">
+              <div class="dp-row" style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--ui-border);">
+                <select aria-label="Chọn kho Drive" class="dp-select" style="flex:1;min-width:180px;" [(ngModel)]="selectedExistingVaultId" [disabled]="busy()">
                   <option value="">— Chọn kho Drive đã có của tổ chức —</option>
                   @for (v of availableVaults(); track v.vaultId) {
                     <option [value]="v.vaultId">{{ v.ownerEmail }} (Trống {{ v.freeBytes != null ? formatGb(v.freeBytes) : '?' }})</option>
@@ -186,12 +186,12 @@ const DRIVE_FOLDERS = [
         <section class="dp-card">
           <div class="dp-card-head">
             <h3>2. Tải chứng từ lên Kho Drive</h3>
-            <span style="font-size:12px;color:#64748b;">Tối đa 25 MB / tệp</span>
+            <span style="font-size:12px;color:var(--ui-muted);">Tối đa 25 MB / tệp</span>
           </div>
 
           @if (can('WRITE')) {
             <div class="dp-row">
-              <label style="font-size:12.5px;font-weight:600;color:#334155;width:100%;">
+              <label style="font-size:13px;font-weight:600;color:var(--ui-body);width:100%;">
                 Lưu vào thư mục chuẩn trên Google Drive:
                 <select class="dp-select" style="width:100%;margin-top:5px;" [(ngModel)]="uploadCategory" [disabled]="busy()">
                   @for (f of uploadFolders; track f.code) {
@@ -206,7 +206,7 @@ const DRIVE_FOLDERS = [
                  (dragover)="onDragOver($event)"
                  (dragleave)="isDragging.set(false)"
                  (drop)="onDrop($event)">
-              <div style="font-weight:600;font-size:13.5px;color:#0f172a;margin-bottom:10px;">
+              <div style="font-weight:600;font-size:14px;color:var(--ui-ink);margin-bottom:10px;">
                 Kéo &amp; thả chứng từ (XML, PDF, Excel, ZIP...) vào đây
               </div>
               <label class="dp-btn" style="display:inline-block;">
@@ -226,7 +226,7 @@ const DRIVE_FOLDERS = [
               </div>
             }
           } @else {
-            <div class="dp-meta-box" style="color:#64748b;">
+            <div class="dp-meta-box" style="color:var(--ui-muted);">
               Tài khoản của bạn đang có quyền <strong>Chỉ xem / tải xuống</strong> trên MST {{ mst() }}.
             </div>
           }
@@ -241,10 +241,10 @@ const DRIVE_FOLDERS = [
         <div class="dp-card-head">
           <div>
             <h3>3. Kho chứng từ đã lưu của MST {{ mst() }}</h3>
-            <small style="color:#64748b;font-size:12px;">Phân loại theo 4 thư mục chuẩn lưu trữ kế toán THL</small>
+            <small style="color:var(--ui-muted);font-size:12px;">Phân loại theo 4 thư mục chuẩn lưu trữ kế toán THL</small>
           </div>
           <div class="dp-row" style="margin:0;">
-            <input type="text" class="dp-input" placeholder="Tìm nhanh tên chứng từ..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event); page.set(1)" />
+            <input aria-label="Tìm nhanh tên chứng từ" type="text" class="dp-input" placeholder="Tìm nhanh tên chứng từ..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event); page.set(1)" />
             @if (can('READ')) {
               <button type="button" class="dp-btn dp-btn-primary" [disabled]="busy()" (click)="load()">Xem chứng từ</button>
             }
@@ -263,9 +263,9 @@ const DRIVE_FOLDERS = [
         </div>
 
         @if (!can('READ')) {
-          <div class="dp-meta-box" style="color:#64748b;">Bạn không có quyền xem danh sách chứng từ trên MST này.</div>
+          <div class="dp-meta-box" style="color:var(--ui-muted);">Bạn không có quyền xem danh sách chứng từ trên MST này.</div>
         } @else if (filteredFiles().length === 0) {
-          <div class="dp-meta-box" style="text-align:center;color:#64748b;padding:22px;">
+          <div class="dp-meta-box" style="text-align:center;color:var(--ui-muted);padding:22px;">
             @if (!driveStatus()?.isLinked) {
               Chưa liên kết kho Google Drive cho MST {{ mst() }}.
             } @else if (files().length === 0) {
@@ -290,11 +290,11 @@ const DRIVE_FOLDERS = [
               <tbody>
                 @for (doc of pagedFiles(); track doc.id) {
                   <tr>
-                    <td style="font-weight:600;color:#0f172a;overflow-wrap:anywhere;">{{ doc.name }}</td>
+                    <td style="font-weight:600;color:var(--ui-ink);overflow-wrap:anywhere;">{{ doc.name }}</td>
                     <td><span class="dp-cat-tag">{{ folderShortName(doc.category) }}</span></td>
-                    <td style="white-space:nowrap;color:#475569;">{{ formatBytes(doc.bytes) }}</td>
-                    <td style="color:#64748b;">{{ doc.uploadedBy || '—' }}</td>
-                    <td style="white-space:nowrap;color:#64748b;">{{ doc.created ? (doc.created | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
+                    <td style="white-space:nowrap;color:var(--ui-sub);">{{ formatBytes(doc.bytes) }}</td>
+                    <td style="color:var(--ui-muted);">{{ doc.uploadedBy || '—' }}</td>
+                    <td style="white-space:nowrap;color:var(--ui-muted);">{{ doc.created ? (doc.created | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
                     <td style="text-align:right;white-space:nowrap;">
                       <button type="button" class="dp-btn" [disabled]="busy()" (click)="download(doc)">Tải xuống</button>
                       @if (doc.canArchive) {

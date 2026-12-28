@@ -38,44 +38,44 @@ interface FeedbackItem {
   },
   styles: [`
     .fb-backdrop { position: fixed; inset: 0; z-index: 1250; background: rgba(15, 23, 42, .48); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 18px; }
-    .fb-modal { width: 100%; max-width: 720px; max-height: calc(100dvh - 36px); background: #fff; border-radius: 16px; border: 1px solid #dbe5ee; box-shadow: 0 24px 60px rgba(15, 23, 42, .24); display: flex; flex-direction: column; overflow: hidden; }
-    .fb-head { background: linear-gradient(135deg, #064e52, #0f766e); color: #fff; padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .fb-head h3 { margin: 0; font-size: 16.5px; font-weight: 700; }
+    .fb-modal { width: 100%; max-width: 720px; max-height: calc(100dvh - 36px); background: #fff; border-radius: 16px; border: 1px solid var(--ui-border); box-shadow: 0 24px 60px rgba(15, 23, 42, .24); display: flex; flex-direction: column; overflow: hidden; }
+    .fb-head { background: linear-gradient(135deg, var(--ui-primary-dark), var(--ui-primary)); color: #fff; padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .fb-head h3 { margin: 0; font-size: 16px; font-weight: 700; }
     .fb-head span { font-size: 12px; opacity: .88; }
     .fb-close { background: rgba(255,255,255,.16); border: 0; color: #fff; width: 32px; height: 32px; border-radius: 8px; font-size: 18px; cursor: pointer; }
-    .fb-tabs { display: flex; gap: 6px; padding: 10px 18px 0; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }
-    .fb-tab { border: 0; background: transparent; padding: 9px 14px; font-size: 13px; font-weight: 600; color: #64748b; border-bottom: 2px solid transparent; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-    .fb-tab.active { color: #0f766e; border-bottom-color: #0f766e; }
-    .fb-badge { background: #dc2626; color: #fff; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
+    .fb-tabs { display: flex; gap: 6px; padding: 10px 18px 0; border-bottom: 1px solid var(--ui-border); background: var(--ui-surface); }
+    .fb-tab { border: 0; background: transparent; padding: 9px 14px; font-size: 13px; font-weight: 600; color: var(--ui-muted); border-bottom: 2px solid transparent; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .fb-tab.active { color: var(--ui-primary); border-bottom-color: var(--ui-primary); }
+    .fb-badge { background: var(--ui-danger); color: #fff; font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
     .fb-body { padding: 18px 20px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 14px; }
-    .fb-label { display: block; font-size: 12.5px; font-weight: 700; color: #334155; margin-bottom: 5px; }
-    .fb-select, .fb-textarea { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 12px; font-size: 13.5px; color: #0f172a; font-family: inherit; outline: none; }
-    .fb-select:focus, .fb-textarea:focus { border-color: #0f766e; box-shadow: 0 0 0 3px rgba(15, 118, 110, .12); }
+    .fb-label { display: block; font-size: 13px; font-weight: 700; color: var(--ui-body); margin-bottom: 5px; }
+    .fb-select, .fb-textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--ui-border-strong); border-radius: 12px; padding: 9px 12px; font-size: 14px; color: var(--ui-ink); font-family: inherit; outline: none; }
+    .fb-select:focus, .fb-textarea:focus { border-color: var(--ui-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-primary) 12%, transparent); }
     .fb-textarea { min-height: 115px; resize: vertical; }
-    .fb-drop { border: 1.5px dashed #94a3b8; border-radius: 12px; padding: 14px; background: #f8fafc; text-align: center; cursor: pointer; font-size: 13px; color: #475569; transition: border-color .15s ease, background .15s ease; }
-    .fb-drop:hover, .fb-drop.dragging { border-color: #0f766e; background: #f0fdfa; color: #0f766e; }
-    .fb-kbd { display: inline-block; padding: 1px 6px; margin: 0 2px; border-radius: 5px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 11.5px; font-weight: 700; font-family: inherit; box-shadow: 0 1px 0 #cbd5e1; }
+    .fb-drop { border: 1.5px dashed #94a3b8; border-radius: 12px; padding: 14px; background: var(--ui-surface); text-align: center; cursor: pointer; font-size: 13px; color: var(--ui-sub); transition: border-color .15s ease, background .15s ease; }
+    .fb-drop:hover, .fb-drop.dragging { border-color: var(--ui-primary-dark); background: var(--ui-softer); color: var(--ui-primary); }
+    .fb-kbd { display: inline-block; padding: 1px 6px; margin: 0 2px; border-radius: 4px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 12px; font-weight: 700; font-family: inherit; box-shadow: 0 1px 0 var(--ui-border-strong); }
     .fb-file-list { display: flex; flex-direction: column; gap: 7px; }
-    .fb-file-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border: 1px solid #e2e8f0; border-radius: 9px; background: #fff; font-size: 12.5px; }
+    .fb-file-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border: 1px solid var(--ui-border); border-radius: 8px; background: #fff; font-size: 13px; }
     .fb-file-info { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
-    .fb-file-thumb { width: 42px; height: 42px; border-radius: 7px; object-fit: cover; border: 1px solid #cbd5e1; flex-shrink: 0; background: #f8fafc; }
+    .fb-file-thumb { width: 42px; height: 42px; border-radius: 8px; object-fit: cover; border: 1px solid var(--ui-border-strong); flex-shrink: 0; background: var(--ui-surface); }
     .fb-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .fb-file-rm { border: 0; background: #fee2e2; color: #991b1b; border-radius: 6px; padding: 3px 8px; font-size: 11.5px; font-weight: 600; cursor: pointer; }
-    .fb-alert { padding: 10px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; background: #f0fdf4; border: 1px solid #86efac; color: #166534; }
-    .fb-alert.err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
-    .fb-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid #e2e8f0; background: #f8fafc; }
-    .btn-fb { border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 9px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
-    .btn-fb.primary { background: #0f766e; border-color: #0f766e; color: #fff; }
+    .fb-file-rm { border: 0; background: var(--ui-danger-chip); color: var(--ui-danger); border-radius: 8px; padding: 3px 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .fb-alert { padding: 10px 12px; border-radius: 12px; font-size: 13px; font-weight: 600; background: var(--ui-ok-soft); border: 1px solid var(--ui-ok-line); color: var(--ui-ok); }
+    .fb-alert.err { background: var(--ui-danger-soft); border-color: var(--ui-danger-line); color: var(--ui-danger); }
+    .fb-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--ui-border); background: var(--ui-surface); }
+    .btn-fb { border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-body); border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .btn-fb.primary { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
     .btn-fb.primary:disabled { opacity: .55; cursor: not-allowed; }
-    .inbox-card { border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; background: #f8fafc; display: flex; flex-direction: column; gap: 8px; }
+    .inbox-card { border: 1px solid var(--ui-border); border-radius: 12px; padding: 14px; background: var(--ui-surface); display: flex; flex-direction: column; gap: 8px; }
     .inbox-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-    .inbox-meta strong { font-size: 13.5px; color: #0f172a; }
-    .inbox-meta div { font-size: 11.5px; color: #64748b; margin-top: 2px; }
-    .inbox-msg { margin: 0; font-size: 13.5px; color: #1e293b; line-height: 1.5; white-space: pre-wrap; background: #fff; border: 1px solid #e2e8f0; border-radius: 9px; padding: 10px 12px; }
+    .inbox-meta strong { font-size: 14px; color: var(--ui-ink); }
+    .inbox-meta div { font-size: 12px; color: var(--ui-muted); margin-top: 2px; }
+    .inbox-msg { margin: 0; font-size: 14px; color: var(--ui-ink); line-height: 1.5; white-space: pre-wrap; background: #fff; border: 1px solid var(--ui-border); border-radius: 8px; padding: 10px 12px; }
     .inbox-files { display: flex; flex-wrap: wrap; gap: 8px; }
-    .inbox-img { max-width: 180px; max-height: 130px; border-radius: 8px; border: 1px solid #cbd5e1; object-fit: cover; }
-    .inbox-file-link { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 8px; border: 1px solid #c9dce3; background: #fff; color: #075e61; font-size: 12px; font-weight: 600; text-decoration: none; }
-    .cat-pill { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #e6f4f1; color: #075e61; margin-right: 6px; }
+    .inbox-img { max-width: 180px; max-height: 130px; border-radius: 8px; border: 1px solid var(--ui-border-strong); object-fit: cover; }
+    .inbox-file-link { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-primary-dark); font-size: 12px; font-weight: 600; text-decoration: none; }
+    .cat-pill { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--ui-soft); color: var(--ui-primary-dark); margin-right: 6px; }
   `],
   template: `
     @if (open()) {
@@ -111,7 +111,7 @@ interface FeedbackItem {
 
               <div>
                 <label class="fb-label">Loại phản hồi</label>
-                <select class="fb-select" [value]="category()" (change)="category.set($any($event.target).value)">
+                <select aria-label="Loại phản hồi" class="fb-select" [value]="category()" (change)="category.set($any($event.target).value)">
                   <option value="SUGGESTION">Góp ý cải tiến</option>
                   <option value="BUG">Báo lỗi phần mềm</option>
                   <option value="SUPPORT">Cần hỗ trợ sử dụng</option>
@@ -121,7 +121,7 @@ interface FeedbackItem {
 
               <div>
                 <label class="fb-label">Nội dung phản hồi</label>
-                <textarea
+                <textarea aria-label="Nội dung phản hồi"
                   class="fb-textarea"
                   placeholder="Mô tả chi tiết ý kiến, lỗi gặp phải hoặc yêu cầu hỗ trợ..."
                   [value]="message()"
@@ -151,7 +151,7 @@ interface FeedbackItem {
                         @if (att.previewUrl) {
                           <img class="fb-file-thumb" [src]="att.previewUrl" [alt]="att.file.name" />
                         }
-                        <span class="fb-file-name">{{ att.file.name }} <small style="color:#64748b;">({{ formatSize(att.file.size) }})</small></span>
+                        <span class="fb-file-name">{{ att.file.name }} <small style="color:var(--ui-muted);">({{ formatSize(att.file.size) }})</small></span>
                       </div>
                       <button type="button" class="fb-file-rm" (click)="removeFile($index)">Xóa</button>
                     </div>
@@ -169,9 +169,9 @@ interface FeedbackItem {
           } @else {
             <div class="fb-body">
               @if (loadingInbox()) {
-                <div style="text-align:center;color:#64748b;padding:24px;">Đang tải phản hồi...</div>
+                <div style="text-align:center;color:var(--ui-muted);padding:24px;">Đang tải phản hồi...</div>
               } @else if (items().length === 0) {
-                <div style="text-align:center;color:#64748b;padding:24px;">Chưa có phản hồi nào từ nhân viên.</div>
+                <div style="text-align:center;color:var(--ui-muted);padding:24px;">Chưa có phản hồi nào từ nhân viên.</div>
               } @else {
                 @for (it of items(); track it.feedbackId) {
                   <div class="inbox-card">
@@ -181,7 +181,7 @@ interface FeedbackItem {
                         <strong>{{ it.senderName || it.senderEmail }}</strong>
                         <div>{{ it.senderEmail }} @if (it.companyTaxCode) { · MST: {{ it.companyTaxCode }} } · {{ formatDate(it.createdAtUtc) }}</div>
                       </div>
-                      <select
+                      <select aria-label="Trạng thái phản hồi"
                         class="fb-select"
                         style="width:auto;padding:5px 8px;font-size:12px;"
                         [value]="it.status"

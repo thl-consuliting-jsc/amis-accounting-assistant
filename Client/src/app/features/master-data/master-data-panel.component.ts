@@ -143,42 +143,42 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
   imports: [CommonModule, FormsModule, PaginationBarComponent],
   styles: [`
     :host { display: block; width: 100%; padding-bottom: 88px; }
-    .md-card { background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    .md-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
     .md-input, .md-select { max-width: 100%; box-sizing: border-box; }
     @media (max-width: 640px) { .md-card { padding: 12px 10px; } }
     .md-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-    .md-head h3 { margin: 0; font-size: 16px; font-weight: 700; color: #0f172a; }
-    .md-sub { margin: 4px 0 0; font-size: 13px; color: #64748b; }
+    .md-head h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--ui-ink); }
+    .md-sub { margin: 4px 0 0; font-size: 13px; color: var(--ui-muted); }
     .md-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .md-btn { padding: 8px 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-    .md-btn:hover:not(:disabled) { background: #f1f5f9; }
+    .md-btn { padding: 8px 13px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .md-btn:hover:not(:disabled) { background: var(--ui-surface-2); }
     .md-btn:disabled { opacity: .55; cursor: not-allowed; }
-    .md-btn-primary { background: #0f766e; border-color: #0f766e; color: #fff; }
-    .md-btn-primary:hover:not(:disabled) { background: #0d5f59; }
-    .md-btn-amber { background: #fef3c7; border-color: #fcd34d; color: #92400e; }
-    .md-btn-amber:hover:not(:disabled) { background: #fde68a; }
-    .md-input, .md-select { padding: 7px 10px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; }
-    .md-banner { margin-top: 12px; padding: 10px 14px; border-radius: 10px; font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-    .md-banner.ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
-    .md-banner.err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
-    .md-banner.delta { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+    .md-btn-primary { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
+    .md-btn-primary:hover:not(:disabled) { background: var(--ui-primary-dark); }
+    .md-btn-amber { background: var(--ui-warn-chip); border-color: var(--ui-warn-line); color: var(--ui-warn); }
+    .md-btn-amber:hover:not(:disabled) { background: var(--ui-warn-line); }
+    .md-input, .md-select { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 13px; }
+    .md-banner { margin-top: 12px; padding: 10px 14px; border-radius: 12px; font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .md-banner.ok { background: var(--ui-ok-soft); border: 1px solid var(--ui-ok-line); color: var(--ui-ok); }
+    .md-banner.err { background: var(--ui-danger-soft); border: 1px solid var(--ui-danger-line); color: var(--ui-danger); }
+    .md-banner.delta { background: var(--ui-warn-soft); border: 1px solid var(--ui-warn-line); color: var(--ui-warn); }
     .md-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
-    .md-tab { padding: 8px 13px; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; font-size: 13px; font-weight: 600; cursor: pointer; }
-    .md-tab.active { background: #0f766e; border-color: #0f766e; color: #fff; }
+    .md-tab { padding: 8px 13px; border-radius: 8px; border: 1px solid var(--ui-border); background: var(--ui-surface); color: var(--ui-sub); font-size: 13px; font-weight: 600; cursor: pointer; }
+    .md-tab.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
     .md-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-    .md-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; padding: 12px; border-radius: 10px; background: #f8fafc; border: 1px dashed #cbd5e1; margin-bottom: 12px; }
-    .md-table-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+    .md-form { align-items: end; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; padding: 12px; border-radius: 12px; background: var(--ui-surface); border: 1px dashed var(--ui-border-strong); margin-bottom: 12px; }
+    .md-table-wrap { overflow-x: auto; border: 1px solid var(--ui-border); border-radius: 12px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 9px 11px; border-bottom: 1px solid #e2e8f0; text-align: left; }
-    th { background: #f8fafc; color: #64748b; font-weight: 600; white-space: nowrap; }
+    th, td { padding: 9px 11px; border-bottom: 1px solid var(--ui-border); text-align: left; }
+    th { background: var(--ui-surface); color: var(--ui-muted); font-weight: 600; white-space: nowrap; }
     tr:last-child td { border-bottom: 0; }
     @media (max-width: 1100px) { .md-table-wrap > table { min-width: 860px; } }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
-    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
-    .pill.synced { background: #dcfce7; color: #166534; }
-    .pill.pending { background: #fef3c7; color: #92400e; }
-    .pill.kind { background: #e0f2fe; color: #075985; }
-    .md-empty { text-align: center; color: #64748b; padding: 24px 12px; font-size: 13px; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .pill.synced { background: var(--ui-ok-chip); color: var(--ui-ok); }
+    .pill.pending { background: var(--ui-warn-chip); color: var(--ui-warn); }
+    .pill.kind { background: var(--ui-info-soft); color: var(--ui-info); }
+    .md-empty { text-align: center; color: var(--ui-muted); padding: 24px 12px; font-size: 13px; }
   `],
   template: `
     <div class="md-card">
@@ -188,7 +188,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
         </div>
         <div class="md-actions">
           @if (canWrite()) {
-            <select class="md-select" [(ngModel)]="uploadKind" [disabled]="busy()">
+            <select aria-label="Loại danh mục cần nhập" class="md-select" [(ngModel)]="uploadKind" [disabled]="busy()">
               <option value="AUTO">Tự nhận diện tệp danh mục</option>
               <option value="A1_ACCOUNTS">Hệ thống tài khoản</option>
               <option value="A2_CUSTOMERS">Khách hàng</option>
@@ -226,7 +226,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
             Tải file bổ sung để import vào AMIS, sau đó bấm <strong>Xác nhận đã nhập AMIS</strong> để kỳ sau không xuất trùng nữa.
           </div>
           <div class="md-actions">
-            <input type="text" class="md-input" style="width:110px;" [(ngModel)]="deltaPeriod" placeholder="T10.2026" />
+            <input aria-label="Kỳ" type="text" class="md-input" style="width:110px;" [(ngModel)]="deltaPeriod" placeholder="T10.2026" />
             <button type="button" class="md-btn" [disabled]="busy()" (click)="downloadPendingDeltas()">
               <i class="fa-solid fa-download" aria-hidden="true"></i> Tải file bổ sung AMIS
             </button>
@@ -264,23 +264,23 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
 
       <div class="md-toolbar">
         <div class="md-actions">
-          <input type="text" class="md-input" style="min-width:240px;" placeholder="Tìm theo mã, tên, MST, tài khoản..."
+          <input aria-label="Tìm theo mã, tên, MST, tài khoản" type="text" class="md-input" style="min-width:240px;" placeholder="Tìm theo mã, tên, MST, tài khoản..."
                  [ngModel]="query()" (ngModelChange)="query.set($event); page.set(1)" />
           @if (tab() === 'A2') {
-            <select class="md-select" [ngModel]="partnerKindFilter()" (ngModelChange)="partnerKindFilter.set($event); page.set(1)">
+            <select aria-label="Lọc theo loại đối tượng" class="md-select" [ngModel]="partnerKindFilter()" (ngModelChange)="partnerKindFilter.set($event); page.set(1)">
               <option value="ALL">Tất cả đối tượng</option>
               <option value="CUSTOMER">Khách hàng</option>
               <option value="SUPPLIER">Nhà cung cấp</option>
               <option value="EMPLOYEE">Nhân viên</option>
             </select>
-            <select class="md-select" [ngModel]="syncFilter()" (ngModelChange)="syncFilter.set($event); page.set(1)">
+            <select aria-label="Lọc theo trạng thái AMIS" class="md-select" [ngModel]="syncFilter()" (ngModelChange)="syncFilter.set($event); page.set(1)">
               <option value="ALL">Mọi trạng thái AMIS</option>
               <option value="PENDING_AMIS">Chờ nhập AMIS</option>
               <option value="SYNCED_AMIS">Đã có trên AMIS</option>
             </select>
           }
           @if (tab() === 'A3') {
-            <select class="md-select" [ngModel]="syncFilter()" (ngModelChange)="syncFilter.set($event); page.set(1)">
+            <select aria-label="Lọc theo trạng thái AMIS" class="md-select" [ngModel]="syncFilter()" (ngModelChange)="syncFilter.set($event); page.set(1)">
               <option value="ALL">Mọi trạng thái AMIS</option>
               <option value="PENDING_AMIS">Chờ nhập AMIS</option>
               <option value="SYNCED_AMIS">Đã có trên AMIS</option>
@@ -303,38 +303,38 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
 
       @if (showAddForm() && canWrite() && tab() === 'A2') {
         <div class="md-form">
-          <select class="md-select" [(ngModel)]="newPartner.kind">
+          <label class="ui-field">Loại đối tượng<select class="md-select" [(ngModel)]="newPartner.kind">
             <option value="SUPPLIER">Nhà cung cấp</option>
             <option value="CUSTOMER">Khách hàng</option>
             <option value="EMPLOYEE">Nhân viên</option>
-          </select>
-          <input class="md-input" [(ngModel)]="newPartner.taxCodeOrIdentity" placeholder="MST / CCCD (tự dùng làm mã)" />
-          <input class="md-input" [(ngModel)]="newPartner.amisCode" placeholder="Mã AMIS (để trống tự cấp)" />
-          <input class="md-input" [(ngModel)]="newPartner.name" placeholder="Tên đối tượng *" />
-          <input class="md-input" [(ngModel)]="newPartner.address" placeholder="Địa chỉ" />
+          </select></label>
+          <label class="ui-field">MST / CCCD<input class="md-input" [(ngModel)]="newPartner.taxCodeOrIdentity" placeholder="Tự dùng làm mã" /></label>
+          <label class="ui-field">Mã AMIS<input class="md-input" [(ngModel)]="newPartner.amisCode" placeholder="Để trống tự cấp" /></label>
+          <label class="ui-field">Tên đối tượng *<input class="md-input" [(ngModel)]="newPartner.name" /></label>
+          <label class="ui-field">Địa chỉ<input class="md-input" [(ngModel)]="newPartner.address" /></label>
           <button type="button" class="md-btn md-btn-primary" [disabled]="busy() || !newPartner.name.trim()" (click)="saveNewPartner()">Lưu (Chờ nhập AMIS)</button>
         </div>
       }
 
       @if (showAddForm() && canWrite() && tab() === 'A3') {
         <div class="md-form">
-          <input class="md-input" [(ngModel)]="newProject.projectCode" placeholder="Mã công trình (để trống tự cấp)" />
-          <input class="md-input" [(ngModel)]="newProject.projectName" placeholder="Tên công trình / vụ việc *" />
-          <input class="md-input" [(ngModel)]="newProject.projectType" placeholder="Loại công trình" />
+          <label class="ui-field">Mã công trình<input class="md-input" [(ngModel)]="newProject.projectCode" placeholder="Để trống tự cấp" /></label>
+          <label class="ui-field">Tên công trình / vụ việc *<input class="md-input" [(ngModel)]="newProject.projectName" /></label>
+          <label class="ui-field">Loại công trình<input class="md-input" [(ngModel)]="newProject.projectType" /></label>
           <button type="button" class="md-btn md-btn-primary" [disabled]="busy() || !newProject.projectName.trim()" (click)="saveNewProject()">Lưu công trình</button>
         </div>
       }
 
       @if (showAddForm() && canWrite() && tab() === 'A5') {
         <div class="md-form">
-          <input class="md-input" [(ngModel)]="newRule.ruleCode" [disabled]="!!editingRule()" placeholder="Mã QT (để trống tự cấp)" />
-          <select class="md-select" aria-label="Nhóm quy tắc" [(ngModel)]="newRule.groupName">
+          <label class="ui-field">Mã quy tắc<input class="md-input" [(ngModel)]="newRule.ruleCode" [disabled]="!!editingRule()" placeholder="Để trống tự cấp" /></label>
+          <label class="ui-field">Nhóm quy tắc<select class="md-select" [(ngModel)]="newRule.groupName">
             @for (g of ruleGroups(); track g) { <option [value]="g">{{ g }}</option> }
-          </select>
-          <input class="md-input" [(ngModel)]="newRule.transactionName" placeholder="Tên nghiệp vụ *" />
-          <input class="md-input" [(ngModel)]="newRule.debitAccount" placeholder="TK Nợ * (VD: 154)" />
-          <input class="md-input" [(ngModel)]="newRule.creditAccount" placeholder="TK Có * (VD: 331)" />
-          <input class="md-input" [(ngModel)]="newRule.keywords" placeholder="Từ khóa nhận diện" />
+          </select></label>
+          <label class="ui-field">Tên nghiệp vụ *<input class="md-input" [(ngModel)]="newRule.transactionName" /></label>
+          <label class="ui-field">TK Nợ *<input class="md-input" [(ngModel)]="newRule.debitAccount" placeholder="VD: 154" /></label>
+          <label class="ui-field">TK Có *<input class="md-input" [(ngModel)]="newRule.creditAccount" placeholder="VD: 331" /></label>
+          <label class="ui-field">Từ khóa nhận diện<input class="md-input" [(ngModel)]="newRule.keywords" /></label>
           <button type="button" class="md-btn md-btn-primary" [disabled]="busy() || !newRule.transactionName.trim() || !newRule.debitAccount.trim() || !newRule.creditAccount.trim()" (click)="saveNewRule()">{{ editingRule() ? 'Lưu thay đổi' : 'Lưu quy tắc' }}</button>
           @if (editingRule()) { <button type="button" class="md-btn" (click)="closeRuleForm()">Bỏ qua</button> }
         </div>
@@ -405,7 +405,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
       }
 
       @if (tab() === 'A4') {
-        <h4 style="margin:4px 0 8px;font-size:13.5px;color:#334155;">Tài khoản ngân hàng ({{ snapshot()?.bankAccounts?.length ?? 0 }})</h4>
+        <h4 style="margin:4px 0 8px;font-size:14px;color:var(--ui-body);">Tài khoản ngân hàng ({{ snapshot()?.bankAccounts?.length ?? 0 }})</h4>
         <div class="md-table-wrap" style="margin-bottom:14px;">
           <table>
             <thead><tr><th>Số tài khoản</th><th>Ngân hàng</th><th>TK hạch toán</th><th>Trạng thái</th></tr></thead>
@@ -423,7 +423,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
             </tbody>
           </table>
         </div>
-        <h4 style="margin:4px 0 8px;font-size:13.5px;color:#334155;">Sổ Tài sản cố định ({{ snapshot()?.fixedAssets?.length ?? 0 }})</h4>
+        <h4 style="margin:4px 0 8px;font-size:14px;color:var(--ui-body);">Sổ Tài sản cố định ({{ snapshot()?.fixedAssets?.length ?? 0 }})</h4>
         <div class="md-table-wrap">
           <table>
             <thead><tr><th>Mã tài sản</th><th>Tên tài sản</th><th>Loại tài sản</th><th>Ngày ghi tăng</th><th>Thời gian SD (tháng)</th></tr></thead>
@@ -457,7 +457,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
                   <td class="mono">{{ r.debitAccount }}</td>
                   <td class="mono">{{ r.creditAccount }}</td>
                   <td>{{ r.amisVoucherType || '—' }}</td>
-                  <td style="max-width:280px;color:#475569;">{{ r.detectionHint || r.keywords || '—' }}</td>
+                  <td style="max-width:280px;color:var(--ui-sub);">{{ r.detectionHint || r.keywords || '—' }}</td>
                   @if (canWrite()) {
                     <td style="white-space:nowrap;">
                       <button type="button" class="md-btn" [disabled]="busy()" [attr.aria-label]="'Sửa quy tắc ' + r.ruleCode" (click)="editRule(r)">Sửa</button>
@@ -473,7 +473,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
           </table>
         </div>
         @if ((snapshot()?.ledgerHints?.length ?? 0) > 0) {
-          <p style="margin:10px 0 0;font-size:12.5px;color:#0f766e;">
+          <p style="margin:10px 0 0;font-size:13px;color:var(--ui-primary);">
             Đã học <strong>{{ snapshot()!.ledgerHints.length }} mẫu định khoản lịch sử</strong> từ Sổ Nhật ký chung.
           </p>
         }

@@ -31,80 +31,80 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
   imports: [CommonModule, FormsModule, RouterLink, PaginationBarComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [`
-    .iam-shell { min-height: 100vh; background: #f4f7fa; color: #0f172a; font-family: system-ui, -apple-system, sans-serif; }
+    .iam-shell { min-height: 100vh; background: var(--ui-surface-2); color: var(--ui-ink); font-family: system-ui, -apple-system, sans-serif; }
     .iam-shell.embedded { min-height: auto; background: transparent; }
     .iam-shell * { box-sizing: border-box; }
-    .iam-header { background: #fff; border-bottom: 1px solid #dbe5ee; padding: 12px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; position: sticky; top: 0; z-index: 20; }
+    .iam-header { background: #fff; border-bottom: 1px solid var(--ui-border); padding: 12px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; position: sticky; top: 0; z-index: 20; }
     .iam-body { display: grid; grid-template-columns: 235px 1fr; min-height: calc(100vh - 58px); }
     .iam-shell.embedded .iam-body { display: block; min-height: 0; }
-    .iam-sidebar { background: #fff; border-right: 1px solid #dbe5ee; padding: 16px 12px; display: flex; flex-direction: column; gap: 5px; }
-    .iam-nav-btn { text-align: left; padding: 10px 12px; border-radius: 8px; border: 0; background: transparent; cursor: pointer; font-size: 13.5px; color: #475569; font-weight: 500; display: flex; align-items: center; justify-content: space-between; }
-    .iam-nav-btn:hover:not(.active) { background: #f1f5f9; color: #0f172a; }
-    .iam-nav-btn.active { background: #0f766e; color: #fff; font-weight: 600; }
-    .iam-embedded-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; }
+    .iam-sidebar { background: #fff; border-right: 1px solid var(--ui-border); padding: 16px 12px; display: flex; flex-direction: column; gap: 5px; }
+    .iam-nav-btn { text-align: left; padding: 10px 12px; border-radius: 8px; border: 0; background: transparent; cursor: pointer; font-size: 14px; color: var(--ui-sub); font-weight: 500; display: flex; align-items: center; justify-content: space-between; }
+    .iam-nav-btn:hover:not(.active) { background: var(--ui-surface-2); color: var(--ui-ink); }
+    .iam-nav-btn.active { background: var(--ui-primary); color: #fff; font-weight: 600; }
+    .iam-embedded-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; }
     .iam-embedded-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .iam-subtab { padding: 7px 12px; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-    .iam-subtab:hover:not(.active) { background: #f1f5f9; color: #0f172a; }
-    .iam-subtab.active { background: #0f766e; border-color: #0f766e; color: #fff; }
+    .iam-subtab { padding: 7px 12px; border-radius: 8px; border: 1px solid var(--ui-border); background: var(--ui-surface); color: var(--ui-sub); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .iam-subtab:hover:not(.active) { background: var(--ui-surface-2); color: var(--ui-ink); }
+    .iam-subtab.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
     .iam-main { padding: 22px; max-width: 1220px; min-width: 0; }
     .iam-shell.embedded .iam-main { max-width: 100%; padding: 14px 20px 28px; }
-    .card { background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 16px 18px; overflow-x: auto; box-shadow: 0 1px 2px rgba(15,23,42,.03); }
+    .card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 16px 18px; overflow-x: auto; box-shadow: 0 1px 2px rgba(15,23,42,.03); }
     .card + .card { margin-top: 14px; }
     .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
-    .btn { padding: 8px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; cursor: pointer; font-size: 13px; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
-    .btn:hover:not(:disabled) { background: #f1f5f9; }
+    .btn { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); cursor: pointer; font-size: 13px; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+    .btn:hover:not(:disabled) { background: var(--ui-surface-2); }
     .btn:disabled { opacity: .55; cursor: not-allowed; }
-    .btn-primary { background: #0f766e; color: #fff; border-color: #0f766e; }
-    .btn-primary:hover:not(:disabled) { background: #0d5f59; }
-    .btn-danger { color: #dc2626; border-color: #fecaca; background: #fef2f2; }
+    .btn-primary { background: var(--ui-primary); color: #fff; border-color: var(--ui-primary); }
+    .btn-primary:hover:not(:disabled) { background: var(--ui-primary-dark); }
+    .btn-danger { color: var(--ui-danger); border-color: var(--ui-danger-line); background: var(--ui-danger-soft); }
     .btn-sm { padding: 5px 10px; font-size: 12px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; text-align: left; }
-    th { color: #64748b; font-weight: 600; background: #f8fafc; white-space: nowrap; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--ui-border); text-align: left; }
+    th { color: var(--ui-muted); font-weight: 600; background: var(--ui-surface); white-space: nowrap; }
     tr:last-child td { border-bottom: 0; }
     .badge { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-    .b-active { background: #dcfce7; color: #15803d; }
-    .b-pending { background: #fef3c7; color: #b45309; }
-    .b-revoked { background: #fee2e2; color: #b91c1c; }
-    input[type="text"], input[type="email"], input[type="date"], select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; background: #fff; color: #0f172a; }
+    .b-active { background: var(--ui-ok-chip); color: var(--ui-ok); }
+    .b-pending { background: var(--ui-warn-chip); color: var(--ui-warn); }
+    .b-revoked { background: var(--ui-danger-chip); color: var(--ui-danger); }
+    input[type="text"], input[type="email"], input[type="date"], select { padding: 8px 10px; border: 1px solid var(--ui-border-strong); border-radius: 8px; font-size: 13px; background: #fff; color: var(--ui-ink); }
     .vault-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; margin-top: 12px; }
-    .vault-card { border: 1px solid #dbe5ee; border-radius: 11px; padding: 14px 16px; background: #f8fafc; }
-    .bar-track { height: 8px; border-radius: 999px; background: #e2e8f0; overflow: hidden; margin: 8px 0; }
-    .bar-fill { height: 100%; background: #0f766e; border-radius: 999px; }
+    .vault-card { border: 1px solid var(--ui-border); border-radius: 12px; padding: 14px 16px; background: var(--ui-surface); }
+    .bar-track { height: 8px; border-radius: 999px; background: var(--ui-border); overflow: hidden; margin: 8px 0; }
+    .bar-fill { height: 100%; background: var(--ui-primary); border-radius: 999px; }
     .bar-fill.warn { background: #d97706; }
-    .bar-fill.err { background: #dc2626; }
+    .bar-fill.err { background: var(--ui-danger); }
     .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 8px; max-height: 190px; overflow-y: auto; padding: 4px 2px; }
-    .check-item { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 8px; background: #f8fafc; cursor: pointer; font-size: 12.5px; }
+    .check-item { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--ui-border); border-radius: 8px; background: var(--ui-surface); cursor: pointer; font-size: 13px; }
     .check-item:hover { border-color: #94a3b8; }
 
     .drawer-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); display: flex; justify-content: flex-end; z-index: 50; }
     .drawer { width: min(660px, 100vw); height: 100dvh; background: #fff; display: flex; flex-direction: column; box-shadow: -8px 0 24px rgba(0,0,0,.14); font-size: 14px; color: #172e46; overflow-x: hidden; }
-    .drawer-title, .drawer-actions { padding: 16px 22px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid #dae3ed; }
+    .drawer-title, .drawer-actions { padding: 16px 22px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--ui-border); }
     .drawer-title strong { display: block; font-size: 18px; }
     .drawer-title div { min-width: 0; overflow-wrap: anywhere; flex: 1; }
-    .drawer small, .hint { color: #52677c; font-size: 13px; line-height: 1.5; }
-    .drawer-actions { border-top: 1px solid #dae3ed; border-bottom: 0; }
+    .drawer small, .hint { color: var(--ui-sub); font-size: 13px; line-height: 1.5; }
+    .drawer-actions { border-top: 1px solid var(--ui-border); border-bottom: 0; }
     .drawer-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 18px 22px; overscroll-behavior: contain; }
     .drawer input:not([type=checkbox]), .drawer select { max-width: 100%; min-width: 0; background: white; color: inherit; }
     .drawer label { min-width: 0; font-weight: 500; }
     .drawer .fields > label > input:not([type=checkbox]), .drawer .fields > label > select { display: block; width: 100%; margin-top: 6px; }
     .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
-    .scope { background: #f1f8f8; color: #185b59; border-radius: 9px; padding: 11px 14px; line-height: 1.5; margin-bottom: 12px; font-size: 13px; }
+    .scope { background: #f1f8f8; color: #185b59; border-radius: 8px; padding: 11px 14px; line-height: 1.5; margin-bottom: 12px; font-size: 13px; }
     .permission-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
     .permission-heading strong { font-size: 16px; }
-    .group { border: 1px solid #dae3ed; border-radius: 10px; overflow: hidden; margin: 12px 0; }
-    .group summary { background: #f5f8fb; padding: 11px 14px; cursor: pointer; font-weight: 600; }
+    .group { border: 1px solid var(--ui-border); border-radius: 12px; overflow: hidden; margin: 12px 0; }
+    .group summary { background: var(--ui-surface); padding: 11px 14px; cursor: pointer; font-weight: 600; }
     .group summary small { float: right; font-weight: 400; color: #08665f; }
-    .perm { display: grid; grid-template-columns: 1fr 285px; align-items: center; gap: 8px; border-top: 1px solid #e7edf2; padding: 8px 14px; }
-    .options { display: grid; grid-template-columns: 1.25fr 1fr .8fr; border: 1px solid #ccd8e3; border-radius: 7px; overflow: hidden; }
+    .perm { display: grid; grid-template-columns: 1fr 285px; align-items: center; gap: 8px; border-top: 1px solid var(--ui-border); padding: 8px 14px; }
+    .options { display: grid; grid-template-columns: 1.25fr 1fr .8fr; border: 1px solid var(--ui-border-strong); border-radius: 8px; overflow: hidden; }
     .options button { background: white; color: #486076; border: 0; padding: 8px 2px; font: 500 12px system-ui; cursor: pointer; }
-    .options button + button { border-left: 1px solid #dbe4ee; }
+    .options button + button { border-left: 1px solid var(--ui-border); }
     .options button:hover { background: #f2f7fc; }
     .options button[aria-pressed=true] { background: #e1ebf7; color: #204770; font-weight: 650; }
     .options .allow[aria-pressed=true] { background: #08776d; color: white; }
-    .options .deny[aria-pressed=true] { background: #ba373e; color: white; }
+    .options .deny[aria-pressed=true] { background: var(--ui-danger); color: white; }
     .options button:focus-visible { outline: 2px solid #157bbb; outline-offset: -3px; }
-    .drawer-actions [role=alert] { width: 100%; color: #a41d2e; }
+    .drawer-actions [role=alert] { width: 100%; color: var(--ui-danger); }
     @media (max-width: 720px) {
       .card > table { min-width: 720px; }
       .iam-body { grid-template-columns: 1fr; }
@@ -123,11 +123,11 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
       @if (!embedded()) {
       <header class="iam-header">
         <div>
-          <a routerLink="/" title="Quay về trang chủ" style="font-weight:700;font-size:15.5px;color:#075e61;text-decoration:none;display:inline-flex;align-items:center;gap:8px;">
+          <a routerLink="/" title="Quay về trang chủ" style="font-weight:700;font-size:16px;color:var(--ui-primary-dark);text-decoration:none;display:inline-flex;align-items:center;gap:8px;">
             <span>{{ access.current()?.orgName || 'THL Consulting' }} · Trợ lý kế toán</span>
-            <span style="font-size:12px;font-weight:600;color:#64748b;">/ Quản trị tài khoản &amp; Kho Drive</span>
+            <span style="font-size:12px;font-weight:600;color:var(--ui-muted);">/ Quản trị tài khoản &amp; Kho Drive</span>
           </a>
-          <div style="font-size:12px;color:#64748b;margin-top:2px;">
+          <div style="font-size:12px;color:var(--ui-muted);margin-top:2px;">
             Đang đăng nhập: <strong>{{ access.email }}</strong>
             ({{ roles[access.current()?.role || ''] || access.current()?.role }})
           </div>
@@ -135,10 +135,10 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
 
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           @if (access.current()?.role === 'OWNER') {
-            <input type="text" #mstQuick placeholder="Nhập nhanh MST..." style="width:155px;" />
+            <input aria-label="Nhập nhanh MST" type="text" #mstQuick placeholder="Nhập nhanh MST..." style="width:155px;" />
             <button type="button" class="btn btn-primary" (click)="register(mstQuick.value); mstQuick.value = ''">Gắn MST vào THL</button>
           }
-          <select [ngModel]="selectedOrgId()" (ngModelChange)="onSelectOrg($event)">
+          <select aria-label="Chọn tổ chức" [ngModel]="selectedOrgId()" (ngModelChange)="onSelectOrg($event)">
             @for (org of organizations(); track org.orgId) {
               <option [value]="org.orgId">{{ org.orgName }}</option>
             }
@@ -157,20 +157,20 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
           <button type="button" class="iam-nav-btn" [class.active]="activeTab() === 'members'" (click)="activeTab.set('members')">
             <span>Thành viên &amp; Phân quyền</span>
             @if ((dashboard()?.pendingMembersCount ?? 0) > 0) {
-              <span class="badge b-pending" style="padding:1px 7px;font-size:11px;">{{ dashboard()!.pendingMembersCount }} chờ</span>
+              <span class="badge b-pending" style="padding:1px 7px;font-size:12px;">{{ dashboard()!.pendingMembersCount }} chờ</span>
             }
           </button>
           <button type="button" class="iam-nav-btn" [class.active]="activeTab() === 'companies'" (click)="activeTab.set('companies')">
             <span>Doanh nghiệp (MST)</span>
-            <span style="font-size:11.5px;opacity:.8;">{{ orgCompanies().length }}</span>
+            <span style="font-size:12px;opacity:.8;">{{ orgCompanies().length }}</span>
           </button>
           <button type="button" class="iam-nav-btn" [class.active]="activeTab() === 'teams'" (click)="activeTab.set('teams')">
             <span>Nhóm nhân sự</span>
-            <span style="font-size:11.5px;opacity:.8;">{{ teams().length }}</span>
+            <span style="font-size:12px;opacity:.8;">{{ teams().length }}</span>
           </button>
           <button type="button" class="iam-nav-btn" [class.active]="activeTab() === 'drives'" (click)="activeTab.set('drives')">
             <span>Kho Google Drive</span>
-            <span style="font-size:11.5px;opacity:.8;">{{ drives().length }}</span>
+            <span style="font-size:12px;opacity:.8;">{{ drives().length }}</span>
           </button>
           <button type="button" class="iam-nav-btn" [class.active]="activeTab() === 'audit'" (click)="activeTab.set('audit')">
             <span>Khóa kỳ &amp; Nhật ký</span>
@@ -188,7 +188,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                 <button type="button" class="iam-subtab" [class.active]="activeTab() === 'members'" (click)="activeTab.set('members')">
                   Thành viên &amp; Phân quyền
                   @if ((dashboard()?.pendingMembersCount ?? 0) > 0) {
-                    <span class="badge b-pending" style="padding:1px 7px;font-size:11px;">{{ dashboard()!.pendingMembersCount }} chờ</span>
+                    <span class="badge b-pending" style="padding:1px 7px;font-size:12px;">{{ dashboard()!.pendingMembersCount }} chờ</span>
                   }
                 </button>
                 <button type="button" class="iam-subtab" [class.active]="activeTab() === 'companies'" (click)="activeTab.set('companies')">
@@ -206,11 +206,11 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
               </div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 @if (access.current()?.role === 'OWNER') {
-                  <input type="text" #mstQuickEmb placeholder="Nhập nhanh MST..." style="width:150px;" />
+                  <input aria-label="Nhập nhanh MST" type="text" #mstQuickEmb placeholder="Nhập nhanh MST..." style="width:150px;" />
                   <button type="button" class="btn btn-primary btn-sm" (click)="register(mstQuickEmb.value); mstQuickEmb.value = ''">Gắn MST vào THL</button>
                 }
                 @if (organizations().length > 1) {
-                  <select [ngModel]="selectedOrgId()" (ngModelChange)="onSelectOrg($event)">
+                  <select aria-label="Chọn tổ chức" [ngModel]="selectedOrgId()" (ngModelChange)="onSelectOrg($event)">
                     @for (org of organizations(); track org.orgId) {
                       <option [value]="org.orgId">{{ org.orgName }}</option>
                     }
@@ -221,9 +221,9 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
           }
           @if (driveCallbackBanner; as banner) {
             <div class="card" [style.border-color]="banner.isSuccess ? '#16a34a' : '#ef4444'"
-                 [style.background]="banner.isSuccess ? '#f0fdf4' : '#fef2f2'"
-                 [style.color]="banner.isSuccess ? '#166534' : '#991b1b'"
-                 style="margin-bottom:14px;font-size:13.5px;">
+                 [style.background]="banner.isSuccess ? 'var(--ui-ok-soft)' : 'var(--ui-danger-soft)'"
+                 [style.color]="banner.isSuccess ? 'var(--ui-ok)' : 'var(--ui-danger)'"
+                 style="margin-bottom:14px;font-size:14px;">
               <div>{{ banner.text }}</div>
               @if (banner.helpUrl) {
                 <div style="margin-top:6px;">
@@ -236,12 +236,12 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
           }
 
           @if (notice()) {
-            <div class="card" style="margin-bottom:14px;border-color:#0f766e;background:#f0fdfa;color:#0f5132;font-size:13px;">
+            <div class="card" style="margin-bottom:14px;border-color:var(--ui-primary);background:var(--ui-softer);color:#0f5132;font-size:13px;">
               {{ notice() }}
             </div>
           }
           @if (error()) {
-            <div class="card" style="margin-bottom:14px;border-color:#ef4444;background:#fef2f2;color:#b91c1c;font-size:13px;">
+            <div class="card" style="margin-bottom:14px;border-color:#ef4444;background:var(--ui-danger-soft);color:var(--ui-danger);font-size:13px;">
               {{ error() }}
             </div>
           }
@@ -249,29 +249,29 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
           @if (activeTab() === 'dashboard' && dashboard()) {
             <div class="kpi-grid">
               <div class="card" style="cursor:pointer;" (click)="activeTab.set('members')">
-                <div style="font-size:12px;color:#64748b;">Thành viên hoạt động</div>
-                <div style="font-size:26px;font-weight:700;margin-top:4px;">{{ dashboard()!.activeMembersCount }}</div>
+                <div style="font-size:12px;color:var(--ui-muted);">Thành viên hoạt động</div>
+                <div style="font-size:28px;font-weight:700;margin-top:4px;">{{ dashboard()!.activeMembersCount }}</div>
               </div>
               <div class="card" style="cursor:pointer;" (click)="activeTab.set('members')">
-                <div style="font-size:12px;color:#64748b;">Chờ phê duyệt</div>
-                <div style="font-size:26px;font-weight:700;color:#b45309;margin-top:4px;">{{ dashboard()!.pendingMembersCount }}</div>
+                <div style="font-size:12px;color:var(--ui-muted);">Chờ phê duyệt</div>
+                <div style="font-size:28px;font-weight:700;color:var(--ui-warn);margin-top:4px;">{{ dashboard()!.pendingMembersCount }}</div>
               </div>
               <div class="card" style="cursor:pointer;" (click)="activeTab.set('companies')">
-                <div style="font-size:12px;color:#64748b;">Doanh nghiệp (MST)</div>
-                <div style="font-size:26px;font-weight:700;margin-top:4px;">{{ dashboard()!.companiesCount }}</div>
+                <div style="font-size:12px;color:var(--ui-muted);">Doanh nghiệp (MST)</div>
+                <div style="font-size:28px;font-weight:700;margin-top:4px;">{{ dashboard()!.companiesCount }}</div>
               </div>
               <div class="card" style="cursor:pointer;" (click)="activeTab.set('drives')">
-                <div style="font-size:12px;color:#64748b;">Kho Google Drive</div>
-                <div style="font-size:26px;font-weight:700;color:#0f766e;margin-top:4px;">{{ drives().length || dashboard()!.driveVaultsCount }}</div>
+                <div style="font-size:12px;color:var(--ui-muted);">Kho Google Drive</div>
+                <div style="font-size:28px;font-weight:700;color:var(--ui-primary);margin-top:4px;">{{ drives().length || dashboard()!.driveVaultsCount }}</div>
               </div>
             </div>
 
             @if (drives().length === 0 && access.current()?.role === 'OWNER') {
-              <div class="card" style="margin-bottom:14px;background:#fffbeb;border-color:#fde68a;">
+              <div class="card" style="margin-bottom:14px;background:var(--ui-warn-soft);border-color:var(--ui-warn-line);">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
                   <div>
-                    <strong style="color:#92400e;font-size:14px;">Bước tiếp theo: Kết nối Kho Google Drive cho tổ chức</strong>
-                    <div style="font-size:13px;color:#78350f;margin-top:3px;">
+                    <strong style="color:var(--ui-warn);font-size:14px;">Bước tiếp theo: Kết nối Kho Google Drive cho tổ chức</strong>
+                    <div style="font-size:13px;color:var(--ui-warn);margin-top:3px;">
                       Tổ chức chưa có Kho Google Drive nào. Hãy liên kết 1 Gmail còn trống ≥ 10 GB để lưu trữ chứng từ cho các doanh nghiệp.
                     </div>
                   </div>
@@ -281,9 +281,9 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
             }
 
             <div class="card">
-              <h3 style="margin:0 0 12px;font-size:14.5px;">Yêu cầu chờ phê duyệt</h3>
+              <h3 style="margin:0 0 12px;font-size:14px;">Yêu cầu chờ phê duyệt</h3>
               @if (dashboard()!.pendingMembers.length === 0) {
-                <div style="font-size:13px;color:#64748b;">Không có yêu cầu chờ duyệt.</div>
+                <div style="font-size:13px;color:var(--ui-muted);">Không có yêu cầu chờ duyệt.</div>
               } @else {
                 <table>
                   <thead><tr><th>Họ tên</th><th>Email</th><th>Vai trò đề xuất</th><th>Thao tác</th></tr></thead>
@@ -304,27 +304,27 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
 
           @if (activeTab() === 'members') {
             <div class="card">
-              <h3 style="margin:0 0 10px;font-size:14.5px;">Mời thành viên mới</h3>
-              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                <input type="email" [(ngModel)]="inviteEmail" placeholder="Email Google..." style="min-width:210px;" />
-                <input type="text" [(ngModel)]="inviteName" placeholder="Họ tên hiển thị..." />
-                <select [(ngModel)]="inviteRole">
+              <h3 style="margin:0 0 10px;font-size:14px;">Mời thành viên mới</h3>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;">
+                <label class="ui-field">Email Google *<input type="email" autocomplete="off" [(ngModel)]="inviteEmail" placeholder="ten@gmail.com" style="min-width:210px;" [attr.aria-invalid]="formError()?.field === 'inviteEmail' || null" [attr.aria-describedby]="formError()?.field === 'inviteEmail' ? 'err-inviteEmail' : null" />@if (formError()?.field === 'inviteEmail') { <small class="ui-error" id="err-inviteEmail" role="alert">{{ formError()!.text }}</small> }</label>
+                <label class="ui-field">Họ tên hiển thị<input type="text" [(ngModel)]="inviteName" placeholder="Nguyễn Văn A" /></label>
+                <label class="ui-field">Vai trò<select [(ngModel)]="inviteRole">
                   <option value="OWNER">Chủ công ty</option>
                   <option value="CHIEF_ACCOUNTANT">Kế toán trưởng</option>
                   <option value="ACCOUNTANT">Kế toán viên</option>
                   <option value="DRIVE_MANAGER">Quản lý Drive</option>
                   <option value="VIEWER">Người xem</option>
                   <option value="CLIENT_GUEST">Khách hàng (1 MST)</option>
-                </select>
+                </select></label>
                 @if (teams().length > 0) {
-                  <select [(ngModel)]="inviteTeamId">
+                  <label class="ui-field">Nhóm<select [(ngModel)]="inviteTeamId">
                     <option value="">— Không gán nhóm —</option>
                     @for (t of teams(); track t.teamId) {
                       <option [value]="t.teamId">{{ t.teamName }}</option>
                     }
-                  </select>
+                  </select></label>
                 }
-                <button type="button" class="btn btn-primary" (click)="inviteMember()">+ Mời thành viên</button>
+                <button type="button" class="btn btn-primary ui-field-btn" (click)="inviteMember()">+ Mời thành viên</button>
               </div>
             </div>
 
@@ -339,14 +339,14 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                       <td>
                         <div style="font-weight:600;">{{ m.displayName }}</div>
                         @if (m.displayName !== m.email) {
-                          <div style="font-size:12px;color:#64748b;">{{ m.email }}</div>
+                          <div style="font-size:12px;color:var(--ui-muted);">{{ m.email }}</div>
                         }
                       </td>
                       <td>{{ roles[m.primaryRoleCode] || m.primaryRoleCode }}</td>
                       <td>{{ m.teamNames.join(', ') || '—' }}</td>
                       <td>
                         @if (m.primaryRoleCode === 'OWNER' || m.primaryRoleCode === 'SUPER_ADMIN') {
-                          <span style="color:#0f766e;font-weight:600;">Tất cả MST</span>
+                          <span style="color:var(--ui-primary);font-weight:600;">Tất cả MST</span>
                         } @else {
                           {{ countAllowedCompanies(m) }} MST
                         }
@@ -385,20 +385,20 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
           @if (activeTab() === 'companies') {
             @if (access.current()?.role === 'OWNER') {
               <div class="card">
-                <h3 style="margin:0 0 8px;font-size:14.5px;">Thêm Doanh nghiệp (MST) vào tổ chức</h3>
-                <p style="margin:0 0 10px;font-size:12.5px;color:#64748b;">
+                <h3 style="margin:0 0 8px;font-size:14px;">Thêm Doanh nghiệp (MST) vào tổ chức</h3>
+                <p style="margin:0 0 10px;font-size:13px;color:var(--ui-muted);">
                   Chọn 1 chạm từ danh sách công ty đã có trong eTax Pro hoặc nhập MST + Tên công ty mới.
                 </p>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                  <input type="text" [(ngModel)]="newCompanyTaxCode" placeholder="Mã số thuế (VD: 0111192875)" />
-                  <input type="text" [(ngModel)]="newCompanyName" placeholder="Tên doanh nghiệp..." style="min-width:250px;flex:1;" />
-                  <button type="button" class="btn btn-primary" (click)="registerManualCompany()">+ Gắn doanh nghiệp</button>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;">
+                  <label class="ui-field">Mã số thuế *<input type="text" inputmode="numeric" [(ngModel)]="newCompanyTaxCode" placeholder="VD: 0111192875" [attr.aria-invalid]="formError()?.field === 'newCompanyTaxCode' || null" [attr.aria-describedby]="formError()?.field === 'newCompanyTaxCode' ? 'err-newCompanyTaxCode' : null" />@if (formError()?.field === 'newCompanyTaxCode') { <small class="ui-error" id="err-newCompanyTaxCode" role="alert">{{ formError()!.text }}</small> }</label>
+                  <label class="ui-field" style="min-width:min(100%, 250px);flex:1;">Tên doanh nghiệp<input type="text" [(ngModel)]="newCompanyName" /></label>
+                  <button type="button" class="btn btn-primary ui-field-btn" (click)="registerManualCompany()">+ Gắn doanh nghiệp</button>
                 </div>
 
                 @if (unregisteredEtaxCompanies().length > 0) {
-                  <div style="margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0;">
+                  <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--ui-border);">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-                      <strong style="font-size:13px;color:#334155;">Công ty có sẵn trong eTax chưa gắn vào tổ chức ({{ unregisteredEtaxCompanies().length }}):</strong>
+                      <strong style="font-size:13px;color:var(--ui-body);">Công ty có sẵn trong eTax chưa gắn vào tổ chức ({{ unregisteredEtaxCompanies().length }}):</strong>
                       <button type="button" class="btn btn-sm" (click)="registerAllEtaxCompanies()">+ Gắn tất cả vào THL</button>
                     </div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -414,9 +414,9 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
             }
 
             <div class="card">
-              <h3 style="margin:0 0 12px;font-size:14.5px;">Danh sách Doanh nghiệp đang quản lý ({{ orgCompanies().length }})</h3>
+              <h3 style="margin:0 0 12px;font-size:14px;">Danh sách Doanh nghiệp đang quản lý ({{ orgCompanies().length }})</h3>
               @if (orgCompanies().length === 0) {
-                <div style="font-size:13px;color:#64748b;">Chưa có doanh nghiệp nào được gắn vào tổ chức.</div>
+                <div style="font-size:13px;color:var(--ui-muted);">Chưa có doanh nghiệp nào được gắn vào tổ chức.</div>
               } @else {
                 <table>
                   <thead>
@@ -439,7 +439,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                         <td>{{ c.teamNames.join(', ') || '—' }}</td>
                         <td>
                           @if (access.current()?.role === 'OWNER' && drives().length > 0) {
-                            <select [ngModel]="c.linkedVaultId || ''" (ngModelChange)="assignVaultForCompany(c.taxCode, $event)">
+                            <select aria-label="Kho Drive của doanh nghiệp" [ngModel]="c.linkedVaultId || ''" (ngModelChange)="assignVaultForCompany(c.taxCode, $event)">
                               <option value="">— Chưa gắn kho Drive —</option>
                               @for (v of drives(); track v.vaultId) {
                                 <option [value]="v.vaultId">{{ v.ownerEmail }} (Trống {{ formatGb(v.freeBytes) }})</option>
@@ -466,10 +466,10 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
           }
 
           @if (activeTab() === 'teams') {
-            <div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <input type="text" [(ngModel)]="newTeamName" placeholder="Tên nhóm nhân sự (VD: Nhóm kế toán 01)..." style="min-width:260px;" />
-              <button type="button" class="btn btn-primary" (click)="createTeam()">+ Tạo nhóm mới</button>
-              <span style="font-size:12.5px;color:#64748b;">Thành viên trong nhóm sẽ tự động được truy cập tất cả MST gắn cho nhóm đó.</span>
+            <div class="card" style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;">
+              <label class="ui-field" style="min-width:min(100%, 260px);">Tên nhóm nhân sự *<input type="text" [(ngModel)]="newTeamName" placeholder="VD: Nhóm kế toán 01" [attr.aria-invalid]="formError()?.field === 'newTeamName' || null" [attr.aria-describedby]="formError()?.field === 'newTeamName' ? 'err-newTeamName' : null" />@if (formError()?.field === 'newTeamName') { <small class="ui-error" id="err-newTeamName" role="alert">{{ formError()!.text }}</small> }</label>
+              <button type="button" class="btn btn-primary ui-field-btn" (click)="createTeam()">+ Tạo nhóm mới</button>
+              <span style="font-size:13px;color:var(--ui-muted);">Thành viên trong nhóm sẽ tự động được truy cập tất cả MST gắn cho nhóm đó.</span>
             </div>
 
             <div class="card">
@@ -490,9 +490,9 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
             </div>
 
             @if (editingTeam(); as td) {
-              <div class="card" style="border-color:#0f766e;">
+              <div class="card" style="border-color:var(--ui-primary);">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-                  <h3 style="margin:0;font-size:15px;">Cấu hình Nhóm: {{ td.teamName }}</h3>
+                  <h3 style="margin:0;font-size:16px;">Cấu hình Nhóm: {{ td.teamName }}</h3>
                   <button type="button" class="btn btn-sm" (click)="editingTeam.set(null)">Đóng</button>
                 </div>
 
@@ -506,7 +506,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                             <input type="checkbox" [(ngModel)]="teamMemberChecks[m.memberId]" />
                             <span>
                               <strong style="display:block;">{{ m.displayName }}</strong>
-                              <small style="color:#64748b;">{{ m.email }}</small>
+                              <small style="color:var(--ui-muted);">{{ m.email }}</small>
                             </span>
                           </label>
                         }
@@ -522,7 +522,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                           <input type="checkbox" [(ngModel)]="teamCompanyChecks[c.taxCode]" />
                           <span>
                             <strong style="display:block;">{{ c.taxCode }}</strong>
-                            <small style="color:#64748b;">{{ c.companyName }}</small>
+                            <small style="color:var(--ui-muted);">{{ c.companyName }}</small>
                           </span>
                         </label>
                       }
@@ -542,15 +542,15 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
             <div class="card">
               <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
                 <div>
-                  <h3 style="margin:0;font-size:15.5px;">Kho lưu trữ Google Drive của tổ chức ({{ drives().length }})</h3>
-                  <p style="margin:4px 0 0;font-size:13px;color:#64748b;">
+                  <h3 style="margin:0;font-size:16px;">Kho lưu trữ Google Drive của tổ chức ({{ drives().length }})</h3>
+                  <p style="margin:4px 0 0;font-size:13px;color:var(--ui-muted);">
                     Kết nối 1 hoặc nhiều tài khoản Google Drive (còn trống ≥ 10 GB), sau đó gán cho từng doanh nghiệp bên dưới mà không cần đăng nhập lại nhiều lần.
                   </p>
                 </div>
                 @if (['OWNER', 'DRIVE_MANAGER'].includes(access.current()?.role || '') && access.current()?.permissions?.includes('DRIVE:MANAGE')) {
                   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                     @if (orgCompanies().length > 0) {
-                      <select [(ngModel)]="linkVaultForMst">
+                      <select aria-label="Chọn doanh nghiệp gắn kho" [(ngModel)]="linkVaultForMst">
                         <option value="">Chỉ thêm kho vào Tổ chức</option>
                         @for (c of orgCompanies(); track c.taxCode) {
                           <option [value]="c.taxCode">Gắn luôn cho MST {{ c.taxCode }}</option>
@@ -565,7 +565,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
               </div>
 
               @if (drives().length === 0) {
-                <div style="margin-top:14px;padding:18px;border-radius:10px;background:#f8fafc;border:1px dashed #cbd5e1;font-size:13.5px;color:#475569;">
+                <div style="margin-top:14px;padding:18px;border-radius:12px;background:var(--ui-surface);border:1px dashed var(--ui-border-strong);font-size:14px;color:var(--ui-sub);">
                   @if (access.current()?.role === 'OWNER') {
                     Chưa có kho Google Drive nào được liên kết. Bấm nút <strong>+ Liên kết Gmail Kho Drive mới</strong> ở góc phải để ủy quyền tài khoản Gmail lưu trữ (yêu cầu còn trống ít nhất 10 GB).
                   } @else {
@@ -579,7 +579,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
                         <div style="min-width:0;">
                           <div style="font-weight:700;font-size:14px;overflow-wrap:anywhere;">{{ d.ownerEmail }}</div>
-                          <div style="font-size:12px;color:#64748b;margin-top:2px;">
+                          <div style="font-size:12px;color:var(--ui-muted);margin-top:2px;">
                             Đang lưu trữ: <strong>{{ d.assignedCompaniesCount }} doanh nghiệp</strong>
                           </div>
                         </div>
@@ -595,12 +595,12 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                              [style.width.%]="vaultUsagePct(d)"></div>
                       </div>
 
-                      <div style="display:flex;justify-content:space-between;font-size:12px;color:#475569;">
+                      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ui-sub);">
                         <span>Đã dùng: <strong>{{ (d.storageQuotaUsageBytes / 1073741824).toFixed(2) }} GB</strong></span>
                         <span>Còn trống: <strong>{{ formatGb(d.freeBytes) }}</strong></span>
                       </div>
 
-                      <div style="font-size:12px;color:#64748b;margin-top:8px;">
+                      <div style="font-size:12px;color:var(--ui-muted);margin-top:8px;">
                         Quản lý kho: <strong>{{ d.managerEmails.join(', ') || 'Chủ công ty' }}</strong>
                       </div>
 
@@ -617,7 +617,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
 
             @if (access.current()?.role === 'OWNER' && orgCompanies().length > 0 && drives().length > 0) {
               <div class="card">
-                <h3 style="margin:0 0 10px;font-size:14.5px;">Phân bổ Doanh nghiệp (MST) vào Kho Google Drive (1 chạm)</h3>
+                <h3 style="margin:0 0 10px;font-size:14px;">Phân bổ Doanh nghiệp (MST) vào Kho Google Drive (1 chạm)</h3>
                 <table>
                   <thead>
                     <tr><th>MST</th><th>Tên doanh nghiệp</th><th>Kho Drive đang gắn</th><th>Số chứng từ</th></tr>
@@ -628,7 +628,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                         <td style="font-weight:700;font-family:monospace;">{{ c.taxCode }}</td>
                         <td>{{ c.companyName }}</td>
                         <td>
-                          <select [ngModel]="c.linkedVaultId || ''"
+                          <select aria-label="Kho Drive của doanh nghiệp" [ngModel]="c.linkedVaultId || ''"
                                   [disabled]="savingVaultTaxCodes()[c.taxCode]"
                                   (ngModelChange)="assignVaultForCompany(c.taxCode, $event)">
                             <option value="">— Chọn kho Google Drive —</option>
@@ -637,7 +637,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                             }
                           </select>
                           @if (savingVaultTaxCodes()[c.taxCode]) {
-                            <small style="margin-left:6px;color:#0f766e;font-weight:600;">Đang lưu...</small>
+                            <small style="margin-left:6px;color:var(--ui-primary);font-weight:600;">Đang lưu...</small>
                           }
                         </td>
                         <td>{{ c.documentCount }} tệp</td>
@@ -651,12 +651,12 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
 
           @if (activeTab() === 'audit') {
             <div class="card">
-              <h3 style="margin:0 0 10px;font-size:14.5px;">Khóa kỳ kế toán</h3>
-              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                <input type="text" [(ngModel)]="lockTaxCode" placeholder="Mã số thuế..." />
-                <input type="date" [(ngModel)]="lockDate" />
-                <input type="text" [(ngModel)]="lockReason" placeholder="Lý do (VD: Đã nộp BCTC Q3)..." />
-                <button type="button" class="btn btn-primary" (click)="savePeriodLock()">Khóa kỳ</button>
+              <h3 style="margin:0 0 10px;font-size:14px;">Khóa kỳ kế toán</h3>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;">
+                <label class="ui-field">Mã số thuế *<input type="text" inputmode="numeric" [(ngModel)]="lockTaxCode" [attr.aria-invalid]="formError()?.field === 'lockTaxCode' || null" [attr.aria-describedby]="formError()?.field === 'lockTaxCode' ? 'err-lockTaxCode' : null" />@if (formError()?.field === 'lockTaxCode') { <small class="ui-error" id="err-lockTaxCode" role="alert">{{ formError()!.text }}</small> }</label>
+                <label class="ui-field">Khóa trước ngày *<input type="date" [(ngModel)]="lockDate" [attr.aria-invalid]="formError()?.field === 'lockDate' || null" [attr.aria-describedby]="formError()?.field === 'lockDate' ? 'err-lockDate' : null" />@if (formError()?.field === 'lockDate') { <small class="ui-error" id="err-lockDate" role="alert">{{ formError()!.text }}</small> }</label>
+                <label class="ui-field">Lý do<input type="text" [(ngModel)]="lockReason" placeholder="VD: Đã nộp BCTC Q3" /></label>
+                <button type="button" class="btn btn-primary ui-field-btn" (click)="savePeriodLock()">Khóa kỳ</button>
               </div>
               @if (periodLocks().length > 0) {
                 <table style="margin-top:12px;">
@@ -671,7 +671,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
             </div>
 
             <div class="card">
-              <h3 style="margin:0 0 12px;font-size:14.5px;">Nhật ký phân quyền &amp; Kho Drive</h3>
+              <h3 style="margin:0 0 12px;font-size:14px;">Nhật ký phân quyền &amp; Kho Drive</h3>
               <table>
                 <thead><tr><th>Thời gian</th><th>Bảng</th><th>Người thực hiện</th><th>Hành động</th><th>Chi tiết</th></tr></thead>
                 <tbody>
@@ -711,7 +711,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
 
             <div class="drawer-body">
               <div class="fields">
-                <label style="font-size:12.5px;">Vai trò
+                <label style="font-size:13px;">Vai trò
                   <select [(ngModel)]="editRole">
                     <option value="OWNER">Chủ công ty</option>
                     <option value="CHIEF_ACCOUNTANT">Kế toán trưởng</option>
@@ -721,7 +721,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                     <option value="CLIENT_GUEST">Khách hàng (1 MST)</option>
                   </select>
                 </label>
-                <label style="font-size:12.5px;">Trạng thái
+                <label style="font-size:13px;">Trạng thái
                   <select [(ngModel)]="editStatus">
                     <option value="ACTIVE">Hoạt động</option>
                     <option value="PENDING">Chờ duyệt</option>
@@ -735,7 +735,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                   <strong style="font-size:13px;display:block;margin-bottom:6px;">Nhóm nhân sự (tự động kế thừa MST của nhóm)</strong>
                   <div style="display:flex;gap:8px;flex-wrap:wrap;">
                     @for (t of teams(); track t.teamId) {
-                      <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:5px 9px;border:1px solid #dbe5ee;border-radius:7px;background:#f8fafc;">
+                      <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:5px 9px;border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-surface);">
                         <input type="checkbox" [(ngModel)]="editTeams[t.teamId]" />
                         {{ t.teamName }} ({{ t.companyCount }} MST)
                       </label>
@@ -899,6 +899,7 @@ export class IamAdminComponent implements OnInit {
     this.searchParams.get('drive_detail')
   );
 
+  readonly formError = signal<{ field: string; text: string } | null>(null);
   inviteEmail = '';
   inviteName = '';
   inviteRole = 'ACCOUNTANT';
@@ -1047,8 +1048,9 @@ export class IamAdminComponent implements OnInit {
   }
 
   async registerManualCompany(): Promise<void> {
-    if (!this.newCompanyTaxCode.trim()) return;
+    if (!this.valid(['newCompanyTaxCode', !!this.newCompanyTaxCode.trim(), 'Nhập mã số thuế, 10 hoặc 13 chữ số.'])) return;
     await this.register(this.newCompanyTaxCode.trim(), this.newCompanyName.trim() || this.newCompanyTaxCode.trim());
+    if (this.error()) return; // gắn không được thì giữ lại để sửa
     this.newCompanyTaxCode = '';
     this.newCompanyName = '';
   }
@@ -1114,9 +1116,16 @@ export class IamAdminComponent implements OnInit {
     }
   }
 
+  // Báo lỗi ngay dưới ô sai. Trả về true khi mọi ô đều hợp lệ.
+  private valid(...rules: [field: string, ok: boolean, text: string][]): boolean {
+    const bad = rules.find(rule => !rule[1]);
+    this.formError.set(bad ? { field: bad[0], text: bad[2] } : null);
+    return !bad;
+  }
+
   async inviteMember(): Promise<void> {
     const orgId = this.selectedOrgId();
-    if (!orgId || !this.inviteEmail.trim()) return;
+    if (!this.valid(['inviteEmail', /^\S+@\S+\.\S+$/.test(this.inviteEmail.trim()), 'Nhập email đúng dạng ten@gmail.com.']) || !orgId) return;
     try {
       await this.iam.inviteMember(orgId, {
         email: this.inviteEmail.trim(),
@@ -1136,7 +1145,7 @@ export class IamAdminComponent implements OnInit {
 
   async createTeam(): Promise<void> {
     const orgId = this.selectedOrgId();
-    if (!orgId || !this.newTeamName.trim()) return;
+    if (!this.valid(['newTeamName', !!this.newTeamName.trim(), 'Nhập tên nhóm.']) || !orgId) return;
     try {
       await this.iam.createTeam(orgId, this.newTeamName.trim());
       this.newTeamName = '';
@@ -1175,7 +1184,7 @@ export class IamAdminComponent implements OnInit {
 
   async savePeriodLock(): Promise<void> {
     const orgId = this.selectedOrgId();
-    if (!orgId || !this.lockTaxCode.trim() || !this.lockDate) return;
+    if (!this.valid(['lockTaxCode', !!this.lockTaxCode.trim(), 'Nhập mã số thuế cần khóa.'], ['lockDate', !!this.lockDate, 'Chọn ngày khóa.']) || !orgId) return;
     try {
       await this.iam.setPeriodLock(orgId, this.lockTaxCode.trim(), this.lockDate, this.lockReason.trim());
       this.notice.set(`Đã khóa kỳ kế toán cho MST ${this.lockTaxCode.trim()}.`);

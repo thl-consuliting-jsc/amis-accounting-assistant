@@ -143,81 +143,83 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
   imports: [CommonModule, FormsModule, PaginationBarComponent],
   styles: [`
     :host { display: block; width: 100%; padding-bottom: 88px; }
-    .s5-card { background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    .s5-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
     .s5-input, .s5-select { max-width: 100%; box-sizing: border-box; }
     @media (max-width: 640px) { .s5-card { padding: 12px 10px; } }
     .s5-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-    .s5-head h3 { margin: 0; font-size: 16px; font-weight: 700; color: #0f172a; }
-    .s5-sub { margin: 4px 0 0; font-size: 13px; color: #64748b; }
+    .s5-head h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--ui-ink); }
+    .s5-sub { margin: 4px 0 0; font-size: 13px; color: var(--ui-muted); }
     .s5-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .s5-btn { padding: 8px 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background .14s ease, border-color .14s ease, box-shadow .14s ease; }
-    .s5-btn:hover:not(:disabled) { background: #f1f5f9; border-color: #94a3b8; }
-    .s5-btn:focus-visible { outline: none; border-color: #0f766e; box-shadow: 0 0 0 2px rgba(15,118,110,.18); }
-    .s5-btn.open { border-color: #0f766e; background: #f0fdfa; color: #0f766e; box-shadow: 0 0 0 2px rgba(15,118,110,.14); }
+    .s5-btn { padding: 8px 13px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background .14s ease, border-color .14s ease, box-shadow .14s ease; }
+    .s5-btn:hover:not(:disabled) { background: var(--ui-surface-2); border-color: #94a3b8; }
+    .s5-btn:focus-visible { outline: none; border-color: var(--ui-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-primary) 18%, transparent); }
+    .s5-btn.open { border-color: var(--ui-primary); background: var(--ui-softer); color: var(--ui-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-primary) 14%, transparent); }
     .s5-btn:disabled { opacity: .55; cursor: not-allowed; }
-    .s5-btn-primary { background: #0f766e; border-color: #0f766e; color: #fff; }
-    .s5-btn-primary:hover:not(:disabled) { background: #0d5f59; }
-    .s5-btn-danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+    .s5-btn-primary { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
+    .s5-btn-primary:hover:not(:disabled) { background: var(--ui-primary-dark); }
+    .s5-btn-danger { background: var(--ui-danger-soft); border-color: var(--ui-danger-line); color: var(--ui-danger); }
+    .s5-btn-ok { background: var(--ui-soft); border-color: var(--ui-line); color: var(--ui-primary-dark); }
+    .s5-btn-ok:hover:not(:disabled) { background: var(--ui-line); border-color: var(--ui-primary); }
     .s5-btn-sm { padding: 5px 10px; font-size: 12px; }
-    .s5-input, .s5-select, .s5-textarea { padding: 7px 10px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font-size: 13px; }
+    .s5-input, .s5-select, .s5-textarea { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 13px; }
     .s5-textarea { width: 100%; min-height: 70px; resize: vertical; }
     .s5-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
-    .s5-tab { padding: 8px 13px; border-radius: 8px; border: 1px solid #e2e8f0; background: #f8fafc; color: #475569; font-size: 13px; font-weight: 600; cursor: pointer; }
-    .s5-tab.active { background: #0f766e; border-color: #0f766e; color: #fff; }
+    .s5-tab { padding: 8px 13px; border-radius: 8px; border: 1px solid var(--ui-border); background: var(--ui-surface); color: var(--ui-sub); font-size: 13px; font-weight: 600; cursor: pointer; }
+    .s5-tab.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
     .s5-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-top: 14px; }
     @media (max-width: 640px) { .s5-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
-    .s5-kpi { padding: 11px 14px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; }
-    .s5-kpi small { display: block; color: #64748b; font-size: 12px; }
-    .s5-kpi strong { display: block; margin-top: 3px; font-size: 18px; color: #0f172a; }
-    .s5-kpi.warn { background: #fffbeb; border-color: #fde68a; }
-    .s5-kpi.warn strong { color: #b45309; }
-    .s5-kpi.err { background: #fef2f2; border-color: #fecaca; }
-    .s5-kpi.err strong { color: #b91c1c; }
-    .s5-kpi.ok { background: #ecfdf5; border-color: #a7f3d0; }
-    .s5-kpi.ok strong { color: #047857; }
-    .s5-banner { margin-top: 12px; padding: 10px 14px; border-radius: 10px; font-size: 13px; }
-    .s5-banner.ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
-    .s5-banner.err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
-    .s5-banner.warn { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+    .s5-kpi { padding: 11px 14px; border-radius: 12px; background: var(--ui-surface); border: 1px solid var(--ui-border); }
+    .s5-kpi small { display: block; color: var(--ui-muted); font-size: 12px; }
+    .s5-kpi strong { display: block; margin-top: 3px; font-size: 18px; color: var(--ui-ink); }
+    .s5-kpi.warn { background: var(--ui-warn-soft); border-color: var(--ui-warn-line); }
+    .s5-kpi.warn strong { color: var(--ui-warn); }
+    .s5-kpi.err { background: var(--ui-danger-soft); border-color: var(--ui-danger-line); }
+    .s5-kpi.err strong { color: var(--ui-danger); }
+    .s5-kpi.ok { background: var(--ui-ok-soft); border-color: var(--ui-ok-line); }
+    .s5-kpi.ok strong { color: var(--ui-ok); }
+    .s5-banner { margin-top: 12px; padding: 10px 14px; border-radius: 12px; font-size: 13px; }
+    .s5-banner.ok { background: var(--ui-ok-soft); border: 1px solid var(--ui-ok-line); color: var(--ui-ok); }
+    .s5-banner.err { background: var(--ui-danger-soft); border: 1px solid var(--ui-danger-line); color: var(--ui-danger); }
+    .s5-banner.warn { background: var(--ui-warn-soft); border: 1px solid var(--ui-warn-line); color: var(--ui-warn); }
     .s5-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-    .s5-table-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+    .s5-table-wrap { overflow-x: auto; border: 1px solid var(--ui-border); border-radius: 12px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 9px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
-    th { background: #f8fafc; color: #64748b; font-weight: 600; white-space: nowrap; }
+    th, td { padding: 7px 8px; border-bottom: 1px solid var(--ui-border); text-align: left; vertical-align: top; }
+    th { background: var(--ui-surface); color: var(--ui-muted); font-weight: 600; white-space: nowrap; }
     tr:last-child td { border-bottom: 0; }
     /* Màn hẹp: bảng cuộn ngang, cột nút bấm luôn nằm trong tầm nhìn. */
-    @media (max-width: 1100px) {
-      .s5-table-wrap > table { min-width: 940px; }
-      .s5-table-wrap th:last-child, .s5-table-wrap td:last-child:not([colspan]) { position: sticky; right: 0; box-shadow: -1px 0 0 #e2e8f0; }
+    @media (max-width: 1100px) { .s5-table-wrap > table { min-width: 940px; } }
+    @media (max-width: 1500px) {
+      .s5-table-wrap th:last-child, .s5-table-wrap td:last-child:not([colspan]) { position: sticky; right: 0; box-shadow: -1px 0 0 var(--ui-border); }
       .s5-table-wrap td:last-child:not([colspan]) { background: #fff; }
     }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
     .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
-    .pill.auto { background: #dcfce7; color: #166534; }
-    .pill.review { background: #fef3c7; color: #92400e; }
-    .pill.blocked { background: #fee2e2; color: #b91c1c; }
-    .pill.manual { background: #e0f2fe; color: #075985; }
-    .pill.src { background: #f1f5f9; color: #334155; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .pill.auto { background: var(--ui-ok-chip); color: var(--ui-ok); }
+    .pill.review { background: var(--ui-warn-chip); color: var(--ui-warn); }
+    .pill.blocked { background: var(--ui-danger-chip); color: var(--ui-danger); }
+    .pill.manual { background: var(--ui-info-soft); color: var(--ui-info); }
+    .pill.src { background: var(--ui-surface-2); color: var(--ui-body); }
     .pill.dc { background: #ede9fe; color: #6d28d9; margin-left: 4px; }
-    .s5-edit-box { margin-bottom: 14px; padding: 14px; border-radius: 10px; background: #f8fafc; border: 1px solid #cbd5e1; }
+    .s5-edit-box { margin-bottom: 14px; padding: 14px; border-radius: 12px; background: var(--ui-surface); border: 1px solid var(--ui-border-strong); }
     .s5-edit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-top: 10px; }
-    .s5-edit-grid label { font-size: 12px; font-weight: 600; color: #334155; display: flex; flex-direction: column; gap: 4px; }
+    .s5-edit-grid label { font-size: 12px; font-weight: 600; color: var(--ui-body); display: flex; flex-direction: column; gap: 4px; }
     .s5-export-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
-    .s5-export-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; background: #f8fafc; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
-    .s5-empty { text-align: center; color: #64748b; padding: 24px 12px; font-size: 13px; }
+    .s5-export-card { border: 1px solid var(--ui-border); border-radius: 12px; padding: 14px; background: var(--ui-surface); display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+    .s5-empty { text-align: center; color: var(--ui-muted); padding: 24px 12px; font-size: 13px; }
     .s5-multi-wrap { position: relative; display: inline-block; }
-    .s5-multi-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 300px; background: #fff; border: 1px solid #dbe5ee; border-radius: 12px; padding: 12px; box-shadow: 0 14px 32px -8px rgba(15,23,42,.18), 0 4px 12px rgba(15,23,42,.06); }
-    .s5-multi-hint { margin: 2px 0 8px; font-size: 11.5px; color: #64748b; line-height: 1.4; }
+    .s5-multi-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 300px; background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 12px; box-shadow: 0 14px 32px -8px rgba(15,23,42,.18), 0 4px 12px rgba(15,23,42,.06); }
+    .s5-multi-hint { margin: 2px 0 8px; font-size: 12px; color: var(--ui-muted); line-height: 1.4; }
     .s5-multi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 10px; }
-    .s5-multi-chk { display: flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 600; color: #334155; padding: 5px 7px; border: 1px solid #e2e8f0; border-radius: 7px; background: #f8fafc; cursor: pointer; user-select: none; transition: background .12s ease, border-color .12s ease, color .12s ease; }
-    .s5-multi-chk:hover { border-color: #94a3b8; background: #f1f5f9; }
-    .s5-multi-chk.checked { background: #ecfdf5; border-color: #6ee7b7; color: #065f46; }
-    .s5-multi-chk.viewing:not(.checked) { border-color: #0f766e; background: #f0fdfa; color: #0f766e; }
-    .s5-multi-chk input { margin: 0; cursor: pointer; accent-color: #0f766e; }
-    .s5-multi-quick { display: flex; gap: 4px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid #e2e8f0; }
-    .s5-multi-quick button { padding: 4px 8px; font-size: 11.5px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-weight: 600; cursor: pointer; transition: background .12s ease, border-color .12s ease; }
-    .s5-multi-quick button:hover { background: #f1f5f9; border-color: #94a3b8; }
+    .s5-multi-chk { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--ui-body); padding: 5px 7px; border: 1px solid var(--ui-border); border-radius: 8px; background: var(--ui-surface); cursor: pointer; user-select: none; transition: background .12s ease, border-color .12s ease, color .12s ease; }
+    .s5-multi-chk:hover { border-color: #94a3b8; background: var(--ui-surface-2); }
+    .s5-multi-chk.checked { background: var(--ui-ok-soft); border-color: var(--ui-ok-line); color: var(--ui-ok); }
+    .s5-multi-chk.viewing:not(.checked) { border-color: var(--ui-primary); background: var(--ui-softer); color: var(--ui-primary); }
+    .s5-multi-chk input { margin: 0; cursor: pointer; accent-color: var(--ui-primary); }
+    .s5-multi-quick { display: flex; gap: 4px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--ui-border); }
+    .s5-multi-quick button { padding: 4px 8px; font-size: 12px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-body); font-weight: 600; cursor: pointer; transition: background .12s ease, border-color .12s ease; }
+    .s5-multi-quick button:hover { background: var(--ui-surface-2); border-color: #94a3b8; }
   `],
   template: `
     <div class="s5-card">
@@ -230,12 +232,12 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             <button type="button" class="s5-btn" [class.open]="showMultiMonth()" [disabled]="busy()" (click)="toggleMultiMonth()">
               <i class="fa-regular fa-calendar-check" aria-hidden="true"></i>
               <span>{{ monthPickerLabel() }}{{ selectedMonths().length > 1 ? ' · đang xem T' + month() : '' }}</span>
-              <i class="fa-solid fa-chevron-down" style="font-size:10px;color:#64748b;" aria-hidden="true"></i>
+              <i class="fa-solid fa-chevron-down" style="font-size:12px;color:var(--ui-muted);" aria-hidden="true"></i>
             </button>
             @if (showMultiMonth()) {
               <div class="s5-multi-pop">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                  <strong style="font-size:12.5px;color:#0f172a;">Chọn tháng (Năm {{ year() }})</strong>
+                  <strong style="font-size:13px;color:var(--ui-ink);">Chọn tháng (Năm {{ year() }})</strong>
                   <button type="button" class="s5-btn s5-btn-sm" style="padding:2px 7px;" (click)="showMultiMonth.set(false)">×</button>
                 </div>
                 <p class="s5-multi-hint">Tích nhiều tháng để chạy phân loại hàng loạt. Duyệt và xuất file áp dụng cho tháng đang xem (T{{ month() }}).</p>
@@ -258,7 +260,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
               </div>
             }
           </div>
-          <select class="s5-select" [ngModel]="year()" (ngModelChange)="changePeriod(month(), $event)" [disabled]="busy()">
+          <select aria-label="Năm" class="s5-select" [ngModel]="year()" (ngModelChange)="changePeriod(month(), $event)" [disabled]="busy()">
             @for (y of years; track y) { <option [value]="y">Năm {{ y }}</option> }
           </select>
           @if (canWrite()) {
@@ -300,7 +302,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           </div>
           <div class="s5-kpi">
             <small>Trạng thái duyệt</small>
-            <strong style="font-size:15px;">{{ approvalLabel(snap.approval?.status) }}</strong>
+            <strong style="font-size:16px;">{{ approvalLabel(snap.approval?.status) }}</strong>
           </div>
         </div>
         @if (snap.notes?.length) {
@@ -336,9 +338,9 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
       @if (activeTab() === 'B5') {
         <div class="s5-toolbar">
           <div class="s5-actions">
-            <input type="text" class="s5-input" style="min-width:220px;" placeholder="Tìm số CT, đối tác, công trình, TK..."
+            <input aria-label="Tìm số CT, đối tác, công trình, TK" type="text" class="s5-input" style="min-width:220px;" placeholder="Tìm số CT, đối tác, công trình, TK..."
                    [ngModel]="query()" (ngModelChange)="query.set($event); page.set(1)" />
-            <select class="s5-select" [ngModel]="sourceFilter()" (ngModelChange)="sourceFilter.set($event); page.set(1)">
+            <select aria-label="Lọc theo nguồn" class="s5-select" [ngModel]="sourceFilter()" (ngModelChange)="sourceFilter.set($event); page.set(1)">
               <option value="ALL">Tất cả nguồn</option>
               <option value="INVOICE_PURCHASE">HĐ Mua vào</option>
               <option value="INVOICE_SOLD">HĐ Bán ra</option>
@@ -346,7 +348,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
               <option value="BANK_IN">NH · Thu tiền</option>
               <option value="PAYROLL">Lương, BHXH</option>
             </select>
-            <select class="s5-select" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); page.set(1); filteredIds.set(null)">
+            <select aria-label="Lọc theo trạng thái" class="s5-select" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); page.set(1); filteredIds.set(null)">
               <option value="ALL">Mọi trạng thái</option>
               <option value="BLOCKED">Chỉ xem lỗi chặn</option>
               <option value="NEEDS_REVIEW">Chỉ xem cần rà soát</option>
@@ -365,7 +367,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             <div class="s5-head">
               <div>
                 <strong>Sửa định khoản · {{ ed.docNumber }} ({{ ed.docDate }})</strong>
-                <div style="font-size:12.5px;color:#475569;">{{ ed.partnerName }} — {{ entryMoney(ed) }}</div>
+                <div style="font-size:13px;color:var(--ui-sub);">{{ ed.partnerName }} — {{ entryMoney(ed) }}</div>
               </div>
               <button type="button" class="s5-btn s5-btn-sm" (click)="editingEntry.set(null)">Đóng</button>
             </div>
@@ -382,14 +384,14 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
               }
             </div>
             @if (isClosed()) {
-              <p style="margin:10px 0 0;font-size:12.5px;color:#b45309;">Kỳ này đã trình hoặc đã duyệt. Lưu thay đổi thì kỳ quay về Bản nháp và cần duyệt lại.</p>
+              <p style="margin:10px 0 0;font-size:13px;color:var(--ui-warn);">Kỳ này đã trình hoặc đã duyệt. Lưu thay đổi thì kỳ quay về Bản nháp và cần duyệt lại.</p>
             }
             <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
               <div style="display:flex;gap:16px;flex-wrap:wrap;">
                 <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#6d28d9;font-weight:600;">
                   <input type="checkbox" [(ngModel)]="editForm.isSharedVat" /> Hóa đơn dùng chung (Phân bổ VAT)
                 </label>
-                <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#0f766e;font-weight:600;">
+                <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ui-primary);font-weight:600;">
                   <input type="checkbox" [(ngModel)]="editForm.saveAsRule" /> Lưu thành quy tắc cho kỳ sau
                 </label>
               </div>
@@ -416,34 +418,34 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             <tbody>
               @for (e of pagedEntries(); track e.entryId) {
                 <tr>
-                  <td style="white-space:nowrap;">{{ e.docDate }}</td>
+                  <td style="white-space:nowrap;">{{ e.docDate | date:'dd/MM/yyyy' }}</td>
                   <td>
                     <span class="pill src">{{ sourceLabel(e.sourceType) }}</span>
                     @if (e.declarationQuarter) {
-                      <div style="margin-top:4px;font-size:11.5px;font-weight:600;" [style.color]="e.declarationQuarter === 'KKK' ? '#b91c1c' : '#475569'">
-                        KK: {{ e.declarationQuarter === 'KKK' ? 'KKK' : 'Q' + e.declarationQuarter + '/' + e.declarationYear }}
+                      <div style="margin-top:4px;font-size:12px;font-weight:600;white-space:nowrap;" [style.color]="e.declarationQuarter === 'KKK' ? 'var(--ui-danger)' : 'var(--ui-sub)'">
+                        KK: {{ e.declarationQuarter === 'KKK' ? 'KKK' : 'Q' + e.declarationQuarter + (e.declarationYear ? '/' + e.declarationYear : '') }}
                         @if (e.isSharedVat) { <span class="pill dc">DC</span> }
                       </div>
                     }
                   </td>
                   <td>
                     <div class="mono">{{ e.docNumber }}</div>
-                    <div style="font-size:11.5px;color:#64748b;max-width:210px;">{{ e.invoiceStatusText || e.description }}</div>
+                    <div style="font-size:12px;color:var(--ui-muted);max-width:210px;">{{ e.invoiceStatusText || e.description }}</div>
                     @if (e.relatedInvoiceRef) {
-                      <div style="font-size:11px;color:#0369a1;">Gốc: {{ e.relatedInvoiceRef }}</div>
+                      <div style="font-size:12px;color:var(--ui-info);">Gốc: {{ e.relatedInvoiceRef }}</div>
                     }
                   </td>
                   <td>
-                    <div><strong>{{ e.partnerName || '—' }}</strong></div>
-                    <div class="mono" style="font-size:12px;color:#475569;">
+                    <div style="min-width:150px;"><strong>{{ e.partnerName || '—' }}</strong></div>
+                    <div class="mono" style="font-size:12px;color:var(--ui-sub);">
                       {{ e.partnerCode || '—' }}
-                      @if (e.partnerPendingAmis) { <span style="color:#b45309;">(Mới)</span> }
+                      @if (e.partnerPendingAmis) { <span style="color:var(--ui-warn);">(Mới)</span> }
                     </div>
                   </td>
                   <td class="mono">{{ e.projectCode || '—' }}</td>
                   <td>
-                    <div class="mono">{{ e.debitAccount }} / {{ e.creditAccount }}</div>
-                    @if (e.vatAccount) { <div class="mono" style="font-size:11.5px;color:#64748b;">VAT: {{ e.vatAccount }}</div> }
+                    <div class="mono" style="white-space:nowrap;">{{ e.debitAccount }} / {{ e.creditAccount }}</div>
+                    @if (e.vatAccount) { <div class="mono" style="font-size:12px;color:var(--ui-muted);">VAT: {{ e.vatAccount }}</div> }
                   </td>
                   <td class="num"><strong>{{ isForeignBank(e) ? entryMoney(e) : formatMoney(e.totalAmount) }}</strong></td>
                   <td>
@@ -455,21 +457,21 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
                       {{ statusLabel(e.status) }}
                     </span>
                     @if (e.reviewReason) {
-                      <div style="font-size:11.5px;margin-top:3px;max-width:190px;" [style.color]="e.status === 'BLOCKED' ? '#b91c1c' : '#b45309'">
+                      <div style="font-size:12px;margin-top:3px;min-width:120px;max-width:210px;" [style.color]="e.status === 'BLOCKED' ? 'var(--ui-danger)' : 'var(--ui-warn)'">
                         {{ e.reviewReason }}
                       </div>
                     }
                     @if (e.customerAnswer && e.answeredBy) {
-                      <div style="font-size:11.5px;color:#475569;max-width:190px;overflow-wrap:anywhere;">{{ e.answeredBy }}, {{ e.answeredAtUtc | date:'dd/MM HH:mm' }}</div>
+                      <div style="font-size:12px;color:var(--ui-sub);max-width:190px;overflow-wrap:anywhere;">{{ e.answeredBy }}, {{ e.answeredAtUtc | date:'dd/MM HH:mm' }}</div>
                     }
                     @if (e.confirmedBy) {
-                      <div style="font-size:11.5px;color:#475569;max-width:190px;overflow-wrap:anywhere;">Xác nhận: {{ e.confirmedBy }}</div>
+                      <div style="font-size:12px;color:var(--ui-sub);max-width:190px;overflow-wrap:anywhere;">Xác nhận: {{ e.confirmedBy }}</div>
                     }
                   </td>
                   @if (canWrite()) {
                     <td style="white-space:nowrap;">
                       @if (canConfirm(e)) {
-                        <button type="button" class="s5-btn s5-btn-sm s5-btn-primary" style="margin-right:6px;" [disabled]="busy()" (click)="confirmEntry(e)"
+                        <button type="button" class="s5-btn s5-btn-sm s5-btn-ok" style="margin-right:6px;" [disabled]="busy()" (click)="confirmEntry(e)"
                                 title="Định khoản đang hiện là đúng" [attr.aria-label]="'Xác nhận đúng định khoản ' + e.docNumber">Đúng</button>
                       }
                       <button type="button" class="s5-btn s5-btn-sm" (click)="openEdit(e)">Sửa</button>
@@ -504,8 +506,8 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           <div class="s5-toolbar">
             <div>
               <strong>{{ g2.passCount }} Đạt</strong> ·
-              <span style="color:#b45309;font-weight:600;">{{ g2.warningCount }} Cần kiểm tra</span> ·
-              <span style="color:#b91c1c;font-weight:700;">{{ g2.blockerCount }} Chặn</span>
+              <span style="color:var(--ui-warn);font-weight:600;">{{ g2.warningCount }} Cần kiểm tra</span> ·
+              <span style="color:var(--ui-danger);font-weight:700;">{{ g2.blockerCount }} Chặn</span>
             </div>
             <button type="button" class="s5-btn s5-btn-sm" [disabled]="busy()" (click)="refreshGate2()">Chạy lại kiểm tra</button>
           </div>
@@ -517,13 +519,13 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
                   <tr>
                     <td class="mono">{{ c.index }}</td>
                     <td><strong>{{ c.title }}</strong></td>
-                    <td style="font-size:12px;color:#475569;max-width:240px;">{{ c.criteria }}</td>
+                    <td style="font-size:12px;color:var(--ui-sub);max-width:240px;">{{ c.criteria }}</td>
                     <td>
                       <span class="pill" [class.auto]="c.status === 'PASS'" [class.review]="c.status === 'WARNING'" [class.blocked]="c.status === 'BLOCKER'">
                         {{ c.status === 'PASS' ? 'Đạt' : c.status === 'BLOCKER' ? 'Chặn' : 'Cần kiểm tra' }}
                       </span>
                     </td>
-                    <td style="font-size:12.5px;">{{ c.detail }}</td>
+                    <td style="font-size:13px;">{{ c.detail }}</td>
                     <td>
                       @if (c.affectedEntryIds.length > 0) {
                         <button type="button" class="s5-btn s5-btn-sm" (click)="jumpToAffected(c.affectedEntryIds)">Lọc ({{ c.affectedEntryIds.length }})</button>
@@ -536,7 +538,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           </div>
 
           @if (g2.projectBreakdowns.length > 0) {
-            <h4 style="margin:6px 0 8px;font-size:13.5px;color:#334155;">Cơ cấu giá vốn theo công trình (tham chiếu ~95% DT; NVL ~70%, NC ~20%, CPC ~10%)</h4>
+            <h4 style="margin:6px 0 8px;font-size:14px;color:var(--ui-body);">Cơ cấu giá vốn theo công trình (tham chiếu ~95% DT; NVL ~70%, NC ~20%, CPC ~10%)</h4>
             <div class="s5-table-wrap">
               <table>
                 <thead><tr><th>Mã CT</th><th>Tên công trình</th><th class="num">Doanh thu</th><th class="num">NVL (1541)</th><th class="num">NC (1542)</th><th class="num">CPC (1543)</th><th class="num">Tổng GV</th><th class="num">% GV/DT</th></tr></thead>
@@ -550,7 +552,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
                       <td class="num">{{ formatMoney(b.labor1542) }}</td>
                       <td class="num">{{ formatMoney(b.overhead1543) }}</td>
                       <td class="num"><strong>{{ formatMoney(b.totalCost) }}</strong></td>
-                      <td class="num" [style.color]="b.revenue > 0 && b.costToRevenuePct < 70 ? '#b45309' : '#047857'"><strong>{{ b.costToRevenuePct }}%</strong></td>
+                      <td class="num" [style.color]="b.revenue > 0 && b.costToRevenuePct < 70 ? 'var(--ui-warn)' : 'var(--ui-ok)'"><strong>{{ b.costToRevenuePct }}%</strong></td>
                     </tr>
                   }
                 </tbody>
@@ -569,15 +571,15 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
               <div>
                 <strong>Trạng thái hiện tại: {{ approvalLabel(snap.approval?.status) }}</strong>
                 @if (snap.approval?.submittedBy) {
-                  <div style="font-size:12.5px;color:#475569;margin-top:4px;">
+                  <div style="font-size:13px;color:var(--ui-sub);margin-top:4px;">
                     Người trình: {{ snap.approval!.submittedBy }} ({{ snap.approval!.submittedAtUtc | date:'dd/MM/yyyy HH:mm' }})
                   </div>
                 }
                 @if (snap.approval?.reviewNote && !snap.approval?.reviewedBy) {
-                  <div style="font-size:12.5px;color:#b45309;margin-top:4px;">{{ snap.approval!.reviewNote }}</div>
+                  <div style="font-size:13px;color:var(--ui-warn);margin-top:4px;">{{ snap.approval!.reviewNote }}</div>
                 }
                 @if (snap.approval?.reviewedBy) {
-                  <div style="font-size:12.5px;color:#475569;margin-top:2px;">
+                  <div style="font-size:13px;color:var(--ui-sub);margin-top:2px;">
                     KTT soát xét: {{ snap.approval!.reviewedBy }} ({{ snap.approval!.reviewedAtUtc | date:'dd/MM/yyyy HH:mm' }})
                     @if (snap.approval!.reviewNote) { — <em>"{{ snap.approval!.reviewNote }}"</em> }
                   </div>
@@ -601,9 +603,9 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             </div>
 
             @if (canApprove()) {
-              <div style="margin-top:14px;padding-top:12px;border-top:1px dashed #cbd5e1;">
-                <label style="font-size:12.5px;font-weight:600;color:#334155;">Ghi chú của Kế toán trưởng:</label>
-                <textarea class="s5-textarea" style="margin-top:6px;" [(ngModel)]="gate3Note" placeholder="Nhập ghi chú phê duyệt hoặc lý do trả lại..."></textarea>
+              <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--ui-border-strong);">
+                <label style="font-size:13px;font-weight:600;color:var(--ui-body);">Ghi chú của Kế toán trưởng:</label>
+                <textarea aria-label="Ghi chú của Kế toán trưởng" class="s5-textarea" style="margin-top:6px;" [(ngModel)]="gate3Note" placeholder="Nhập ghi chú phê duyệt hoặc lý do trả lại..."></textarea>
                 <div class="s5-actions" style="margin-top:10px;">
                   @if (snap.approval?.status !== 'APPROVED') {
                     <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy() || !(snap.gate2?.canSubmit)" (click)="approveGate3()">
@@ -625,7 +627,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           <div class="s5-export-card">
             <div>
               <h4 style="margin:0 0 6px;">Bảng kê &amp; Tổng hợp thuế GTGT {{ vatPeriodDisplay() }}</h4>
-              <p style="margin:0;font-size:12.5px;color:#475569;">
+              <p style="margin:0;font-size:13px;color:var(--ui-sub);">
                 <code>{{ vatExportFileName() }}</code> lọc theo kỳ đang chọn (tích nhiều tháng để gộp quý hoặc chọn <strong>Cả năm</strong> để lũy kế 12 tháng), gồm 4 tab liên kết công thức: <strong>THUẾ GTGT</strong>, <strong>PB VAT</strong>, <strong>Đầu vào</strong> và <strong>Đầu ra</strong>.
               </p>
             </div>
@@ -637,7 +639,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           <div class="s5-export-card">
             <div>
               <h4 style="margin:0 0 6px;">Trọn bộ file nhập MISA AMIS (ZIP) — {{ vatPeriodDisplay() }}</h4>
-              <p style="margin:0;font-size:12.5px;color:#475569;">
+              <p style="margin:0;font-size:13px;color:var(--ui-sub);">
                 <code>{{ amisZipFileName() }}</code> gồm file đối chiếu kiểm tra, Phiếu thu/chi NH, Mua/Bán DV (kèm mã công trình), Chứng từ NVK, danh mục bổ sung AMIS (nếu có) và bảng kê thuế GTGT theo kỳ đang chọn.
               </p>
             </div>
@@ -649,7 +651,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           <div class="s5-export-card">
             <div>
               <h4 style="margin:0 0 6px;">Lưu lên Google Drive</h4>
-              <p style="margin:0;font-size:12.5px;color:#475569;">
+              <p style="margin:0;font-size:13px;color:var(--ui-sub);">
                 Kế toán trưởng duyệt xong thì web tự đẩy. Bấm nút này khi muốn đẩy lại bộ file nhập AMIS &amp; bảng kê thuế kỳ <code>Năm {{ year() }}/Tháng {{ month() }}</code> lên kho Google Drive của MST.
               </p>
             </div>
