@@ -1,3 +1,4 @@
+using AmisAssistant.Server.BuildingBlocks.Excel;
 using AmisAssistant.Server.Modules.MasterDataV2.Contracts;
 using ClosedXML.Excel;
 
@@ -48,7 +49,7 @@ public static class AmisDeltaExcelWriter
             wsPartners.Cell(row, 9).Value = p.SyncStatus == MasterSyncStatus.SyncedAmis ? "Đã nhập AMIS" : "Chờ nhập AMIS";
             row++;
         }
-        wsPartners.Columns().AdjustToContents();
+        ExcelFit.Fit(wsPartners, 3);
 
         var wsProjects = wb.AddWorksheet("Cong_trinh_bo_sung");
         wsProjects.Cell(1, 1).Value = $"DANH MỤC CÔNG TRÌNH / VỤ VIỆC BỔ SUNG NHẬP AMIS — MST {companyTaxCode} ({period})";
@@ -78,7 +79,7 @@ public static class AmisDeltaExcelWriter
             wsProjects.Cell(row, 8).Value = pr.Budget;
             row++;
         }
-        wsProjects.Columns().AdjustToContents();
+        ExcelFit.Fit(wsProjects, 3);
 
         using var ms = new MemoryStream();
         wb.SaveAs(ms);

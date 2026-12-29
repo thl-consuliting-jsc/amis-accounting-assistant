@@ -1,3 +1,4 @@
+using AmisAssistant.Server.BuildingBlocks.Excel;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -539,7 +540,7 @@ namespace FdiEInvoice.Core.Services
                 cell.Value = c == 0 ? "Quý" : headers[c];
                 StyleHeaderCell(cell);
             }
-            ws.Row(qHeaderRow).Height = 28;
+            ws.Row(qHeaderRow).Height = 32;
 
             string[] quarterLabels =
             {
@@ -730,6 +731,7 @@ namespace FdiEInvoice.Core.Services
                 ws.Range(headerRowIdx, 1, rowIdx - 1, headers.Length).SetAutoFilter();
             }
 
+            ExcelFit.Fit(ws, headerRowIdx);
             return columnTokens;
         }
 
@@ -839,6 +841,7 @@ namespace FdiEInvoice.Core.Services
                 ws.Range(2, 1, rIdx - 1, DetailHeaders.Length).SetAutoFilter();
             }
 
+            ExcelFit.Fit(ws, 2);
             return columnTokens;
         }
 

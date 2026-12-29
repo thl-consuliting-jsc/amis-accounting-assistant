@@ -1,3 +1,4 @@
+using AmisAssistant.Server.BuildingBlocks.Excel;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -427,7 +428,7 @@ namespace FdiEInvoice.Core.Services
                 ws.Cell(r, 9).Value = s.UpdatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
                 r++;
             }
-            ws.Columns().AdjustToContents();
+            ExcelFit.Fit(ws, 1);
             using var ms = new MemoryStream();
             wb.SaveAs(ms);
             return ms.ToArray();
@@ -472,7 +473,7 @@ namespace FdiEInvoice.Core.Services
                 ws.Cell(r, 23).Value = i.IsTuChoiKeKhai ? "Có" : "";
                 r++;
             }
-            ws.Columns().AdjustToContents();
+            ExcelFit.Fit(ws, 1);
         }
 
         private static void BuildDetailSheet(IXLWorksheet ws, List<FdiInvoiceEntity> list)
@@ -513,7 +514,7 @@ namespace FdiEInvoice.Core.Services
                     r++;
                 }
             }
-            ws.Columns().AdjustToContents(10, 48);
+            ExcelFit.Fit(ws, 1);
         }
 
         private static void WriteHeader(IXLWorksheet ws, string[] headers)

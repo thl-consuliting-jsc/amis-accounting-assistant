@@ -1,3 +1,4 @@
+using AmisAssistant.Server.BuildingBlocks.Excel;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -182,6 +183,8 @@ namespace FdiEInvoice.Core.Services
 
             string excelName = $"{DichVuCongPortalClient.SanitizeFileName(userName)}_ThongKe_ThueDienTu_{dateFrom:ddMMyyyy}_{dateTo:ddMMyyyy}_{normSource}.xlsx";
             string excelPath = Path.Combine(companyDir, excelName);
+            foreach (var ws in wb.Worksheets)
+                if (ws.FirstRowUsed(XLCellsUsedOptions.Contents) is { } header) ExcelFit.Fit(ws, header.RowNumber());
             wb.SaveAs(excelPath);
             result.ExcelFile = excelPath;
             return result;

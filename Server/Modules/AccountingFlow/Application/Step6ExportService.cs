@@ -1,3 +1,4 @@
+using AmisAssistant.Server.BuildingBlocks.Excel;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
@@ -993,6 +994,11 @@ public sealed partial class Step6ExportService(
         wb.FullCalculationOnLoad = true;
         wb.RecalculateAllFormulas();
 
+        ExcelFit.Fit(wsVat, 8);
+        ExcelFit.Fit(wsPb, pbHeaderRow);
+        ExcelFit.Fit(wsIn, inHeaderRow);
+        ExcelFit.Fit(wsOut, outHeaderRow);
+
         using var ms = new MemoryStream();
         wb.SaveAs(ms, new SaveOptions { EvaluateFormulasBeforeSaving = true });
         return ms.ToArray();
@@ -1404,7 +1410,7 @@ public sealed partial class Step6ExportService(
             r += 2;
             ws.Cell(r, 1).Value = "VIỆC KẾ TOÁN CẦN XEM";
             ws.Cell(r, 1).Style.Font.Bold = true;
-            foreach (var note in snap.Notes) ws.Cell(++r, 1).Value = note;
+            foreach (var note in snap.Notes) ws.Range(++r, 1, r, 6).Merge().Value = note;
         }
 
         if (snap.Gate2?.ProjectBreakdowns.Count > 0)
@@ -1430,7 +1436,7 @@ public sealed partial class Step6ExportService(
                 r++;
             }
         }
-        ws.Columns().AdjustToContents();
+        ExcelFit.Fit(ws, 5);
 
         using var ms = new MemoryStream();
         wb.SaveAs(ms);

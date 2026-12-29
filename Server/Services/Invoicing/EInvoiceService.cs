@@ -1,3 +1,4 @@
+using AmisAssistant.Server.BuildingBlocks.Excel;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -505,7 +506,7 @@ namespace AmisAssistant.Server.Services.Invoicing
                 }
             }
 
-            ws.Columns().AdjustToContents();
+            ExcelFit.Fit(ws, 1);
             using var ms = new MemoryStream();
             wb.SaveAs(ms);
 

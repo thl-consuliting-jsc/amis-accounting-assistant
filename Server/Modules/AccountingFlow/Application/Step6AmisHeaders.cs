@@ -1,3 +1,4 @@
+using AmisAssistant.Server.BuildingBlocks.Excel;
 using System.Globalization;
 using ClosedXML.Excel;
 
@@ -119,7 +120,7 @@ public sealed partial class Step6ExportService
             for (int c = 0; c < fields.Length; c++)
                 if (fields[c] is "Số tiền" or "Đơn giá" or "Thành tiền" or "Tiền thuế GTGT" or "Số tiền phân bổ hàng kỳ")
                     sheet.Range(header + 1, c + 1, Math.Max(header + 1, row), c + 1).Style.NumberFormat.Format = "#,##0";
-            sheet.Columns().AdjustToContents(header, Math.Max(header, row), 8, 60);
+            ExcelFit.Fit(sheet, header);
             using var stream = new MemoryStream();
             book.SaveAs(stream);
             return stream.ToArray();

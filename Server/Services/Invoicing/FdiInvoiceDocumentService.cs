@@ -1,3 +1,4 @@
+using AmisAssistant.Server.BuildingBlocks.Excel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -138,7 +139,7 @@ public sealed class FdiInvoiceDocumentService
         var header = sheet.Range(1, 1, 1, headers.Length);
         header.Style.Font.Bold = true; header.Style.Fill.BackgroundColor = XLColor.FromHtml("#0C6573"); header.Style.Font.FontColor = XLColor.White;
         sheet.SheetView.FreezeRows(1);
-        sheet.Columns().AdjustToContents();
+        ExcelFit.Fit(sheet, 1);
         using var stream = new MemoryStream();
         book.SaveAs(stream);
         return stream.ToArray();
