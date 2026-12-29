@@ -5,11 +5,12 @@
 .inv-chk-pill.warn { background: var(--ui-warn-soft); color: var(--ui-warn); border-color: var(--ui-warn-line); }
 .inv-chk-pill.err { background: var(--ui-danger-soft); color: var(--ui-danger); border-color: var(--ui-danger-line); }
 .inv-chk-pill:hover { filter: brightness(0.96); }
-.orig-pdf-cell { display: inline-flex; align-items: center; gap: 5px; }
-.orig-pdf-btn { background: var(--ui-surface-2, #f1f5f9); color: var(--ui-ink, #0f172a); border-color: var(--ui-border, #cbd5e1); }
+.orig-pdf-cell { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+.orig-pdf-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; min-height: 30px; padding: 0; border: 1px solid var(--ui-border-strong); border-radius: 8px; background: #fff; color: var(--ui-body); font: inherit; cursor: pointer; }
+.orig-pdf-btn.ok { background: var(--ui-ok-soft); color: var(--ui-ok); border-color: var(--ui-ok-line); }
+.orig-pdf-btn.warn { background: var(--ui-warn-soft); color: var(--ui-warn); border-color: var(--ui-warn-line); }
 .orig-pdf-btn:disabled { opacity: .65; cursor: wait; }
-.orig-pdf-upl { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--ui-border, #cbd5e1); background: transparent; color: var(--ui-muted, #64748b); cursor: pointer; font-size: 11px; }
-.orig-pdf-upl:hover { color: var(--ui-ink, #0f172a); background: var(--ui-surface-2, #f1f5f9); }
+.orig-pdf-btn:hover:not(:disabled) { background: var(--ui-soft); border-color: var(--ui-line); color: var(--ui-primary-dark); }
 .inv-chk-bar { padding: 9px 16px; border-bottom: 1px solid var(--ui-border); font-size: 13px; }
 .inv-chk-bar.ok { background: var(--ui-ok-soft); color: var(--ui-ok); border-bottom-color: var(--ui-ok-line); }
 .inv-chk-bar.warn { background: var(--ui-warn-soft); color: var(--ui-warn); border-bottom-color: var(--ui-warn-line); }
@@ -433,7 +434,7 @@ button:disabled { opacity: .55; cursor: wait; }
 .filter-grid { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding: 12px 20px; background: transparent; border-bottom: 0; }
 .filter-grid label { flex: 1 1 145px; min-width: 135px; }
 /* Hàng nhiều ô và nút nhất, thu ô lại để vừa một hàng ở màn 1440. */
-.filter-grid.tight label { flex-basis: 122px; min-width: 122px; }
+.filter-grid.tight label { flex-basis: 110px; min-width: 110px; }
 .compact-grid { padding: 8px 0 4px; border-bottom: 0; }
 .company-panel { background: var(--ui-surface); border-bottom: 1px solid var(--ui-border); }
 label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: var(--ui-sub); }

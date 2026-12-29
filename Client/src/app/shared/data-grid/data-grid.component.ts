@@ -135,7 +135,7 @@ export class DataGridComponent {
 
   limit({ options: { maxWidth, minWidth } }: GridColumn<any>): string | null {
     if (!maxWidth) return null;
-    return minWidth ? `clamp(${minWidth}px, calc(45cqw - 370px), ${maxWidth}px)` : maxWidth + 'px';
+    return minWidth ? `clamp(${minWidth}px, calc(45cqw - 397px), ${maxWidth}px)` : maxWidth + 'px';
   }
   pill(c: GridColumn<any>): PillColumn<any> | null { return c instanceof PillColumn ? c : null; }
   actions(c: GridColumn<any>): ActionColumn<any> | null { return c instanceof ActionColumn ? c : null; }

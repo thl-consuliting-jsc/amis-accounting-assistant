@@ -122,7 +122,7 @@
       <label>MST đối tác<input [(ngModel)]="filter.partnerTaxCode" (ngModelChange)="scheduleAutoSearch()" placeholder="Nhập MST"></label>
       <label>Số hóa đơn<input type="number" [(ngModel)]="filter.invoiceNumber" (ngModelChange)="scheduleAutoSearch()" placeholder="Nhập số"></label>
       <label>Trạng thái<select [(ngModel)]="filter.invoiceState" (ngModelChange)="search()"><option value="">Tất cả</option><option value="1">Mới</option><option value="2">Thay thế</option><option value="3">Điều chỉnh</option><option value="4">Bị thay thế</option><option value="5">Bị điều chỉnh</option><option value="6">Đã hủy</option></select></label>
-      <button type="button" (click)="showAdvancedFilters.set(!showAdvancedFilters())"><i class="fa-solid fa-filter" aria-hidden="true"></i> {{showAdvancedFilters() ? 'Ẩn nâng cao' : 'Nâng cao'}}</button>
+      <button type="button" [title]="showAdvancedFilters() ? 'Ẩn lọc nâng cao' : 'Lọc nâng cao'" [attr.aria-label]="'Lọc nâng cao'" [attr.aria-expanded]="showAdvancedFilters()" (click)="showAdvancedFilters.set(!showAdvancedFilters())"><i class="fa-solid fa-filter" aria-hidden="true"></i></button>
       <button type="button" class="active" (click)="search()" [disabled]="loading()"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Tìm kiếm</button>
       @if (invoiceViewMode() === 'SUMMARY') { <app-bulk-actions [grid]="invoiceGrid" /> }
     </div>
@@ -166,31 +166,33 @@
             @if (chk.status === 'ok') { <i class="fa-solid fa-circle-check" aria-hidden="true"></i> }
             @else if (chk.status === 'warn') { <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> }
             @else { <i class="fa-solid fa-circle-xmark" aria-hidden="true"></i> }
-            {{chk.summary}}
+            {{chk.summary.split(',')[0]}}
           </button>
         </ng-template>
         <ng-template gridCell="originalPdf" let-invoice>
           <div class="orig-pdf-cell">
             <button
               type="button"
-              class="inv-chk-pill orig-pdf-btn"
+              class="orig-pdf-btn"
               [class.ok]="invoice.originalPdfStatus === 'DOWNLOADED' || invoice.originalPdfStatus === 'MANUAL_UPLOADED'"
               [class.warn]="invoice.originalPdfStatus === 'UNSUPPORTED' || invoice.originalPdfStatus === 'FAILED'"
               [disabled]="openingOriginalPdfId() === invoice.id"
               [title]="originalPdfTooltip(invoice)"
+              [attr.aria-label]="'Xem hóa đơn gốc số ' + invoice.shdon"
               (click)="openOriginalPdfInTab(invoice)">
               @if (openingOriginalPdfId() === invoice.id) {
-                <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Đang mở...
+                <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
               } @else if (invoice.originalPdfStatus === 'DOWNLOADED' || invoice.originalPdfStatus === 'MANUAL_UPLOADED') {
-                <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> Xem HĐ gốc
+                <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
               } @else {
-                <i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Xem HĐ gốc
+                <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
               }
             </button>
             @if (can('EINVOICE:SYNC')) {
               <button
                 type="button"
-                class="orig-pdf-upl"
+                class="orig-pdf-btn"
+                [attr.aria-label]="'Tải lên PDF gốc số ' + invoice.shdon"
                 title="Tải lên PDF gốc NCC thủ công (lưu kho Drive)"
                 (click)="pickAndUploadOriginalPdf(invoice)">
                 <i class="fa-solid fa-upload" aria-hidden="true"></i>

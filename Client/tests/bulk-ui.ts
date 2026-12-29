@@ -107,17 +107,19 @@ try {
   await row(21).check();
   await bar.getByText('Đã chọn 3 hóa đơn').waitFor();
   await oneRow('Tìm kiếm');
+  const over = await grid.locator('.frame').evaluate(f => f.scrollWidth - f.clientWidth);
+  assert.ok(over <= 1, `At 1440 every invoice column is visible next to the tick boxes, over by ${over}px`);
   await shot('da-chon');
   const pdfs = await unpack('Tải PDF');
   assert.equal(pdfs.name, `HoaDon_PDF_${mst}.zip`);
-  assert.deepEqual(pdfs.files, Object.fromEntries([1, 21, 3].map(i => [`HoaDon_C26TTP_${i}_010986${3000 + i}.pdf`, 'pdf của hóa đơn ' + i])));
+  assert.deepEqual(pdfs.files, Object.fromEntries([1, 21, 3].map(i => [`${mst}_1_C26TTP_${i}.pdf`, 'pdf của hóa đơn ' + i])));
   assert.equal(peak, 1, 'The server builds one PDF at a time');
   await page.getByText('Đã tải 3 tệp về máy.').waitFor();
   console.log('PASS tích ở hai trang, tải PDF một gói, lần lượt từng tờ');
 
   const xml = await unpack('Tải XML');
-  assert.deepEqual(Object.keys(xml.files).sort(), ['HoaDon_C26TTP_1_0109863001.xml', 'HoaDon_C26TTP_21_0109863021.xml', 'KHONG_TAI_DUOC.txt']);
-  assert.match(xml.files['KHONG_TAI_DUOC.txt'], /HoaDon_C26TTP_3_0109863003\.xml: chưa có tệp trên máy chủ/);
+  assert.deepEqual(Object.keys(xml.files).sort(), [`${mst}_1_C26TTP_1.xml`, `${mst}_1_C26TTP_21.xml`, 'KHONG_TAI_DUOC.txt']);
+  assert.match(xml.files['KHONG_TAI_DUOC.txt'], /_1_C26TTP_3\.xml: chưa có tệp trên máy chủ/);
   await page.getByText('Đã tải 2/3 tệp, 1 tệp không tải được.').waitFor();
   await shot('thieu-tep');
   await grid.getByRole('button', { name: 'Trang trước' }).click();

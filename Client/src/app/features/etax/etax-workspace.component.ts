@@ -648,7 +648,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     unit: 'hóa đơn', empty: 'Không có hóa đơn phù hợp điều kiện lọc.', id: x => x.id,
     bulkScope: () => this.currentTaxCode() + this.filter.type,
     bulk: [
-      { icon: 'fa-solid fa-file-arrow-down', label: 'PDF gốc NCC', title: 'Tải hóa đơn gốc PDF của nhà cung cấp (tự động lưu kho Drive)', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'original-pdf') },
+      { icon: 'fa-solid fa-file-arrow-down', label: 'PDF gốc', title: 'Tải hóa đơn gốc PDF của nhà cung cấp (tự động lưu kho Drive)', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'original-pdf') },
       { icon: 'fa-solid fa-download', label: 'PDF', title: 'Tải PDF mẫu hệ thống', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'pdf') },
       { icon: 'fa-solid fa-download', label: 'XML', title: 'Tải XML', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'xml') }
     ],
@@ -665,18 +665,18 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       new TextColumn({ key: 'shdon', label: 'Số HĐ', value: x => x.shdon }),
       new TextColumn({ key: 'khhdon', label: 'Ký hiệu', value: x => x.khhdon }),
       new DateColumn({ key: 'tdlap', label: 'Ngày lập', value: x => x.tdlap }),
-      new TextColumn({ key: 'partnerName', label: () => this.filter.type === 'PURCHASE' ? 'Tên bên bán' : 'Tên bên mua', sortable: false, maxWidth: 320, minWidth: 140, value: x => this.filter.type === 'PURCHASE' ? x.nbten : x.nmten }),
+      new TextColumn({ key: 'partnerName', label: () => this.filter.type === 'PURCHASE' ? 'Tên bên bán' : 'Tên bên mua', sortable: false, maxWidth: 320, minWidth: 110, value: x => this.filter.type === 'PURCHASE' ? x.nbten : x.nmten }),
       new TextColumn({ key: 'partnerTaxCode', label: () => this.filter.type === 'PURCHASE' ? 'MST bên bán' : 'MST bên mua', value: x => this.filter.type === 'PURCHASE' ? x.nbmst : x.nmmst }),
       new NumberColumn({ key: 'tgtcthue', label: 'Chưa thuế', value: x => x.tgtcthue, text: x => this.format(x.tgtcthue) }),
       new NumberColumn({ key: 'tgtthue', label: 'Thuế', value: x => x.tgtthue, text: x => this.format(x.tgtthue) }),
-      new NumberColumn({ key: 'tgtttbso', label: 'Tổng thanh toán', look: 'strong', value: x => x.tgtttbso, text: x => this.format(x.tgtttbso) }),
+      new NumberColumn({ key: 'tgtttbso', label: 'Thanh toán', look: 'strong', value: x => x.tgtttbso, text: x => this.format(x.tgtttbso) }),
       new PillColumn({ key: 'tthai', label: 'Trạng thái', pill: x => ({
         text: this.invoiceStatusLabel(x.tthai),
         tone: x.tthai === 1 ? 'ok' : x.tthai === 6 ? 'danger' : 'info',
         icon: x.tthai === 1 ? 'fa-circle' : x.tthai === 6 ? 'fa-xmark' : 'fa-rotate'
       }) }),
       new TextColumn({ key: 'check', label: 'Kiểm tra', sortable: false, value: () => '' }),
-      new TextColumn({ key: 'originalPdf', label: 'Hóa đơn gốc', sortable: false, minWidth: 148, value: () => '' }),
+      new TextColumn({ key: 'originalPdf', label: 'HĐ gốc', sortable: false, align: 'center', value: () => '' }),
       new TextColumn({ key: 'khmshdon', label: 'Mẫu', sortable: false, hidden: () => !this.showInvoiceFlags(), value: x => x.khmshdon }),
       ...([['notDeclared', 'Không KK'], ['rejected', 'Từ chối KK'], ['notDeductible', 'Không ĐK KT']] as const).map(([key, label]) =>
         new TextColumn<FdiSuiteInvoice>({ key, label, sortable: false, align: 'center', hidden: () => !this.showInvoiceFlags(), value: () => '' })),
