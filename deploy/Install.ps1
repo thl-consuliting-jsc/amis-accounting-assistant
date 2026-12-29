@@ -111,7 +111,8 @@ foreach($file in 'Poll.ps1','Release.ps1','GitHub.ps1','ROLLBACK.bat','RESUME.ba
 }
 $exe="$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe"
 $action=New-ScheduledTaskAction -Execute $exe -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Root\Deployment\Poll.ps1"
-$trigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Hours 6)
+# Poll.ps1 exits at once when the site already runs main, so a missed webhook only costs minutes.
+$trigger=New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
 $settings=New-ScheduledTaskSettingsSet -MultipleInstances Queue -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
 } finally {
@@ -126,7 +127,9 @@ $account=([Security.Principal.SecurityIdentifier]'S-1-5-19').Translate([Security
 $principal=New-ScheduledTaskPrincipal -UserId $account -LogonType ServiceAccount
 $listen=New-ScheduledTaskAction -Execute $dotnet -Argument "$hook\ThlHook.dll" -WorkingDirectory $hook
 $policy=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 10 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable
-Register-ScheduledTask -TaskName $hookTask -Action $listen -Principal $principal -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $policy -Force | Out-Null
+# RestartCount does not cover a listener that was ended or killed. The repeating trigger starts it again; IgnoreNew keeps one copy.
+$hookTriggers=@((New-ScheduledTaskTrigger -AtStartup),(New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)))
+Register-ScheduledTask -TaskName $hookTask -Action $listen -Principal $principal -Trigger $hookTriggers -Settings $policy -Force | Out-Null
 Start-ScheduledTask -TaskName $hookTask
 for($i=0;$i -lt 15;$i++){
     Start-Sleep -Seconds 1
@@ -137,7 +140,7 @@ if($i -eq 15){throw 'Webhook startup failed. Check THL-GitHub-Hook task. Fallbac
 Add-HookRoute "$site\Client\web.config" "$Root\State\client-$([guid]::NewGuid().ToString('N')).config"
 Write-Host "Installed $task. Current GitHub main: $sha"
 Write-Host "Log: $Root\Logs\deploy.log"
-Write-Host 'First check in one minute, then every 6 hours.'
+Write-Host 'First check in one minute, then every 5 minutes.'
 if($newSecret){
     Set-Clipboard $hookSecret
     Write-Host '[!] A NEW webhook secret is on the clipboard. Paste it now in GitHub: Settings > Webhooks > Edit > Secret > Update webhook.'

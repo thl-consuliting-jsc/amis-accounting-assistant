@@ -117,3 +117,15 @@ Remove-ExpiredReleases $history
 $left=(Get-ChildItem $history -Directory | Sort-Object Name).Name -join ','
 if($left -ne '20261218120000003-aaaaaaaaaaaa,20261218120000004-aaaaaaaaaaaa,20261218120000006-aaaaaaaaaaaa,unmanaged'){throw "Wrong retention $left"}
 Write-Host 'PASS: three latest rollback points, pending and paused protected'
+
+# The installer needs a real VPS, so only its schedules are evaluated here. Nothing is registered.
+$ast=[Management.Automation.Language.Parser]::ParseFile("$PSScriptRoot\Install.ps1",[ref]$null,[ref]$null)
+foreach($name in 'trigger','settings','hookTriggers','policy'){
+    $found=@($ast.FindAll({param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq ('$'+$name)},$true))
+    if($found.Count -ne 1){throw "Installer schedule $name"}
+    . ([scriptblock]::Create($found[0].Extent.Text))
+}
+if($trigger.Repetition.Interval -ne 'PT5M' -or $trigger.Repetition.Duration -or [string]$settings.MultipleInstances -ne 'Queue'){throw 'Deploy schedule'}
+if($hookTriggers.Count -ne 2 -or $hookTriggers[0].CimClass.CimClassName -ne 'MSFT_TaskBootTrigger' -or
+    $hookTriggers[1].Repetition.Interval -ne 'PT5M' -or $hookTriggers[1].Repetition.Duration -or [string]$policy.MultipleInstances -ne 'IgnoreNew'){throw 'Hook schedule'}
+'PASS: deploy check and hook restart repeat every 5 minutes'
