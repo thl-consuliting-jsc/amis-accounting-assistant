@@ -676,13 +676,12 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         icon: x.tthai === 1 ? 'fa-circle' : x.tthai === 6 ? 'fa-xmark' : 'fa-rotate'
       }) }),
       new TextColumn({ key: 'check', label: 'Kiểm tra', sortable: false, value: () => '' }),
+      new TextColumn({ key: 'originalPdf', label: 'Hóa đơn gốc', sortable: false, minWidth: 148, value: () => '' }),
       new TextColumn({ key: 'khmshdon', label: 'Mẫu', sortable: false, hidden: () => !this.showInvoiceFlags(), value: x => x.khmshdon }),
       ...([['notDeclared', 'Không KK'], ['rejected', 'Từ chối KK'], ['notDeductible', 'Không ĐK KT']] as const).map(([key, label]) =>
         new TextColumn<FdiSuiteInvoice>({ key, label, sortable: false, align: 'center', hidden: () => !this.showInvoiceFlags(), value: () => '' })),
       new ActionColumn({ key: 'open', label: 'Xem / In', actions: [
         { icon: 'fa-regular fa-eye', title: 'Xem hóa đơn', run: x => this.openInvoice(x) },
-        { icon: 'fa-solid fa-file-pdf', title: 'Tải hóa đơn gốc NCC (lưu Web & Drive)', tone: 'ok', run: x => this.downloadOriginalPdfRow(x) },
-        { icon: 'fa-solid fa-upload', title: 'Tải lên PDF gốc NCC thủ công', hidden: () => !this.can('EINVOICE:SYNC'), run: x => this.pickAndUploadOriginalPdf(x) },
         { icon: 'fa-solid fa-print', title: 'In / Xuất', run: x => this.openInvoice(x, true) }
       ] })
     ]
@@ -3307,15 +3306,53 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       this.failed(value, 'Hóa đơn chưa có XML gốc.');
     }
   }
-  async downloadOriginalPdfRow(invoice: FdiSuiteInvoice) {
+  readonly openingOriginalPdfId = signal<string | null>(null);
+  originalPdfTooltip(invoice: FdiSuiteInvoice): string {
+    if (invoice.originalPdfStatus === 'DOWNLOADED' || invoice.originalPdfStatus === 'MANUAL_UPLOADED') {
+      return 'Đã lưu PDF gốc NCC trên kho Drive — bấm để mở xem ở tab mới';
+    }
+    if (invoice.originalPdfStatus === 'UNSUPPORTED') {
+      return invoice.originalPdfError || 'NCC chưa hỗ trợ tải tự động — bấm để thử lại hoặc dùng nút tải lên tay bên cạnh';
+    }
+    if (invoice.originalPdfStatus === 'FAILED') {
+      return invoice.originalPdfError || 'Lần tải trước gặp lỗi cổng NCC — bấm để thử tải lại và mở tab mới';
+    }
+    return 'Bấm để tải hóa đơn gốc NCC, lưu vào Google Drive và mở xem ở tab mới';
+  }
+  async openOriginalPdfInTab(invoice: FdiSuiteInvoice) {
     const taxCode = this.currentTaxCode();
-    const fileName = invoice.originalPdfFileName || `${invoice.nbmst || taxCode}_${invoice.khmshdon}_${invoice.khhdon}_${invoice.shdon}.pdf`;
+    if (!taxCode || this.openingOriginalPdfId() === invoice.id) return;
+
+    // Mở tab trước khi await để trình duyệt không chặn popup
+    const tab = window.open('about:blank', '_blank');
+    if (tab) {
+      tab.document.title = `Hóa đơn gốc ${invoice.khhdon}-${invoice.shdon}`;
+      tab.document.body.innerHTML =
+        `<div style="font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:90vh;color:#1e293b;flex-direction:column;gap:8px;">` +
+        `<div style="font-size:16px;font-weight:600;">Đang mở hóa đơn gốc số ${invoice.shdon}...</div>` +
+        `<div style="font-size:13px;color:#64748b;">Hệ thống đang lấy tệp từ kho Google Drive / cổng nhà cung cấp.</div>` +
+        `</div>`;
+    }
+
+    this.openingOriginalPdfId.set(invoice.id);
     try {
       const blob = await firstValueFrom(this.api.originalPdf(taxCode, invoice.id));
-      await this.api.saveBlob(blob, fileName);
-      this.notice(`Đã tải hóa đơn gốc NCC số ${invoice.shdon} (đã lưu kho Drive).`);
+      const pdfBlob = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
+      const blobUrl = URL.createObjectURL(pdfBlob);
+      if (tab && !tab.closed) {
+        tab.location.href = blobUrl;
+      } else {
+        window.open(blobUrl, '_blank');
+      }
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 5 * 60 * 1000);
+      if (invoice.originalPdfStatus !== 'DOWNLOADED' && invoice.originalPdfStatus !== 'MANUAL_UPLOADED') {
+        invoice.originalPdfStatus = 'DOWNLOADED';
+      }
     } catch (err) {
-      this.failed(err, `Chưa tải tự động được hóa đơn gốc NCC số ${invoice.shdon}. Bạn có thể tải lên PDF gốc thủ công.`);
+      if (tab && !tab.closed) tab.close();
+      this.failed(err, `Chưa tải tự động được hóa đơn gốc NCC số ${invoice.shdon}. Bạn có thể tải lên PDF gốc thủ công bằng nút bên cạnh.`);
+    } finally {
+      if (this.openingOriginalPdfId() === invoice.id) this.openingOriginalPdfId.set(null);
     }
   }
   pickAndUploadOriginalPdf(invoice: FdiSuiteInvoice) {

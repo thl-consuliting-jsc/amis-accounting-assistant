@@ -169,6 +169,35 @@
             {{chk.summary}}
           </button>
         </ng-template>
+        <ng-template gridCell="originalPdf" let-invoice>
+          <div class="orig-pdf-cell">
+            <button
+              type="button"
+              class="inv-chk-pill orig-pdf-btn"
+              [class.ok]="invoice.originalPdfStatus === 'DOWNLOADED' || invoice.originalPdfStatus === 'MANUAL_UPLOADED'"
+              [class.warn]="invoice.originalPdfStatus === 'UNSUPPORTED' || invoice.originalPdfStatus === 'FAILED'"
+              [disabled]="openingOriginalPdfId() === invoice.id"
+              [title]="originalPdfTooltip(invoice)"
+              (click)="openOriginalPdfInTab(invoice)">
+              @if (openingOriginalPdfId() === invoice.id) {
+                <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Đang mở...
+              } @else if (invoice.originalPdfStatus === 'DOWNLOADED' || invoice.originalPdfStatus === 'MANUAL_UPLOADED') {
+                <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> Xem HĐ gốc
+              } @else {
+                <i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Xem HĐ gốc
+              }
+            </button>
+            @if (can('EINVOICE:SYNC')) {
+              <button
+                type="button"
+                class="orig-pdf-upl"
+                title="Tải lên PDF gốc NCC thủ công (lưu kho Drive)"
+                (click)="pickAndUploadOriginalPdf(invoice)">
+                <i class="fa-solid fa-upload" aria-hidden="true"></i>
+              </button>
+            }
+          </div>
+        </ng-template>
         <ng-template gridCell="notDeclared" let-invoice><input class="flag-box" aria-label="Không kê khai" type="checkbox" [checked]="invoice.isNotForDeclaration" (change)="setFlag(invoice, 'isNotForDeclaration', $any($event.target).checked)"></ng-template>
         <ng-template gridCell="rejected" let-invoice><input class="flag-box" aria-label="Từ chối kê khai" type="checkbox" [checked]="invoice.isTuChoiKeKhai" (change)="setFlag(invoice, 'isRejectedForDeclaration', $any($event.target).checked)"></ng-template>
         <ng-template gridCell="notDeductible" let-invoice>

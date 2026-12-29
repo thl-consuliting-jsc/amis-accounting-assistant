@@ -5,6 +5,11 @@
 .inv-chk-pill.warn { background: var(--ui-warn-soft); color: var(--ui-warn); border-color: var(--ui-warn-line); }
 .inv-chk-pill.err { background: var(--ui-danger-soft); color: var(--ui-danger); border-color: var(--ui-danger-line); }
 .inv-chk-pill:hover { filter: brightness(0.96); }
+.orig-pdf-cell { display: inline-flex; align-items: center; gap: 5px; }
+.orig-pdf-btn { background: var(--ui-surface-2, #f1f5f9); color: var(--ui-ink, #0f172a); border-color: var(--ui-border, #cbd5e1); }
+.orig-pdf-btn:disabled { opacity: .65; cursor: wait; }
+.orig-pdf-upl { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--ui-border, #cbd5e1); background: transparent; color: var(--ui-muted, #64748b); cursor: pointer; font-size: 11px; }
+.orig-pdf-upl:hover { color: var(--ui-ink, #0f172a); background: var(--ui-surface-2, #f1f5f9); }
 .inv-chk-bar { padding: 9px 16px; border-bottom: 1px solid var(--ui-border); font-size: 13px; }
 .inv-chk-bar.ok { background: var(--ui-ok-soft); color: var(--ui-ok); border-bottom-color: var(--ui-ok-line); }
 .inv-chk-bar.warn { background: var(--ui-warn-soft); color: var(--ui-warn); border-bottom-color: var(--ui-warn-line); }
