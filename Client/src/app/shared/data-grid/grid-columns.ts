@@ -2,7 +2,16 @@ type Value = string | number | null | undefined;
 export type GridAlign = 'left' | 'right' | 'center';
 export type GridTone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral';
 export interface GridPill { text: string; tone: GridTone; icon?: string; }
-export interface GridAction<T> { icon: string; title: string; text?: string; run: (row: T) => void; hidden?: (row: T) => boolean; }
+/** Nút thao tác luôn là icon; tên nút hiện khi rê chuột và được trình đọc màn hình đọc lên. */
+export interface GridAction<T> {
+  icon: string | ((row: T) => string);
+  title: string | ((row: T) => string);
+  run: (row: T) => void;
+  hidden?: (row: T) => boolean;
+  disabled?: (row: T) => boolean;
+  /** Thao tác xóa: icon màu đỏ. */
+  danger?: boolean;
+}
 
 export interface ColumnOptions<T> {
   key: string;
@@ -96,11 +105,14 @@ export class PillColumn<T> extends GridColumn<T> {
   value(row: T): string { return this.pill(row).text; }
 }
 
-/** Các nút ở cuối dòng: xem, in, tải. */
+/** Các nút icon ở cuối dòng: xem, in, tải, sửa, xóa. */
 export class ActionColumn<T> extends GridColumn<T> {
   override readonly kind = 'actions';
   constructor(options: ColumnOptions<T> & { actions: GridAction<T>[] }) { super({ align: 'center', ...options, sortable: false }); this.actions = options.actions; }
   readonly actions: GridAction<T>[];
   value(): null { return null; }
-  shown(row: T): GridAction<T>[] { return this.actions.filter(a => !a.hidden?.(row)); }
+  shown(row: T) {
+    const read = (v: string | ((row: T) => string)) => typeof v === 'function' ? v(row) : v;
+    return this.actions.filter(a => !a.hidden?.(row)).map(a => ({ icon: read(a.icon), title: read(a.title), danger: !!a.danger, disabled: !!a.disabled?.(row), run: () => a.run(row) }));
+  }
 }

@@ -113,6 +113,11 @@ try {
     await grid.locator('th[aria-sort=ascending]').waitFor();
     await shot(file);
   }
+  await page.getByRole('button', { name: /^Quy tắc hạch toán/ }).click();
+  await grid.getByRole('button', { name: 'Sửa quy tắc QT00001' }).waitFor();
+  const buttons = await grid.locator('tbody tr').first().locator('td.pin button').evaluateAll(l => l.map(b => [b.textContent.trim(), !!b.querySelector('i')?.getBoundingClientRect().width, b.title]));
+  assert.deepEqual(buttons, [['', true, 'Sửa quy tắc QT00001'], ['', true, 'Tắt quy tắc QT00001'], ['', true, 'Xóa quy tắc QT00001']], 'Row actions are icons that carry a name');
+  await shot('quy-tac');
   await nav('Hợp đồng, NT, QT');
   await page.getByRole('button', { name: /^Hợp đồng \(/ }).first().click();
   grid = page.locator('app-cflow-contracts-panel app-data-grid');

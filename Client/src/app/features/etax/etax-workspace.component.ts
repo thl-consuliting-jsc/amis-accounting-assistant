@@ -624,9 +624,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         const accepted = (x.trangThai || '').toLowerCase().includes('chấp nhận');
         return { text: x.trangThai || '', tone: accepted ? 'ok' : 'warn', icon: accepted ? 'fa-circle-check' : 'fa-clock' };
       } }),
-      new ActionColumn({ key: 'files', label: 'Tệp & Thông báo', align: 'left', actions: [
-        { icon: 'fa-solid fa-download', title: 'Tải tệp tờ khai', text: 'Tải tệp', hidden: () => !this.can('ETAX:EXPORT'), run: x => this.downloadToKhai(x.id) },
-        { icon: 'fa-regular fa-bell', title: 'Xem thông báo và tệp đính kèm', text: 'Thông báo & đính kèm', run: x => this.selectedTaxDeclaration.set(x) }
+      new ActionColumn({ key: 'files', label: 'Tệp & Thông báo', actions: [
+        { icon: 'fa-solid fa-download', title: 'Tải tệp tờ khai', hidden: () => !this.can('ETAX:EXPORT'), run: x => this.downloadToKhai(x.id) },
+        { icon: 'fa-regular fa-bell', title: 'Xem thông báo và tệp đính kèm', run: x => this.selectedTaxDeclaration.set(x) }
       ] })
     ]
   });
@@ -643,7 +643,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       new TextColumn({ key: 'ngayNopThue', label: 'Ngày nộp thuế', value: x => x.ngayNopThue }),
       new TextColumn({ key: 'nganHang', label: 'Ngân hàng', maxWidth: 260, value: x => x.nganHang }),
       new ActionColumn({ key: 'files', label: 'Tệp', actions: [
-        { icon: 'fa-solid fa-download', title: 'Tải tệp giấy nộp tiền', text: 'Tải tệp', hidden: () => !this.can('GNT:EXPORT'), run: x => this.downloadGnt(x.id) }
+        { icon: 'fa-solid fa-download', title: 'Tải tệp giấy nộp tiền', hidden: () => !this.can('GNT:EXPORT'), run: x => this.downloadGnt(x.id) }
       ] })
     ]
   });

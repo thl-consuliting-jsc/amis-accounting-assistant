@@ -347,13 +347,6 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
       @if (tab() === 'A5') {
         <app-data-grid [grid]="ruleGrid">
           <ng-template gridCell="transactionName" let-r><strong>{{ r.transactionName }}</strong> @if (!r.isActive) { <span class="pill pending">Đang tắt</span> }</ng-template>
-          <ng-template gridCell="edit" let-r>
-            <span class="row-btns">
-              <button type="button" class="md-btn" [disabled]="busy()" [attr.aria-label]="'Sửa quy tắc ' + r.ruleCode" (click)="editRule(r)">Sửa</button>
-              <button type="button" class="md-btn" [disabled]="busy()" [attr.aria-label]="(r.isActive ? 'Tắt' : 'Bật') + ' quy tắc ' + r.ruleCode" (click)="toggleRule(r)">{{ r.isActive ? 'Tắt' : 'Bật' }}</button>
-              <button type="button" class="md-btn" [disabled]="busy()" [attr.aria-label]="'Xóa quy tắc ' + r.ruleCode" (click)="deleteRule(r)">Xóa</button>
-            </span>
-          </ng-template>
         </app-data-grid>
         @if ((snapshot()?.ledgerHints?.length ?? 0) > 0) {
           <p style="margin:10px 0 0;font-size:13px;color:var(--ui-primary);">
@@ -496,7 +489,11 @@ export class MasterDataPanelComponent {
       new TextColumn({ key: 'creditAccount', label: 'TK Có', look: 'mono', value: x => x.creditAccount }),
       new TextColumn({ key: 'amisVoucherType', label: 'Chứng từ AMIS', value: x => x.amisVoucherType }),
       new TextColumn({ key: 'hint', label: 'Dấu hiệu / Từ khóa', wrap: true, maxWidth: 280, value: x => x.detectionHint || x.keywords }),
-      new ActionColumn({ key: 'edit', label: 'Thao tác', hidden: () => !this.canWrite(), actions: [] })
+      new ActionColumn({ key: 'edit', label: 'Thao tác', hidden: () => !this.canWrite(), actions: [
+        { icon: 'fa-regular fa-pen-to-square', title: x => 'Sửa quy tắc ' + x.ruleCode, disabled: () => !!this.busy(), run: x => this.editRule(x) },
+        { icon: x => x.isActive ? 'fa-solid fa-toggle-on' : 'fa-solid fa-toggle-off', title: x => (x.isActive ? 'Tắt' : 'Bật') + ' quy tắc ' + x.ruleCode, disabled: () => !!this.busy(), run: x => this.toggleRule(x) },
+        { icon: 'fa-regular fa-trash-can', title: x => 'Xóa quy tắc ' + x.ruleCode, danger: true, disabled: () => !!this.busy(), run: x => this.deleteRule(x) }
+      ] })
     ]
   });
   readonly deltaGrid = new LocalGrid<MasterDeltaHistoryDto>({
