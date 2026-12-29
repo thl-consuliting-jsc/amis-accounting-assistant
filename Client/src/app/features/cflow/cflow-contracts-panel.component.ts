@@ -9,6 +9,7 @@ import { DriveUploadManagerService, ManagedBatchContext } from '../../core/stora
 import { PgliteVaultService } from '../../core/storage/pglite-vault.service';
 import { DraftStore } from '../../core/work/draft-store';
 import { ScreenHistory } from '../../core/work/screen-history';
+import { DateFieldComponent } from '../../shared/date-field.component';
 import { PageFrameComponent, PageStat, PageTab, StatStripComponent } from '../../shared/page';
 import { DataGridComponent, LocalGrid, NumberColumn, PillColumn, TextColumn } from '../../shared/data-grid';
 
@@ -127,7 +128,7 @@ type ContractTab = 'EXTRACT' | 'CONTRACTS' | 'PNL' | 'AI_DATA';
 @Component({
   standalone: true,
   selector: 'app-cflow-contracts-panel',
-  imports: [CommonModule, FormsModule, DataGridComponent, PageFrameComponent, StatStripComponent],
+  imports: [CommonModule, FormsModule, DataGridComponent, PageFrameComponent, StatStripComponent, DateFieldComponent],
   styles: [`
     :host { display: block; padding-bottom: 88px; }
     .cf-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
@@ -264,7 +265,7 @@ type ContractTab = 'EXTRACT' | 'CONTRACTS' | 'PNL' | 'AI_DATA';
                     <input class="cf-input" [readonly]="batch.length > 1" [(ngModel)]="form.contractNo" />
                   </label>
                   <label class="cf-field"><span>Ngày chứng từ <small class="origin" [class]="'origin ' + origin('contractDate')">{{ originLabel[origin('contractDate')] }}</small></span>
-                    <input type="date" class="cf-input" [(ngModel)]="form.contractDate" />
+                    <app-date-field [(ngModel)]="form.contractDate" />
                   </label>
                   <label class="cf-field"><span>MST đối tác <small class="origin" [class]="'origin ' + origin('partnerTaxCode')">{{ originLabel[origin('partnerTaxCode')] }}</small></span>
                     <input class="cf-input" [(ngModel)]="form.partnerTaxCode" />

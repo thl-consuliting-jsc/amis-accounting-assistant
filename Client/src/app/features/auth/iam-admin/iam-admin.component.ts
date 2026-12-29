@@ -22,6 +22,7 @@ import {
 import { Access } from '../../../core/auth/workspace';
 import { ScreenHistory } from '../../../core/work/screen-history';
 import { describeDriveCallbackResult } from '../drive-callback.util';
+import { DateFieldComponent } from '../../../shared/date-field.component';
 import { PageStat, PageTab, PageTabsComponent, StatStripComponent } from '../../../shared/page';
 import { PaginationBarComponent } from '../../../shared/pagination-bar.component';
 
@@ -30,7 +31,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
 @Component({
   selector: 'app-iam-admin',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, PaginationBarComponent, PageTabsComponent, StatStripComponent],
+  imports: [CommonModule, FormsModule, RouterLink, PaginationBarComponent, PageTabsComponent, StatStripComponent, DateFieldComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [`
     .iam-shell { min-height: 100vh; background: var(--ui-surface-2); color: var(--ui-ink); font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
@@ -64,7 +65,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
     .b-active { background: var(--ui-ok-chip); color: var(--ui-ok); }
     .b-pending { background: var(--ui-warn-chip); color: var(--ui-warn); }
     .b-revoked { background: var(--ui-danger-chip); color: var(--ui-danger); }
-    input[type="text"], input[type="email"], input[type="date"], select { padding: 8px 10px; border: 1px solid var(--ui-border-strong); border-radius: 8px; font-size: 13px; background: #fff; color: var(--ui-ink); }
+    input[type="text"], input[type="email"], select { padding: 8px 10px; border: 1px solid var(--ui-border-strong); border-radius: 8px; font-size: 13px; background: #fff; color: var(--ui-ink); }
     .vault-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; margin-top: 12px; }
     .vault-card { border: 1px solid var(--ui-border); border-radius: 12px; padding: 14px 16px; background: var(--ui-surface); }
     .bar-track { height: 8px; border-radius: 999px; background: var(--ui-border); overflow: hidden; margin: 8px 0; }
@@ -609,7 +610,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
               <h3 style="margin:0 0 10px;font-size:14px;">Khóa kỳ kế toán</h3>
               <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;">
                 <label class="ui-field">Mã số thuế *<input type="text" inputmode="numeric" [(ngModel)]="lockTaxCode" [attr.aria-invalid]="formError()?.field === 'lockTaxCode' || null" [attr.aria-describedby]="formError()?.field === 'lockTaxCode' ? 'err-lockTaxCode' : null" />@if (formError()?.field === 'lockTaxCode') { <small class="ui-error" id="err-lockTaxCode" role="alert">{{ formError()!.text }}</small> }</label>
-                <label class="ui-field">Khóa trước ngày *<input type="date" [(ngModel)]="lockDate" [attr.aria-invalid]="formError()?.field === 'lockDate' || null" [attr.aria-describedby]="formError()?.field === 'lockDate' ? 'err-lockDate' : null" />@if (formError()?.field === 'lockDate') { <small class="ui-error" id="err-lockDate" role="alert">{{ formError()!.text }}</small> }</label>
+                <label class="ui-field">Khóa trước ngày *<app-date-field [(ngModel)]="lockDate" [invalid]="formError()?.field === 'lockDate'" [describedBy]="formError()?.field === 'lockDate' ? 'err-lockDate' : null" />@if (formError()?.field === 'lockDate') { <small class="ui-error" id="err-lockDate" role="alert">{{ formError()!.text }}</small> }</label>
                 <label class="ui-field">Lý do<input type="text" [(ngModel)]="lockReason" placeholder="VD: Đã nộp BCTC Q3" /></label>
                 <button type="button" class="btn btn-primary ui-field-btn" (click)="savePeriodLock()">Khóa kỳ</button>
               </div>
@@ -730,7 +731,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                     <input type="text" [(ngModel)]="editCodes" placeholder="Nhập các MST, cách nhau bằng dấu phẩy" />
                   </label>
                   <label>Ngày hết hạn (giờ Việt Nam)
-                    <input type="date" [(ngModel)]="editExpiryDate" />
+                    <app-date-field [(ngModel)]="editExpiryDate" />
                   </label>
                 </div>
                 <small>Để trống ngày hết hạn nếu không giới hạn thời gian.</small>

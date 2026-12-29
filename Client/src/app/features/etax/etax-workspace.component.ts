@@ -23,6 +23,7 @@ import { CFlowContractsPanelComponent } from '../cflow/cflow-contracts-panel.com
 import { MasterDataPanelComponent } from '../master-data/master-data-panel.component';
 import { Step5PanelComponent } from '../accounting-flow/step5-panel.component';
 import { StepDocumentsPanelComponent } from '../drive/step-documents-panel.component';
+import { DateFieldComponent } from '../../shared/date-field.component';
 import { PageStat, PageTab, PageTabsComponent, StatStripComponent } from '../../shared/page';
 import { ActionColumn, DataGridComponent, DateColumn, GridCellDirective, LocalGrid, NumberColumn, PillColumn, RemoteGrid, TextColumn } from '../../shared/data-grid';
 import { LoginAlertComponent } from './login-alert.component';
@@ -36,7 +37,7 @@ const SCREENS_HERE = ['INVOICES', 'SUPPLIERS', 'TAX', 'SCHEDULES', 'HISTORY', 'O
 @Component({
   selector: 'app-etax-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective, PageTabsComponent, StatStripComponent, LoginAlertComponent, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent, MasterDataPanelComponent, Step5PanelComponent],
+  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective, PageTabsComponent, StatStripComponent, DateFieldComponent, LoginAlertComponent, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent, MasterDataPanelComponent, Step5PanelComponent],
   templateUrl: './etax-workspace.component.html',
   styleUrl: './etax-workspace.component.css'
 })
@@ -234,12 +235,6 @@ export class ETaxWorkspaceComponent implements OnDestroy {
 
   private normalizeVi(text: string): string {
     return (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
-  }
-
-  formatDateVi(iso?: string): string {
-    if (!iso) return 'dd/mm/yyyy';
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso.trim());
-    return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
   }
 
   toggleCompanyPicker() {
