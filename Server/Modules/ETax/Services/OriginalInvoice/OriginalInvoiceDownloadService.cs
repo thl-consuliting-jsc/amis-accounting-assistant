@@ -60,6 +60,7 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
 
         public async Task<OriginalPdfDownloadResult> DownloadSingleAsync(FdiInvoiceEntity invoice, CancellationToken ct = default)
         {
+            OriginalInvoiceMetadataExtractor.RefreshFromStoredXml(invoice);
             string? providerKey = !string.IsNullOrWhiteSpace(invoice.OriginalPdfProvider)
                 ? invoice.OriginalPdfProvider.Trim()
                 : OriginalInvoiceMetadataExtractor.ResolveProviderKey(

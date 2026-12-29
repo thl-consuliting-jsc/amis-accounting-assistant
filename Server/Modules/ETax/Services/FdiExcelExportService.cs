@@ -732,6 +732,7 @@ namespace FdiEInvoice.Core.Services
             }
 
             ExcelFit.Fit(ws, headerRowIdx);
+            if (ws.SheetView.SplitRow == 0) ws.SheetView.FreezeRows(headerRowIdx);
             return columnTokens;
         }
 
@@ -842,6 +843,7 @@ namespace FdiEInvoice.Core.Services
             }
 
             ExcelFit.Fit(ws, 2);
+            if (ws.SheetView.SplitRow == 0) ws.SheetView.FreezeRows(2);
             return columnTokens;
         }
 

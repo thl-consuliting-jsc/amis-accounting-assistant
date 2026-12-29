@@ -93,6 +93,8 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
         public static string? ResolveProviderKey(string? tvandnkntt, string? nbmst, string? ngcnhat, string? traCuuUrl)
         {
             string tvan = (tvandnkntt ?? "").Trim();
+            int branch = tvan.IndexOf('-');
+            if (branch == 10) tvan = tvan[..branch];
             string seller = (nbmst ?? "").Trim();
             string updater = (ngcnhat ?? "").Trim().ToLowerInvariant();
             string url = (traCuuUrl ?? "").Trim().ToLowerInvariant();
@@ -243,6 +245,37 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
             string? dlhdonId = dlhdon.Attribute("Id")?.Value?.Trim();
             ApplyProviderFallbacks(inv, dlhdonId);
         }
+
+        /// <summary>
+        /// Lấy lại nhà cung cấp và mã tra cứu từ XML đã lưu. Dữ liệu đồng bộ từ trước có thể thiếu mã,
+        /// hoặc đang giữ mã cơ quan thuế thế chỗ mã tra cứu.
+        /// </summary>
+        public static void RefreshFromStoredXml(FdiInvoiceEntity inv)
+        {
+            if (string.IsNullOrWhiteSpace(inv.FolderUrl) || string.IsNullOrWhiteSpace(inv.FileName)) return;
+            string path = System.IO.Path.Combine(inv.FolderUrl, inv.FileName);
+            if (!System.IO.File.Exists(path)) return;
+            try
+            {
+                var dlhdon = XDocument.Load(path).Descendants().FirstOrDefault(e => e.Name.LocalName == "DLHDon");
+                if (dlhdon == null) return;
+                var source = new FdiInvoiceEntity { Nbmst = inv.Nbmst, Ngcnhat = inv.Ngcnhat };
+                ExtractFromXml(dlhdon, dlhdon.Elements().FirstOrDefault(e => e.Name.LocalName == "TTChung"), source);
+                if (!string.IsNullOrWhiteSpace(source.Tvandnkntt)) inv.Tvandnkntt = source.Tvandnkntt;
+                if (!string.IsNullOrWhiteSpace(source.TraCuuKey)) inv.TraCuuKey = source.TraCuuKey;
+                if (!string.IsNullOrWhiteSpace(source.TraCuuUrl)) inv.TraCuuUrl = source.TraCuuUrl;
+                if (!string.IsNullOrWhiteSpace(source.OriginalPdfProvider)) inv.OriginalPdfProvider = source.OriginalPdfProvider;
+            }
+            catch (Exception ex) when (ex is System.Xml.XmlException or System.IO.IOException or UnauthorizedAccessException)
+            {
+                // XML hỏng thì dùng thông tin đang có trong cơ sở dữ liệu.
+            }
+        }
+
+        /// <summary>Chưa có mã tra cứu thật: đang trống, hoặc đang giữ tạm mã cơ quan thuế.</summary>
+        public static bool NeedsLookupKey(FdiInvoiceEntity inv) =>
+            string.IsNullOrWhiteSpace(inv.TraCuuKey) ||
+            string.Equals(inv.TraCuuKey.Trim(), inv.Mhdon?.Trim(), StringComparison.OrdinalIgnoreCase);
 
         public static void ApplyProviderFallbacks(FdiInvoiceEntity inv, string? dlhdonId)
         {

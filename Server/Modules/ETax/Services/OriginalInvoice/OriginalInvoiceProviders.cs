@@ -242,8 +242,24 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
                     {
                         string? invoicePdf = dataEl.TryGetProperty("invoicePdf", out var pEl) ? pEl.GetString() : null;
                         string? foundTax = dataEl.TryGetProperty("sellerTaxCode", out var tEl) ? tEl.GetString()?.Trim() : null;
-                        if (!string.IsNullOrWhiteSpace(invoicePdf) &&
-                            (string.IsNullOrWhiteSpace(sellerMst) || string.Equals(foundTax, sellerMst, StringComparison.OrdinalIgnoreCase)))
+                        bool sameSeller = string.IsNullOrWhiteSpace(sellerMst) || string.Equals(foundTax, sellerMst, StringComparison.OrdinalIgnoreCase);
+                        // Phần lớn hóa đơn không có sẵn invoicePdf: cổng dựng PDF khi được hỏi, giống nút tải trên trang tra cứu.
+                        if (sameSeller && string.IsNullOrWhiteSpace(invoicePdf))
+                        {
+                            using var exportReq = new HttpRequestMessage(
+                                HttpMethod.Get,
+                                $"{baseUrl}/api/v1/invoice/export-by-lookup-code?lookupCode={Uri.EscapeDataString(key)}");
+                            exportReq.Headers.TryAddWithoutValidation("x-domain", "tracuuhoadon.vietinvoice.vn");
+                            exportReq.Headers.Referrer = new Uri("https://tracuuhoadon.vietinvoice.vn/");
+                            using var exportRes = await http.SendAsync(exportReq, ct);
+                            if (!exportRes.IsSuccessStatusCode)
+                                return new(false, null, ProviderKey, null, $"Cổng VietInvoice trả lỗi HTTP {(int)exportRes.StatusCode} khi tải PDF.");
+                            var (exported, exportErr) = OriginalPdfValidation.ExtractPdfBytes(await exportRes.Content.ReadAsByteArrayAsync(ct), DisplayName);
+                            return exported != null
+                                ? new(true, exported, ProviderKey, OriginalInvoiceMetadataExtractor.BuildCanonicalPdfFileName(invoice), null)
+                                : new(false, null, ProviderKey, null, exportErr);
+                        }
+                        if (sameSeller && !string.IsNullOrWhiteSpace(invoicePdf))
                         {
                             var pdfUri = new Uri(new Uri(baseUrl), invoicePdf);
                             if (pdfUri.Host.Equals("hoadondientu.vietinvoice.vn", StringComparison.OrdinalIgnoreCase) &&
@@ -270,7 +286,10 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
                 // Fallback sang WinTech giống logic của FDI gốc
             }
 
-            return await _fallback.DownloadPdfAsync(invoice, http, ct);
+            var fallback = await _fallback.DownloadPdfAsync(invoice, http, ct);
+            return fallback.Success || !OriginalInvoiceMetadataExtractor.NeedsLookupKey(invoice)
+                ? fallback
+                : fallback with { Error = "Chưa có mã tra cứu của hóa đơn này. Hãy đồng bộ lại hóa đơn từ cổng thuế rồi thử lại." };
         }
     }
 

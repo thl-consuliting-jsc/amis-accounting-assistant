@@ -42,6 +42,9 @@ try {
       const from = Number(q.get('offset')), size = Number(q.get('limit'));
       return route.fulfill({ json: { items: many(45, invoice).slice(from, from + size), total: 45, totalPreTax: 1, totalTax: 1, totalAmount: 1 } });
     }
+    const original = /\/invoices\/i(\d+)\/original-pdf$/.exec(p);
+    if (original) return original[1] === '1' ? route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4' })
+      : route.fulfill({ status: 422, json: { message: 'Nhà cung cấp VNPT Invoice yêu cầu xác thực.' } });
     const one = /\/invoices\/i(\d+)\/(pdf|xml)$/.exec(p);
     if (one) {
       asked.push(one[1]);
@@ -97,6 +100,14 @@ try {
   const pdf = bar.getByRole('button', { name: 'Tải PDF' });
   assert.ok(await pdf.isDisabled(), 'Nothing ticked, nothing to download');
   await shot('chua-chon');
+  const original = n => grid.locator('tbody tr').nth(n - 1).locator('.orig-pdf-btn').first();
+  const [tab] = await Promise.all([page.waitForEvent('popup'), original(1).click()]);
+  await tab.waitForURL(/^blob:/);
+  await tab.close();
+  await original(2).click();
+  await page.getByText('Nhà cung cấp VNPT Invoice yêu cầu xác thực.').first().waitFor();
+  assert.equal(page.context().pages().length, 1, 'The empty tab closes when there is no PDF');
+  console.log('PASS hóa đơn gốc mở ở tab mới, không tải được thì hiện đúng lý do');
   await row(1).check({ timeout: 40000 }); // ô tích khóa tới khi kho dữ liệu trong trình duyệt mở xong
   await row(3).check();
   await bar.getByText('Đã chọn 2 hóa đơn').waitFor();

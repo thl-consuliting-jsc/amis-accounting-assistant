@@ -7,6 +7,7 @@ namespace AmisAssistant.Server.BuildingBlocks.Excel;
 /// <summary>
 /// Khuôn căn chỉnh chung cho mọi file Excel web xuất ra: số luôn nằm trọn một dòng (không thành ####),
 /// chữ dài thì nới cột tới một mức vừa mắt rồi xuống dòng, và hàng cao đủ để thấy hết chữ.
+/// Căn lề giống nhau ở mọi file: số bên phải, mã và ngày ở giữa, tên và diễn giải bên trái, đều nằm giữa hàng.
 /// Chỉ nới rộng, không thu hẹp cột đã đặt sẵn trong file mẫu. Gọi sau khi đã điền hết dữ liệu.
 /// </summary>
 public static class ExcelFit
@@ -16,10 +17,14 @@ public static class ExcelFit
     private const double LongTextWidth = 80;
     private const int LongTextLines = 8;
     private const double LabelWidth = 20;
+    private const double CodeWidth = 22;
     private const double MaxColumnWidth = 255;
     private const double MaxRowHeight = 409;
     private const double CellPadding = 9;
     private const double FilterButton = 18;
+
+    // Các cột chứa số nhưng là số thứ tự hoặc mã, không phải số lượng hay số tiền.
+    private static readonly string[] Counters = ["STT", "Mẫu số", "Ký hiệu", "Số hóa đơn", "Số HĐ"];
 
     private sealed record Item(IXLCell Cell, int Row, int Column, string Text, bool IsText, double Size, bool Bold, double Font, bool Header)
     {
@@ -27,7 +32,8 @@ public static class ExcelFit
     }
 
     /// <param name="headerRow">Hàng tiêu đề của bảng; các hàng phía trên là tên bảng nên không dùng để tính độ rộng.</param>
-    public static void Fit(IXLWorksheet sheet, int headerRow)
+    /// <param name="align">Tắt với mẫu tờ khai, nơi từng ô đã có căn lề riêng theo mẫu.</param>
+    public static void Fit(IXLWorksheet sheet, int headerRow, bool align = true)
     {
         var merged = sheet.MergedRanges.Select(m => m.RangeAddress).ToList();
         var filtered = sheet.AutoFilter.IsEnabled ? sheet.AutoFilter.Range.RangeAddress : null;
@@ -60,6 +66,8 @@ public static class ExcelFit
 
         double Button(Item i) => filtered != null && i.Row == filtered.FirstAddress.RowNumber ? FilterButton : 0;
 
+        var codes = new HashSet<int>();
+        var counters = new HashSet<int>();
         foreach (var group in items.GroupBy(i => i.Column))
         {
             double single = 0, longest = 0, word = 0;
@@ -69,6 +77,8 @@ public static class ExcelFit
                 else if (item.Header) word = Math.Max(word, item.Text.Split([' ', '\n']).Max(item.Pixels) + Button(item));
                 else longest = Math.Max(longest, item.Text.Split('\n').Max(item.Pixels));
             }
+            if (ToWidth(longest, unit) <= CodeWidth) codes.Add(group.Key);
+            if (group.Any(i => i.Header && Counters.Any(c => i.Text.Trim().StartsWith(c, StringComparison.OrdinalIgnoreCase)))) counters.Add(group.Key);
             var column = sheet.Column(group.Key);
             var limit = longest / (NormalTextWidth * unit) > LongTextLines ? LongTextWidth : NormalTextWidth;
             var needed = Math.Max(ToWidth(Math.Max(single, word), unit), Math.Min(ToWidth(longest, unit), limit));
@@ -86,23 +96,24 @@ public static class ExcelFit
             .GroupBy(x => x.Item.Row))
         {
             double height = 0;
-            var multiline = false;
             foreach (var (item, room) in row)
             {
                 var lines = item.IsText ? CountLines(item, room) : 1;
-                if (lines > 1)
+                var style = item.Cell.Style.Alignment;
+                if ((lines > 1 || align && item.IsText) && !style.WrapText) style.WrapText = true;
+                if (style.Vertical != XLAlignmentVerticalValues.Center) style.Vertical = XLAlignmentVerticalValues.Center;
+                // Chữ đậm là tiêu đề, dòng tổng: giữ căn lề của mẫu.
+                if (align && !item.Header && !item.Bold)
                 {
-                    multiline = true;
-                    if (!item.Cell.Style.Alignment.WrapText) item.Cell.Style.Alignment.WrapText = true;
+                    var side = item.IsText ? codes.Contains(item.Column) ? XLAlignmentHorizontalValues.Center : XLAlignmentHorizontalValues.Left
+                        : item.Cell.Value.IsDateTime || counters.Contains(item.Column) ? XLAlignmentHorizontalValues.Center
+                        : XLAlignmentHorizontalValues.Right;
+                    if (style.Horizontal != side) style.Horizontal = side;
                 }
                 height = Math.Max(height, lines * item.Size * 1.38 + 4);
             }
             var line = sheet.Row(row.Key);
             if (height > line.Height) line.Height = Math.Min(MaxRowHeight, Math.Ceiling(height));
-            if (!multiline) continue;
-            foreach (var (item, _) in row)
-                if (item.Cell.Style.Alignment.Vertical != XLAlignmentVerticalValues.Center)
-                    item.Cell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
         }
     }
 

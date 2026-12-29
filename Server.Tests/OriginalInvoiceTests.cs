@@ -151,6 +151,48 @@ public sealed class OriginalInvoiceTests
         Assert.True(results["inv-3"].Unsupported);
     }
 
+    [Fact]
+    public async Task VietInvoice_ExportsPdfWithLookupKeyFromStoredXml()
+    {
+        byte[] fakePdf = Encoding.ASCII.GetBytes("%PDF-1.3\nVIETINVOICE");
+        var asked = new List<string>();
+        var handler = new StubHttpHandler(req =>
+        {
+            string url = req.RequestUri!.ToString();
+            lock (asked) asked.Add(url);
+            if (url.EndsWith("find-by-lookup-code?lookupCode=KEYXML123456"))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"result":"success","data":{"sellerTaxCode":"0111192875","invoicePdf":null}}""")
+                };
+            if (url.EndsWith("invoice/export-by-lookup-code?lookupCode=KEYXML123456"))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(fakePdf) };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            File.WriteAllText(Path.Combine(dir.FullName, "a.xml"), """
+                <HDon><DLHDon Id="_1"><TTChung><MSTTCGP>0106870211</MSTTCGP><TTKhac><TTin>
+                <TTruong>Mã tra cứu</TTruong><KDLieu>string</KDLieu><DLieu>KEYXML123456</DLieu>
+                </TTin></TTKhac></TTChung></DLHDon></HDon>
+                """);
+            // Hóa đơn đồng bộ từ trước: chưa có nhà cung cấp, mã tra cứu đang giữ tạm mã cơ quan thuế.
+            var invoice = new FdiInvoiceEntity
+            {
+                Id = "i", CompanyTaxCode = "0111192875", Nbmst = "0111192875", Khmshdon = 1, Khhdon = "C26TTP", Shdon = 23,
+                Mhdon = "004C422D", TraCuuKey = "004C422D", Ngcnhat = "tvan_wintech", FolderUrl = dir.FullName, FileName = "a.xml"
+            };
+            var result = await new OriginalInvoiceDownloadService(new StubHttpClientFactory(handler)).DownloadSingleAsync(invoice);
+
+            Assert.True(result.Success, result.Error);
+            Assert.Equal(fakePdf, result.PdfBytes);
+            Assert.Equal("vietinvoice", result.ProviderKey);
+            Assert.All(asked, url => Assert.DoesNotContain("004C422D", url));
+        }
+        finally { dir.Delete(true); }
+    }
+
     private sealed class StubHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);

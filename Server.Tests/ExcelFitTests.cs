@@ -71,6 +71,38 @@ public sealed class ExcelFitTests
     }
 
     [Fact]
+    public void EveryRowIsAlignedTheSameWay()
+    {
+        using var book = new XLWorkbook();
+        var ws = book.AddWorksheet("A");
+        string[] headers = ["STT", "Ký hiệu", "Tên", "Số tiền"];
+        for (var c = 0; c < headers.Length; c++) ws.Cell(1, c + 1).Value = headers[c];
+        for (var r = 2; r <= 3; r++)
+        {
+            ws.Cell(r, 1).Value = r - 1;
+            ws.Cell(r, 2).Value = "C26TAA";
+            ws.Cell(r, 3).Value = r == 2 ? "Ngắn" : LongName;
+            ws.Cell(r, 4).Value = 1234567;
+        }
+        ws.Cell(3, 4).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        ws.Cell(4, 3).Value = "Tổng cộng";
+        ws.Cell(4, 3).Style.Font.Bold = true;
+        ws.Cell(4, 3).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+        ExcelFit.Fit(ws, 1);
+
+        for (var r = 2; r <= 3; r++)
+        {
+            Assert.Equal(XLAlignmentHorizontalValues.Center, ws.Cell(r, 1).Style.Alignment.Horizontal);
+            Assert.Equal(XLAlignmentHorizontalValues.Center, ws.Cell(r, 2).Style.Alignment.Horizontal);
+            Assert.Equal(XLAlignmentHorizontalValues.Left, ws.Cell(r, 3).Style.Alignment.Horizontal);
+            Assert.Equal(XLAlignmentHorizontalValues.Right, ws.Cell(r, 4).Style.Alignment.Horizontal);
+            Assert.True(ws.Cell(r, 3).Style.Alignment.WrapText);
+            for (var c = 1; c <= 4; c++) Assert.Equal(XLAlignmentVerticalValues.Center, ws.Cell(r, c).Style.Alignment.Vertical);
+        }
+        Assert.Equal(XLAlignmentHorizontalValues.Center, ws.Cell(4, 3).Style.Alignment.Horizontal);
+    }
+
+    [Fact]
     public void ColumnsSetInTheTemplateAreNeverNarrowed()
     {
         using var book = new XLWorkbook();

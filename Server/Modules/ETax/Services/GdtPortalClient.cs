@@ -872,7 +872,7 @@ namespace FdiEInvoice.Core.Services
                     inv.FolderUrl = parsed[0].FolderUrl;
                     if (string.IsNullOrWhiteSpace(inv.Thttoan)) inv.Thttoan = parsed[0].Thttoan;
                     if (string.IsNullOrWhiteSpace(inv.TraCuuUrl)) inv.TraCuuUrl = parsed[0].TraCuuUrl;
-                    if (string.IsNullOrWhiteSpace(inv.TraCuuKey)) inv.TraCuuKey = parsed[0].TraCuuKey;
+                    if (OriginalInvoiceMetadataExtractor.NeedsLookupKey(inv) && !string.IsNullOrWhiteSpace(parsed[0].TraCuuKey)) inv.TraCuuKey = parsed[0].TraCuuKey;
                     if (string.IsNullOrWhiteSpace(inv.Tvandnkntt)) inv.Tvandnkntt = parsed[0].Tvandnkntt;
                     if (string.IsNullOrWhiteSpace(inv.Ngcnhat)) inv.Ngcnhat = parsed[0].Ngcnhat;
                     if (string.IsNullOrWhiteSpace(inv.OriginalPdfProvider)) inv.OriginalPdfProvider = parsed[0].OriginalPdfProvider;
@@ -981,7 +981,7 @@ namespace FdiEInvoice.Core.Services
                     inv.FolderUrl = parsed[0].FolderUrl;
                     if (string.IsNullOrWhiteSpace(inv.Thttoan)) inv.Thttoan = parsed[0].Thttoan;
                     if (string.IsNullOrWhiteSpace(inv.TraCuuUrl)) inv.TraCuuUrl = parsed[0].TraCuuUrl;
-                    if (string.IsNullOrWhiteSpace(inv.TraCuuKey)) inv.TraCuuKey = parsed[0].TraCuuKey;
+                    if (OriginalInvoiceMetadataExtractor.NeedsLookupKey(inv) && !string.IsNullOrWhiteSpace(parsed[0].TraCuuKey)) inv.TraCuuKey = parsed[0].TraCuuKey;
                     if (string.IsNullOrWhiteSpace(inv.Tvandnkntt)) inv.Tvandnkntt = parsed[0].Tvandnkntt;
                     if (string.IsNullOrWhiteSpace(inv.Ngcnhat)) inv.Ngcnhat = parsed[0].Ngcnhat;
                     if (string.IsNullOrWhiteSpace(inv.OriginalPdfProvider)) inv.OriginalPdfProvider = parsed[0].OriginalPdfProvider;

@@ -994,7 +994,7 @@ public sealed partial class Step6ExportService(
         wb.FullCalculationOnLoad = true;
         wb.RecalculateAllFormulas();
 
-        ExcelFit.Fit(wsVat, 8);
+        ExcelFit.Fit(wsVat, 8, align: false);
         ExcelFit.Fit(wsPb, pbHeaderRow);
         ExcelFit.Fit(wsIn, inHeaderRow);
         ExcelFit.Fit(wsOut, outHeaderRow);

@@ -17,6 +17,7 @@ import {
   FdiStreamCoverageSummary, ETaxApiService, FdiSuiteCompany, FdiSuiteFilter, FdiSuiteHistory,
   FdiSuiteInvoice, FdiSuiteSupplier, FdiSuiteSyncJob, FdiSyncDepth, FdiInvoiceExportReport
 } from './etax-api.service';
+import { httpErrorMessage } from '../../shared/http-error-message';
 import { extractZipBlobToDirectory, pickExportDirectory, supportsDirectoryExport } from './zip-folder-export';
 import { BankStatementsPanelComponent } from '../bank/bank-statements-panel.component';
 import { CFlowContractsPanelComponent } from '../cflow/cflow-contracts-panel.component';
@@ -3350,7 +3351,8 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       }
     } catch (err) {
       if (tab && !tab.closed) tab.close();
-      this.failed(err, `Chưa tải tự động được hóa đơn gốc NCC số ${invoice.shdon}. Bạn có thể tải lên PDF gốc thủ công bằng nút bên cạnh.`);
+      const fallback = `Chưa tải tự động được hóa đơn gốc số ${invoice.shdon}. Bạn có thể tải lên PDF gốc bằng nút bên cạnh.`;
+      this.failed({ status: (err as { status?: number })?.status, error: { message: await httpErrorMessage(err, fallback) } }, fallback);
     } finally {
       if (this.openingOriginalPdfId() === invoice.id) this.openingOriginalPdfId.set(null);
     }
