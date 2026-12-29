@@ -45,7 +45,7 @@ try {
   const shot = async name => process.env.SHOTS && page.screenshot({ path: path.join(process.env.SHOTS, name + '.png') });
   let grid = page.locator('app-data-grid').first();
   const head = name => grid.getByRole('columnheader', { name });
-  const column = n => grid.locator(`tbody tr td:nth-child(${n + 1})`).allInnerTexts(); // cột 0 là STT
+  const column = n => grid.locator('tbody tr').evaluateAll((l, n) => l.map(tr => tr.querySelectorAll('td:not(.pick)')[n]?.innerText ?? ''), n); // cột 0 là STT, không tính ô tích
   /** Web tải lại sau mỗi lần bấm, nên chờ tới khi dòng đầu và số dòng đúng như mong đợi. */
   const expect = async (first, rows, why) => {
     let seen;
@@ -110,9 +110,9 @@ try {
   for (const [name, text, file] of [['Bảng lương, BHXH', 'BangLuong', 'bang-luong'], ['Dữ liệu nền', 'NCC00001', 'du-lieu-nen']]) {
     await nav(name);
     await grid.getByText(text).first().waitFor();
-    await grid.getByRole('columnheader').nth(1).getByRole('button').click();
+    await grid.locator('th:not(.pick)').nth(1).getByRole('button').click();
     await grid.locator('th[aria-sort=ascending]').waitFor();
-    assert.equal((await grid.locator('th').first().innerText()).trim(), 'STT', name);
+    assert.equal((await grid.locator('th:not(.pick)').first().innerText()).trim(), 'STT', name);
     await shot(file);
   }
   await page.getByRole('button', { name: /^Quy tắc hạch toán/ }).click();

@@ -150,7 +150,7 @@
     </div>
 
     @if (invoiceViewMode() === 'SUMMARY') {
-      <app-data-grid [grid]="invoiceGrid" [loading]="loading() && !invoices().length" maxHeight="540px">
+      <app-data-grid [grid]="invoiceGrid" [loading]="loading() && !invoices().length" [refreshing]="loading()" maxHeight="540px">
         <ng-template gridCell="shdon" let-invoice><button type="button" class="link-id-btn code-link" style="border:0;background:transparent;padding:0;height:auto;" (click)="openInvoice(invoice)">{{invoice.shdon}}</button></ng-template>
         <ng-template gridCell="check" let-invoice>
           @let chk = checkInvoice(invoice);

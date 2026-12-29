@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Observable, Subject, Subscription, firstValueFrom, map, merge } from 'rxjs';
 
-export type DriveUploadScope = 'BANK' | 'STEP3' | 'STEP4' | 'MASTER_A' | 'STEP5' | 'DRIVE' | 'SYNC';
+export type DriveUploadScope = 'BANK' | 'STEP3' | 'STEP4' | 'MASTER_A' | 'STEP5' | 'DRIVE' | 'SYNC' | 'DOWNLOAD';
 
 export type DriveUploadTaskStatus = 'UPLOADING' | 'SUCCESS' | 'PARTIAL' | 'ERROR' | 'CANCELLED';
 
@@ -268,6 +268,7 @@ export class DriveUploadManagerService {
   }
 
   private notifyReload(scope: DriveUploadScope, taxCode: string, status: DriveUploadTaskStatus): void {
+    if (scope === 'DOWNLOAD') return; // Tải về máy không đổi dữ liệu, các màn hình không cần nạp lại.
     const next = this.reloadTick() + 1;
     this.reloadTick.set(next);
     this.lastCompleted.set({ scope, taxCode, tick: next, status });

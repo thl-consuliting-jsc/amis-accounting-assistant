@@ -10,6 +10,7 @@ import { DraftStore } from '../../core/work/draft-store';
 import { DrivePgliteSnapshotMeta, PgliteVaultService } from '../../core/storage/pglite-vault.service';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { PageFrameComponent, PageStat, PageTab } from '../../shared/page';
+import { BulkDownloadService } from '../../core/storage/bulk-download.service';
 import { ActionColumn, DataGridComponent, DateColumn, LocalGrid, NumberColumn, PillColumn, TextColumn } from '../../shared/data-grid';
 import { DocumentPreviewModalComponent, PreviewTarget } from '../drive/document-preview-modal.component';
 
@@ -555,8 +556,17 @@ export class BankStatementsPanelComponent {
     });
   });
 
+  private readonly bulkDownload = inject(BulkDownloadService);
+  private downloadMany(rows: BankStatementRecord[]): void {
+    const base = this.baseUrl();
+    this.bulkDownload.start(this.taxCode(), `Tải ${rows.length} tệp sao kê`, `SaoKe_${this.taxCode()}`,
+      rows.map(x => ({ name: x.fileName, get: () => this.http.get(`${base}/${x.id}/download`, { responseType: 'blob' }) })));
+  }
+
   readonly fileGrid = new LocalGrid<BankStatementRecord>({
     unit: 'tệp sao kê', empty: 'Chưa có tệp sao kê nào cho bộ lọc hiện tại.', id: x => x.id, rows: () => this.filteredRecords(),
+    bulkScope: () => this.taxCode(),
+    bulk: [{ icon: 'fa-solid fa-download', label: 'Tải xuống', run: rows => this.downloadMany(rows) }],
     columns: [
       new TextColumn({ key: 'period', label: 'Kỳ', look: 'strong', value: x => x.month && x.year ? x.year * 100 + x.month : null,
         text: x => x.month && x.year ? `T${String(x.month).padStart(2, '0')}/${x.year}` : '—' }),

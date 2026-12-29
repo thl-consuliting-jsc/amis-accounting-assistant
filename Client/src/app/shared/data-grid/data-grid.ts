@@ -3,6 +3,15 @@ import { GridColumn } from './grid-columns';
 
 export interface GridSort { key: string; direction: 1 | -1; }
 
+/** Việc làm một lần cho mọi dòng đã tích, ví dụ tải xuống. */
+export interface BulkAction<T> {
+  icon: string;
+  label: string;
+  run: (rows: T[]) => void;
+  hidden?: () => boolean;
+  disabled?: () => boolean;
+}
+
 export interface GridOptions<T> {
   columns: GridColumn<T>[];
   /** Mã riêng của dòng, để bảng không vẽ lại những dòng không đổi. */
@@ -13,10 +22,15 @@ export interface GridOptions<T> {
   pageSize?: number;
   /** Dòng làm mờ, ví dụ quy tắc đang tắt. */
   faded?: (row: T) => boolean;
+  /** Có việc hàng loạt thì bảng tự có cột ô tích và thanh nút. Cần `id` là mã thật của dòng. */
+  bulk?: BulkAction<T>[];
+  /** Các dòng đã tích chỉ còn hiệu lực khi giá trị này chưa đổi, thường là MST và tab đang xem. */
+  bulkScope?: () => string;
 }
 
 /**
- * Bảng dữ liệu gốc. Tab nào dùng cũng có sẵn: cột STT, sắp xếp ba nhịp (tăng, giảm, bỏ), phân trang, số dòng mỗi trang, ẩn hiện cột.
+ * Bảng dữ liệu gốc. Tab nào dùng cũng có sẵn: cột STT, sắp xếp ba nhịp (tăng, giảm, bỏ), phân trang, số dòng mỗi trang, ẩn hiện cột,
+ * ô tích và thao tác hàng loạt (khi khai `bulk`).
  * Dữ liệu đã có đủ trong trình duyệt thì dùng LocalGrid, máy chủ trả từng trang thì dùng RemoteGrid.
  */
 export abstract class DataGrid<T> {
@@ -48,6 +62,28 @@ export abstract class DataGrid<T> {
   direction(column: GridColumn<T>): 1 | -1 | 0 {
     const now = this.sort();
     return now?.key === column.key ? now.direction : 0;
+  }
+
+  private readonly ticked = signal<{ scope: string; rows: ReadonlyMap<unknown, T> }>({ scope: '', rows: new Map() });
+  private get scope(): string { return this.options.bulkScope?.() ?? ''; }
+  private get ticks(): ReadonlyMap<unknown, T> { const t = this.ticked(); return t.scope === this.scope ? t.rows : new Map(); }
+
+  get bulk(): BulkAction<T>[] { return (this.options.bulk ?? []).filter(a => !a.hidden?.()); }
+  /** Các dòng đã tích. Giữ nguyên khi sang trang, sắp xếp hay tìm kiếm, để gom được dòng ở nhiều trang. */
+  get picked(): T[] { return [...this.ticks.values()]; }
+  isPicked(row: T, index: number): boolean { return this.ticks.has(this.options.id(row, index)); }
+  get pagePicked(): 'all' | 'some' | 'none' {
+    const rows = this.rows(), n = rows.filter((x, i) => this.isPicked(x, i)).length;
+    return !n ? 'none' : n === rows.length ? 'all' : 'some';
+  }
+  pick(row: T, index: number, on: boolean): void { this.tick([[row, index]], on); }
+  /** Tích hoặc bỏ tích mọi dòng của trang đang xem. */
+  pickPage(on: boolean): void { this.tick(this.rows().map((x, i) => [x, i]), on); }
+  clearPicked(): void { this.ticked.set({ scope: '', rows: new Map() }); }
+  private tick(rows: Array<[T, number]>, on: boolean): void {
+    const next = new Map(this.ticks);
+    for (const [row, i] of rows) on ? next.set(this.options.id(row, i), row) : next.delete(this.options.id(row, i));
+    this.ticked.set({ scope: this.scope, rows: next });
   }
 
   protected arrange(rows: T[]): T[] {

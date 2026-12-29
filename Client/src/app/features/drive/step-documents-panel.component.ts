@@ -9,6 +9,7 @@ import { apiBaseUrl } from '../../core/api-base-url';
 import { DraftStore } from '../../core/work/draft-store';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { PageFrameComponent, PageStat, PageTab } from '../../shared/page';
+import { BulkDownloadService } from '../../core/storage/bulk-download.service';
 import { ActionColumn, DataGridComponent, DateColumn, GridCellDirective, LocalGrid, NumberColumn, TextColumn } from '../../shared/data-grid';
 import { DocumentPreviewModalComponent, PreviewTarget } from './document-preview-modal.component';
 
@@ -333,8 +334,17 @@ export class StepDocumentsPanelComponent {
     return this.records().filter(r => !q || r.name.toLowerCase().includes(q));
   });
 
+  private readonly bulkDownload = inject(BulkDownloadService);
+  private downloadMany(rows: StoredStepDoc[]): void {
+    const base = `${apiBaseUrl()}/identity/drive/${encodeURIComponent(this.taxCode())}/files`;
+    this.bulkDownload.start(this.taxCode(), `Tải ${rows.length} tài liệu`, `TaiLieu_${this.taxCode()}`,
+      rows.map(x => ({ name: x.name, get: () => this.http.get(`${base}/${x.id}`, { responseType: 'blob' }) })));
+  }
+
   readonly grid = new LocalGrid<StoredStepDoc>({
     unit: 'tài liệu', empty: 'Chưa có tài liệu nào.', id: x => x.id, rows: () => this.filteredRecords(),
+    bulkScope: () => this.taxCode() + this.step(),
+    bulk: [{ icon: 'fa-solid fa-download', label: 'Tải xuống', run: rows => this.downloadMany(rows) }],
     columns: [
       new TextColumn({ key: 'name', label: 'Tên tệp chuẩn trên Drive', look: 'strong', wrap: true, value: x => x.name }),
       new NumberColumn({ key: 'bytes', label: 'Dung lượng', value: x => x.bytes, text: x => this.formatBytes(x.bytes) }),

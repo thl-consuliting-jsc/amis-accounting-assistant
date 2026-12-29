@@ -29,6 +29,7 @@ import { ActionColumn, DataGridComponent, DateColumn, GridCellDirective, LocalGr
 import { LoginAlertComponent } from './login-alert.component';
 import { groupReasons, splitReasons, LoginPortal, jobLoginProblem, scheduleLoginProblem, syncStatusLabel } from './login-problem';
 import { InvoiceValidationResult, validateInvoice } from './invoice-validation';
+import { BulkDownloadService } from '../../core/storage/bulk-download.service';
 
 /** Màn có bảng riêng, tự tải dữ liệu của nó. */
 const OWN_PANEL = ['BANK', 'STEP3', 'STEP4', 'STEP5', 'MASTER_A'];
@@ -617,9 +618,34 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     return { hasData, coords, yTicks, padLeft, padRight, baseY, linePath, areaPath, width: w, height: h };
   });
 
+  private readonly bulkDownload = inject(BulkDownloadService);
+  /** Tải hàng loạt: `lanes` là 1 với PDF hóa đơn vì máy chủ phải dựng từng tờ. */
+  private downloadInvoices(rows: FdiSuiteInvoice[], kind: 'pdf' | 'xml'): void {
+    const taxCode = this.currentTaxCode(), standard = this.standard();
+    this.bulkDownload.start(taxCode, `Tải ${rows.length} hóa đơn ${kind.toUpperCase()}`, `HoaDon_${kind.toUpperCase()}_${taxCode}`, rows.map(x => ({
+      name: `HoaDon_${x.khhdon}_${x.shdon}_${x.invoiceType === 'PURCHASE' ? x.nbmst : x.nmmst || 'KhachLe'}.${kind}`,
+      get: () => kind === 'pdf' ? this.api.pdf(taxCode, x.id, standard) : this.api.xml(taxCode, x.id)
+    })), kind === 'pdf' ? 1 : 3);
+  }
+  private downloadDeclarations(rows: Array<{ id: string; maGiaoDich: string }>): void {
+    const taxCode = this.currentTaxCode();
+    this.bulkDownload.start(taxCode, `Tải ${rows.length} tờ khai`, `ToKhai_${taxCode}`,
+      rows.map(x => ({ name: `ToKhai_${x.maGiaoDich || x.id}.pdf`, get: () => this.api.downloadToKhaiFile(taxCode, x.id) })));
+  }
+  private downloadVouchers(rows: Array<{ id: string; soGnt: string }>): void {
+    const taxCode = this.currentTaxCode();
+    this.bulkDownload.start(taxCode, `Tải ${rows.length} giấy nộp tiền`, `GiayNopTien_${taxCode}`,
+      rows.map(x => ({ name: `GNT_${x.soGnt || x.id}.pdf`, get: () => this.api.downloadGntFile(taxCode, x.id) })));
+  }
+
   /** Máy chủ trả từng trang hóa đơn, nên trang, số dòng và cách sắp xếp nằm trong bộ lọc gửi đi. */
   readonly invoiceGrid = new RemoteGrid<FdiSuiteInvoice>({
     unit: 'hóa đơn', empty: 'Không có hóa đơn phù hợp điều kiện lọc.', id: x => x.id,
+    bulkScope: () => this.currentTaxCode() + this.filter.type,
+    bulk: [
+      { icon: 'fa-solid fa-file-pdf', label: 'Tải PDF', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'pdf') },
+      { icon: 'fa-solid fa-file-code', label: 'Tải XML', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'xml') }
+    ],
     rows: () => this.invoices(), total: () => this.total(),
     state: () => ({ page: Math.floor(this.filter.offset / (this.filter.limit || 20)) + 1, pageSize: this.filter.limit }),
     load: ({ page, pageSize, sort }) => {
@@ -679,6 +705,8 @@ export class ETaxWorkspaceComponent implements OnDestroy {
 
   readonly declarationGrid = new LocalGrid<ReturnType<typeof this.activeTaxRows>[number]>({
     unit: 'tờ khai', empty: 'Chưa có dữ liệu tờ khai trong kỳ đã chọn.', id: x => x.id, pageSize: 10, rows: () => this.activeTaxRows(),
+    bulkScope: () => this.currentTaxCode() + this.taxSubTab(),
+    bulk: [{ icon: 'fa-solid fa-download', label: 'Tải tệp', hidden: () => !this.can('ETAX:EXPORT'), run: rows => this.downloadDeclarations(rows) }],
     columns: [
       new TextColumn({ key: 'maGiaoDich', label: 'Mã giao dịch', value: x => x.maGiaoDich }),
       new TextColumn({ key: 'toKhai', label: 'Tờ khai / Phụ lục', look: 'strong', wrap: true, maxWidth: 320, value: x => x.toKhai }),
@@ -699,6 +727,8 @@ export class ETaxWorkspaceComponent implements OnDestroy {
 
   readonly voucherGrid = new LocalGrid<ReturnType<typeof this.filteredTaxVouchers>[number]>({
     unit: 'chứng từ', empty: 'Chưa có giấy nộp tiền trong kỳ đã chọn.', id: x => x.id, pageSize: 10, rows: () => this.filteredTaxVouchers(),
+    bulkScope: () => this.currentTaxCode(),
+    bulk: [{ icon: 'fa-solid fa-download', label: 'Tải tệp', hidden: () => !this.can('GNT:EXPORT'), run: rows => this.downloadVouchers(rows) }],
     columns: [
       new TextColumn({ key: 'maGiaoDich', label: 'Mã giao dịch', value: x => x.maGiaoDich }),
       new TextColumn({ key: 'soGnt', label: 'Số giấy nộp tiền', value: x => x.soGnt }),

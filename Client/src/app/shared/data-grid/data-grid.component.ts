@@ -16,10 +16,24 @@ export class GridCellDirective {
   standalone: true,
   imports: [NgTemplateOutlet, PaginationBarComponent],
   template: `
+    @if (grid().bulk.length) {
+      @let n = grid().picked.length;
+      <div class="bulk" [class.flat]="flat()" [class.on]="n" role="group" aria-label="Thao tác hàng loạt">
+        <span class="count" aria-live="polite">@if (n) { Đã chọn <b>{{ n }}</b> {{ grid().unit }} } @else { Tích chọn {{ grid().unit }} để thao tác hàng loạt }</span>
+        @for (a of grid().bulk; track a.label) {
+          <button type="button" [disabled]="!n || a.disabled?.()" (click)="a.run(grid().picked)"><i [class]="a.icon" aria-hidden="true"></i> {{ a.label }}</button>
+        }
+        @if (n) { <button type="button" class="clear" (click)="grid().clearPicked()">Bỏ chọn</button> }
+      </div>
+    }
     <div class="frame" [class.flat]="flat()" [style.max-height]="maxHeight() || null">
       <table>
         <thead>
           <tr>
+            @if (grid().bulk.length) {
+              <th class="pick"><label><input type="checkbox" aria-label="Chọn tất cả dòng của trang này" [disabled]="loading() || refreshing() || !grid().rows().length"
+                [checked]="grid().pagePicked === 'all'" [indeterminate]="grid().pagePicked === 'some'" (change)="grid().pickPage($any($event.target).checked)"></label></th>
+            }
             <th class="stt">STT</th>
             @for (c of grid().columns; track c.key) {
               <th [class]="c.align" [class.pin]="actions(c)" [attr.aria-sort]="!c.sortable ? null : grid().direction(c) === 1 ? 'ascending' : grid().direction(c) === -1 ? 'descending' : 'none'">
@@ -32,9 +46,13 @@ export class GridCellDirective {
             }
           </tr>
         </thead>
-        <tbody>
+        <tbody [class.stale]="refreshing()">
           @for (row of loading() ? [] : grid().rows(); track grid().options.id(row, $index)) {
-            <tr [class.faded]="grid().options.faded?.(row)">
+            <tr [class.faded]="grid().options.faded?.(row)" [class.picked]="grid().bulk.length && grid().isPicked(row, $index)">
+              @if (grid().bulk.length) {
+                <td class="pick"><label><input type="checkbox" [attr.aria-label]="'Chọn dòng ' + (grid().firstNumber + $index)"
+                  [disabled]="refreshing()" [checked]="grid().isPicked(row, $index)" (change)="grid().pick(row, $index, $any($event.target).checked)"></label></td>
+              }
               <td class="stt">{{ grid().firstNumber + $index }}</td>
               @for (c of grid().columns; track c.key) {
                 <td class="{{ c.align }} {{ c.options.look ?? '' }}" [class.pin]="actions(c)" [class.wrap]="c.options.wrap" [class.cut]="c.options.maxWidth && !c.options.wrap"
@@ -55,7 +73,7 @@ export class GridCellDirective {
               }
             </tr>
           } @empty {
-            <tr><td class="empty" [attr.colspan]="grid().columns.length + 1">{{ loading() ? 'Đang tải dữ liệu…' : grid().empty }}</td></tr>
+            <tr><td class="empty" [attr.colspan]="grid().columns.length + (grid().bulk.length ? 2 : 1)">{{ loading() ? 'Đang tải dữ liệu…' : grid().empty }}</td></tr>
           }
         </tbody>
       </table>
@@ -73,6 +91,19 @@ export class GridCellDirective {
     th { position: sticky; top: 0; z-index: 1; padding: 12px 8px; background: var(--ui-surface); color: var(--ui-body); font-size: 12px; font-weight: 700; border-bottom-color: var(--ui-border); }
     tbody tr:last-child td { border-bottom: 0; }
     tbody tr:hover td { background: var(--ui-softer); }
+    tbody tr.picked td { background: var(--ui-soft) !important; }
+    .pick { width: 1%; padding: 0; }
+    .pick label { display: flex; align-items: center; justify-content: center; width: 38px; min-height: 36px; padding-left: 6px; cursor: pointer; }
+    .pick input { width: 16px; height: 16px; margin: 0; accent-color: var(--ui-primary); cursor: pointer; }
+    .pick + .stt { padding-left: 4px; }
+    .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 8px; font-size: 13px; color: var(--ui-muted); }
+    .bulk.flat { margin: 0; padding: 8px 12px; }
+    .bulk .count { margin-right: 4px; }
+    .bulk.on .count, .bulk b { color: var(--ui-primary-dark); font-weight: 700; }
+    .bulk button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid var(--ui-border-strong); border-radius: 8px; background: #fff; color: var(--ui-body); font: inherit; font-weight: 600; cursor: pointer; }
+    .bulk button:disabled { opacity: .5; cursor: not-allowed; }
+    .bulk button:hover:not(:disabled) { background: var(--ui-soft); border-color: var(--ui-line); color: var(--ui-primary-dark); }
+    .bulk button.clear { border-color: transparent; background: none; color: var(--ui-muted); }
     .right { text-align: right; font-variant-numeric: tabular-nums; }
     .center { text-align: center; }
     .stt { width: 1%; padding-left: 12px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -91,6 +122,7 @@ export class GridCellDirective {
     .muted { color: var(--ui-muted); }
     .in { color: var(--ui-ok); font-weight: 600; }
     .out { color: var(--ui-danger); font-weight: 600; }
+    .stale { opacity: .6; }
     .faded { opacity: .55; }
     .empty { padding: 32px 20px; text-align: center; color: var(--ui-muted); white-space: normal; }
     .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--ui-surface-2); color: var(--ui-body); }
@@ -110,6 +142,8 @@ export class GridCellDirective {
 export class DataGridComponent {
   readonly grid = input.required<DataGrid<any>>();
   readonly loading = input(false, { transform: booleanAttribute });
+  /** Đang lấy trang khác mà dòng cũ còn hiện: làm mờ và khóa ô tích, để không tích nhầm dòng của trang trước. */
+  readonly refreshing = input(false, { transform: booleanAttribute });
   /** Bảng nằm trong một thẻ có sẵn viền. */
   readonly flat = input(false, { transform: booleanAttribute });
   /** Đặt chiều cao thì thân bảng cuộn, dòng tiêu đề đứng yên. */
