@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, map } from 'rxjs';
 import { apiBaseUrl, isDesktopApp } from '../../core/api-base-url';
 
 export interface FdiInvoiceExportReport {
@@ -716,10 +716,14 @@ export class ETaxApiService {
     }
     return this.http.get<Array<{
       id?: string; invoiceId?: string; khmshdon?: number; khhdon?: string; shdon?: number;
-      tdlap?: string; partnerTaxCode?: string; partnerName?: string; stt?: number;
+      tdlap?: string; nbmst?: string; nbten?: string; nmmst?: string; nmten?: string; stt?: number;
       mhhdvu?: string; ten?: string; dvtinh?: string; sluong?: number; dgia?: number;
       thtien?: number; ltsuat?: string; tthue?: number;
-    }>>(`${this.company(taxCode)}/lines`, { params });
+    }>>(`${this.company(taxCode)}/lines`, { params }).pipe(
+      // Máy chủ trả cả bên bán và bên mua, bảng chỉ cần bên kia của hóa đơn.
+      map(rows => rows.map(x => filter.type === 'PURCHASE'
+        ? { ...x, partnerTaxCode: x.nbmst, partnerName: x.nbten }
+        : { ...x, partnerTaxCode: x.nmmst, partnerName: x.nmten })));
   }
   overview(year: number) {
     return this.http.get<Array<{

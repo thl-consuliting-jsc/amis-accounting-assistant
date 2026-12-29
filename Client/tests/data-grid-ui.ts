@@ -36,6 +36,8 @@ try {
       const from = Number(q.get('offset')), size = Number(q.get('limit'));
       return route.fulfill({ json: { items: all.slice(from, from + size), total: 45, totalPreTax: 1, totalTax: 1, totalAmount: 1 } });
     }
+    if (p.endsWith('/lines')) return route.fulfill({ json: [{ invoiceId: 'i1', invoiceType: q.get('type'), khmshdon: 1, khhdon: 'C26THL', shdon: 495, tdlap: '2026-11-21T00:00:00Z',
+      nbmst: '0100000001', nbten: 'Bên bán', nmmst: '0100000002', nmten: 'Bên mua', stt: 1, mhhdvu: '', ten: 'Khắc dấu', dvtinh: 'Cái', sluong: 1, dgia: 1, thtien: 1, ltsuat: '8%', tthue: 1 }] });
     if (/\/bank\/[^/]+(\/statements)?$/.test(p) && !p.endsWith('/catalog')) return route.fulfill({ json: files });
     return route.fulfill({ json: reply(p) });
   });
@@ -58,7 +60,7 @@ try {
   };
 
   const shows = async (n, want, why) => {
-    for (let i = 0; i < 20 && String(await column(n)) !== String(want); i++) await page.waitForTimeout(50);
+    for (let i = 0; i < 80 && String(await column(n)) !== String(want); i++) await page.waitForTimeout(100);
     assert.deepEqual(await column(n), want, why);
   };
 
@@ -91,6 +93,12 @@ try {
   await grid.getByRole('button', { name: 'Xem hóa đơn' }).first().click();
   await page.getByRole('dialog').first().waitFor();
   await page.reload();
+  await nav('Hóa đơn điện tử');
+  await page.getByRole('button', { name: 'Chi tiết hóa đơn', exact: true }).or(page.getByRole('tab', { name: 'Chi tiết hóa đơn' })).first().click();
+  await grid.getByText('Khắc dấu').waitFor({ timeout: 40000 });
+  await shows(5, ['0100000002'], 'A sale shows the tax code of the buyer');
+  await page.getByRole('button', { name: 'Mua vào', exact: true }).or(page.getByRole('tab', { name: 'Mua vào' })).first().click();
+  await shows(5, ['0100000001'], 'A purchase shows the tax code of the seller');
   console.log('PASS hóa đơn: sắp xếp, trang, số dòng, cột ẩn, nút');
 
   // Trình duyệt chia trang: sao kê

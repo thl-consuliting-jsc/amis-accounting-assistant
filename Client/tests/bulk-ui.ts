@@ -91,7 +91,7 @@ try {
   const pdf = bar.getByRole('button', { name: 'Tải PDF' });
   assert.ok(await pdf.isDisabled(), 'Nothing ticked, nothing to download');
   await shot('chua-chon');
-  await row(1).check();
+  await row(1).check({ timeout: 40000 }); // ô tích khóa tới khi kho dữ liệu trong trình duyệt mở xong
   await row(3).check();
   await bar.getByText('Đã chọn 2 hóa đơn').waitFor();
   assert.ok(await all.evaluate(b => b.indeterminate), 'Some rows ticked');
