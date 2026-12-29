@@ -169,7 +169,7 @@ const drafts = async () => {
   const ask = page.getByRole('dialog', { name: 'Bạn đang nhập dở' });
   await home(page).locator('h1').waitFor();
   await t.nav('Phân loại & hạch toán');
-  await step5(page).getByRole('button', { name: 'Sửa', exact: true }).first().click();
+  await step5(page).getByRole('button', { name: /^Sửa định khoản/ }).first().click();
   const debit = step5(page).getByLabel('TK Nợ');
   await debit.fill('6423');
   await t.back();
@@ -221,7 +221,7 @@ const running = async () => {
   await t.at({ view: 'journal-entries' });
   assert.equal(await step5(page).count(), 1);
   const typing = page.getByRole('dialog', { name: 'Bạn đang nhập dở' });
-  await step5(page).getByRole('button', { name: 'Sửa', exact: true }).first().click();
+  await step5(page).getByRole('button', { name: /^Sửa định khoản/ }).first().click();
   await step5(page).getByLabel('TK Nợ').fill('6423');
   await t.back();
   await typing.getByRole('button', { name: 'Bỏ phần đang nhập' }).click();

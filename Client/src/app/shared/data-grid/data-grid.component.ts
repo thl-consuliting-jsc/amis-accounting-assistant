@@ -45,7 +45,7 @@ export class GridCellDirective {
                   } @else if (actions(c); as a) {
                     <span class="acts">
                       @for (x of a.shown(row); track $index) {
-                        <button type="button" [class.danger]="x.danger" [disabled]="x.disabled" [title]="x.title" [attr.aria-label]="x.title" (click)="x.run()"><i class="{{ x.icon }}" aria-hidden="true"></i></button>
+                        <button type="button" [class]="x.tone" [disabled]="x.disabled" [title]="x.title" [attr.aria-label]="x.title" (click)="x.run()"><i class="{{ x.icon }}" aria-hidden="true"></i></button>
                       }
                     </span>
                   } @else { {{ c.text(row) }} }
@@ -97,6 +97,7 @@ export class GridCellDirective {
     .acts { display: inline-flex; gap: 6px; vertical-align: middle; }
     .acts button { display: inline-flex; align-items: center; justify-content: center; width: 30px; min-height: 30px; padding: 0; border: 1px solid var(--ui-border-strong); border-radius: 8px; background: #fff; color: var(--ui-body); font: inherit; cursor: pointer; }
     .acts button.danger { color: var(--ui-danger); }
+    .acts button.ok { color: var(--ui-ok); }
     .acts button:disabled { opacity: .45; cursor: not-allowed; }
     .acts button:hover:not(:disabled, .danger) { background: var(--ui-soft); border-color: var(--ui-line); color: var(--ui-primary-dark); }
     .acts button.danger:hover:not(:disabled) { background: var(--ui-danger-soft); border-color: var(--ui-danger-line); }

@@ -9,8 +9,8 @@ export interface GridAction<T> {
   run: (row: T) => void;
   hidden?: (row: T) => boolean;
   disabled?: (row: T) => boolean;
-  /** Thao tác xóa: icon màu đỏ. */
-  danger?: boolean;
+  /** Màu icon: ok là xác nhận (xanh), danger là xóa (đỏ). */
+  tone?: 'ok' | 'danger';
 }
 
 export interface ColumnOptions<T> {
@@ -113,6 +113,6 @@ export class ActionColumn<T> extends GridColumn<T> {
   value(): null { return null; }
   shown(row: T) {
     const read = (v: string | ((row: T) => string)) => typeof v === 'function' ? v(row) : v;
-    return this.actions.filter(a => !a.hidden?.(row)).map(a => ({ icon: read(a.icon), title: read(a.title), danger: !!a.danger, disabled: !!a.disabled?.(row), run: () => a.run(row) }));
+    return this.actions.filter(a => !a.hidden?.(row)).map(a => ({ icon: read(a.icon), title: read(a.title), tone: a.tone ?? '', disabled: !!a.disabled?.(row), run: () => a.run(row) }));
   }
 }

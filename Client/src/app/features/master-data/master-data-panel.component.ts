@@ -492,7 +492,7 @@ export class MasterDataPanelComponent {
       new ActionColumn({ key: 'edit', label: 'Thao tác', hidden: () => !this.canWrite(), actions: [
         { icon: 'fa-regular fa-pen-to-square', title: x => 'Sửa quy tắc ' + x.ruleCode, disabled: () => !!this.busy(), run: x => this.editRule(x) },
         { icon: x => x.isActive ? 'fa-solid fa-toggle-on' : 'fa-solid fa-toggle-off', title: x => (x.isActive ? 'Tắt' : 'Bật') + ' quy tắc ' + x.ruleCode, disabled: () => !!this.busy(), run: x => this.toggleRule(x) },
-        { icon: 'fa-regular fa-trash-can', title: x => 'Xóa quy tắc ' + x.ruleCode, danger: true, disabled: () => !!this.busy(), run: x => this.deleteRule(x) }
+        { icon: 'fa-regular fa-trash-can', title: x => 'Xóa quy tắc ' + x.ruleCode, tone: 'danger', disabled: () => !!this.busy(), run: x => this.deleteRule(x) }
       ] })
     ]
   });

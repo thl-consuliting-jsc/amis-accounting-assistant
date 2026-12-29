@@ -127,5 +127,23 @@ try {
   await expect('CT-HN-8', 8, 'Contracts in descending order');
   await shot('hop-dong');
   console.log('PASS bảng lương, dữ liệu nền, hợp đồng dùng chung một bảng');
+
+  await nav('Phân loại & hạch toán');
+  grid = page.locator('app-step5-panel app-data-grid').first();
+  await grid.getByText('Hiển thị 1 – ').waitFor();
+  const over = await grid.locator('.frame').evaluate(f => f.scrollWidth - f.clientWidth);
+  assert.ok(over <= 1, `At 1440 every voucher column is visible, over by ${over}px`);
+  await head('Công trình').getByRole('button').click();
+  await head('Công trình').getByRole('button').click();
+  await shows(5, many(12, i => 'CT-HN-' + (13 - i)), 'Vouchers sort by project');
+  await grid.getByRole('button', { name: /^Sửa định khoản/ }).first().waitFor();
+  assert.equal((await grid.locator('td.pin').first().innerText()).trim(), '', 'Voucher actions are icons');
+  await shot('phan-loai');
+  await page.getByRole('button', { name: /Kiểm tra đối chiếu/ }).click();
+  await grid.getByText('Tiêu chí kiểm tra số 1').first().waitFor();
+  await shot('doi-chieu');
+  await grid.getByRole('button', { name: /^Xem 1 dòng/ }).first().click();
+  await expect('10/05/2026', 1, 'The filter button opens the affected voucher only');
+  console.log('PASS phân loại, đối chiếu: sắp xếp, nút icon, lọc dòng liên quan');
   assert.deepEqual(errors, []);
 } finally { await browser.close(); app.close(); }
