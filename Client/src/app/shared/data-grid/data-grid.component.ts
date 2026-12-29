@@ -16,16 +16,6 @@ export class GridCellDirective {
   standalone: true,
   imports: [NgTemplateOutlet, PaginationBarComponent],
   template: `
-    @if (grid().bulk.length) {
-      @let n = grid().picked.length;
-      <div class="bulk" [class.flat]="flat()" [class.on]="n" role="group" aria-label="Thao tác hàng loạt">
-        <span class="count" aria-live="polite">@if (n) { Đã chọn <b>{{ n }}</b> {{ grid().unit }} } @else { Tích chọn {{ grid().unit }} để thao tác hàng loạt }</span>
-        @for (a of grid().bulk; track a.label) {
-          <button type="button" [disabled]="!n || a.disabled?.()" (click)="a.run(grid().picked)"><i [class]="a.icon" aria-hidden="true"></i> {{ a.label }}</button>
-        }
-        @if (n) { <button type="button" class="clear" (click)="grid().clearPicked()">Bỏ chọn</button> }
-      </div>
-    }
     <div class="frame" [class.flat]="flat()" [style.max-height]="maxHeight() || null">
       <table>
         <thead>
@@ -96,14 +86,6 @@ export class GridCellDirective {
     .pick label { display: flex; align-items: center; justify-content: center; width: 38px; min-height: 36px; padding-left: 6px; cursor: pointer; }
     .pick input { width: 16px; height: 16px; margin: 0; accent-color: var(--ui-primary); cursor: pointer; }
     .pick + .stt { padding-left: 4px; }
-    .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 8px; font-size: 13px; color: var(--ui-muted); }
-    .bulk.flat { margin: 0; padding: 8px 12px; }
-    .bulk .count { margin-right: 4px; }
-    .bulk.on .count, .bulk b { color: var(--ui-primary-dark); font-weight: 700; }
-    .bulk button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border: 1px solid var(--ui-border-strong); border-radius: 8px; background: #fff; color: var(--ui-body); font: inherit; font-weight: 600; cursor: pointer; }
-    .bulk button:disabled { opacity: .5; cursor: not-allowed; }
-    .bulk button:hover:not(:disabled) { background: var(--ui-soft); border-color: var(--ui-line); color: var(--ui-primary-dark); }
-    .bulk button.clear { border-color: transparent; background: none; color: var(--ui-muted); }
     .right { text-align: right; font-variant-numeric: tabular-nums; }
     .center { text-align: center; }
     .stt { width: 1%; padding-left: 12px; text-align: center; font-variant-numeric: tabular-nums; }

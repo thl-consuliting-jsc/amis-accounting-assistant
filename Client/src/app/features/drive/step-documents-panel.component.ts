@@ -10,7 +10,7 @@ import { DraftStore } from '../../core/work/draft-store';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { PageFrameComponent, PageStat, PageTab } from '../../shared/page';
 import { BulkDownloadService } from '../../core/storage/bulk-download.service';
-import { ActionColumn, DataGridComponent, DateColumn, GridCellDirective, LocalGrid, NumberColumn, TextColumn } from '../../shared/data-grid';
+import { ActionColumn, BulkActionsComponent, DataGridComponent, DateColumn, GridCellDirective, LocalGrid, NumberColumn, TextColumn } from '../../shared/data-grid';
 import { DocumentPreviewModalComponent, PreviewTarget } from './document-preview-modal.component';
 
 export type StepDocKind = 'STEP3' | 'STEP4';
@@ -78,7 +78,7 @@ interface StagedStepFile {
 @Component({
   standalone: true,
   selector: 'app-step-documents-panel',
-  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective, PageFrameComponent, DocumentPreviewModalComponent],
+  imports: [CommonModule, FormsModule, BulkActionsComponent, DataGridComponent, GridCellDirective, PageFrameComponent, DocumentPreviewModalComponent],
   styles: [`
     :host { display: block; color: var(--ui-ink); font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; padding-bottom: 88px; }
     .icon-action-btn { width: 30px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-sub); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: all .14s; }
@@ -154,6 +154,7 @@ interface StagedStepFile {
               <label>Tìm kiếm</label>
               <input aria-label="Tìm kiếm" type="text" class="thl-input" placeholder="Tìm theo tên tệp, mã hồ sơ, đối tác..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event); grid.reset()" />
             </div>
+            <app-bulk-actions [grid]="grid" />
           </div>
 
           <app-data-grid flat [grid]="grid" [loading]="loadingList()">

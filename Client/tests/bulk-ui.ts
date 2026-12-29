@@ -65,9 +65,15 @@ try {
   await page.goto(`http://127.0.0.1:${app.address().port}/`);
   const nav = name => page.locator('.ws-sidebar').getByRole('button', { name, exact: true }).click();
   const shot = async name => process.env.SHOTS && page.screenshot({ path: path.join(process.env.SHOTS, name + '.png') });
-  const grid = page.locator('app-data-grid').first(), bar = grid.getByRole('group', { name: 'Thao tác hàng loạt' });
+  const grid = page.locator('app-data-grid').first(), bar = page.getByRole('group', { name: 'Thao tác hàng loạt' });
   const row = n => grid.getByLabel('Chọn dòng ' + n, { exact: true });
   const all = grid.getByLabel('Chọn tất cả dòng của trang này');
+  /** Nút hàng loạt nằm cùng hàng với ô hoặc nút tìm kiếm, bằng chiều cao. */
+  const oneRow = async name => {
+    const box = l => l.boundingBox();
+    const a = await box(bar.getByRole('button').first()), b = await box(page.locator('.ws-main').getByRole('button', { name, exact: true }).or(page.locator('.ws-main').getByRole('textbox', { name, exact: true })).first());
+    assert.ok(Math.abs(a.y + a.height / 2 - b.y - b.height / 2) <= 2, `Same row as ${name}: ${JSON.stringify([a, b])}`);
+  };
   /** Bấm nút, nhận tệp tải về, mở bằng tar của Windows và đọc từng tệp bên trong. */
   const unpack = async name => {
     const [d] = await Promise.all([page.waitForEvent('download'), bar.getByRole('button', { name }).click()]);
@@ -100,6 +106,7 @@ try {
   await grid.locator('tbody tr').first().getByRole('button', { name: '21', exact: true }).waitFor();
   await row(21).check();
   await bar.getByText('Đã chọn 3 hóa đơn').waitFor();
+  await oneRow('Tìm kiếm');
   await shot('da-chon');
   const pdfs = await unpack('Tải PDF');
   assert.equal(pdfs.name, `HoaDon_PDF_${mst}.zip`);
@@ -126,17 +133,18 @@ try {
   assert.ok(asked.length <= 3, 'Stop asks for no more files, asked ' + asked.length);
   slow = 0;
   await page.getByRole('button', { name: 'Mua vào', exact: true }).or(page.getByRole('tab', { name: 'Mua vào' })).first().click();
-  await bar.getByText('Tích chọn hóa đơn').waitFor();
+  await bar.getByRole('button', { name: 'Bỏ chọn' }).waitFor({ state: 'detached' });
   console.log('PASS thiếu tệp có danh sách, dừng giữa chừng, đổi tab thì bỏ chọn');
 
   await nav('Sao kê ngân hàng');
   await grid.getByText('khac.xlsx').waitFor();
   await all.check();
+  await oneRow('Tìm kiếm');
   const bank = await unpack('Tải xuống');
   assert.deepEqual(bank.files, { 'Sao kê tháng 5 (2).xlsx': 'tệp b', 'Sao kê tháng 5.xlsx': 'tệp a', 'khac.xlsx': 'tệp c' });
   await shot('sao-ke');
   await bar.getByRole('button', { name: 'Bỏ chọn' }).click();
-  await bar.getByText('Tích chọn tệp sao kê').waitFor();
+  await bar.getByRole('button', { name: 'Bỏ chọn' }).waitFor({ state: 'detached' });
   await row(3).check();
   assert.deepEqual(await unpack('Tải xuống'), { name: 'khac.xlsx', files: { 'khac.xlsx': 'tệp c' } }, 'One file needs no package');
   console.log('PASS sao kê: tên có dấu, tên trùng, một tệp thì không đóng gói');

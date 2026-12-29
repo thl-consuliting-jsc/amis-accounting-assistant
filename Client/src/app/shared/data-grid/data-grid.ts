@@ -7,6 +7,8 @@ export interface GridSort { key: string; direction: 1 | -1; }
 export interface BulkAction<T> {
   icon: string;
   label: string;
+  /** Tên đầy đủ khi rê chuột, dùng khi `label` viết gọn. */
+  title?: string;
   run: (rows: T[]) => void;
   hidden?: () => boolean;
   disabled?: () => boolean;
@@ -22,7 +24,7 @@ export interface GridOptions<T> {
   pageSize?: number;
   /** Dòng làm mờ, ví dụ quy tắc đang tắt. */
   faded?: (row: T) => boolean;
-  /** Có việc hàng loạt thì bảng tự có cột ô tích và thanh nút. Cần `id` là mã thật của dòng. */
+  /** Có việc hàng loạt thì bảng tự có cột ô tích; đặt `<app-bulk-actions [grid]>` ở hàng tìm kiếm để có nút. Cần `id` là mã thật của dòng. */
   bulk?: BulkAction<T>[];
   /** Các dòng đã tích chỉ còn hiệu lực khi giá trị này chưa đổi, thường là MST và tab đang xem. */
   bulkScope?: () => string;

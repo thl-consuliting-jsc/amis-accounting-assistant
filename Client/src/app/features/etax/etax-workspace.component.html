@@ -112,7 +112,7 @@
   @if (section() === 'INVOICES') {
     <app-stat-strip [stats]="invoiceStats()" />
 
-    <div class="filter-grid">
+    <div class="filter-grid tight">
       <label>Từ ngày
         <app-date-field needed [(ngModel)]="filter.from" (ngModelChange)="search()" />
       </label>
@@ -120,10 +120,11 @@
         <app-date-field needed [(ngModel)]="filter.to" (ngModelChange)="search()" />
       </label>
       <label>MST đối tác<input [(ngModel)]="filter.partnerTaxCode" (ngModelChange)="scheduleAutoSearch()" placeholder="Nhập MST"></label>
-      <label>Số hóa đơn<input type="number" [(ngModel)]="filter.invoiceNumber" (ngModelChange)="scheduleAutoSearch()" placeholder="Nhập số hóa đơn"></label>
-      <label>Trạng thái<select [(ngModel)]="filter.invoiceState" (ngModelChange)="search()"><option value="">Tất cả trạng thái</option><option value="1">Mới</option><option value="2">Thay thế</option><option value="3">Điều chỉnh</option><option value="4">Bị thay thế</option><option value="5">Bị điều chỉnh</option><option value="6">Đã hủy</option></select></label>
+      <label>Số hóa đơn<input type="number" [(ngModel)]="filter.invoiceNumber" (ngModelChange)="scheduleAutoSearch()" placeholder="Nhập số"></label>
+      <label>Trạng thái<select [(ngModel)]="filter.invoiceState" (ngModelChange)="search()"><option value="">Tất cả</option><option value="1">Mới</option><option value="2">Thay thế</option><option value="3">Điều chỉnh</option><option value="4">Bị thay thế</option><option value="5">Bị điều chỉnh</option><option value="6">Đã hủy</option></select></label>
       <button type="button" (click)="showAdvancedFilters.set(!showAdvancedFilters())"><i class="fa-solid fa-filter" aria-hidden="true"></i> {{showAdvancedFilters() ? 'Ẩn nâng cao' : 'Nâng cao'}}</button>
       <button type="button" class="active" (click)="search()" [disabled]="loading()"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Tìm kiếm</button>
+      @if (invoiceViewMode() === 'SUMMARY') { <app-bulk-actions [grid]="invoiceGrid" /> }
     </div>
 
     @if (showAdvancedFilters()) {
@@ -671,6 +672,7 @@
         <app-date-field needed [(ngModel)]="filter.to" (ngModelChange)="resetTaxPages(); load()" />
       </label>
       <button type="button" class="active" (click)="resetTaxPages(); load()" [disabled]="loading()"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Tìm kiếm</button>
+      <app-bulk-actions [grid]="taxSubTab() === 'GNT' ? voucherGrid : declarationGrid" />
     </div>
 
     @if (taxSubTab() !== 'GNT') {

@@ -11,7 +11,7 @@ import { DrivePgliteSnapshotMeta, PgliteVaultService } from '../../core/storage/
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { PageFrameComponent, PageStat, PageTab } from '../../shared/page';
 import { BulkDownloadService } from '../../core/storage/bulk-download.service';
-import { ActionColumn, DataGridComponent, DateColumn, LocalGrid, NumberColumn, PillColumn, TextColumn } from '../../shared/data-grid';
+import { ActionColumn, BulkActionsComponent, DataGridComponent, DateColumn, LocalGrid, NumberColumn, PillColumn, TextColumn } from '../../shared/data-grid';
 import { DocumentPreviewModalComponent, PreviewTarget } from '../drive/document-preview-modal.component';
 
 export interface BankCatalogItem {
@@ -163,7 +163,7 @@ type BankTab = 'IMPORT' | 'LEDGER' | 'FILES';
 @Component({
   standalone: true,
   selector: 'app-bank-statements-panel',
-  imports: [CommonModule, FormsModule, DataGridComponent, PageFrameComponent, DocumentPreviewModalComponent],
+  imports: [CommonModule, FormsModule, BulkActionsComponent, DataGridComponent, PageFrameComponent, DocumentPreviewModalComponent],
   styles: [`
     :host { display: block; color: var(--ui-ink); font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; padding-bottom: 88px; }
     .icon-action-btn { width: 30px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-sub); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: all .14s; }
@@ -309,6 +309,7 @@ type BankTab = 'IMPORT' | 'LEDGER' | 'FILES';
             <button type="button" class="thl-btn" [disabled]="loadingList()" (click)="loadRecords()">
               <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới
             </button>
+            <app-bulk-actions [grid]="fileGrid" />
           </div>
 
           <app-data-grid flat [grid]="fileGrid" [loading]="loadingList()" />

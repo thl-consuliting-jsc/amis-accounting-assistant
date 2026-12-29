@@ -25,7 +25,7 @@ import { Step5PanelComponent } from '../accounting-flow/step5-panel.component';
 import { StepDocumentsPanelComponent } from '../drive/step-documents-panel.component';
 import { DateFieldComponent } from '../../shared/date-field.component';
 import { PageStat, PageTab, PageTabsComponent, StatStripComponent } from '../../shared/page';
-import { ActionColumn, DataGridComponent, DateColumn, GridCellDirective, LocalGrid, NumberColumn, PillColumn, RemoteGrid, TextColumn } from '../../shared/data-grid';
+import { ActionColumn, BulkActionsComponent, DataGridComponent, DateColumn, GridCellDirective, LocalGrid, NumberColumn, PillColumn, RemoteGrid, TextColumn } from '../../shared/data-grid';
 import { LoginAlertComponent } from './login-alert.component';
 import { groupReasons, splitReasons, LoginPortal, jobLoginProblem, scheduleLoginProblem, syncStatusLabel } from './login-problem';
 import { InvoiceValidationResult, validateInvoice } from './invoice-validation';
@@ -38,7 +38,7 @@ const SCREENS_HERE = ['INVOICES', 'SUPPLIERS', 'TAX', 'SCHEDULES', 'HISTORY', 'O
 @Component({
   selector: 'app-etax-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective, PageTabsComponent, StatStripComponent, DateFieldComponent, LoginAlertComponent, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent, MasterDataPanelComponent, Step5PanelComponent],
+  imports: [CommonModule, FormsModule, BulkActionsComponent, DataGridComponent, GridCellDirective, PageTabsComponent, StatStripComponent, DateFieldComponent, LoginAlertComponent, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent, MasterDataPanelComponent, Step5PanelComponent],
   templateUrl: './etax-workspace.component.html',
   styleUrl: './etax-workspace.component.css'
 })
@@ -643,8 +643,8 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     unit: 'hóa đơn', empty: 'Không có hóa đơn phù hợp điều kiện lọc.', id: x => x.id,
     bulkScope: () => this.currentTaxCode() + this.filter.type,
     bulk: [
-      { icon: 'fa-solid fa-file-pdf', label: 'Tải PDF', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'pdf') },
-      { icon: 'fa-solid fa-file-code', label: 'Tải XML', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'xml') }
+      { icon: 'fa-solid fa-download', label: 'PDF', title: 'Tải PDF', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'pdf') },
+      { icon: 'fa-solid fa-download', label: 'XML', title: 'Tải XML', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'xml') }
     ],
     rows: () => this.invoices(), total: () => this.total(),
     state: () => ({ page: Math.floor(this.filter.offset / (this.filter.limit || 20)) + 1, pageSize: this.filter.limit }),
