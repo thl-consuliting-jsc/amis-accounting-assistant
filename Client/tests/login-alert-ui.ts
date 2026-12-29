@@ -136,7 +136,9 @@ const banner = async () => {
   const seen = [];
   for (const name of ['Hóa đơn điện tử', 'Tờ khai, giấy nộp tiền', 'Lịch đồng bộ']) {
     await spots.page.locator('.ws-sidebar').getByRole('button', { name, exact: true }).click();
-    const box = await spots.page.locator('app-etax-workspace app-login-alert').boundingBox(), tabs = await spots.page.locator('app-etax-workspace .subtab-strip').first().boundingBox();
+    const at = async css => { const l = spots.page.locator('app-etax-workspace ' + css).first(); await l.waitFor(); return l.boundingBox(); };
+    await spots.page.waitForTimeout(400); // đợi màn vừa mở vẽ xong rồi mới đo
+    const box = await at('app-login-alert'), tabs = await at('.subtab-strip');
     assert.ok(box.y + box.height <= tabs.y + 1, name + ': the alert sits above the tabs');
     seen.push([box.x, box.y]);
     await shot(spots.page, 'vi-tri-' + seen.length + '.png');
@@ -180,14 +182,22 @@ const slow = async () => {
 };
 
 const finished = async () => {
-  const error = 'Phiên đăng nhập cổng hóa đơn đã hết hạn và chưa lưu mật khẩu GDT. Vui lòng đăng nhập lại.';
+  const error = 'Phiên đăng nhập cổng hóa đơn đã hết hạn và chưa lưu mật khẩu GDT. Vui lòng đăng nhập lại. | Dịch vụ công: Không đăng nhập được. | Thuế điện tử: Không đăng nhập được.';
   const job = { id: 'j1', companyTaxCode: mst, createdAt: '2026-12-28T05:00:00Z', fetched: 0, inserted: 0, updated: 0 };
   const t = await open({ api: { '/gdt/jobs/latest': null, '/gdt/jobs': { ...job, status: 'RUNNING' }, '/gdt/jobs/j1': { ...job, status: 'FAILED', error } } }), { page } = t;
   await page.waitForTimeout(500);
   await page.getByRole('button', { name: 'Đồng bộ GDT' }).click();
   await page.getByRole('button', { name: 'Bắt đầu đồng bộ' }).click();
-  await page.locator('.mini-toast').filter({ hasText: 'Chưa đồng bộ được MST' }).waitFor();
+  const toast = page.locator('.mini-toast.err').filter({ hasText: 'Chưa đồng bộ được MST' });
+  await toast.waitFor();
+  assert.equal(await toast.getByText('Dịch vụ công, Thuế điện tử: không đăng nhập được.').count(), 1, 'Both portals failing alike share one line');
+  assert.equal((await toast.innerText()).includes('|'), false);
+  const [card, words] = [await toast.boundingBox(), await toast.locator('.mini-toast-text').boundingBox()];
+  assert.ok(words.width > card.width * .65, 'The message must not be squeezed into a narrow column');
+  await page.waitForTimeout(250);
+  await shot(page, 'toast-loi.png');
   assert.equal(await page.getByText(/^Hoàn tất/).count(), 0, 'A failed login must not be called finished');
+  assert.equal((await page.locator('app-login-alert').innerText()).includes('|'), false, 'Reasons are listed one per line');
   await onTop(page.locator('app-login-alert'));
   await page.locator('app-login-alert').getByRole('button', { name: 'Đăng nhập cổng hóa đơn' }).click();
   await page.getByPlaceholder('Nhập mật khẩu GDT').waitFor();

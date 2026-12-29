@@ -25,7 +25,7 @@ import { Step5PanelComponent } from '../accounting-flow/step5-panel.component';
 import { StepDocumentsPanelComponent } from '../drive/step-documents-panel.component';
 import { ActionColumn, DataGridComponent, DateColumn, GridCellDirective, LocalGrid, NumberColumn, PillColumn, RemoteGrid, TextColumn } from '../../shared/data-grid';
 import { LoginAlertComponent } from './login-alert.component';
-import { LoginPortal, jobLoginProblem, scheduleLoginProblem, syncStatusLabel } from './login-problem';
+import { groupReasons, splitReasons, LoginPortal, jobLoginProblem, scheduleLoginProblem, syncStatusLabel } from './login-problem';
 import { InvoiceValidationResult, validateInvoice } from './invoice-validation';
 
 /** Màn có bảng riêng, tự tải dữ liệu của nó. */
@@ -1050,7 +1050,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       subtitle: this.cleanToastSubtitle(active.progressMessage) || `Đang quét ${activeLabel}...`
     };
   });
-  readonly syncDoneToast = signal<{ text: string; hasWarnings: boolean } | null>(null);
+  readonly syncDoneToast = signal<{ title: string; details: string[]; tone: 'ok' | 'warn' | 'err' } | null>(null);
   private noticeTimer?: ReturnType<typeof setTimeout>;
   private doneToastTimer?: ReturnType<typeof setTimeout>;
 
@@ -1707,10 +1707,10 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     if (this.noticeTimer) clearTimeout(this.noticeTimer);
     this.message.set('');
   }
-  private showSyncDoneToast(text: string, hasWarnings = false) {
+  private showSyncDoneToast(title: string, tone: 'ok' | 'warn' | 'err' = 'ok', why = '') {
     if (this.doneToastTimer) clearTimeout(this.doneToastTimer);
-    this.syncDoneToast.set({ text, hasWarnings });
-    this.doneToastTimer = setTimeout(() => this.syncDoneToast.set(null), 6000);
+    this.syncDoneToast.set({ title, tone, details: groupReasons(splitReasons(why)) });
+    this.doneToastTimer = setTimeout(() => this.syncDoneToast.set(null), tone === 'ok' ? 6000 : 10000);
   }
   openSyncDiagnosticsTab() {
     this.syncDoneToast.set(null);
@@ -2966,12 +2966,8 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       if (failedCount > 0 && failedCount === finalJobs.length) {
         this.notice(firstErr || 'Đồng bộ Tờ khai & Giấy nộp tiền gặp lỗi.', true);
       } else {
-        this.syncDoneToast.set({
-          text: warnCount > 0
-            ? `Hoàn tất đồng bộ Thuế điện tử (${totalProcessed} hồ sơ · ${warnCount} luồng cảnh báo).`
-            : `Hoàn tất đồng bộ Tờ khai & Giấy nộp tiền (${totalProcessed} hồ sơ).`,
-          hasWarnings: warnCount > 0
-        });
+        this.showSyncDoneToast(warnCount > 0 ? 'Mới đồng bộ được một phần thuế điện tử' : 'Đã đồng bộ tờ khai và giấy nộp tiền',
+          warnCount > 0 ? 'warn' : 'ok', `Lấy được ${totalProcessed} hồ sơ${warnCount > 0 ? `, ${warnCount} phần bị lỗi` : ''}.`);
       }
     };
 
@@ -3033,14 +3029,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
           this.loadSchedules();
           if (job.status !== 'CANCELLED') {
             const errCount = (job.warnings || []).filter(w => !/^ok\s/i.test(w)).length;
-            const hasWarn = job.status === 'FAILED' || errCount > 0;
-            this.showSyncDoneToast(
-              job.status === 'FAILED'
-                ? `Chưa đồng bộ được MST ${taxCode}: ${job.error || 'cổng thuế báo lỗi.'}`
-                : job.error ? `Mới lấy được một phần MST ${taxCode} (${job.fetched} HĐ): ${job.error}`
-                : `Hoàn tất MST ${taxCode}: ${job.fetched} HĐ (${job.inserted} mới, ${job.updated} cập nhật)`,
-              hasWarn
-            );
+            if (job.status === 'FAILED') this.showSyncDoneToast(`Chưa đồng bộ được MST ${taxCode}`, 'err', job.error || 'Cổng thuế báo lỗi.');
+            else if (job.error) this.showSyncDoneToast(`Mới lấy được một phần MST ${taxCode}`, 'warn', `Lấy được ${job.fetched} hóa đơn. | ${job.error}`);
+            else this.showSyncDoneToast(`Đã đồng bộ MST ${taxCode}`, errCount > 0 ? 'warn' : 'ok', `${job.fetched} hóa đơn: ${job.inserted} mới, ${job.updated} cập nhật.`);
           }
         }
       },
@@ -3081,14 +3072,10 @@ export class ETaxWorkspaceComponent implements OnDestroy {
             }
             this.loadCompanies();
             if (run.status !== 'CANCELLED') {
-              const done = run.status === 'COMPLETED';
-              const why = (run.error || (run.status === 'SKIPPED' ? 'công ty chưa lưu mật khẩu cổng thuế.' : run.progressMessage) || '').split(' — ')[0];
-              this.showSyncDoneToast(
-                done ? `Hoàn tất đồng bộ MST ${targetMst} (${run.totalFetched} chứng từ)`
-                  : run.status === 'PARTIAL' ? `Mới đồng bộ được một phần MST ${targetMst} (${run.totalFetched} chứng từ): ${why}`
-                  : `Chưa đồng bộ được MST ${targetMst}: ${why}`,
-                !done
-              );
+              const why = run.error || (run.status === 'SKIPPED' ? 'Công ty chưa lưu mật khẩu cổng thuế.' : run.progressMessage) || '';
+              if (run.status === 'COMPLETED') this.showSyncDoneToast(`Đã đồng bộ MST ${targetMst}`, 'ok', `Lấy được ${run.totalFetched} chứng từ.`);
+              else if (run.status === 'PARTIAL') this.showSyncDoneToast(`Mới đồng bộ được một phần MST ${targetMst}`, 'warn', `Lấy được ${run.totalFetched} chứng từ. | ${why}`);
+              else this.showSyncDoneToast(`Chưa đồng bộ được MST ${targetMst}`, 'err', why);
             }
           }
           if (!curActive && !globalActive) {

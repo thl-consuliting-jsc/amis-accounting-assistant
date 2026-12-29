@@ -1046,83 +1046,43 @@ body.has-upl-dock .sync-toast-stack {
   pointer-events: auto;
 }
 
+/* Thẻ trắng, cùng kiểu với thẻ tải tệp (.upl-card) và thẻ tiến trình bên dưới. */
 .mini-toast {
-  box-sizing: border-box;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  width: min(380px, calc(100vw - 32px));
-  padding: 11px 13px;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(390px, calc(100vw - 32px));
+  padding: 14px;
   border-radius: 12px;
-  background: var(--ui-ink);
-  color: var(--ui-surface);
-  border: 1px solid rgba(255, 255, 255, .09);
-  box-shadow: 0 14px 32px -6px rgba(15, 23, 42, .32), 0 4px 10px rgba(15, 23, 42, .12);
+  background: #fff;
+  color: var(--ui-ink);
+  border: 1px solid var(--ui-ok-line);
+  box-shadow: 0 12px 30px -6px rgba(15, 23, 42, .16), 0 3px 10px rgba(15, 23, 42, .06);
   font-size: 13px;
-  overflow: hidden;
   animation: toastSlideUp .18s cubic-bezier(.16, 1, .3, 1);
 }
-.mini-toast > i {
-  color: var(--ui-bright);
-  font-size: 14px;
-  flex: 0 0 auto;
-}
-.mini-toast.err {
-  background: #7f1d1d;
-  border-color: var(--ui-danger);
-}
-.mini-toast.err > i {
-  color: var(--ui-danger-line);
-}
-.mini-toast.done.warn > i {
-  color: #fbbf24;
-}
-.mini-toast-text {
-  flex: 1 1 auto;
-  min-width: 0;
-  line-height: 1.38;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mini-toast-link {
-  flex: 0 0 auto;
-  height: 25px !important;
-  padding: 0 9px !important;
-  border-radius: 8px !important;
-  border: 1px solid rgba(94, 234, 212, .3) !important;
-  background: rgba(45, 212, 191, .14) !important;
-  color: var(--ui-bright) !important;
-  font-size: 12px !important;
-  font-weight: 700 !important;
-}
-.mini-toast-link:hover {
-  background: rgba(45, 212, 191, .24) !important;
-}
-.mini-toast-close {
-  flex: 0 0 22px;
-  width: 22px !important;
-  height: 22px !important;
-  padding: 0 !important;
-  border: 0 !important;
-  border-radius: 8px !important;
-  background: transparent !important;
-  color: var(--ui-muted) !important;
-  font-size: 16px !important;
-  line-height: 1;
-}
-.mini-toast-close:hover {
-  background: rgba(255, 255, 255, .1) !important;
-  color: #fff !important;
-}
+.mini-toast.warn { border-color: var(--ui-warn-line); }
+.mini-toast.err { border-color: var(--ui-danger-line); }
+.mini-toast-ico { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--ui-ok-soft); color: var(--ui-ok); font-size: 15px; }
+.mini-toast.warn .mini-toast-ico { background: var(--ui-warn-soft); color: var(--ui-warn); }
+.mini-toast.err .mini-toast-ico { background: var(--ui-danger-soft); color: var(--ui-danger); }
+.mini-toast-text { flex: 1; min-width: 0; align-self: center; line-height: 1.45; overflow-wrap: anywhere; }
+.mini-toast-text strong { display: block; font-size: 14px; }
+.mini-toast-text p { margin: 3px 0 0; color: var(--ui-body); }
+/* !important: đè kiểu nút chung của trang này. */
+.mini-toast-link { height: 30px !important; margin-top: 10px; padding: 0 12px !important; border-radius: 8px !important; border: 1px solid var(--ui-border-strong) !important; background: #fff !important; color: var(--ui-primary-dark) !important; font-size: 13px !important; font-weight: 600 !important; }
+.mini-toast-link:hover { background: var(--ui-soft) !important; }
+.mini-toast-close { flex: none; width: 26px !important; height: 26px !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 8px !important; background: transparent !important; color: var(--ui-muted) !important; font-size: 13px !important; }
+.mini-toast-close:hover { background: var(--ui-surface-2) !important; color: var(--ui-ink) !important; }
 
 .sync-toast-pill {
   height: 38px !important;
   padding: 0 14px !important;
   border-radius: 999px !important;
-  background: var(--ui-ink) !important;
-  color: var(--ui-surface) !important;
-  border: 1px solid #1e3a5f !important;
-  box-shadow: 0 12px 26px -4px rgba(15, 23, 42, .28);
+  background: #fff !important;
+  color: var(--ui-ink) !important;
+  border: 1px solid var(--ui-border) !important;
+  box-shadow: 0 12px 30px -6px rgba(15, 23, 42, .16), 0 3px 10px rgba(15, 23, 42, .06);
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1130,8 +1090,8 @@ body.has-upl-dock .sync-toast-stack {
   animation: toastSlideUp .18s cubic-bezier(.16, 1, .3, 1);
 }
 .sync-toast-pill:hover {
-  background: #122a44 !important;
-  border-color: var(--ui-bright) !important;
+  background: var(--ui-softer) !important;
+  border-color: var(--ui-line) !important;
 }
 .pill-pulse-dot {
   width: 7px;
@@ -1141,19 +1101,19 @@ body.has-upl-dock .sync-toast-stack {
   box-shadow: 0 0 0 3px rgba(45, 212, 191, .22);
 }
 .sync-toast-pill i {
-  color: var(--ui-bright);
+  color: var(--ui-primary);
   font-size: 12px;
 }
 .pill-sub-count {
-  background: rgba(255, 255, 255, .1);
-  color: var(--ui-border-strong);
+  background: var(--ui-surface-2);
+  color: var(--ui-body);
   padding: 1px 7px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
 }
 .sync-toast-pill strong {
-  color: var(--ui-bright);
+  color: var(--ui-primary);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }

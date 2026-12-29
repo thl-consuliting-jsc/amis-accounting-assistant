@@ -2375,21 +2375,22 @@
 <!-- ==================== FLOATING TOAST STACK (TIẾN TRÌNH % GỌN GÀNG & THÔNG BÁO NHANH) ==================== -->
 <div class="sync-toast-stack" aria-live="polite">
   @if (message()) {
-    <div class="mini-toast" [class.err]="error()">
-      <i class="fa-solid" [class.fa-circle-exclamation]="error()" [class.fa-circle-check]="!error()" aria-hidden="true"></i>
-      <span class="mini-toast-text">{{message()}}</span>
-      <button type="button" class="mini-toast-close" (click)="dismissNotice()" title="Đóng">×</button>
+    <div class="mini-toast" [class.err]="error()" [attr.role]="error() ? 'alert' : null">
+      <span class="mini-toast-ico"><i class="fa-solid" [class.fa-circle-exclamation]="error()" [class.fa-circle-check]="!error()" aria-hidden="true"></i></span>
+      <div class="mini-toast-text">{{message()}}</div>
+      <button type="button" class="mini-toast-close" (click)="dismissNotice()" aria-label="Đóng thông báo" title="Đóng"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
   }
 
   @if (syncDoneToast(); as done) {
-    <div class="mini-toast done" [class.warn]="done.hasWarnings">
-      <i class="fa-solid" [class.fa-circle-check]="!done.hasWarnings" [class.fa-circle-info]="done.hasWarnings" aria-hidden="true"></i>
-      <span class="mini-toast-text">{{done.text}}</span>
-      @if (done.hasWarnings) {
-        @if (canViewCombined()) { <button type="button" class="mini-toast-link" (click)="openSyncDiagnosticsTab()">Xem tab Đồng bộ</button> }
-      }
-      <button type="button" class="mini-toast-close" (click)="syncDoneToast.set(null)" title="Đóng">×</button>
+    <div class="mini-toast {{done.tone}}">
+      <span class="mini-toast-ico"><i class="fa-solid" [class.fa-circle-check]="done.tone === 'ok'" [class.fa-triangle-exclamation]="done.tone === 'warn'" [class.fa-circle-exclamation]="done.tone === 'err'" aria-hidden="true"></i></span>
+      <div class="mini-toast-text">
+        <strong>{{done.title}}</strong>
+        @for (line of done.details; track $index) { <p>{{line}}</p> }
+        @if (done.tone !== 'ok' && canViewCombined()) { <button type="button" class="mini-toast-link" (click)="openSyncDiagnosticsTab()">Xem chi tiết</button> }
+      </div>
+      <button type="button" class="mini-toast-close" (click)="syncDoneToast.set(null)" aria-label="Đóng thông báo" title="Đóng"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
   }
 
