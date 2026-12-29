@@ -37,8 +37,8 @@ const screens = [
     ['doi-tuong', panel('app-master-data-panel', /^Đối tượng/)], ['cong-trinh', panel('app-master-data-panel', /^Công trình/)],
     ['quy-tac', async p => { await panel('app-master-data-panel', /^Quy tắc/)(p); await panel('app-master-data-panel', /^Sửa quy tắc/)(p); }]]],
   ['LICH', p => sidebar(p, 'Lịch đồng bộ'), [['lich-su', panel('app-etax-workspace', /Lịch sử đồng bộ/)]]],
-  ['TONG_QUAN_DL', p => sidebar(p, /^\s*Tổng quan/), [['12-thang', panel('app-etax-workspace', /Chi tiết 12 tháng/)]]],
-  ['HOP_THOAI', p => p.getByRole('button', { name: 'Phản hồi' }).click(), [
+  ['TONG_QUAN_DL', p => p.locator('.ws-sidebar .sb-item[title="Tổng quan"]').click(), [['12-thang', panel('app-etax-workspace', /Chi tiết 12 tháng/)]]],
+  ['HOP_THOAI', async p => { await p.getByRole('button', { name: 'Tài khoản', exact: true }).click(); await p.getByRole('button', { name: 'Phản hồi' }).click(); }, [
     ['tro-ly', async p => { await p.keyboard.press('Escape'); await p.reload(); await p.locator('.ai-fab').click(); }],
     ['huong-dan', async p => { await p.reload(); await p.getByRole('button', { name: 'Hướng dẫn', exact: true }).click(); }]]],
   ['DRIVE', p => sidebar(p, 'Kho Google Drive'), []],
@@ -143,7 +143,7 @@ const menus = async () => {
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'r-MENU-360.png') });
   await page.keyboard.press('Escape');
   await nav.waitFor({ state: 'hidden' });
-  await page.getByRole('button', { name: 'Thêm lựa chọn' }).click();
+  await page.getByRole('button', { name: 'Tài khoản', exact: true }).click();
   await page.getByRole('button', { name: 'Đăng xuất' }).waitFor();
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'r-MENU2-360.png') });
   await page.getByRole('button', { name: 'Phản hồi' }).click();

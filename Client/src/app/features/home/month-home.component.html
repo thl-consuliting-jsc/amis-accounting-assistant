@@ -1,51 +1,98 @@
 <div class="home"
   (dragover)="$event.preventDefault(); dragging.set(canWrite())"
-  (dragleave)="dragging.set(false)"
+  (dragleave)="onDragLeave($event)"
   (drop)="onDrop($event)">
   <input #fileInput type="file" multiple hidden (change)="onPick($event)" accept=".xlsx,.xls,.xlsm,.csv,.pdf,.doc,.docx,.jpg,.jpeg,.png" aria-label="Chọn tài liệu để gửi">
 
+  @if (view() === 'OVERVIEW' && current(); as m) {
+    <div class="head">
+      <div class="grow">
+        <h1>Tổng quan tháng {{ m.month }}/{{ year() }}</h1>
+        @if (data()!.companyName) { <p class="company">{{ data()!.companyName }}</p> }
+      </div>
+      <app-month-picker [year]="year()" [month]="m.month" [years]="years" (picked)="pickMonth($event)" />
+    </div>
+  }
   @if (error()) {
     <div class="msg err" role="alert"><span>{{ error() }}</span> <button type="button" class="link" (click)="load()">Tải lại</button></div>
   }
   @if (loginProblem(); as problem) {
-    <app-login-alert [problem]="problem" [canFixGdt]="can('EINVOICE:SYNC')"
+    <app-login-alert compact [problem]="problem" [canFixGdt]="can('EINVOICE:SYNC')"
       [canFixTax]="can('ETAX:SYNC', 'GNT:SYNC')" [canStore]="canStoreLogin" (fix)="fixLogin($event)" />
   }
   @if (notice()) { <div class="msg" role="status">{{ notice() }}</div> }
+
+  <ng-template #tick><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.600" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.500 4.700 4.700L19 7.500"/></svg></ng-template>
+  <ng-template #taskActions let-c let-alone="alone">
+    @if (canWrite()) {
+      <button type="button" class="btn" [class.big]="alone" [disabled]="!!busy()" (click)="runTask(c.task)">
+        @if (alone && c.task.action === 'UPLOAD') {
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15.500V3.500m-5 5 5-5 5 5M3.500 14.500V19a1.500 1.500 0 0 0 1.500 1.500h14a1.500 1.500 0 0 0 1.500-1.500v-4.500"/></svg>
+        }
+        {{ c.task.action === 'CLASSIFY' && busy() === 'CLASSIFY' ? 'Đang chạy…' : c.button }}
+      </button>
+    } @else if (canClassify() && c.task.action !== 'UPLOAD') {
+      <button type="button" class="btn" [class.big]="alone" [disabled]="!!busy()" (click)="openCell(c.task.row, current()!)">{{ c.task.action === 'ANSWER' ? 'Xem các khoản này' : 'Phân loại' }}</button>
+    }
+  </ng-template>
+  <ng-template #skipLink let-c>
+    @if (canWrite() && c.task.canSkip) {
+      <button type="button" class="link" [disabled]="!!busy()" (click)="setSkip(c.task.row, true)">Tháng này không có</button>
+    }
+  </ng-template>
 
   @if (!data()) {
     @if (loading()) { <p class="sub" role="status">Đang xem tình trạng các tháng…</p> }
   } @else if (view() === 'OVERVIEW') {
     @if (current(); as m) {
-      <div class="head">
-        <div>
-          <h1>{{ headline() }}</h1>
-          <p class="sub">{{ subline() }}</p>
-        </div>
-        @if (data()!.companyName) { <span class="company">{{ data()!.companyName }}</span> }
-      </div>
-
       <div class="top" [class.single]="!canWrite()">
         <section class="card tasks" aria-label="Việc cần làm">
-          @for (t of m.tasks; track t.title) {
-            <div class="task">
-              <i class="dot" aria-hidden="true"></i>
-              <div class="grow"><b>{{ t.title }}</b><p>{{ t.detail }}</p></div>
-              @if (canWrite()) {
-                @if (t.canSkip) {
-                  <button type="button" class="link" [disabled]="!!busy()" (click)="setSkip(t.row, true)">Tháng này không có</button>
-                }
-                <button type="button" class="btn" [disabled]="!!busy()" (click)="runTask(t)">
-                  {{ t.action === 'UPLOAD' ? 'Chọn file' : t.action === 'ANSWER' ? 'Trả lời' : (busy() === 'CLASSIFY' ? 'Đang chạy…' : 'Phân loại') }}
-                </button>
-              } @else if (canClassify() && t.action !== 'UPLOAD') {
-                <button type="button" class="btn" [disabled]="!!busy()" (click)="openCell(t.row, m)">{{ t.action === 'ANSWER' ? 'Xem các khoản này' : 'Phân loại' }}</button>
+          @if (taskCards().length) {
+            <h2 class="todo"><i class="dot" aria-hidden="true"></i>{{ tasksTitle() }}</h2>
+            @for (c of taskCards(); track c.task.title) {
+              @if (taskCards().length === 1) {
+                <div class="solo" [title]="c.task.detail">
+                  <app-home-art class="ico {{ c.art }}" [kind]="c.art" />
+                  <div class="grow">
+                    <h3>{{ c.title }}</h3>
+                    @if (c.detail) { <p>{{ c.detail }}</p> }
+                  </div>
+                  <div class="solo-acts">
+                    <ng-container *ngTemplateOutlet="taskActions; context: { $implicit: c, alone: true }" />
+                    <ng-container *ngTemplateOutlet="skipLink; context: { $implicit: c }" />
+                  </div>
+                </div>
+              } @else {
+                <div class="task" [title]="c.task.detail">
+                  <app-home-art class="ico {{ c.art }}" [kind]="c.art" />
+                  <div class="grow">
+                    <h3>{{ c.title }}</h3>
+                    @if (c.detail) { <p>{{ c.detail }}</p> }
+                    <ng-container *ngTemplateOutlet="skipLink; context: { $implicit: c }" />
+                  </div>
+                  <ng-container *ngTemplateOutlet="taskActions; context: { $implicit: c, alone: false }" />
+                </div>
               }
-            </div>
-          } @empty {
-            <div class="empty">
-              <b>{{ m.ended ? 'Không còn việc nào cần bạn làm.' : 'Chưa có việc nào cần làm.' }}</b>
-              <p>Bấm vào một tháng trong bảng bên dưới để xem tháng khác.</p>
+            }
+            @if (waitingForWeb() && !loginProblem()) { <p class="aside">Web vẫn đang lấy hóa đơn, tờ khai. Bạn cứ làm các việc trên trước.</p> }
+          } @else if (state(); as s) {
+            <div class="state-box">
+              <app-home-art class="art" [kind]="s.art" />
+              <div class="grow">
+                <h2>{{ s.title }}</h2>
+                <p>{{ s.detail }}</p>
+                @if (s.kind === 'PROCESS') {
+                  <ul class="fetching">
+                    @for (f of fetching(); track f.label) { <li [class.done]="f.done">{{ f.label }}: {{ f.done ? 'đã đủ' : 'chưa đủ' }}</li> }
+                  </ul>
+                }
+                @if (s.kind === 'DONE') {
+                  <button type="button" class="btn big" [disabled]="!!busy()" (click)="download([m.month])">{{ busy() === 'DOWNLOAD' ? 'Đang tạo file…' : 'Tải file nhập MISA' }}</button>
+                }
+                @if (earlierMonth()) {
+                  <button type="button" class="link go" (click)="selectMonth(earlierMonth())"><span aria-hidden="true">→</span><u>Xem việc còn thiếu tháng {{ earlierMonth() }}</u></button>
+                }
+              </div>
             </div>
           }
           @for (r of skippedRows(); track r.key) {
@@ -56,11 +103,13 @@
         </section>
 
         @if (canWrite()) {
-          <section class="drop" [class.over]="dragging()">
-            <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i>
-            <h2>Thả tất cả tài liệu vào đây</h2>
-            <p>Gửi lẫn lộn cũng được. Web tự nhận ra loại tài liệu và tháng, bạn xem lại rồi mới lưu.</p>
-            <button type="button" class="btn" [disabled]="!!busy()" (click)="fileInput.click()">{{ busy() === 'INSPECT' ? 'Đang đọc file…' : 'Chọn nhiều file' }}</button>
+          <section class="drop" [class.over]="dragging()" aria-label="Gửi tài liệu">
+            <app-home-art class="art" kind="FOLDER" />
+            <div class="drop-text">
+              <h2>{{ dragging() ? 'Thả ra để gửi' : 'Thả tài liệu vào đây' }}</h2>
+              <p>Tự nhận diện loại tài liệu và tháng</p>
+              <button type="button" class="btn line" [disabled]="!!busy()" (click)="fileInput.click()">{{ busy() === 'INSPECT' ? 'Đang đọc file…' : 'Chọn nhiều file' }}</button>
+            </div>
           </section>
         }
       </div>
@@ -68,16 +117,17 @@
         <p class="hint">{{ canClassify() ? 'Tài khoản của bạn chạy được phân loại nhưng chưa được gửi tài liệu.' : 'Tài khoản của bạn chỉ được xem.' }} Muốn gửi tài liệu, hãy nhờ quản trị cấp quyền tải lên kho Drive.</p>
       }
 
-      <section class="card grid" aria-label="Tình trạng cả năm">
+      <section class="card grid" aria-label="Tiến độ hồ sơ cả năm">
         <div class="grid-head">
-          <h2>Cả năm nhìn một lần</h2>
-          <select [ngModel]="year()" (ngModelChange)="year.set(+$event)" aria-label="Năm">
-            @for (y of years; track y) { <option [ngValue]="y">Năm {{ y }}</option> }
-          </select>
+          <div class="year"><h2>Tiến độ hồ sơ năm</h2>
+            <select [ngModel]="year()" (ngModelChange)="year.set(+$event)" aria-label="Năm">
+              @for (y of years; track y) { <option [ngValue]="y">{{ y }}</option> }
+            </select>
+          </div>
           <div class="legend">
-            <span><i class="chip OK">✓</i>Đã đủ</span>
-            <span><i class="chip TODO">!</i>Cần bạn làm</span>
-            <span><i class="chip WAIT">…</i>Web hoặc kế toán đang làm</span>
+            <span><i class="chip OK"><ng-container *ngTemplateOutlet="tick" /></i>Đã đủ</span>
+            <span><i class="chip TODO">!</i>Cần bổ sung</span>
+            <span><i class="chip WAIT">…</i>Đang xử lý</span>
             <span><i class="chip NONE">–</i>Chưa có</span>
           </div>
         </div>
@@ -96,7 +146,7 @@
                   <th scope="row"><button type="button" class="row-link" (click)="openSection.emit({ section: r.section })" title="Mở chi tiết">{{ r.label }}</button> <small>{{ r.who }}</small></th>
                   @for (x of data()!.months; track x.month) {
                     <td [class.now]="x.month === month()">
-                      <button type="button" class="cell" [title]="cellHint(r.key, x)" [attr.aria-label]="'Tháng ' + x.month + ': ' + x.cells[r.key].detail" (click)="openCell(r.key, x)"><i class="chip {{ x.cells[r.key].status }}">{{ x.cells[r.key].text }}</i></button>
+                      <button type="button" class="cell" [title]="cellHint(r.key, x)" [attr.aria-label]="'Tháng ' + x.month + ': ' + x.cells[r.key].detail" (click)="openCell(r.key, x)"><i class="chip {{ x.cells[r.key].status }}">@if (x.cells[r.key].text === '✓') { <ng-container *ngTemplateOutlet="tick" /> } @else { {{ x.cells[r.key].text }} }</i></button>
                     </td>
                   }
                 </tr>
@@ -107,8 +157,9 @@
       </section>
 
       <section class="card out">
+        <app-home-art class="ico MISA" kind="MISA" />
         <div class="grow">
-          <h2>File nhập MISA</h2>
+          <h2>File nhập MISA <span class="ready" [class.yes]="m.approvalStatus === 'APPROVED'">{{ m.approvalStatus === 'APPROVED' ? 'Tải được' : 'Chưa tải được' }}</span></h2>
           <p>
             @if (approvedMonths().length) { Tháng {{ approvedMonths().join(', ') }} đã được kế toán duyệt. }
             @if (m.approvalStatus !== 'APPROVED') { Tháng {{ m.month }} tải được sau khi kế toán duyệt. }

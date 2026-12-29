@@ -131,7 +131,7 @@ try {
   await page.locator('app-money-questions').waitFor();
   await home();
   await click('Tháng 12: Chưa đến BANK');
-  await page.getByRole('heading', { name: 'Tháng 12/2026 chưa kết thúc' }).waitFor();
+  await page.getByRole('heading', { name: 'Tháng 12 chưa kết thúc' }).waitFor();
 
   rights.splice(rights.indexOf('DRIVE:WRITE'), 1);
   await home();

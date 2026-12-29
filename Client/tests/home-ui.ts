@@ -122,17 +122,18 @@ try {
 
   await page.addInitScript(() => { localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.tour.home.hidden.test@example.com', '1'); });
   await page.goto(`http://127.0.0.1:${app.address().port}/`);
-  await page.getByRole('heading', { name: 'Tháng 4/2026 còn 3 việc cần bạn làm' }).waitFor();
-  await page.locator('.ws-sidebar .sb-item.active').getByText('Màn hình tổng quan').waitFor();
+  await page.getByRole('heading', { name: 'Tổng quan tháng 4/2026' }).waitFor();
+  await page.getByRole('heading', { name: 'Còn 3 việc cần làm' }).waitFor();
+  await page.locator('.ws-sidebar .sb-item.active').getByText('Tổng quan', { exact: true }).waitFor();
   assert.equal(await page.locator('.ws-sidebar .sb-item.active').count(), 1);
   assert.equal(await page.getByRole('button', { name: 'Chế độ kế toán' }).count(), 0);
   assert.ok(await page.getByRole('button', { name: 'Tải tháng 4' }).isDisabled(), 'Unapproved month must not be downloadable');
   await shot('that-1-tong-quan.png');
 
   await page.getByRole('button', { name: 'Tháng này không có' }).nth(1).click();
-  await page.getByRole('heading', { name: 'còn 2 việc' }).waitFor();
+  await page.getByRole('heading', { name: 'Còn 2 việc' }).waitFor();
   await page.getByRole('button', { name: 'Hoàn tác' }).click();
-  await page.getByRole('heading', { name: 'còn 3 việc' }).waitFor();
+  await page.getByRole('heading', { name: 'Còn 3 việc' }).waitFor();
   console.log('PASS báo không có và hoàn tác');
 
   const file = name => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from('x') });
@@ -240,16 +241,16 @@ try {
   await page.getByRole('heading', { name: 'Bạn đã trả lời hết' }).waitFor();
   assert.equal(Object.keys(state.answers).length, 23);
   await page.getByRole('button', { name: 'Xong, về tổng quan' }).click();
-  await page.getByRole('heading', { name: 'Tháng 4/2026: phần của bạn đã xong' }).waitFor();
+  await page.getByRole('heading', { name: 'Đang chờ kế toán duyệt' }).waitFor();
   console.log('PASS trả lời khoản tiền');
 
   state.approved = true;
   await page.reload();
-  await page.getByRole('heading', { name: 'Tháng 4/2026 đã xong' }).waitFor();
+  await page.getByRole('heading', { name: 'Đã hoàn thành hồ sơ tháng 4' }).waitFor();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Tải tháng 4' }).click()]);
   assert.equal(download.suggestedFilename(), `Bo_File_AMIS_${mst}_T04.2026.zip`);
   await page.getByRole('button', { name: 'Xem tháng 5' }).click();
-  await page.getByRole('heading', { name: 'Tháng 5/2026 chưa kết thúc' }).waitFor();
+  await page.getByRole('heading', { name: 'Tháng 5 chưa kết thúc' }).waitFor();
   console.log('PASS tải file tháng đã duyệt');
 
   await page.setViewportSize({ width: 390, height: 844 });

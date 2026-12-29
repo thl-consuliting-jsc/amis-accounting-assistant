@@ -121,10 +121,13 @@ const banner = async () => {
   const t = await open({ url: '', api }), { page } = t;
   const alert = page.locator('app-login-alert');
   await onTop(alert);
-  assert.match(await alert.innerText(), /Dịch vụ công, Thuế điện tử: không đăng nhập được/);
+  await alert.getByText('Mất kết nối cổng thuế').waitFor();
+  assert.ok(!(await alert.innerText()).includes('Lần thử gần nhất'), 'Details stay closed until asked for');
+  await alert.getByText('Xem chi tiết').click();
+  assert.match(await alert.innerText(), /Dịch vụ công, Thuế điện tử: không đăng nhập được[^]*Lần thử gần nhất/);
   await shot(page, 'bao-o-tong-quan.png');
-  assert.equal(await alert.getByRole('button', { name: 'Đăng nhập cổng hóa đơn' }).count(), 0, 'Only the failing portal');
-  await alert.getByRole('button', { name: 'Đăng nhập cổng thuế' }).click();
+  assert.equal(await alert.getByRole('button').count(), 1, 'Only the failing portal');
+  await alert.getByRole('button', { name: 'Đăng nhập lại' }).click();
   await page.locator('app-etax-workspace app-login-alert').getByRole('button', { name: 'Đăng nhập cổng thuế' }).click();
   await page.getByRole('dialog', { name: 'Đồng bộ dữ liệu thuế điện tử' }).waitFor();
   await t.done();

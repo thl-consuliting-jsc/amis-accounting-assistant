@@ -80,7 +80,7 @@ const walk = async () => {
   await activeTab(page.locator('app-etax-workspace'), 'Bán ra');
   await t.back();
   await home(page).locator('h1').waitFor();
-  assert.equal(await page.locator('.ws-sidebar .sb-item.active').innerText(), 'Màn hình tổng quan');
+  assert.equal(await page.locator('.ws-sidebar .sb-item.active').innerText(), 'Tổng quan');
   for (let i = 0; i < 5; i++) { await t.forward(); await page.waitForTimeout(250); }
   await activeTab(step5(page), 'Phê duyệt KTT');
   assert.equal(await step5(page).getByLabel('Năm', { exact: true }).inputValue(), year);
@@ -273,7 +273,7 @@ const homeMonth = async () => {
   await t.back();
   await t.at({ view: 'home', month: '3' });
   await page.reload();
-  await home(page).getByRole('heading', { name: /Tháng 3/ }).first().waitFor();
+  await home(page).getByRole('heading', { name: /tháng 3\// }).first().waitFor();
   console.log('PASS tháng ở Màn hình tổng quan');
   await page.context().close();
 };

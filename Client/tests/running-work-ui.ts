@@ -129,6 +129,7 @@ try {
   await nav('Phân loại & hạch toán');
   await panel.step5.getByRole('button', { name: /Chạy phân loại/ }).first().click();
   await held('classify');
+  await page.getByRole('button', { name: 'Tài khoản', exact: true }).click();
   await page.getByRole('button', { name: 'Đăng xuất' }).click();
   await dialog.getByText('Việc đang chạy sẽ bị ngắt').waitFor();
   assert.equal(await dialog.getByRole('button', { name: /Chạy nền/ }).count(), 0);

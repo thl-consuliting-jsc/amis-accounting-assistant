@@ -4,6 +4,9 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { httpErrorMessage } from '../../shared/http-error-message';
 import { apiBaseUrl } from '../../core/api-base-url';
+import { NgTemplateOutlet } from '@angular/common';
+import { HomeArt, HomeArtComponent } from './home-art.component';
+import { MonthPickerComponent } from './month-picker.component';
 import { MoneyQuestionsComponent } from './money-questions.component';
 import { Access } from '../../core/auth/workspace';
 import { ETaxApiService, FdiScheduleView } from '../etax/etax-api.service';
@@ -18,6 +21,11 @@ import { MonthTarget, MonthTargetAction, MonthTargetSection } from '../../core/w
 type CellStatus = 'OK' | 'TODO' | 'WAIT' | 'NONE';
 interface MonthCell { status: CellStatus; text: string; detail: string; }
 interface MonthTask { row: string; action: 'UPLOAD' | 'ANSWER' | 'CLASSIFY'; title: string; detail: string; canSkip: boolean; }
+/** Việc của máy chủ, viết gọn lại cho dễ đọc. */
+interface TaskCard { task: MonthTask; art: HomeArt; title: string; detail: string; button: string; }
+/** Lời dặn chung của máy chủ. Dòng việc ghi gọn thì để ở chú thích khi rê chuột. */
+const COMMON_HINT = /^(Tải bản Excel từ ngân hàng|Gửi file Excel để web)/;
+interface MonthState { kind: 'FUTURE' | 'PROCESS' | 'REVIEW' | 'DONE' | 'EMPTY'; art: HomeArt; title: string; detail: string; }
 interface MonthOverview { month: number; ended: boolean; cells: Record<string, MonthCell>; tasks: MonthTask[]; approvalStatus: string; }
 interface YearOverview { taxCode: string; companyName: string; year: number; focusMonth: number; months: MonthOverview[]; }
 type DocKind = 'BANK' | 'STEP3' | 'STEP4' | 'UNKNOWN';
@@ -64,7 +72,7 @@ const DOC_CHOICES = [
 @Component({
   selector: 'app-month-home',
   standalone: true,
-  imports: [FormsModule, MoneyQuestionsComponent, LoginAlertComponent],
+  imports: [NgTemplateOutlet, FormsModule, HomeArtComponent, MonthPickerComponent, MoneyQuestionsComponent, LoginAlertComponent],
   styleUrl: './month-home.component.css',
   templateUrl: './month-home.component.html'
 })
@@ -104,34 +112,57 @@ export class MonthHomeComponent {
 
   readonly current = computed(() => this.data()?.months.find(m => m.month === this.month()) ?? null);
   readonly approvedMonths = computed(() => this.data()?.months.filter(m => m.approvalStatus === 'APPROVED').map(m => m.month) ?? []);
-  readonly headline = computed(() => {
-    const m = this.current();
-    if (!m) return '';
-    const label = `Tháng ${m.month}/${this.year()}`;
-    if (!m.ended) return `${label} chưa kết thúc`;
-    if (m.tasks.length) return this.canWrite() ? `${label} còn ${m.tasks.length} việc cần bạn làm` : `${label} còn thiếu ${m.tasks.length} việc`;
-    if (m.approvalStatus === 'APPROVED') return `${label} đã xong`;
-    if (this.waitingForWeb()) return `${label} đang chờ web lấy hóa đơn`;
-    if (this.blank()) return `${label} chưa có dữ liệu`;
-    return `${label}: phần của bạn đã xong`;
+  readonly taskCards = computed<TaskCard[]>(() => {
+    const tasks = this.current()?.tasks ?? [];
+    return tasks.map(task => this.taskCard(task, tasks.length === 1));
   });
-  readonly subline = computed(() => {
+  readonly tasksTitle = computed(() => `${this.canWrite() ? 'Còn' : 'Còn thiếu'} ${this.taskCards().length} việc${this.canWrite() ? ' cần làm' : ''}`);
+  /** Tháng gần nhất phía trước, cùng năm, còn việc chưa làm. */
+  readonly earlierMonth = computed(() => {
+    const now = this.month();
+    return this.data()?.months.filter(m => m.month < now && m.tasks.length).at(-1)?.month ?? 0;
+  });
+  /** Tháng không còn việc nào thì đang ở bước nào. Chỉ dựa trên trạng thái máy chủ trả về. */
+  readonly state = computed<MonthState | null>(() => {
     const m = this.current();
-    if (!m) return '';
-    if (!m.ended) return 'Hết tháng web sẽ báo những việc cần làm. Có tài liệu nào bạn vẫn gửi trước được.';
-    if (m.tasks.length) {
-      // Cổng thuế đang không vào được thì không khẳng định đã lấy đủ.
-      if (this.loginProblem()) return 'Làm hết các việc dưới đây rồi kế toán duyệt là có file nhập MISA.';
-      return this.waitingForWeb()
-        ? 'Web vẫn đang lấy hóa đơn, tờ khai. Bạn cứ làm các việc dưới đây trước.'
-        : 'Hóa đơn và tờ khai web đã lấy xong. Làm hết các việc dưới đây rồi kế toán duyệt là có file nhập MISA.';
+    if (!m || m.tasks.length) return null;
+    const label = `Tháng ${m.month}`;
+    if (!m.ended) return {
+      kind: 'FUTURE', art: 'CALENDAR', title: `${label} chưa kết thúc`,
+      detail: `Hiện chưa có việc cần làm.${this.canWrite() ? ' Bạn có thể gửi trước tài liệu tháng này.' : ''}`
+    };
+    if (m.approvalStatus === 'APPROVED') return { kind: 'DONE', art: 'DONE', title: `Đã hoàn thành hồ sơ tháng ${m.month}`, detail: 'Kế toán đã duyệt. Bạn tải được file nhập MISA.' };
+    if (this.waitingForWeb()) return this.loginProblem()
+      ? { kind: 'PROCESS', art: 'EMPTY', title: `${label} chưa lấy đủ dữ liệu`, detail: 'Web chưa vào được cổng thuế. Đăng nhập lại để web lấy tiếp.' }
+      : { kind: 'PROCESS', art: 'PROCESS', title: 'Hệ thống đang xử lý', detail: 'Web đang lấy dữ liệu từ cổng thuế, chưa đủ đến ngày cuối tháng.' };
+    if (this.blank()) return { kind: 'EMPTY', art: 'EMPTY', title: `${label} chưa có dữ liệu`, detail: 'Web chưa có tài liệu nào của tháng này.' };
+    // Kỳ có thể đã chốt khi còn thiếu tài liệu, lúc đó không nói là đủ.
+    const full = ['INVOICE', 'TAX', 'BANK', 'PAYROLL'].every(k => m.cells[k].status === 'OK');
+    return { kind: 'REVIEW', art: 'REVIEW', title: 'Đang chờ kế toán duyệt', detail: `${full ? 'Web đã nhận đủ hồ sơ tháng này. ' : ''}${m.cells['AMIS'].detail}.` };
+  });
+  /** Hai nguồn web tự lấy, để biết còn chờ phần nào. */
+  readonly fetching = computed(() => {
+    const m = this.current();
+    return m ? ROWS.filter(r => r.key === 'INVOICE' || r.key === 'TAX').map(r => ({ label: r.label, done: m.cells[r.key].status === 'OK' })) : [];
+  });
+
+  private taskCard(task: MonthTask, alone: boolean): TaskCard {
+    const when = `Tháng ${this.month()}/${this.year()}`;
+    if (task.row === 'BANK') {
+      const [, name, tail] = task.title.match(/^(Gửi sao kê .+?) tháng \d+(?: \(số tài khoản cuối (\d{4})\))?$/) ?? [];
+      if (!name) return { task, art: 'BANK', title: task.title, detail: task.detail, button: 'Chọn file' };
+      const note = COMMON_HINT.test(task.detail) ? '' : task.detail.replace(/\.$/, '');
+      const account = tail ? `Tài khoản •••• ${tail}` : '';
+      return { task, art: 'BANK', title: name, button: alone ? 'Chọn file sao kê' : 'Chọn file', detail: [alone || !note ? when : '', account, note].filter(Boolean).join(' · ') };
     }
-    if (m.approvalStatus === 'APPROVED') return 'Kế toán đã duyệt. Bạn tải được file nhập MISA ở cuối trang.';
-    if (this.waitingForWeb()) return 'Hóa đơn hoặc tờ khai chưa lấy đủ đến ngày cuối tháng. Kế toán có thể xem ở phần Lịch đồng bộ.';
-    if (this.blank()) return 'Web chưa có tài liệu nào của tháng này.';
-    return 'Kế toán đang kiểm tra. Duyệt xong là tải được file nhập MISA.';
-  });
-  private readonly waitingForWeb = computed(() => {
+    if (task.action === 'ANSWER') {
+      const count = task.title.match(/\d+/)?.[0];
+      return { task, art: 'ANSWER', title: count ? `Làm rõ ${count} khoản thu, chi` : task.title, detail: 'Cho biết mục đích từng khoản tiền.', button: 'Trả lời' };
+    }
+    if (task.action === 'CLASSIFY') return { task, art: 'CLASSIFY', title: task.title, detail: task.detail, button: 'Phân loại' };
+    return { task, art: 'PAYROLL', title: task.title, detail: !alone && COMMON_HINT.test(task.detail) ? '' : task.detail, button: alone ? 'Chọn file bảng lương' : 'Chọn file' };
+  }
+  readonly waitingForWeb = computed(() => {
     const c = this.current()?.cells;
     return c?.['INVOICE'].status === 'WAIT' || c?.['TAX'].status === 'WAIT';
   });
@@ -277,6 +308,18 @@ export class MonthHomeComponent {
   selectMonth(month: number): void {
     this.month.set(month);
     this.notice.set('');
+  }
+
+  /** Chọn từ ô tháng/năm. Khác năm thì tải lại rồi đứng đúng tháng vừa chọn. */
+  pickMonth({ year, month }: { year: number; month: number }): void {
+    this.selectMonth(month);
+    if (year === this.year()) return;
+    this.wanted = { nam: String(year), thang: String(month) };
+    this.year.set(year);
+  }
+
+  onDragLeave(e: DragEvent): void {
+    if (!(e.currentTarget as Node).contains(e.relatedTarget as Node | null)) this.dragging.set(false);
   }
 
   /** Bấm một ô là sang đúng chỗ làm việc đó, đúng tháng. Trả về null thì chỉ chọn tháng. */

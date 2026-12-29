@@ -50,7 +50,7 @@ const HOME_STEPS: TourStep[] = [
   },
   {
     icon: 'fa-solid fa-arrow-up-from-bracket', badge: 'Gửi tài liệu', title: 'Thả tất cả file vào một chỗ',
-    targetHint: 'Ô “Thả tất cả tài liệu vào đây”', targetSelector: 'app-month-home .drop',
+    targetHint: 'Ô “Thả tài liệu vào đây”', targetSelector: 'app-month-home .drop',
     description: 'Sao kê, bảng lương, hợp đồng gửi lẫn lộn cũng được. Web đoán loại và tháng, bạn xem lại rồi mới lưu.',
     tip: 'Chuyển màn hình khi đang gửi, web sẽ hỏi bạn ở lại, chạy nền hay hủy.'
   },
@@ -62,8 +62,8 @@ const HOME_STEPS: TourStep[] = [
   },
   {
     icon: 'fa-solid fa-table-cells', badge: 'Cả năm', title: 'Xem tình trạng 12 tháng',
-    targetHint: 'Bảng “Cả năm nhìn một lần”', targetSelector: 'app-month-home .grid',
-    description: 'Dấu ✓ là đã đủ, dấu ! là cần bạn làm, dấu … là web hoặc kế toán đang làm. Bấm vào một ô để sang đúng chỗ làm việc đó, đúng tháng.',
+    targetHint: 'Bảng “Tiến độ hồ sơ năm”', targetSelector: 'app-month-home .grid',
+    description: 'Dấu ✓ là đã đủ, ô vàng là cần bổ sung, ô xám là web hoặc kế toán đang xử lý. Bấm vào một ô để sang đúng chỗ làm việc đó, đúng tháng.',
     tip: 'Bấm tên tháng ở hàng đầu để xem việc của tháng đó.'
   },
   {
@@ -75,7 +75,7 @@ const HOME_STEPS: TourStep[] = [
   {
     icon: 'fa-solid fa-table-columns', badge: 'Dành cho kế toán', title: 'Mở từng bước nghiệp vụ',
     targetHint: 'Thanh bên trái, mở và thu bằng nút ☰', targetSelector: '.sidebar-toggle-btn',
-    description: 'Hóa đơn, tờ khai, sao kê, hợp đồng, phân loại và duyệt nằm ở thanh bên trái. Bấm “Màn hình tổng quan” trên cùng để quay lại đây.',
+    description: 'Hóa đơn, tờ khai, sao kê, hợp đồng, phân loại và duyệt nằm ở thanh bên trái. Bấm “Tổng quan” trên cùng để quay lại đây.',
     tip: 'Mở một bước rồi bấm “Hướng dẫn” để xem hướng dẫn riêng của các bước đó.'
   },
   ASSISTANT_STEP

@@ -30,56 +30,60 @@ const ADMIN_TABS: AdminTab[] = ['dashboard', 'members', 'companies', 'teams', 'd
   imports: [CommonModule, ETaxWorkspaceComponent, MonthHomeComponent, DrivePanelComponent, IamAdminComponent, OnboardingTourComponent, AssistantWidgetComponent, FeedbackModalComponent],
   styles: [`
     :host { display: flex; flex-direction: column; height: 100dvh; background: var(--ui-surface-2); color: var(--ui-ink); font: 14px system-ui, -apple-system, sans-serif; overflow: hidden; }
-    header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff; border-bottom: 1px solid var(--ui-border); padding: 9px 16px; position: sticky; top: 0; z-index: 25; flex-shrink: 0; }
+    /* Màu thương hiệu mới chỉ áp cho đầu trang và thanh bên, các màn khác giữ màu cũ. */
+    header, .ws-sidebar { --ui-primary: #006b68; --ui-primary-dark: #006b68; --ui-border: #dce5ee; }
+    header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #fff; border-bottom: 1px solid var(--ui-border); padding: 9px 24px 9px 16px; position: sticky; top: 0; z-index: 25; flex-shrink: 0; }
     .brand-left { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; min-width: 0; }
-    .sidebar-toggle-btn { width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--ui-border); background: #fff; color: var(--ui-ink); cursor: pointer; flex-shrink: 0; }
+    .sidebar-toggle-btn { width: 38px; height: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--ui-border); background: #fff; color: var(--ui-ink); cursor: pointer; flex-shrink: 0; }
     .sidebar-toggle-btn:hover { background: var(--ui-surface-2); border-color: var(--ui-border-strong); }
-    button.brand-btn { border: 0; background: transparent; padding: 5px 8px; border-radius: 8px; color: var(--ui-primary-dark); font-size: 16px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; text-align: left; transition: background .15s ease; }
+    button.brand-btn { border: 0; background: transparent; padding: 5px 8px; border-radius: 8px; color: var(--ui-primary-dark); font-size: 18px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 12px; text-align: left; transition: background .15s ease; }
     button.brand-btn:hover { background: var(--ui-softer); }
-    .brand-mark { width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, var(--ui-primary-dark) 0%, var(--ui-primary) 100%); color: #fff; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; letter-spacing: .03em; flex-shrink: 0; }
+    .brand-mark { width: 38px; height: 38px; border-radius: 8px; background: var(--ui-primary-dark); color: #fff; font-size: 15px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; letter-spacing: .02em; flex-shrink: 0; }
     .ws-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
     .ws-sidebar { width: 256px; flex-shrink: 0; background: #fff; border-right: 1px solid var(--ui-border); display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; padding: 10px 8px 18px; gap: 6px; transition: width .18s ease; }
     @media (min-width: 901px) {
       .ws-sidebar.collapsed { width: 64px; padding: 10px 6px 18px; }
       .ws-sidebar.collapsed .sb-group-toggle { display: none; }
-      .ws-sidebar.collapsed .sb-tree { margin-left: 0; padding-left: 0; border-left: 0; }
+      .ws-sidebar.collapsed .sb-tree { padding-left: 0; }
       .ws-sidebar.collapsed .sb-item { justify-content: center; padding: 10px 0; }
       .ws-sidebar.collapsed .sb-label { display: none; }
     }
     .sb-group { display: flex; flex-direction: column; gap: 2px; }
-    .sb-group-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 8px; border: 0; background: transparent; color: var(--ui-body); font-size: 13px; font-weight: 700; cursor: pointer; text-align: left; }
+    .sb-group-toggle { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border-radius: 10px; border: 0; background: transparent; color: var(--ui-ink); font-size: 14px; font-weight: 700; cursor: pointer; text-align: left; }
     .sb-group-toggle:hover { background: var(--ui-surface-2); color: var(--ui-ink); }
     .sb-group-toggle .sb-grp-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-    .sb-group-toggle .sb-grp-ico { width: 16px; text-align: center; font-size: 13px; color: var(--ui-primary); flex-shrink: 0; }
+    .sb-group-toggle .sb-grp-ico { width: 18px; text-align: center; font-size: 15px; color: var(--ui-primary); flex-shrink: 0; }
     .sb-group-toggle .sb-grp-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sb-group-toggle .sb-chevron { font-size: 12px; color: var(--ui-muted); transition: transform .15s ease; }
-    .sb-tree { display: flex; flex-direction: column; gap: 2px; margin-left: 14px; padding-left: 10px; border-left: 1.5px solid var(--ui-border); }
-    .sb-item { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; border: 0; background: transparent; color: var(--ui-body); font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; text-align: left; box-sizing: border-box; transition: background .14s ease, color .14s ease; }
+    .sb-tree { display: flex; flex-direction: column; gap: 2px; padding-left: 18px; }
+    .sb-item { width: 100%; display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-radius: 10px; border: 0; background: transparent; color: #1e293b; font-size: 14px; font-weight: 500; cursor: pointer; text-decoration: none; text-align: left; box-sizing: border-box; transition: background .14s ease, color .14s ease; }
     .sb-item:hover:not(.active) { background: var(--ui-surface-2); color: var(--ui-ink); }
-    .sb-item.active { background: var(--ui-soft); color: var(--ui-primary-dark); }
-    .sb-item .sb-ico { width: 18px; text-align: center; font-size: 14px; flex-shrink: 0; color: var(--ui-muted); }
+    .sb-item.active { background: #d8f5ea; color: var(--ui-primary-dark); font-weight: 700; }
+    .sb-item .sb-ico { width: 18px; text-align: center; font-size: 15px; flex-shrink: 0; color: var(--ui-muted); }
     .sb-item.active .sb-ico { color: var(--ui-primary); }
     .sb-item .sb-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .sb-divider { height: 1px; background: var(--ui-border); margin: 4px 8px; }
+    .sb-divider { height: 1px; flex-shrink: 0; background: var(--ui-border); margin: 8px 12px; }
     .ws-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding-bottom: 88px; }
     /* Màn thuế tự cuộn và đã tự chừa chỗ cho nút Trợ lý AI. */
     .ws-main:has(> app-etax-workspace) { padding-bottom: 0; }
-    .hd-extra { display: contents; }
+    .hd-help { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-color: var(--ui-border); border-radius: 10px; font-size: 14px; white-space: nowrap; }
+    .hd-help svg { width: 20px; height: 20px; }
+    .hd-help:hover, .hd-extra button:hover { background: var(--ui-softer); }
+    .hd-more-btn { width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: var(--ui-primary-dark); color: #fff; font-size: 14px; font-weight: 700; flex-shrink: 0; }
+    .hd-more-btn:focus-visible, .hd-help:focus-visible { outline: 3px solid var(--ui-line); outline-offset: 2px; }
+    /* Tài khoản, phản hồi và đăng xuất gom vào nút tròn ở góc phải. */
+    .hd-extra { display: none; }
+    .hd-extra.open { display: flex; flex-direction: column; align-items: stretch; gap: 2px; position: absolute; top: calc(100% + 6px); right: 16px; width: min(280px, calc(100vw - 20px)); box-sizing: border-box; max-height: calc(100dvh - 80px); overflow-y: auto; padding: 8px; background: #fff; border: 1px solid var(--ui-border); border-radius: 14px; box-shadow: 0 14px 32px -8px rgba(15, 23, 42, .25); }
+    .hd-who { display: grid; justify-items: start; gap: 6px; padding: 8px 10px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--ui-border); }
+    .hd-extra button { display: flex; align-items: center; gap: 10px; min-height: 40px; border: 0; padding: 0 10px; color: var(--ui-ink); font-size: 14px; font-weight: 500; text-align: left; }
+    .hd-extra button i { width: 18px; text-align: center; color: var(--ui-muted); }
     /* Tên công ty dài thì rút gọn, để các nút không rớt xuống hàng hai. */
     .brand-left { flex: 1 1 0; }
     button.brand-btn { min-width: 0; }
     .brand-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .hd-more-btn, .nav-backdrop { display: none; }
-    .hd-email { font-size: 13px; color: var(--ui-body); }
+    .nav-backdrop { display: none; }
+    .hd-email { font-size: 14px; font-weight: 600; color: var(--ui-ink); overflow-wrap: anywhere; }
     @keyframes navIn { from { transform: translateX(-100%); } }
-    /* Đầu trang chật thì các nút phụ gom vào nút ⋯. */
-    @media (max-width: 1200px) {
-      .hd-more-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; }
-      .hd-extra { display: none; }
-      .hd-extra.open { display: flex; flex-direction: column; align-items: stretch; gap: 8px; position: absolute; top: calc(100% + 4px); right: 10px; width: min(260px, calc(100vw - 20px)); box-sizing: border-box; max-height: calc(100dvh - 80px); overflow-y: auto; padding: 12px; background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; box-shadow: 0 14px 32px -8px rgba(15, 23, 42, .25); }
-      .hd-extra .role-pill { align-self: flex-start; }
-      .hd-email { overflow-wrap: anywhere; }
-    }
     /* Màn hẹp: thanh điều hướng là ngăn kéo mở bằng nút ☰. */
     @media (max-width: 900px) {
       header { gap: 8px; padding: 8px 10px; }
@@ -91,6 +95,7 @@ const ADMIN_TABS: AdminTab[] = ['dashboard', 'members', 'companies', 'teams', 'd
       article.state-card { padding: 18px 16px; }
     }
     @media (max-width: 640px) {
+      .hd-help { width: 40px; padding: 0; justify-content: center; } .hd-help span { display: none; }
       .brand-name, .mst-picker > .mst-picker-sep, .mst-picker > .mst-picker-pin { display: none; }
       header { gap: 6px; }
       button.brand-btn { padding: 4px 2px; }
@@ -112,10 +117,10 @@ const ADMIN_TABS: AdminTab[] = ['dashboard', 'members', 'companies', 'teams', 'd
     .vaults-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 12px; }
     .vault-item { border: 1px solid var(--ui-border); border-radius: 12px; padding: 12px 14px; background: var(--ui-surface); }
     button, a.top-btn, select.top-sel { border: 1px solid var(--ui-border-strong); border-radius: 8px; background: #fff; padding: 7px 12px; color: var(--ui-primary-dark); font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; }
-    .mst-picker { position: relative; display: inline-flex; align-items: stretch; height: 34px; box-sizing: border-box; border: 1px solid var(--ui-border-strong); border-radius: 8px; background: #fff; color: var(--ui-primary-dark); box-shadow: 0 1px 2px rgba(15, 23, 42, .04); transition: border-color .15s ease, box-shadow .15s ease; }
+    .mst-picker { position: relative; display: inline-flex; align-items: stretch; height: 40px; box-sizing: border-box; border: 1px solid var(--ui-border); border-radius: 10px; background: #fff; color: var(--ui-primary-dark); box-shadow: 0 1px 2px rgba(15, 23, 42, .04); transition: border-color .15s ease, box-shadow .15s ease; }
     .mst-picker:hover { border-color: #94a3b8; }
     .mst-picker.open { border-color: var(--ui-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-primary) 14%, transparent); }
-    .mst-picker-trigger { border: 0; outline: none; border-radius: 8px 0 0 8px; background: transparent; padding: 0 10px 0 12px; color: var(--ui-primary-dark); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; transition: background .14s ease; }
+    .mst-picker-trigger { border: 0; outline: none; border-radius: 8px 0 0 8px; background: transparent; padding: 0 12px 0 14px; color: var(--ui-ink); font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; transition: background .14s ease; }
     .mst-picker-trigger:hover { background: var(--ui-surface); }
     .mst-picker-trigger:focus-visible { outline: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ui-primary) 35%, transparent); }
     .mst-picker-caret { font-size: 12px; color: var(--ui-muted); transition: transform .16s ease, color .16s ease; }
@@ -271,9 +276,9 @@ const ADMIN_TABS: AdminTab[] = ['dashboard', 'members', 'companies', 'teams', 'd
               [class.pinned]="isCurrentMstPinned()"
               [attr.aria-pressed]="isCurrentMstPinned()"
               [title]="isCurrentMstPinned() ? 'Bỏ ghim MST mặc định khi đăng nhập' : 'Ghim MST này làm công ty mặc định khi đăng nhập'"
+              [attr.aria-label]="isCurrentMstPinned() ? 'Đã ghim' : 'Ghim'"
               (click)="togglePinCurrentMst(!isCurrentMstPinned())">
               <i class="fa-solid fa-thumbtack" aria-hidden="true"></i>
-              <span>{{ isCurrentMstPinned() ? 'Đã ghim' : 'Ghim' }}</span>
             </button>
 
             @if (mstMenuOpen()) {
@@ -314,20 +319,25 @@ const ADMIN_TABS: AdminTab[] = ['dashboard', 'members', 'companies', 'teams', 'd
           </div>
         }
       }
-      <button type="button" class="hd-more-btn" aria-label="Thêm lựa chọn" [attr.aria-expanded]="moreOpen()" (click)="moreOpen.set(!moreOpen())">
-        <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
-      </button>
-      <div class="hd-extra" [class.open]="moreOpen()" (click)="moreOpen.set(false)">
-      @if (access.list().length > 1) {
-        <button type="button" (click)="change()">Đổi tổ chức</button>
-      }
       @if (w) {
-        <button type="button" (click)="openFeedback()">Phản hồi</button>
-        <button type="button" (click)="openTour()">Hướng dẫn</button>
-        <span class="role-pill">{{ roleNames[w.role] || w.role }}</span>
+        <button type="button" class="hd-help" aria-label="Hướng dẫn" (click)="openTour()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.500C10 5 7 4.500 3 4.800v13.700c4-.300 7 .200 9 1.700 2-1.500 5-2 9-1.700V4.800c-4-.300-7 .200-9 1.700Zm0 0v13.700"/></svg>
+          <span>Hướng dẫn</span>
+        </button>
       }
-      <span class="hd-email">{{ access.email }}</span>
-      <button type="button" (click)="logout()">Đăng xuất</button>
+      <button type="button" class="hd-more-btn" aria-label="Tài khoản" aria-haspopup="true" [title]="access.email" [attr.aria-expanded]="moreOpen()" (click)="moreOpen.set(!moreOpen())">{{ emailInitials(access.email) }}</button>
+      <div class="hd-extra" [class.open]="moreOpen()" (click)="moreOpen.set(false)">
+        <div class="hd-who">
+          <span class="hd-email">{{ access.email }}</span>
+          @if (w) { <span class="role-pill">{{ roleNames[w.role] || w.role }}</span> }
+        </div>
+        @if (access.list().length > 1) {
+          <button type="button" (click)="change()"><i class="fa-solid fa-right-left" aria-hidden="true"></i>Đổi tổ chức</button>
+        }
+        @if (w) {
+          <button type="button" (click)="openFeedback()"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i>Phản hồi</button>
+        }
+        <button type="button" (click)="logout()"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>Đăng xuất</button>
       </div>
     </header>
 
@@ -455,9 +465,9 @@ const ADMIN_TABS: AdminTab[] = ['dashboard', 'members', 'companies', 'teams', 'd
         @if (navOpen()) { <button type="button" class="nav-backdrop" aria-label="Đóng thanh điều hướng" (click)="navOpen.set(false)"></button> }
         <aside class="ws-sidebar" [class.collapsed]="sidebarCollapsed()" [class.open]="navOpen()" aria-label="Điều hướng phân hệ" (click)="onNavClick($event)">
           @if (mst()) {
-            <button type="button" class="sb-item" title="Màn hình tổng quan" [class.active]="homeShown()" (click)="openHome()">
+            <button type="button" class="sb-item" title="Màn hình tổng quan" aria-label="Màn hình tổng quan" [class.active]="homeShown()" (click)="openHome()">
               <i class="sb-ico fa-solid fa-house" aria-hidden="true"></i>
-              <span class="sb-label">Màn hình tổng quan</span>
+              <span class="sb-label">Tổng quan</span>
             </button>
             <div class="sb-group">
               <button type="button" class="sb-group-toggle" (click)="toggleGroup('monthly')" [attr.aria-expanded]="groupOpen().monthly">
@@ -465,7 +475,7 @@ const ADMIN_TABS: AdminTab[] = ['dashboard', 'members', 'companies', 'teams', 'd
                   <i class="sb-grp-ico fa-solid fa-layer-group" aria-hidden="true"></i>
                   <span class="sb-grp-text">Quy trình hàng tháng</span>
                 </span>
-                <i class="sb-chevron fa-solid" [class.fa-chevron-down]="groupOpen().monthly" [class.fa-chevron-right]="!groupOpen().monthly" aria-hidden="true"></i>
+                <i class="sb-chevron fa-solid" [class.fa-chevron-down]="groupOpen().monthly" [class.fa-chevron-up]="!groupOpen().monthly" aria-hidden="true"></i>
               </button>
               @if (groupOpen().monthly || sidebarCollapsed()) {
                 <div class="sb-tree">
@@ -553,7 +563,7 @@ const ADMIN_TABS: AdminTab[] = ['dashboard', 'members', 'companies', 'teams', 'd
                     <i class="sb-grp-ico fa-solid fa-chart-line" aria-hidden="true"></i>
                     <span class="sb-grp-text">Vận hành &amp; Tổng quan</span>
                   </span>
-                  <i class="sb-chevron fa-solid" [class.fa-chevron-down]="groupOpen().ops" [class.fa-chevron-right]="!groupOpen().ops" aria-hidden="true"></i>
+                  <i class="sb-chevron fa-solid" [class.fa-chevron-down]="groupOpen().ops" [class.fa-chevron-up]="!groupOpen().ops" aria-hidden="true"></i>
                 </button>
                 @if (groupOpen().ops || sidebarCollapsed()) {
                   <div class="sb-tree">
@@ -589,7 +599,7 @@ const ADMIN_TABS: AdminTab[] = ['dashboard', 'members', 'companies', 'teams', 'd
                   <i class="sb-grp-ico fa-solid fa-gear" aria-hidden="true"></i>
                   <span class="sb-grp-text">Kho &amp; Hệ thống</span>
                 </span>
-                <i class="sb-chevron fa-solid" [class.fa-chevron-down]="groupOpen().system" [class.fa-chevron-right]="!groupOpen().system" aria-hidden="true"></i>
+                <i class="sb-chevron fa-solid" [class.fa-chevron-down]="groupOpen().system" [class.fa-chevron-up]="!groupOpen().system" aria-hidden="true"></i>
               </button>
               @if (groupOpen().system || sidebarCollapsed()) {
                 <div class="sb-tree">
@@ -900,6 +910,11 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   /** Chỉ dùng ở màn hẹp: ngăn kéo điều hướng và menu nút phụ. */
   readonly navOpen = signal(false);
   readonly moreOpen = signal(false);
+
+  emailInitials(email: string): string {
+    const parts = (email || '').split('@')[0].split(/[._\-\d]+/).filter(Boolean);
+    return ((parts.length > 1 ? parts[0][0] + parts[1][0] : parts[0]?.slice(0, 2)) || '?').toUpperCase();
+  }
 
   onNavClick(ev: Event): void {
     if ((ev.target as HTMLElement).closest('.sb-item')) this.navOpen.set(false);
