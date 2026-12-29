@@ -586,11 +586,9 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     ]
   });
 
-  private readonly numberedLines = computed(() => this.flatLines().map((x, i) => ({ ...x, no: i + 1 })));
-  readonly lineGrid = new LocalGrid<ReturnType<typeof this.numberedLines>[number]>({
-    unit: 'dòng', empty: 'Chưa có dòng chi tiết hóa đơn trong kỳ đã chọn.', id: x => x.no, pageSize: 50, rows: () => this.numberedLines(),
+  readonly lineGrid = new LocalGrid<ReturnType<typeof this.flatLines>[number]>({
+    unit: 'dòng', empty: 'Chưa có dòng chi tiết hóa đơn trong kỳ đã chọn.', id: (_, i) => i, pageSize: 50, rows: () => this.flatLines(),
     columns: [
-      new TextColumn({ key: 'no', label: 'STT', value: x => x.no }),
       new TextColumn({ key: 'khmshdon', label: 'Mẫu', value: x => x.khmshdon }),
       new TextColumn({ key: 'khhdon', label: 'Ký hiệu', value: x => x.khhdon }),
       new TextColumn({ key: 'shdon', label: 'Số HĐ', value: x => x.shdon }),

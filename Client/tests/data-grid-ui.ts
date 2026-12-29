@@ -45,7 +45,7 @@ try {
   const shot = async name => process.env.SHOTS && page.screenshot({ path: path.join(process.env.SHOTS, name + '.png') });
   let grid = page.locator('app-data-grid').first();
   const head = name => grid.getByRole('columnheader', { name });
-  const column = n => grid.locator(`tbody tr td:nth-child(${n})`).allInnerTexts();
+  const column = n => grid.locator(`tbody tr td:nth-child(${n + 1})`).allInnerTexts(); // cột 0 là STT
   /** Web tải lại sau mỗi lần bấm, nên chờ tới khi dòng đầu và số dòng đúng như mong đợi. */
   const expect = async (first, rows, why) => {
     let seen;
@@ -78,6 +78,7 @@ try {
   await grid.getByRole('button', { name: 'Trang sau' }).click();
   await expect('25', 20, 'The next page keeps the order');
   await grid.getByText('Hiển thị 21 – 40 / 45 hóa đơn').waitFor();
+  assert.deepEqual(await column(0), many(20, i => String(20 + i)), 'STT continues on the next page, whatever the order');
   await grid.getByLabel('Số dòng mỗi trang').selectOption({ label: '50 / trang' });
   await expect('45', 45, 'A new page size goes back to page one');
   await total.click();
@@ -109,8 +110,9 @@ try {
   for (const [name, text, file] of [['Bảng lương, BHXH', 'BangLuong', 'bang-luong'], ['Dữ liệu nền', 'NCC00001', 'du-lieu-nen']]) {
     await nav(name);
     await grid.getByText(text).first().waitFor();
-    await grid.getByRole('columnheader').first().getByRole('button').click();
+    await grid.getByRole('columnheader').nth(1).getByRole('button').click();
     await grid.locator('th[aria-sort=ascending]').waitFor();
+    assert.equal((await grid.locator('th').first().innerText()).trim(), 'STT', name);
     await shot(file);
   }
   await page.getByRole('button', { name: /^Quy tắc hạch toán/ }).click();
@@ -145,5 +147,5 @@ try {
   await grid.getByRole('button', { name: /^Xem 1 dòng/ }).first().click();
   await expect('10/05/2026', 1, 'The filter button opens the affected voucher only');
   console.log('PASS phân loại, đối chiếu: sắp xếp, nút icon, lọc dòng liên quan');
-  assert.deepEqual(errors, []);
+  assert.equal(errors.length, 0, errors.join());
 } finally { await browser.close(); app.close(); }

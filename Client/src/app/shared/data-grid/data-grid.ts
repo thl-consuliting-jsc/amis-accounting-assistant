@@ -16,7 +16,7 @@ export interface GridOptions<T> {
 }
 
 /**
- * Bảng dữ liệu gốc. Tab nào dùng cũng có sẵn: sắp xếp ba nhịp (tăng, giảm, bỏ), phân trang, số dòng mỗi trang, ẩn hiện cột.
+ * Bảng dữ liệu gốc. Tab nào dùng cũng có sẵn: cột STT, sắp xếp ba nhịp (tăng, giảm, bỏ), phân trang, số dòng mỗi trang, ẩn hiện cột.
  * Dữ liệu đã có đủ trong trình duyệt thì dùng LocalGrid, máy chủ trả từng trang thì dùng RemoteGrid.
  */
 export abstract class DataGrid<T> {
@@ -34,6 +34,9 @@ export abstract class DataGrid<T> {
   get columns(): GridColumn<T>[] { return this.options.columns.filter(c => c.visible); }
   get unit(): string { return typeof this.options.unit === 'function' ? this.options.unit() : this.options.unit; }
   get empty(): string { return typeof this.options.empty === 'function' ? this.options.empty() : this.options.empty; }
+
+  /** STT của dòng đầu trang đang xem. STT là vị trí trong bảng nên luôn 1, 2, 3… dù sắp xếp hay lọc thế nào. */
+  get firstNumber(): number { return (this.page() - 1) * this.pageSize() + 1; }
 
   toggleSort(column: GridColumn<T>): void {
     if (!column.sortable) return;

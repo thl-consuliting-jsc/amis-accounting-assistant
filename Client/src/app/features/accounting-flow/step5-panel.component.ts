@@ -657,7 +657,6 @@ export class Step5PanelComponent {
   readonly checkGrid = new LocalGrid<Gate2ReportDto['checks'][number]>({
     unit: 'mục kiểm tra', empty: 'Chưa có kết quả kiểm tra.', id: c => c.code, pageSize: 50, rows: () => this.snapshot()?.gate2?.checks ?? [],
     columns: [
-      new TextColumn({ key: 'index', label: '#', look: 'mono', value: c => c.index }),
       new TextColumn({ key: 'title', label: 'Kiểm tra', look: 'strong', wrap: true, value: c => c.title }),
       new TextColumn({ key: 'criteria', label: 'Tiêu chí đúng', look: 'muted', wrap: true, maxWidth: 260, value: c => c.criteria }),
       new PillColumn({ key: 'status', label: 'Tình trạng', pill: c => c.status === 'PASS' ? { text: 'Đạt', tone: 'ok' } : c.status === 'BLOCKER' ? { text: 'Chặn', tone: 'danger' } : { text: 'Cần kiểm tra', tone: 'warn' } }),

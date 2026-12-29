@@ -20,6 +20,7 @@ export class GridCellDirective {
       <table>
         <thead>
           <tr>
+            <th class="stt">STT</th>
             @for (c of grid().columns; track c.key) {
               <th [class]="c.align" [class.pin]="actions(c)" [attr.aria-sort]="!c.sortable ? null : grid().direction(c) === 1 ? 'ascending' : grid().direction(c) === -1 ? 'descending' : 'none'">
                 @if (c.sortable) {
@@ -34,6 +35,7 @@ export class GridCellDirective {
         <tbody>
           @for (row of loading() ? [] : grid().rows(); track grid().options.id(row, $index)) {
             <tr [class.faded]="grid().options.faded?.(row)">
+              <td class="stt">{{ grid().firstNumber + $index }}</td>
               @for (c of grid().columns; track c.key) {
                 <td class="{{ c.align }} {{ c.options.look ?? '' }}" [class.pin]="actions(c)" [class.wrap]="c.options.wrap" [class.cut]="c.options.maxWidth && !c.options.wrap"
                     [style.max-width]="limit(c)" [title]="c.options.maxWidth && !c.options.wrap ? c.text(row) : ''">
@@ -53,7 +55,7 @@ export class GridCellDirective {
               }
             </tr>
           } @empty {
-            <tr><td class="empty" [attr.colspan]="grid().columns.length">{{ loading() ? 'Đang tải dữ liệu…' : grid().empty }}</td></tr>
+            <tr><td class="empty" [attr.colspan]="grid().columns.length + 1">{{ loading() ? 'Đang tải dữ liệu…' : grid().empty }}</td></tr>
           }
         </tbody>
       </table>
@@ -67,12 +69,14 @@ export class GridCellDirective {
     .frame.flat { border-width: 1px 0; border-radius: 0; box-shadow: none; }
     .inset { display: block; padding-left: 12px; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--ui-body); }
-    th, td { padding: 9px 10px; border-bottom: 1px solid var(--ui-surface-2); text-align: left; vertical-align: middle; white-space: nowrap; }
-    th { position: sticky; top: 0; z-index: 1; padding: 12px 10px; background: var(--ui-surface); color: var(--ui-body); font-size: 12px; font-weight: 700; border-bottom-color: var(--ui-border); }
+    th, td { padding: 9px 8px; border-bottom: 1px solid var(--ui-surface-2); text-align: left; vertical-align: middle; white-space: nowrap; }
+    th { position: sticky; top: 0; z-index: 1; padding: 12px 8px; background: var(--ui-surface); color: var(--ui-body); font-size: 12px; font-weight: 700; border-bottom-color: var(--ui-border); }
     tbody tr:last-child td { border-bottom: 0; }
     tbody tr:hover td { background: var(--ui-softer); }
     .right { text-align: right; font-variant-numeric: tabular-nums; }
     .center { text-align: center; }
+    .stt { width: 1%; padding-left: 12px; text-align: center; font-variant-numeric: tabular-nums; }
+    td.stt { color: var(--ui-muted); }
     th button { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
     th svg { flex: none; width: 8px; height: 12px; fill: var(--ui-muted); opacity: .55; }
     th button:hover, th button.on { color: var(--ui-primary-dark); }
