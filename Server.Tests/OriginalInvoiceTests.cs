@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -9,8 +10,11 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
+using AmisAssistant.Server.Modules.FdiEInvoice;
 using FdiEInvoice.Core.Models;
 using FdiEInvoice.Core.Services.OriginalInvoice;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace AmisAssistant.Server.Tests;
@@ -191,6 +195,24 @@ public sealed class OriginalInvoiceTests
             Assert.All(asked, url => Assert.DoesNotContain("004C422D", url));
         }
         finally { dir.Delete(true); }
+    }
+
+    [Fact]
+    public async Task ServiceBuiltByTheServer_KnowsEveryProvider()
+    {
+        byte[] fakePdf = Encoding.ASCII.GetBytes("%PDF-1.3\nMISA");
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddETaxModule(new ConfigurationBuilder().Build());
+        services.AddHttpClient("OriginalInvoiceProvider").ConfigurePrimaryHttpMessageHandler(() =>
+            new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(fakePdf) }));
+        await using var server = services.BuildServiceProvider();
+        var service = server.GetRequiredService<OriginalInvoiceDownloadService>();
+
+        Assert.Equal(OriginalInvoiceDownloadService.CreateDefaultProviders().Select(p => p.ProviderKey).Order(),
+            service.SupportedProviderKeys.Order());
+        var result = await service.DownloadSingleAsync(new FdiInvoiceEntity { Tvandnkntt = "0101243150", TraCuuKey = "ABC123", Nbmst = "0110535576" });
+        Assert.True(result.Success, result.Error);
     }
 
     private sealed class StubHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory

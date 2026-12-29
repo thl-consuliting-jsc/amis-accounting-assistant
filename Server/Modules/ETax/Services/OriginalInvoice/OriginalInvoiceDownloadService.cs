@@ -35,7 +35,8 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
         {
             _httpFactory = httpFactory;
             _logger = logger;
-            var list = providers?.ToList() ?? CreateDefaultProviders();
+            // Máy chủ tự truyền danh sách rỗng (không phải null) khi chưa đăng ký nhà cung cấp nào.
+            var list = providers?.ToList() is { Count: > 0 } given ? given : CreateDefaultProviders();
             _providers = list.ToDictionary(p => p.ProviderKey, StringComparer.OrdinalIgnoreCase);
         }
 
