@@ -29,7 +29,7 @@ const screens = [
   ['TO_KHAI', p => sidebar(p, 'Tờ khai, giấy nộp tiền'), []],
   ['BANK', p => sidebar(p, 'Sao kê ngân hàng'), [['giao-dich', panel('app-bank-statements-panel', /Sổ chi tiết/)], ['tai-len', panel('app-bank-statements-panel', /Tải sao kê lên/)]]],
   ['LUONG', p => sidebar(p, 'Bảng lương, BHXH'), []],
-  ['HOP_DONG', p => sidebar(p, 'Hợp đồng, NT, QT'), [['doc', panel('app-cflow-contracts-panel', /^Đọc 04/)], ['duyet', panel('app-cflow-contracts-panel', /^\s*Hợp đồng \(/)], ['lai-lo', panel('app-cflow-contracts-panel', /Doanh thu/)]]],
+  ['HOP_DONG', p => sidebar(p, 'Hợp đồng, NT, QT'), [['doc', panel('app-cflow-contracts-panel', /^Đọc 04/)], ['duyet', panel('app-cflow-contracts-panel', /^\s*Hợp đồng/)], ['lai-lo', panel('app-cflow-contracts-panel', /Doanh thu/)]]],
   ['STEP5', p => sidebar(p, 'Phân loại & hạch toán'), [
     ['sua', p => p.locator('app-step5-panel tbody').first().getByRole('button', { name: 'Sửa' }).first().click()],
     ['doi-chieu', panel('app-step5-panel', /Kiểm tra đối chiếu/)], ['duyet', panel('app-step5-panel', /Phê duyệt KTT/)], ['xuat', panel('app-step5-panel', /Xuất AMIS/)]]],

@@ -9,6 +9,7 @@
     "test:drive-ui": "node tests/drive-ui.ts",
     "test:home-ui": "node tests/home-ui.ts",
     "test:data-grid-ui": "node tests/data-grid-ui.ts",
+    "test:page-frame-ui": "node tests/page-frame-ui.ts",
     "test:home-states-ui": "node tests/home-states-ui.ts",
     "test:overview-cells-ui": "node tests/overview-cells-ui.ts",
     "test:contract-ui": "node tests/contract-ui.ts",

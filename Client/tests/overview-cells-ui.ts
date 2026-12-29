@@ -125,7 +125,7 @@ try {
 
   await home();
   await click('Tháng 5: Tải được file');
-  await step5.locator('.s5-tab.active').getByText('Xuất AMIS').waitFor();
+  await step5.locator('app-page-tabs button.active').getByText('Xuất AMIS').waitFor();
   await home();
   await click('Tháng 3: 2 khoản tiền chưa rõ');
   await page.locator('app-money-questions').waitFor();

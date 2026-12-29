@@ -121,7 +121,7 @@ try {
   assert.deepEqual(buttons, [['', true, 'Sửa quy tắc QT00001'], ['', true, 'Tắt quy tắc QT00001'], ['', true, 'Xóa quy tắc QT00001']], 'Row actions are icons that carry a name');
   await shot('quy-tac');
   await nav('Hợp đồng, NT, QT');
-  await page.getByRole('button', { name: /^Hợp đồng \(/ }).first().click();
+  await page.getByRole('button', { name: /^Hợp đồng \d/ }).first().click();
   grid = page.locator('app-cflow-contracts-panel app-data-grid');
   await grid.getByText('CT-HN-1').first().waitFor();
   await head('Mã vụ việc').getByRole('button').click();

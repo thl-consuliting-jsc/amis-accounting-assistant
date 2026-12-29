@@ -9,6 +9,7 @@ import { apiBaseUrl } from '../../core/api-base-url';
 import { DraftStore } from '../../core/work/draft-store';
 import { DrivePgliteSnapshotMeta, PgliteVaultService } from '../../core/storage/pglite-vault.service';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
+import { PageFrameComponent, PageStat, PageTab } from '../../shared/page';
 import { ActionColumn, DataGridComponent, DateColumn, LocalGrid, NumberColumn, PillColumn, TextColumn } from '../../shared/data-grid';
 import { DocumentPreviewModalComponent, PreviewTarget } from '../drive/document-preview-modal.component';
 
@@ -156,43 +157,19 @@ interface StagedBankFile {
   uploadMessage?: string;
 }
 
+type BankTab = 'IMPORT' | 'LEDGER' | 'FILES';
+
 @Component({
   standalone: true,
   selector: 'app-bank-statements-panel',
-  imports: [CommonModule, FormsModule, DataGridComponent, DocumentPreviewModalComponent],
+  imports: [CommonModule, FormsModule, DataGridComponent, PageFrameComponent, DocumentPreviewModalComponent],
   styles: [`
     :host { display: block; color: var(--ui-ink); font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; padding-bottom: 88px; }
-    .subtab-strip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px 20px 8px; }
-    .subtab-left { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; background: #fff; border: 1px solid var(--ui-border); border-radius: 8px; padding: 3px; }
-    .subtab-left button { height: 30px; padding: 0 13px; border-radius: 8px; border: 0; background: transparent; color: var(--ui-sub); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all .14s; }
-    .subtab-left button:hover { color: var(--ui-ink); background: var(--ui-surface-2); }
-    .subtab-left button.active { background: var(--ui-soft); color: var(--ui-primary); font-weight: 700; }
-    .tab-count { background: var(--ui-surface-2); color: var(--ui-sub); padding: 1px 6px; border-radius: 999px; font-size: 12px; font-weight: 700; }
-    .subtab-left button.active .tab-count { background: var(--ui-soft); color: var(--ui-primary); }
-    .subtab-right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-    .thl-btn { height: 34px; padding: 0 13px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; transition: all .14s; }
-    .thl-btn:hover:not(:disabled) { background: var(--ui-surface-2); border-color: #94a3b8; }
-    .thl-btn:disabled { opacity: .55; cursor: not-allowed; }
-    .thl-btn.primary { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
-    .thl-btn.primary:hover:not(:disabled) { background: var(--ui-primary-dark); border-color: var(--ui-primary-dark); }
-    .thl-btn.danger { background: var(--ui-danger-soft); border-color: var(--ui-danger-line); color: var(--ui-danger); }
-    .thl-btn.danger:hover:not(:disabled) { background: var(--ui-danger-chip); }
-    .thl-btn.sm { height: 29px; padding: 0 10px; font-size: 12px; border-radius: 8px; }
     .icon-action-btn { width: 30px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-sub); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: all .14s; }
     .icon-action-btn:hover { background: var(--ui-softer); border-color: var(--ui-line); color: var(--ui-primary); }
 
-    .kpi-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding: 8px 20px 14px; }
-    .kpi-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 14px 16px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
-    .kpi-icon { width: 44px; height: 44px; border-radius: 12px; display: inline-grid; place-items: center; font-size: 18px; flex: 0 0 44px; }
-    .kpi-icon.teal { background: var(--ui-soft); color: var(--ui-primary); }
-    .kpi-icon.green { background: var(--ui-ok-chip); color: #16a34a; }
-    .kpi-icon.amber { background: var(--ui-warn-chip); color: #d97706; }
-    .kpi-icon.blue { background: var(--ui-info-soft); color: var(--ui-info); }
-    .kpi-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .kpi-text small { font-size: 12px; color: var(--ui-muted); font-weight: 500; }
-    .kpi-text strong { font-size: 18px; font-weight: 800; color: var(--ui-ink); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-    .panel-wrap { padding: 0 20px 14px; display: flex; flex-direction: column; gap: 14px; }
+    .up-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
     .thl-alert { padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid var(--ui-line); background: var(--ui-softer); color: var(--ui-primary); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .thl-alert.err { border-color: var(--ui-danger-line); background: var(--ui-danger-soft); color: var(--ui-danger); }
 
@@ -244,30 +221,11 @@ interface StagedBankFile {
     .empty-state { padding: 32px 20px; text-align: center; color: var(--ui-muted); font-size: 13px; }
 
 
-    @media (max-width: 1100px) { .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 640px) {
-      .kpi-strip { gap: 8px; padding-left: 12px; padding-right: 12px; }
-      .kpi-icon { display: none; }
-      .kpi-text strong { font-size: 16px; white-space: normal; overflow-wrap: anywhere; }
-      .panel-wrap, .subtab-strip { padding-left: 12px; padding-right: 12px; }
-      .acc-rows { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 640px) { .acc-rows { grid-template-columns: 1fr; } }
   `],
   template: `
-    <!-- Thanh tab con + hành động đồng bộ (cùng form với Hóa đơn / Tờ khai) -->
-    <div class="subtab-strip">
-      <div class="subtab-left">
-        <button type="button" [class.active]="activeTab() === 'FILES'" (click)="activeTab.set('FILES')">
-          Tệp đã lưu <span class="tab-count">{{ records().length }}</span>
-        </button>
-        <button type="button" [class.active]="activeTab() === 'LEDGER'" (click)="openLedgerTab()">
-          Sổ chi tiết giao dịch <span class="tab-count">{{ overview()?.transactionCount || 0 }}</span>
-        </button>
-        <button type="button" [class.active]="activeTab() === 'IMPORT'" (click)="activeTab.set('IMPORT')">
-          Tải sao kê lên @if (staged().length > 0) { <span class="tab-count">{{ staged().length }}</span> }
-        </button>
-      </div>
-      <div class="subtab-right">
+    <app-page-frame name="Sao kê ngân hàng" [tabs]="tabs()" [active]="activeTab()" (pick)="$event === 'LEDGER' ? openLedgerTab() : activeTab.set($event)" [stats]="stats()">
+      <ng-container pageActions>
         <button type="button" class="thl-btn" [disabled]="syncingDrive()" (click)="syncFromDrive(true)">
           <i class="fa-solid fa-cloud-arrow-down" aria-hidden="true"></i>
           {{ syncingDrive() ? 'Đang đồng bộ…' : 'Đồng bộ từ Drive' }}
@@ -281,42 +239,8 @@ interface StagedBankFile {
             <i class="fa-solid fa-upload" aria-hidden="true"></i> Nhập sao kê
           </button>
         }
-      </div>
-    </div>
+      </ng-container>
 
-    <!-- 4 thẻ KPI tổng hợp (đồng bộ form Hóa đơn / Tờ khai) -->
-    <div class="kpi-strip">
-      <div class="kpi-card">
-        <span class="kpi-icon teal"><i class="fa-solid fa-building-columns" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Tài khoản · Kỳ sao kê</small>
-          <strong>{{ overview()?.accountCount || 0 }} TK · {{ overview()?.statementCount || records().length }} kỳ</strong>
-        </div>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-icon green"><i class="fa-solid fa-arrow-trend-up" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Tổng thu trong kỳ (Có)</small>
-          <strong>+{{ formatMoney(overview()?.totalIn || 0) }} đ</strong>
-        </div>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-icon amber"><i class="fa-solid fa-arrow-trend-down" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Tổng chi trong kỳ (Nợ)</small>
-          <strong>-{{ formatMoney(overview()?.totalOut || 0) }} đ</strong>
-        </div>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-icon blue"><i class="fa-solid fa-list-check" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Giao dịch đã bóc tách</small>
-          <strong>{{ overview()?.transactionCount || 0 }} GD</strong>
-        </div>
-      </div>
-    </div>
-
-    <div class="panel-wrap">
       @if (syncNotice()) {
         <div role="status" class="thl-alert">
           <span>{{ syncNotice() }}</span>
@@ -453,7 +377,7 @@ interface StagedBankFile {
           @if (staged().length > 0) {
             <div class="table-head-bar">
               <strong>Danh sách chờ tải lên ({{ staged().length }} tệp)</strong>
-              <div class="subtab-right">
+              <div class="up-actions">
                 <button type="button" class="thl-btn" [disabled]="uploading()" (click)="clearStaged()">Xóa danh sách chờ</button>
                 <button type="button" class="thl-btn primary" [disabled]="uploading() || !hasPendingStaged()" (click)="uploadAllStaged()">
                   <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
@@ -536,7 +460,7 @@ interface StagedBankFile {
           }
         </section>
       }
-    </div>
+    </app-page-frame>
 
     <app-document-preview-modal [target]="previewTarget()" (closed)="previewTarget.set(null)" />
   `
@@ -554,7 +478,21 @@ export class BankStatementsPanelComponent {
   /** Tháng người dùng đang cần gửi, khi mở từ Màn hình tổng quan. */
   readonly wanted = signal<MonthTarget | null>(null);
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-  readonly activeTab = signal<'IMPORT' | 'LEDGER' | 'FILES'>('FILES');
+  readonly activeTab = signal<BankTab>('FILES');
+  readonly tabs = computed<PageTab<BankTab>[]>(() => [
+    { key: 'FILES', label: 'Tệp đã lưu', count: this.records().length },
+    { key: 'LEDGER', label: 'Sổ chi tiết giao dịch', count: this.overview()?.transactionCount || 0 },
+    { key: 'IMPORT', label: 'Tải sao kê lên', count: this.staged().length || undefined }
+  ]);
+  readonly stats = computed<PageStat[]>(() => {
+    const o = this.overview();
+    return [
+      { label: 'Tài khoản · Kỳ sao kê', value: `${o?.accountCount || 0} TK · ${o?.statementCount || this.records().length} kỳ`, icon: 'fa-solid fa-building-columns', tone: 'teal' },
+      { label: 'Tổng thu trong kỳ (Có)', value: `+${this.formatMoney(o?.totalIn || 0)} đ`, icon: 'fa-solid fa-arrow-trend-up', tone: 'green' },
+      { label: 'Tổng chi trong kỳ (Nợ)', value: `-${this.formatMoney(o?.totalOut || 0)} đ`, icon: 'fa-solid fa-arrow-trend-down', tone: 'amber' },
+      { label: 'Giao dịch đã bóc tách', value: `${o?.transactionCount || 0} GD`, icon: 'fa-solid fa-list-check', tone: 'blue' }
+    ];
+  });
   readonly catalog = signal<BankCatalogItem[]>([]);
   /** Tệp đã chọn nhưng chưa lưu, còn nguyên khi chuyển tab rồi quay lại. */
   private readonly drafts = inject(DraftStore);

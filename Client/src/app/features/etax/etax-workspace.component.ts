@@ -23,6 +23,7 @@ import { CFlowContractsPanelComponent } from '../cflow/cflow-contracts-panel.com
 import { MasterDataPanelComponent } from '../master-data/master-data-panel.component';
 import { Step5PanelComponent } from '../accounting-flow/step5-panel.component';
 import { StepDocumentsPanelComponent } from '../drive/step-documents-panel.component';
+import { PageStat, PageTab, PageTabsComponent, StatStripComponent } from '../../shared/page';
 import { ActionColumn, DataGridComponent, DateColumn, GridCellDirective, LocalGrid, NumberColumn, PillColumn, RemoteGrid, TextColumn } from '../../shared/data-grid';
 import { LoginAlertComponent } from './login-alert.component';
 import { groupReasons, splitReasons, LoginPortal, jobLoginProblem, scheduleLoginProblem, syncStatusLabel } from './login-problem';
@@ -35,7 +36,7 @@ const SCREENS_HERE = ['INVOICES', 'SUPPLIERS', 'TAX', 'SCHEDULES', 'HISTORY', 'O
 @Component({
   selector: 'app-etax-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective, LoginAlertComponent, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent, MasterDataPanelComponent, Step5PanelComponent],
+  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective, PageTabsComponent, StatStripComponent, LoginAlertComponent, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent, MasterDataPanelComponent, Step5PanelComponent],
   templateUrl: './etax-workspace.component.html',
   styleUrl: './etax-workspace.component.css'
 })
@@ -118,6 +119,78 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       tax: srv ? srv.tax : items.reduce((s, x) => s + (x.tgtthue || 0), 0),
       total: srv ? srv.total : items.reduce((s, x) => s + (x.tgtttbso || 0), 0)
     };
+  });
+
+  readonly invoiceTabs: PageTab<'SOLD' | 'PURCHASE' | 'SUPPLIERS'>[] = [
+    { key: 'SOLD', label: 'Bán ra' }, { key: 'PURCHASE', label: 'Mua vào' }, { key: 'SUPPLIERS', label: 'Kiểm tra nhà cung cấp' }];
+  readonly scheduleTabs: PageTab<'SCHEDULES' | 'HISTORY'>[] = [
+    { key: 'SCHEDULES', label: 'Lịch & tiến độ' }, { key: 'HISTORY', label: 'Lịch sử đồng bộ' }];
+  readonly vaultTabs: PageTab<'VAULT' | 'EXPORT' | 'PARITY'>[] = [
+    { key: 'VAULT', label: 'Kho Drive 10GB & Phân quyền' }, { key: 'EXPORT', label: 'Xuất bộ hồ sơ ZIP' }, { key: 'PARITY', label: 'Đối chiếu dữ liệu' }];
+  readonly taxTabs = computed(() => {
+    const declarations = this.can('ETAX:VIEW'), vouchers = this.can('GNT:VIEW');
+    const all: PageTab<'DVC' | 'TDT' | 'GNT'>[] = [
+      { key: 'DVC', label: 'Tờ khai (Dịch vụ công)' }, { key: 'TDT', label: 'Tờ khai (Thuế điện tử)' }, { key: 'GNT', label: 'Giấy nộp tiền' }];
+    return all.filter(t => t.key === 'GNT' ? vouchers : declarations);
+  });
+  readonly overviewTabs = computed<PageTab<'ALL_COMPANIES' | 'MONTHLY_12'>[]>(() => [
+    { key: 'ALL_COMPANIES', label: 'Toàn bộ công ty' },
+    { key: 'MONTHLY_12', label: `Chi tiết 12 tháng (${this.overviewTaxCode() || this.currentTaxCode()})` }
+  ]);
+
+  readonly invoiceStats = computed<PageStat[]>(() => {
+    const k = this.kpiSummary();
+    return [
+      { label: 'Số hóa đơn', value: k.count, icon: 'fa-regular fa-file-lines', tone: 'teal' },
+      { label: 'Tổng chưa thuế', value: `${this.format(k.preTax)} đ`, icon: 'fa-solid fa-coins', tone: 'green' },
+      { label: 'Tổng tiền thuế', value: `${this.format(k.tax)} đ`, icon: 'fa-solid fa-percent', tone: 'amber' },
+      { label: 'Tổng thanh toán', value: `${this.format(k.total)} đ`, icon: 'fa-solid fa-calculator', tone: 'blue' }
+    ];
+  });
+  /** Bấm vào ô thì bảng bên dưới chỉ còn các nhà cung cấp đó. */
+  readonly supplierStatCards = computed<PageStat[]>(() => {
+    const s = this.supplierStats();
+    const only = (status: 'ALL' | 'ACTIVE' | 'UNCHECKED' | 'RISKY') => () => { this.supplierStatusFilter.set(status); this.onlyRiskySuppliers.set(false); };
+    return [
+      { label: 'Tổng nhà cung cấp', value: s.total, icon: 'fa-solid fa-building', tone: 'teal', run: only('ALL') },
+      { label: 'Đang hoạt động', value: s.active, icon: 'fa-solid fa-circle-check', tone: 'green', run: only('ACTIVE') },
+      { label: 'Chưa kiểm tra', value: s.unchecked, icon: 'fa-regular fa-clock', tone: 'blue', run: only('UNCHECKED') },
+      { label: 'Rủi ro / Ngừng HĐ', value: s.risky, icon: 'fa-solid fa-triangle-exclamation', tone: 'amber', run: only('RISKY') }
+    ];
+  });
+  readonly taxStats = computed<PageStat[]>(() => {
+    const k = this.taxKpi(), tab = this.taxSubTab();
+    const source: PageStat = { label: 'Nguồn hồ sơ', value: tab === 'DVC' ? 'Dịch vụ công' : 'Thuế điện tử', icon: 'fa-solid fa-desktop', tone: 'blue' };
+    return tab === 'GNT' ? [
+      { label: 'Tổng giấy nộp tiền', value: k.gntCount, icon: 'fa-solid fa-file-invoice-dollar', tone: 'teal' },
+      { label: 'Nộp thuế thành công', value: `${k.gntSuccess}/${k.gntCount}`, icon: 'fa-regular fa-circle-check', tone: 'green' },
+      { label: 'Tổng số tiền đã nộp', value: `${this.format(k.gntTotal)} đ`, icon: 'fa-solid fa-coins', tone: 'amber' },
+      source
+    ] : [
+      { label: 'Tờ khai hiển thị', value: k.count, icon: 'fa-regular fa-file-lines', tone: 'teal' },
+      { label: 'CQT đã chấp nhận', value: `${k.accepted}/${k.count}`, icon: 'fa-regular fa-circle-check', tone: 'green' },
+      { label: 'Thông báo & tệp đính kèm', value: `${k.notifCount} thông báo · ${k.attCount} tệp`, icon: 'fa-solid fa-paperclip', tone: 'blue' },
+      source
+    ];
+  });
+  readonly overviewStatCards = computed<PageStat[]>(() => {
+    const s = this.overviewStats();
+    return [
+      { label: 'Doanh nghiệp', value: `${s.companies} doanh nghiệp`, note: `Đủ TK: ${s.withAuth} - Thiếu TK: ${s.missingAuth}`, icon: 'fa-solid fa-building', tone: 'teal' },
+      { label: 'Hóa đơn bán ra', value: `${s.soldCount} hóa đơn`, note: `Tổng: ${this.format(s.soldTotal)} đ`, icon: 'fa-solid fa-arrow-trend-up', tone: 'blue' },
+      { label: 'Hóa đơn mua vào', value: `${s.purchaseCount} hóa đơn`, note: `Tổng: ${this.format(s.purchaseTotal)} đ`, icon: 'fa-solid fa-cart-shopping', tone: 'green' },
+      { label: 'Tờ khai & XML gốc', value: `${s.taxDocs} tờ khai & GNT`, note: `Thiếu XML: ${s.missingXml} HĐ - ${s.missingData} Cty thiếu kỳ`, icon: 'fa-regular fa-file-lines', tone: 'amber' }
+    ];
+  });
+  readonly companyStatCards = computed<PageStat[]>(() => {
+    const co = this.selectedOverviewCompany();
+    return co ? [
+      { label: 'Hóa đơn Bán ra', value: `${co.soldCount} HĐ`, note: `${this.format(co.soldTotal)} đ (Thường ${co.soldRegularCount} - MTT ${co.soldScoCount})`, icon: 'fa-solid fa-arrow-trend-up', tone: 'blue' },
+      { label: 'Hóa đơn Mua vào', value: `${co.purchaseCount} HĐ`, note: `${this.format(co.purchaseTotal)} đ (Thường ${co.purchaseRegularCount} - MTT ${co.purchaseScoCount})`, icon: 'fa-solid fa-cart-shopping', tone: 'green' },
+      { label: 'XML gốc & Dòng hàng', value: co.missingXmlCount === 0 ? 'Đủ 100%' : `Thiếu ${co.missingXmlCount} HĐ`, note: `Thiếu ${co.missingXmlCount} XML`, icon: 'fa-regular fa-file-code', tone: 'amber', loud: co.missingXmlCount > 0 },
+      { label: 'Tờ khai & Giấy nộp tiền', value: `${co.toKhaiCount + co.gntCount} chứng từ`, note: `DVC: ${co.dvcCount} - TĐT: ${co.tdtCount} - GNT: ${co.gntCount}`, icon: 'fa-regular fa-file-lines', tone: 'teal' },
+      { label: 'Nhà cung cấp đầu vào', value: `${co.supplierCount} NCC`, note: `Đã kiểm tra: ${co.verifiedSupplierCount}`, icon: 'fa-solid fa-building', tone: 'teal' }
+    ] : [];
   });
 
   // Searchable Company Picker (giống WPF)

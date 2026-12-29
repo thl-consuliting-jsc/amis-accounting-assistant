@@ -138,7 +138,7 @@ const banner = async () => {
     await spots.page.locator('.ws-sidebar').getByRole('button', { name, exact: true }).click();
     const at = async css => { const l = spots.page.locator('app-etax-workspace ' + css).first(); await l.waitFor(); return l.boundingBox(); };
     await spots.page.waitForTimeout(400); // đợi màn vừa mở vẽ xong rồi mới đo
-    const box = await at('app-login-alert'), tabs = await at('.subtab-strip');
+    const box = await at('app-login-alert'), tabs = await at('app-page-tabs');
     assert.ok(box.y + box.height <= tabs.y + 1, name + ': the alert sits above the tabs');
     seen.push([box.x, box.y]);
     await shot(spots.page, 'vi-tri-' + seen.length + '.png');

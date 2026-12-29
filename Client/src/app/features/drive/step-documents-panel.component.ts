@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { DraftStore } from '../../core/work/draft-store';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
+import { PageFrameComponent, PageStat, PageTab } from '../../shared/page';
 import { ActionColumn, DataGridComponent, DateColumn, GridCellDirective, LocalGrid, NumberColumn, TextColumn } from '../../shared/data-grid';
 import { DocumentPreviewModalComponent, PreviewTarget } from './document-preview-modal.component';
 
@@ -76,39 +77,14 @@ interface StagedStepFile {
 @Component({
   standalone: true,
   selector: 'app-step-documents-panel',
-  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective, DocumentPreviewModalComponent],
+  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective, PageFrameComponent, DocumentPreviewModalComponent],
   styles: [`
     :host { display: block; color: var(--ui-ink); font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; padding-bottom: 88px; }
-    .subtab-strip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px 20px 8px; }
-    .subtab-left { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; background: #fff; border: 1px solid var(--ui-border); border-radius: 8px; padding: 3px; }
-    .subtab-left button { height: 30px; padding: 0 13px; border-radius: 8px; border: 0; background: transparent; color: var(--ui-sub); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: all .14s; }
-    .subtab-left button:hover { color: var(--ui-ink); background: var(--ui-surface-2); }
-    .subtab-left button.active { background: var(--ui-soft); color: var(--ui-primary); font-weight: 700; }
-    .tab-count { background: var(--ui-surface-2); color: var(--ui-sub); padding: 1px 6px; border-radius: 999px; font-size: 12px; font-weight: 700; }
-    .subtab-left button.active .tab-count { background: var(--ui-soft); color: var(--ui-primary); }
-    .subtab-right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-    .thl-btn { height: 34px; padding: 0 13px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; transition: all .14s; }
-    .thl-btn:hover:not(:disabled) { background: var(--ui-surface-2); border-color: #94a3b8; }
-    .thl-btn:disabled { opacity: .55; cursor: not-allowed; }
-    .thl-btn.primary { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
-    .thl-btn.primary:hover:not(:disabled) { background: var(--ui-primary-dark); border-color: var(--ui-primary-dark); }
-    .thl-btn.danger { background: var(--ui-danger-soft); border-color: var(--ui-danger-line); color: var(--ui-danger); }
-    .thl-btn.danger:hover:not(:disabled) { background: var(--ui-danger-chip); }
-    .thl-btn.sm { height: 29px; padding: 0 10px; font-size: 12px; border-radius: 8px; }
     .icon-action-btn { width: 30px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-sub); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: all .14s; }
     .icon-action-btn:hover { background: var(--ui-softer); border-color: var(--ui-line); color: var(--ui-primary); }
 
-    .kpi-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 8px 20px 14px; }
-    .kpi-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 14px 16px; display: flex; align-items: center; gap: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, .03); }
-    .kpi-icon { width: 44px; height: 44px; border-radius: 12px; display: inline-grid; place-items: center; font-size: 18px; flex: 0 0 44px; }
-    .kpi-icon.teal { background: var(--ui-soft); color: var(--ui-primary); }
-    .kpi-icon.blue { background: var(--ui-info-soft); color: var(--ui-info); }
-    .kpi-icon.green { background: var(--ui-ok-chip); color: #16a34a; }
-    .kpi-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .kpi-text small { font-size: 12px; color: var(--ui-muted); font-weight: 500; }
-    .kpi-text strong { font-size: 18px; font-weight: 800; color: var(--ui-ink); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-    .panel-wrap { padding: 0 20px 14px; display: flex; flex-direction: column; gap: 14px; }
+    .up-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
     .thl-alert { padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid var(--ui-line); background: var(--ui-softer); color: var(--ui-primary); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .thl-alert.err { border-color: var(--ui-danger-line); background: var(--ui-danger-soft); color: var(--ui-danger); }
 
@@ -148,21 +124,10 @@ interface StagedStepFile {
     .empty-state { padding: 32px 20px; text-align: center; color: var(--ui-muted); font-size: 13px; }
 
 
-    @media (max-width: 640px) { .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .kpi-icon { display: none; } .kpi-text strong { font-size: 16px; } }
-    @media (max-width: 640px) { .panel-wrap, .subtab-strip, .kpi-strip { padding-left: 12px; padding-right: 12px; } }
   `],
   template: `
-    <!-- Thanh tab con + nút hành động (cùng form với Hóa đơn / Tờ khai / Sao kê) -->
-    <div class="subtab-strip">
-      <div class="subtab-left">
-        <button type="button" [class.active]="activeTab() === 'FILES'" (click)="activeTab.set('FILES')">
-          Tài liệu đã lưu <span class="tab-count">{{ records().length }}</span>
-        </button>
-        <button type="button" [class.active]="activeTab() === 'UPLOAD'" (click)="activeTab.set('UPLOAD')">
-          Tải tài liệu lên @if (staged().length > 0) { <span class="tab-count">{{ staged().length }}</span> }
-        </button>
-      </div>
-      <div class="subtab-right">
+    <app-page-frame [name]="stepTitle()" [tabs]="tabs()" [active]="activeTab()" (pick)="activeTab.set($event)" [stats]="stats()">
+      <ng-container pageActions>
         <button type="button" class="thl-btn" [disabled]="loadingList()" (click)="loadRecords()">
           <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới
         </button>
@@ -171,35 +136,8 @@ interface StagedStepFile {
             <i class="fa-solid fa-upload" aria-hidden="true"></i> Tải tài liệu
           </button>
         }
-      </div>
-    </div>
+      </ng-container>
 
-    <!-- 3 thẻ KPI gọn -->
-    <div class="kpi-strip">
-      <div class="kpi-card">
-        <span class="kpi-icon teal"><i class="fa-regular fa-folder-open" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>{{ stepTitle() }}</small>
-          <strong>{{ records().length }} tệp</strong>
-        </div>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-icon blue"><i class="fa-solid fa-hard-drive" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Tổng dung lượng trên Drive</small>
-          <strong>{{ formatBytes(totalBytes()) }}</strong>
-        </div>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-icon green"><i class="fa-regular fa-clock" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Cập nhật gần nhất</small>
-          <strong>{{ latestUploadLabel() }}</strong>
-        </div>
-      </div>
-    </div>
-
-    <div class="panel-wrap">
       @if (statusMessage()) {
         <div role="status" class="thl-alert" [class.err]="statusError()">
           <span>{{ statusMessage() }}</span>
@@ -215,9 +153,6 @@ interface StagedStepFile {
               <label>Tìm kiếm</label>
               <input aria-label="Tìm kiếm" type="text" class="thl-input" placeholder="Tìm theo tên tệp, mã hồ sơ, đối tác..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event); grid.reset()" />
             </div>
-            <button type="button" class="thl-btn" [disabled]="loadingList()" (click)="loadRecords()">
-              <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới
-            </button>
           </div>
 
           <app-data-grid flat [grid]="grid" [loading]="loadingList()">
@@ -254,7 +189,7 @@ interface StagedStepFile {
           @if (staged().length > 0) {
             <div class="table-head-bar">
               <strong>Danh sách chờ tải lên ({{ staged().length }} tệp)</strong>
-              <div class="subtab-right">
+              <div class="up-actions">
                 <button type="button" class="thl-btn" [disabled]="uploading()" (click)="clearStaged()">Xóa danh sách chờ</button>
                 <button type="button" class="thl-btn primary" [disabled]="uploading() || !hasPending()" (click)="uploadAll()">
                   <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
@@ -329,7 +264,7 @@ interface StagedStepFile {
           }
         </section>
       }
-    </div>
+    </app-page-frame>
 
     <app-document-preview-modal [target]="previewTarget()" (closed)="previewTarget.set(null)" />
   `
@@ -348,6 +283,15 @@ export class StepDocumentsPanelComponent {
   readonly months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
   readonly activeTab = signal<'FILES' | 'UPLOAD'>('FILES');
+  readonly tabs = computed<PageTab<'FILES' | 'UPLOAD'>[]>(() => [
+    { key: 'FILES', label: 'Tài liệu đã lưu', count: this.records().length },
+    { key: 'UPLOAD', label: 'Tải tài liệu lên', count: this.staged().length || undefined }
+  ]);
+  readonly stats = computed<PageStat[]>(() => [
+    { label: this.stepTitle(), value: `${this.records().length} tệp`, icon: 'fa-regular fa-folder-open', tone: 'teal' },
+    { label: 'Tổng dung lượng trên Drive', value: this.formatBytes(this.totalBytes()), icon: 'fa-solid fa-hard-drive', tone: 'blue' },
+    { label: 'Cập nhật gần nhất', value: this.latestUploadLabel(), icon: 'fa-regular fa-clock', tone: 'green' }
+  ]);
   readonly catalog = signal<StepDocCatalogItem[]>([]);
   readonly folderName = signal('');
   readonly category = signal('');

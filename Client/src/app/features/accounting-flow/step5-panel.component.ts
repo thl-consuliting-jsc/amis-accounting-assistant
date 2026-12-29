@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { httpErrorMessage } from '../../shared/http-error-message';
+import { PageFrameComponent, PageStat, PageTab } from '../../shared/page';
 import { ActionColumn, DataGridComponent, DateColumn, GridCellDirective, LocalGrid, NumberColumn, PillColumn, TextColumn } from '../../shared/data-grid';
 
 interface Step5EntryDto {
@@ -141,15 +142,11 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
 @Component({
   standalone: true,
   selector: 'app-step5-panel',
-  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective],
+  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective, PageFrameComponent],
   styles: [`
     :host { display: block; width: 100%; padding-bottom: 88px; }
-    .s5-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
     .s5-input, .s5-select { max-width: 100%; box-sizing: border-box; }
-    @media (max-width: 640px) { .s5-card { padding: 12px 10px; } }
     .s5-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-    .s5-head h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--ui-ink); }
-    .s5-sub { margin: 4px 0 0; font-size: 13px; color: var(--ui-muted); }
     .s5-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .s5-btn { padding: 8px 13px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background .14s ease, border-color .14s ease, box-shadow .14s ease; }
     .s5-btn:hover:not(:disabled) { background: var(--ui-surface-2); border-color: #94a3b8; }
@@ -162,25 +159,11 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
     .s5-btn-sm { padding: 5px 10px; font-size: 12px; }
     .s5-input, .s5-select, .s5-textarea { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 13px; }
     .s5-textarea { width: 100%; min-height: 70px; resize: vertical; }
-    .s5-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
-    .s5-tab { padding: 8px 13px; border-radius: 8px; border: 1px solid var(--ui-border); background: var(--ui-surface); color: var(--ui-sub); font-size: 13px; font-weight: 600; cursor: pointer; }
-    .s5-tab.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
-    .s5-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-top: 14px; }
-    @media (max-width: 640px) { .s5-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
-    .s5-kpi { padding: 11px 14px; border-radius: 12px; background: var(--ui-surface); border: 1px solid var(--ui-border); }
-    .s5-kpi small { display: block; color: var(--ui-muted); font-size: 12px; }
-    .s5-kpi strong { display: block; margin-top: 3px; font-size: 18px; color: var(--ui-ink); }
-    .s5-kpi.warn { background: var(--ui-warn-soft); border-color: var(--ui-warn-line); }
-    .s5-kpi.warn strong { color: var(--ui-warn); }
-    .s5-kpi.err { background: var(--ui-danger-soft); border-color: var(--ui-danger-line); }
-    .s5-kpi.err strong { color: var(--ui-danger); }
-    .s5-kpi.ok { background: var(--ui-ok-soft); border-color: var(--ui-ok-line); }
-    .s5-kpi.ok strong { color: var(--ui-ok); }
-    .s5-banner { margin-top: 12px; padding: 10px 14px; border-radius: 12px; font-size: 13px; }
+    .s5-banner { padding: 10px 14px; border-radius: 12px; font-size: 13px; }
     .s5-banner.ok { background: var(--ui-ok-soft); border: 1px solid var(--ui-ok-line); color: var(--ui-ok); }
     .s5-banner.err { background: var(--ui-danger-soft); border: 1px solid var(--ui-danger-line); color: var(--ui-danger); }
     .s5-banner.warn { background: var(--ui-warn-soft); border: 1px solid var(--ui-warn-line); color: var(--ui-warn); }
-    .s5-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+    .s5-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .s5-note { margin-top: 2px; font-size: 12px; color: var(--ui-sub); }
     .s5-quarter { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--ui-sub); }
     .s5-quarter.bad { color: var(--ui-danger); }
@@ -192,11 +175,11 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
     .pill.manual { background: var(--ui-info-soft); color: var(--ui-info); }
     .pill.src { background: var(--ui-surface-2); color: var(--ui-body); }
     .pill.dc { background: #ede9fe; color: #6d28d9; margin-left: 4px; }
-    .s5-edit-box { margin-bottom: 14px; padding: 14px; border-radius: 12px; background: var(--ui-surface); border: 1px solid var(--ui-border-strong); }
+    .s5-edit-box { padding: 14px; border-radius: 12px; background: #fff; border: 1px solid var(--ui-border-strong); }
     .s5-edit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; margin-top: 10px; }
     .s5-edit-grid label { font-size: 12px; font-weight: 600; color: var(--ui-body); display: flex; flex-direction: column; gap: 4px; }
-    .s5-export-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
-    .s5-export-card { border: 1px solid var(--ui-border); border-radius: 12px; padding: 14px; background: var(--ui-surface); display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+    .s5-export-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .s5-export-card { border: 1px solid var(--ui-border); border-radius: 12px; padding: 14px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
     .s5-empty { text-align: center; color: var(--ui-muted); padding: 24px 12px; font-size: 13px; }
     .s5-multi-wrap { position: relative; display: inline-block; }
     .s5-multi-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 300px; background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 12px; box-shadow: 0 14px 32px -8px rgba(15,23,42,.18), 0 4px 12px rgba(15,23,42,.06); }
@@ -212,14 +195,10 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
     .s5-multi-quick button:hover { background: var(--ui-surface-2); border-color: #94a3b8; }
   `],
   template: `
-    <div class="s5-card">
-      <div class="s5-head">
-        <div>
-          <h3>Phân loại, Hạch toán &amp; Xuất dữ liệu AMIS · MST {{ taxCode() }}</h3>
-        </div>
-        <div class="s5-actions">
+    <app-page-frame [name]="'Phân loại & hạch toán · MST ' + taxCode()" [tabs]="tabs()" [active]="activeTab()" (pick)="$event === 'GATE2' ? openGate2() : activeTab.set($event)" [stats]="stats()">
+      <ng-container pageActions>
           <div class="s5-multi-wrap">
-            <button type="button" class="s5-btn" [class.open]="showMultiMonth()" [disabled]="busy()" (click)="toggleMultiMonth()">
+            <button type="button" class="thl-btn" [class.open]="showMultiMonth()" [disabled]="busy()" (click)="toggleMultiMonth()">
               <i class="fa-regular fa-calendar-check" aria-hidden="true"></i>
               <span>{{ monthPickerLabel() }}{{ selectedMonths().length > 1 ? ' · đang xem T' + month() : '' }}</span>
               <i class="fa-solid fa-chevron-down" style="font-size:12px;color:var(--ui-muted);" aria-hidden="true"></i>
@@ -254,16 +233,15 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
             @for (y of years; track y) { <option [value]="y">Năm {{ y }}</option> }
           </select>
           @if (canWrite()) {
-            <button type="button" class="s5-btn s5-btn-primary" [disabled]="busy()" (click)="runClassification()">
+            <button type="button" class="thl-btn primary" [disabled]="busy()" (click)="runClassification()">
               <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
               {{ selectedMonths().length > 1 ? 'Chạy phân loại (' + selectedMonths().length + ' tháng)' : selectedMonths().length === 1 ? 'Chạy phân loại (T' + selectedMonths()[0] + ')' : 'Chạy phân loại (T' + month() + ')' }}
             </button>
           }
-          <button type="button" class="s5-btn" [disabled]="busy()" (click)="load()">
+          <button type="button" class="thl-btn" [disabled]="busy()" (click)="load()">
             <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới
           </button>
-        </div>
-      </div>
+      </ng-container>
 
       @if (error()) {
         <div class="s5-banner err">{{ error() }}</div>
@@ -273,28 +251,6 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
       }
 
       @if (snapshot(); as snap) {
-        <div class="s5-kpis">
-          <div class="s5-kpi">
-            <small>Tổng chứng từ {{ snap.periodKey }}</small>
-            <strong>{{ snap.summary.totalEntries }}</strong>
-          </div>
-          <div class="s5-kpi ok">
-            <small>Tự động / Đã sửa</small>
-            <strong>{{ snap.summary.autoMatchedCount + snap.summary.manuallyEditedCount }}</strong>
-          </div>
-          <div class="s5-kpi" [class.warn]="snap.summary.needsReviewCount > 0">
-            <small>Cần rà soát</small>
-            <strong>{{ snap.summary.needsReviewCount }}</strong>
-          </div>
-          <div class="s5-kpi" [class.err]="(snap.gate2?.blockerCount ?? 0) > 0">
-            <small>Lỗi chặn</small>
-            <strong>{{ snap.gate2?.blockerCount ?? 0 }}</strong>
-          </div>
-          <div class="s5-kpi">
-            <small>Trạng thái duyệt</small>
-            <strong style="font-size:16px;">{{ approvalLabel(snap.approval?.status) }}</strong>
-          </div>
-        </div>
         @if (snap.notes?.length) {
           <div class="s5-banner warn" role="status">
             <strong>Việc web cần kế toán xem:</strong>
@@ -304,26 +260,6 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           </div>
         }
       }
-    </div>
-
-    <div class="s5-card">
-      <div class="s5-tabs">
-        <button type="button" class="s5-tab" [class.active]="activeTab() === 'B5'" (click)="activeTab.set('B5')">
-          Phân loại &amp; Hạch toán ({{ snapshot()?.summary?.totalEntries ?? 0 }})
-        </button>
-        <button type="button" class="s5-tab" [class.active]="activeTab() === 'GATE2'" (click)="openGate2()">
-          Kiểm tra đối chiếu
-          @if ((snapshot()?.gate2?.blockerCount ?? 0) > 0) {
-            <span class="pill blocked" style="margin-left:4px;">{{ snapshot()!.gate2!.blockerCount }} chặn</span>
-          }
-        </button>
-        <button type="button" class="s5-tab" [class.active]="activeTab() === 'GATE3'" (click)="activeTab.set('GATE3')">
-          Phê duyệt KTT
-        </button>
-        <button type="button" class="s5-tab" [class.active]="activeTab() === 'STEP6'" (click)="activeTab.set('STEP6')">
-          Xuất AMIS &amp; Bảng kê thuế
-        </button>
-      </div>
 
       @if (activeTab() === 'B5') {
         <div class="s5-toolbar">
@@ -439,7 +375,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           <app-data-grid [grid]="checkGrid" />
 
           @if (g2.projectBreakdowns.length > 0) {
-            <h4 style="margin:6px 0 8px;font-size:14px;color:var(--ui-body);">Cơ cấu giá vốn theo công trình (tham chiếu ~95% DT; NVL ~70%, NC ~20%, CPC ~10%)</h4>
+            <h4 style="margin:0;font-size:14px;color:var(--ui-body);">Cơ cấu giá vốn theo công trình (tham chiếu ~95% DT; NVL ~70%, NC ~20%, CPC ~10%)</h4>
             <app-data-grid [grid]="costGrid">
               <ng-template gridCell="pct" let-b><strong [style.color]="b.revenue > 0 && b.costToRevenuePct < 70 ? 'var(--ui-warn)' : 'var(--ui-ok)'">{{ b.costToRevenuePct }}%</strong></ng-template>
             </app-data-grid>
@@ -546,7 +482,7 @@ type PanelTab = 'B5' | 'GATE2' | 'GATE3' | 'STEP6';
           </div>
         </div>
       }
-    </div>
+    </app-page-frame>
   `
 })
 export class Step5PanelComponent {
@@ -604,6 +540,28 @@ export class Step5PanelComponent {
     exchangeRate: null as number | null,
     saveAsRule: false
   };
+
+  readonly tabs = computed<PageTab<PanelTab>[]>(() => {
+    const blocked = this.snapshot()?.gate2?.blockerCount ?? 0;
+    return [
+      { key: 'B5', label: 'Phân loại & Hạch toán', count: this.snapshot()?.summary?.totalEntries ?? 0 },
+      { key: 'GATE2', label: 'Kiểm tra đối chiếu', alert: blocked ? `${blocked} chặn` : undefined },
+      { key: 'GATE3', label: 'Phê duyệt KTT' },
+      { key: 'STEP6', label: 'Xuất AMIS & Bảng kê thuế' }
+    ];
+  });
+  readonly stats = computed<PageStat[]>(() => {
+    const snap = this.snapshot();
+    if (!snap) return [];
+    const review = snap.summary.needsReviewCount, blocked = snap.gate2?.blockerCount ?? 0;
+    return [
+      { label: `Tổng chứng từ ${snap.periodKey}`, value: snap.summary.totalEntries, icon: 'fa-regular fa-file-lines', tone: 'teal' },
+      { label: 'Tự động / Đã sửa', value: snap.summary.autoMatchedCount + snap.summary.manuallyEditedCount, icon: 'fa-regular fa-circle-check', tone: 'green' },
+      { label: 'Cần rà soát', value: review, icon: 'fa-solid fa-magnifying-glass', tone: 'amber', loud: review > 0 },
+      { label: 'Lỗi chặn', value: blocked, icon: 'fa-solid fa-ban', tone: 'red', loud: blocked > 0 },
+      { label: 'Trạng thái duyệt', value: this.approvalLabel(snap.approval?.status), icon: 'fa-solid fa-stamp', tone: 'blue' }
+    ];
+  });
 
   readonly isClosed = computed(() => ['SUBMITTED', 'APPROVED'].includes(this.snapshot()?.approval?.status ?? ''));
 

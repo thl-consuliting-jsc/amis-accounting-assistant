@@ -46,13 +46,7 @@
   }
 
   @if (section() === 'INVOICES' || section() === 'SUPPLIERS') {
-    <div class="subtab-strip">
-      <div class="subtab-left">
-        <button type="button" [class.active]="section() === 'INVOICES' && filter.type === 'SOLD'" (click)="setInvoiceSubTab('SOLD')">Bán ra</button>
-        <button type="button" [class.active]="section() === 'INVOICES' && filter.type === 'PURCHASE'" (click)="setInvoiceSubTab('PURCHASE')">Mua vào</button>
-        <button type="button" [class.active]="section() === 'SUPPLIERS'" (click)="setInvoiceSubTab('SUPPLIERS')">Kiểm tra nhà cung cấp</button>
-      </div>
-      <div class="subtab-right">
+    <app-page-tabs [tabs]="invoiceTabs" [active]="section() === 'SUPPLIERS' ? 'SUPPLIERS' : filter.type === 'PURCHASE' ? 'PURCHASE' : 'SOLD'" (pick)="setInvoiceSubTab($event)">
       @if (can('EINVOICE:CREATE')) {
         <label class="upload"><i class="fa-solid fa-upload" aria-hidden="true"></i> Nhập XML / ZIP<input type="file" accept=".xml,.zip" multiple hidden (change)="importFiles($event)"></label>
       }
@@ -63,33 +57,20 @@
       @if (can('EINVOICE:SYNC')) {
         <button type="button" class="btn-green" (click)="openSync('RANGE')" [disabled]="busy()"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> Đồng bộ GDT</button>
       }
-      </div>
-    </div>
+    </app-page-tabs>
   }
 
   @if (section() === 'SCHEDULES' || section() === 'HISTORY') {
-    <div class="subtab-strip">
-      <div class="subtab-left">
-        <button type="button" [class.active]="section() === 'SCHEDULES'" (click)="scheduleSubTab.set('SCHEDULES'); show('SCHEDULES')">Lịch &amp; tiến độ</button>
-        <button type="button" [class.active]="section() === 'HISTORY'" (click)="scheduleSubTab.set('HISTORY'); show('HISTORY')">Lịch sử đồng bộ</button>
-      </div>
-      <div class="subtab-right">
+    <app-page-tabs [tabs]="scheduleTabs" [active]="section() === 'HISTORY' ? 'HISTORY' : 'SCHEDULES'" (pick)="scheduleSubTab.set($event); show($event)">
         <button type="button" (click)="refreshScheduleOrHistory()"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới</button>
         @if (canManageSchedule()) {
           <button type="button" class="btn-green" (click)="openScheduleModal(null)"><i class="fa-solid fa-gear" aria-hidden="true"></i> Cài đặt lịch</button>
         }
-      </div>
-    </div>
+    </app-page-tabs>
   }
 
   @if (section() === 'VAULT' || section() === 'EXPORT' || section() === 'PARITY') {
-    <div class="subtab-strip">
-      <div class="subtab-left">
-        <button type="button" [class.active]="section() === 'VAULT'" (click)="vaultSubTab.set('VAULT'); show('VAULT')">Kho Drive 10GB &amp; Phân quyền</button>
-        <button type="button" [class.active]="section() === 'EXPORT'" (click)="vaultSubTab.set('EXPORT'); show('EXPORT')">Xuất bộ hồ sơ ZIP</button>
-        <button type="button" [class.active]="section() === 'PARITY'" (click)="vaultSubTab.set('PARITY'); show('PARITY')">Đối chiếu dữ liệu</button>
-      </div>
-    </div>
+    <app-page-tabs [tabs]="vaultTabs" [active]="section() === 'EXPORT' ? 'EXPORT' : section() === 'PARITY' ? 'PARITY' : 'VAULT'" (pick)="vaultSubTab.set($event); show($event)" />
   }
 
   @if (section() === 'BANK') {
@@ -129,37 +110,7 @@
   }
 
   @if (section() === 'INVOICES') {
-
-    <div class="kpi-strip">
-      <div class="kpi-card kpi-card-row">
-        <span class="kpi-icon teal"><i class="fa-regular fa-file-lines" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Số hóa đơn</small>
-          <strong>{{kpiSummary().count}}</strong>
-        </div>
-      </div>
-      <div class="kpi-card kpi-card-row">
-        <span class="kpi-icon green"><i class="fa-solid fa-coins" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Tổng chưa thuế</small>
-          <strong>{{format(kpiSummary().preTax)}} đ</strong>
-        </div>
-      </div>
-      <div class="kpi-card kpi-card-row">
-        <span class="kpi-icon amber"><i class="fa-solid fa-percent" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Tổng tiền thuế</small>
-          <strong>{{format(kpiSummary().tax)}} đ</strong>
-        </div>
-      </div>
-      <div class="kpi-card kpi-card-row highlight">
-        <span class="kpi-icon blue"><i class="fa-solid fa-calculator" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Tổng thanh toán</small>
-          <strong>{{format(kpiSummary().total)}} đ</strong>
-        </div>
-      </div>
-    </div>
+    <app-stat-strip [stats]="invoiceStats()" />
 
     <div class="filter-grid">
       <label>Từ ngày
@@ -590,36 +541,7 @@
   }
 
   @if (section() === 'SUPPLIERS') {
-    <div class="kpi-strip">
-      <div class="kpi-card kpi-card-row" style="cursor:pointer;" (click)="supplierStatusFilter.set('ALL'); onlyRiskySuppliers.set(false)">
-        <span class="kpi-icon teal"><i class="fa-solid fa-building" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Tổng nhà cung cấp</small>
-          <strong>{{supplierStats().total}}</strong>
-        </div>
-      </div>
-      <div class="kpi-card kpi-card-row" style="cursor:pointer;" (click)="supplierStatusFilter.set('ACTIVE'); onlyRiskySuppliers.set(false)">
-        <span class="kpi-icon green"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Đang hoạt động</small>
-          <strong>{{supplierStats().active}}</strong>
-        </div>
-      </div>
-      <div class="kpi-card kpi-card-row" style="cursor:pointer;" (click)="supplierStatusFilter.set('UNCHECKED'); onlyRiskySuppliers.set(false)">
-        <span class="kpi-icon blue"><i class="fa-regular fa-clock" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Chưa kiểm tra</small>
-          <strong>{{supplierStats().unchecked}}</strong>
-        </div>
-      </div>
-      <div class="kpi-card kpi-card-row highlight" style="cursor:pointer;" (click)="supplierStatusFilter.set('RISKY'); onlyRiskySuppliers.set(false)">
-        <span class="kpi-icon amber"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></span>
-        <div class="kpi-text">
-          <small>Rủi ro / Ngừng HĐ</small>
-          <strong>{{supplierStats().risky}}</strong>
-        </div>
-      </div>
-    </div>
+    <app-stat-strip [stats]="supplierStatCards()" />
 
     <div class="filter-grid">
       <label style="flex:2 1 220px;">Tìm kiếm NCC
@@ -714,19 +636,7 @@
   }
 
   @if (section() === 'TAX') {
-    <div class="subtab-strip">
-      <div class="subtab-left">
-        <button [style.display]="can('ETAX:VIEW') ? null : 'none'" type="button" [class.active]="taxSubTab() === 'DVC'" (click)="taxSubTab.set('DVC'); resetTaxPages()">
-          Tờ khai (Dịch vụ công)
-        </button>
-        <button [style.display]="can('ETAX:VIEW') ? null : 'none'" type="button" [class.active]="taxSubTab() === 'TDT'" (click)="taxSubTab.set('TDT'); resetTaxPages()">
-          Tờ khai (Thuế điện tử)
-        </button>
-        <button [style.display]="can('GNT:VIEW') ? null : 'none'" type="button" [class.active]="taxSubTab() === 'GNT'" (click)="taxSubTab.set('GNT'); resetTaxPages()">
-          Giấy nộp tiền
-        </button>
-      </div>
-      <div class="subtab-right">
+    <app-page-tabs [tabs]="taxTabs()" [active]="taxSubTab()" (pick)="taxSubTab.set($event); resetTaxPages()">
         <button [style.display]="can('ETAX:EXPORT') && can('GNT:EXPORT') ? null : 'none'" type="button" (click)="taxExportForm.source = 'ALL'; taxExportModalOpen.set(true)" [disabled]="busy()"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Xuất đối soát Thuế</button>
         <button [style.display]="can('ETAX:SYNC') && can('GNT:SYNC') ? null : 'none'" type="button" class="btn-green" (click)="openTaxSync()" [disabled]="busy()"><i class="fa-solid fa-database" aria-hidden="true"></i> Đồng bộ thuế điện tử</button>
         <div class="utilities-wrap">
@@ -742,24 +652,9 @@
             </div>
           }
         </div>
-      </div>
-    </div>
+    </app-page-tabs>
 
-    @if (taxSubTab() === 'GNT') {
-      <div class="kpi-strip">
-        <div class="kpi-card kpi-card-row"><span class="kpi-icon teal"><i class="fa-solid fa-file-invoice-dollar" aria-hidden="true"></i></span><div class="kpi-text"><small>Tổng giấy nộp tiền</small><strong>{{taxKpi().gntCount}}</strong></div></div>
-        <div class="kpi-card kpi-card-row"><span class="kpi-icon green"><i class="fa-regular fa-circle-check" aria-hidden="true"></i></span><div class="kpi-text"><small>Nộp thuế thành công</small><strong>{{taxKpi().gntSuccess}}/{{taxKpi().gntCount}}</strong></div></div>
-        <div class="kpi-card kpi-card-row"><span class="kpi-icon amber"><i class="fa-solid fa-coins" aria-hidden="true"></i></span><div class="kpi-text"><small>Tổng số tiền đã nộp</small><strong>{{format(taxKpi().gntTotal)}} đ</strong></div></div>
-        <div class="kpi-card kpi-card-row"><span class="kpi-icon blue"><i class="fa-solid fa-desktop" aria-hidden="true"></i></span><div class="kpi-text"><small>Nguồn hồ sơ</small><strong>Thuế điện tử</strong></div></div>
-      </div>
-    } @else {
-      <div class="kpi-strip">
-        <div class="kpi-card kpi-card-row"><span class="kpi-icon teal"><i class="fa-regular fa-file-lines" aria-hidden="true"></i></span><div class="kpi-text"><small>Tờ khai hiển thị</small><strong>{{taxKpi().count}}</strong></div></div>
-        <div class="kpi-card kpi-card-row"><span class="kpi-icon green"><i class="fa-regular fa-circle-check" aria-hidden="true"></i></span><div class="kpi-text"><small>CQT đã chấp nhận</small><strong>{{taxKpi().accepted}}/{{taxKpi().count}}</strong></div></div>
-        <div class="kpi-card kpi-card-row"><span class="kpi-icon blue"><i class="fa-solid fa-paperclip" aria-hidden="true"></i></span><div class="kpi-text"><small>Thông báo &amp; tệp đính kèm</small><strong>{{taxKpi().notifCount}} thông báo &middot; {{taxKpi().attCount}} tệp</strong></div></div>
-        <div class="kpi-card kpi-card-row"><span class="kpi-icon blue"><i class="fa-solid fa-desktop" aria-hidden="true"></i></span><div class="kpi-text"><small>Nguồn hồ sơ</small><strong>{{taxSubTab() === 'DVC' ? 'Dịch vụ công' : 'Thuế điện tử'}}</strong></div></div>
-      </div>
-    }
+    <app-stat-strip [stats]="taxStats()" />
 
     <div class="quick-period-bar">
       <button type="button" class="period-pill" [class.active]="activeQuickPeriod() === 'THIS_MONTH'" (click)="applyQuickPeriod('THIS_MONTH')">Tháng này</button>
@@ -806,28 +701,16 @@
   }
 
   @if (section() === 'OVERVIEW') {
-    <div class="export-panel">
-      <div class="suite-actions" style="justify-content: space-between; margin-bottom: 12px;">
-        <div class="suite-actions">
-          <button type="button" [class.active]="overviewSubTab() === 'ALL_COMPANIES'" (click)="overviewSubTab.set('ALL_COMPANIES')">Toàn bộ công ty</button>
-          <button type="button" [class.active]="overviewSubTab() === 'MONTHLY_12'" (click)="overviewSubTab.set('MONTHLY_12')">Chi tiết 12 tháng ({{overviewTaxCode() || currentTaxCode()}})</button>
+    <app-page-tabs [tabs]="overviewTabs()" [active]="overviewSubTab()" (pick)="overviewSubTab.set($event)">
           <label class="inline-field"><span>Năm:</span><input data-no-draft type="number" [(ngModel)]="overviewYear" (ngModelChange)="loadOverview()" style="width:90px"></label>
-        </div>
-        <div class="suite-actions">
-          <button type="button" (click)="loadOverview()" [disabled]="loading()">Làm mới số liệu</button>
+          <button type="button" (click)="loadOverview()" [disabled]="loading()"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới số liệu</button>
           @if (invoiceSyncCompanies().length) {
             <button type="button" class="btn-green" (click)="openBatchSyncMissingCompanies()">Đồng bộ bù hóa đơn</button>
           }
-        </div>
-      </div>
-
+    </app-page-tabs>
+    <div class="export-panel">
       @if (overviewSubTab() === 'ALL_COMPANIES') {
-        <div class="kpi-strip" style="padding:0;margin-bottom:14px;">
-          <div class="kpi-card"><small>Doanh nghiệp</small><strong>{{overviewStats().companies}} doanh nghiệp</strong><small>Đủ TK: {{overviewStats().withAuth}} - Thiếu TK: {{overviewStats().missingAuth}}</small></div>
-          <div class="kpi-card"><small>Hóa đơn bán ra</small><strong style="color:var(--ui-info)">{{overviewStats().soldCount}} hóa đơn</strong><small>Tổng: {{format(overviewStats().soldTotal)}} đ</small></div>
-          <div class="kpi-card"><small>Hóa đơn mua vào</small><strong style="color:var(--ui-ok)">{{overviewStats().purchaseCount}} hóa đơn</strong><small>Tổng: {{format(overviewStats().purchaseTotal)}} đ</small></div>
-          <div class="kpi-card"><small>Tờ khai &amp; XML gốc</small><strong style="color:var(--ui-warn)">{{overviewStats().taxDocs}} tờ khai &amp; GNT</strong><small>Thiếu XML: {{overviewStats().missingXml}} HĐ - {{overviewStats().missingData}} Cty thiếu kỳ</small></div>
-        </div>
+        <app-stat-strip class="in-panel" [stats]="overviewStatCards()" />
 
         <div class="suite-actions" style="justify-content: space-between; margin-bottom: 10px;">
           <div class="suite-actions">
@@ -894,13 +777,7 @@
             }
           </div>
 
-          <div class="kpi-strip" style="padding:0;margin-bottom:14px;">
-            <div class="kpi-card"><small>Hóa đơn Bán ra</small><strong style="color:var(--ui-info)">{{co.soldCount}} HĐ</strong><small>{{format(co.soldTotal)}} đ (Thường {{co.soldRegularCount}} - MTT {{co.soldScoCount}})</small></div>
-            <div class="kpi-card"><small>Hóa đơn Mua vào</small><strong style="color:var(--ui-ok)">{{co.purchaseCount}} HĐ</strong><small>{{format(co.purchaseTotal)}} đ (Thường {{co.purchaseRegularCount}} - MTT {{co.purchaseScoCount}})</small></div>
-            <div class="kpi-card"><small>XML gốc &amp; Dòng hàng</small><strong style="color:var(--ui-warn)">{{co.missingXmlCount === 0 ? 'Đủ 100%' : 'Thiếu ' + co.missingXmlCount + ' HĐ'}}</strong><small>Thiếu {{co.missingXmlCount}} XML</small></div>
-            <div class="kpi-card"><small>Tờ khai &amp; Giấy nộp tiền</small><strong>{{co.toKhaiCount + co.gntCount}} chứng từ</strong><small>DVC: {{co.dvcCount}} - TĐT: {{co.tdtCount}} - GNT: {{co.gntCount}}</small></div>
-            <div class="kpi-card"><small>Nhà cung cấp đầu vào</small><strong>{{co.supplierCount}} NCC</strong><small>Đã kiểm tra: {{co.verifiedSupplierCount}}</small></div>
-          </div>
+          <app-stat-strip class="in-panel" [stats]="companyStatCards()" />
         }
 
         <div class="overview-split">

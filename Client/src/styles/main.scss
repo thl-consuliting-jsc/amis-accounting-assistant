@@ -126,6 +126,35 @@
   box-sizing: border-box;
 }
 
+// Nút chung của mọi trang. Đặt ở đây để trang mới dùng ngay, không phải chép kiểu.
+.thl-btn {
+  height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background .14s, border-color .14s;
+
+  &:hover:not(:disabled) { background: var(--ui-surface-2); border-color: #94a3b8; }
+  &:disabled { opacity: .55; cursor: not-allowed; }
+  &.primary { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
+  &.primary:hover:not(:disabled) { background: var(--ui-primary-dark); border-color: var(--ui-primary-dark); }
+  &.danger { background: var(--ui-danger-soft); border-color: var(--ui-danger-line); color: var(--ui-danger); }
+  &.danger:hover:not(:disabled) { background: var(--ui-danger-chip); }
+  &.open { border-color: var(--ui-primary); background: var(--ui-softer); color: var(--ui-primary); }
+  &.sm { height: 29px; padding: 0 10px; font-size: 12px; }
+}
+
 // Người dùng phím Tab phải luôn thấy mình đang ở đâu.
 :is(a, button, input, select, textarea, summary, [role='button'], [tabindex='0']):focus-visible {
   outline: 2px solid var(--ui-primary) !important;

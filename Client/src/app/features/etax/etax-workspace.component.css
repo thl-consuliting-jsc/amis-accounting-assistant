@@ -386,12 +386,10 @@ h5 { margin: 0 0 8px; font-size: 12px; color: var(--ui-primary); letter-spacing:
 .utilities-menu button { width: 100%; justify-content: flex-start; border: 0; background: transparent; color: var(--ui-ink); height: 34px; padding: 0 10px; border-radius: 8px; }
 .utilities-menu button:hover, .utilities-menu button.active { background: var(--ui-softer); color: var(--ui-primary); }
 
-.subtab-strip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px 20px 6px; background: transparent; border-bottom: 0; }
-.subtab-left { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; background: #fff; border: 1px solid var(--ui-border); border-radius: 8px; padding: 3px; }
-.subtab-right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.subtab-strip .subtab-left button { height: 30px; padding: 0 13px; border-radius: 8px; border: 0; background: transparent; color: var(--ui-sub); font-size: 13px; font-weight: 600; }
-.subtab-strip .subtab-left button:hover { color: var(--ui-ink); background: var(--ui-surface-2); }
-.subtab-strip .subtab-left button.active { background: var(--ui-soft); color: var(--ui-primary); font-weight: 700; }
+
+app-stat-strip.in-panel { --page-x: 0px; margin-bottom: 14px; }
+/* Hai phần cùng một trang Hợp đồng, không chừa khoảng cuối trang ở giữa. */
+app-step-documents-panel:has(+ app-cflow-contracts-panel) { padding-bottom: 0; }
 
 .company-bar { display: none; }
 button, .upload { border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); border-radius: 8px; height: 34px; padding: 0 13px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: all .14s; }
@@ -407,7 +405,6 @@ button:disabled { opacity: .55; cursor: wait; }
 .tab-count { background: var(--ui-border); color: var(--ui-body); padding: 1px 6px; border-radius: 999px; font-size: 12px; margin-left: 2px; }
 .suite-tabs-main .active .tab-count { background: var(--ui-soft); color: var(--ui-primary); }
 
-.kpi-card-row { flex-direction: row !important; align-items: center; gap: 14px !important; }
 .kpi-icon { width: 46px; height: 46px; border-radius: 12px; display: inline-grid; place-items: center; font-size: 18px; flex: 0 0 46px; }
 .kpi-icon.teal { background: var(--ui-soft); color: var(--ui-primary); }
 .kpi-icon.green { background: var(--ui-ok-chip); color: #16a34a; }
@@ -683,46 +680,6 @@ tr.selected-row td { background: var(--ui-softer); }
   .filter-grid, .stream-matrix, .two-col-checks { grid-template-columns: 1fr; }
 }
 
-.kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
-  gap: 14px;
-  padding: 12px 20px 0;
-  margin-bottom: 2px;
-}
-.kpi-card {
-  background: #ffffff;
-  border: 1px solid var(--ui-border);
-  border-radius: 12px;
-  padding: 13px 15px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
-}
-.kpi-card small {
-  color: var(--ui-sub);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.kpi-card strong {
-  font-size: clamp(17px, 1.35vw, 22px);
-  font-weight: 800;
-  color: var(--ui-ink);
-  letter-spacing: -.01em;
-  overflow-wrap: anywhere;
-}
-.kpi-card.highlight {
-  background: #ffffff;
-  border-color: var(--ui-border);
-}
-.kpi-card.highlight strong {
-  color: var(--ui-ink);
-}
 
 .month-grid {
   display: grid;
@@ -1311,11 +1268,7 @@ body.has-upl-dock .sync-toast-stack {
 
 /* Màn hẹp. Để cuối tệp để đè các luật phía trên. */
 @media (max-width: 720px) {
-  .subtab-strip, .filter-grid, .quick-period-bar, .kpi-strip { padding-left: 12px; padding-right: 12px; }
+  .filter-grid, .quick-period-bar { padding-left: 12px; padding-right: 12px; }
   app-data-grid, .table-scroll, .chart-card { margin-left: 12px; margin-right: 12px; }
   .chart-card { grid-template-columns: minmax(0, 1fr); }
-  .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .kpi-card { padding: 10px; }
-  .kpi-card strong { font-size: 16px; }
-  .kpi-icon { display: none; }
 }

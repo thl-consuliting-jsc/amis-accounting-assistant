@@ -9,6 +9,7 @@ import { DriveUploadManagerService, ManagedBatchContext } from '../../core/stora
 import { PgliteVaultService } from '../../core/storage/pglite-vault.service';
 import { DraftStore } from '../../core/work/draft-store';
 import { ScreenHistory } from '../../core/work/screen-history';
+import { PageFrameComponent, PageStat, PageTab, StatStripComponent } from '../../shared/page';
 import { DataGridComponent, LocalGrid, NumberColumn, PillColumn, TextColumn } from '../../shared/data-grid';
 
 interface ProjectRow {
@@ -121,17 +122,16 @@ interface ExtractResponse {
   };
 }
 
+type ContractTab = 'EXTRACT' | 'CONTRACTS' | 'PNL' | 'AI_DATA';
+
 @Component({
   standalone: true,
   selector: 'app-cflow-contracts-panel',
-  imports: [CommonModule, FormsModule, DataGridComponent],
+  imports: [CommonModule, FormsModule, DataGridComponent, PageFrameComponent, StatStripComponent],
   styles: [`
-    :host { display: block; margin-top: 14px; }
-    .cf-shell { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-    .cf-tabs { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    .cf-tab { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-body); font-size: 13px; font-weight: 600; cursor: pointer; }
-    .cf-tab.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
+    :host { display: block; padding-bottom: 88px; }
     .cf-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    .cf-stats { --page-x: 0px; margin-bottom: 12px; }
     .cf-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
     .cf-head h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--ui-ink); }
     .cf-btn { padding: 7px 13px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
@@ -159,30 +159,11 @@ interface ExtractResponse {
     .cf-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--ui-info-soft); color: var(--ui-info); }
     .cf-pill.ok { background: var(--ui-ok-chip); color: var(--ui-ok); }
     .cf-pill.warn { background: var(--ui-warn-chip); color: var(--ui-warn); }
-    .cf-kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 12px; }
-    .cf-kpi { border: 1px solid var(--ui-border); border-radius: 12px; padding: 10px 12px; background: var(--ui-surface); }
-    .cf-kpi small { display: block; font-size: 12px; color: var(--ui-muted); }
-    .cf-kpi strong { font-size: 18px; color: var(--ui-ink); }
     @media (max-width: 960px) { .cf-split { grid-template-columns: minmax(0, 1fr); } }
     @media (max-width: 640px) { .cf-card { padding: 12px 10px; } .cf-grid { grid-template-columns: minmax(0, 1fr); } .cf-pdf-box { height: 60dvh; } }
   `],
   template: `
-    <div class="cf-shell">
-      <div class="cf-tabs">
-        <button type="button" class="cf-tab" [class.active]="tab() === 'EXTRACT'" (click)="tab.set('EXTRACT')">
-          Đọc &amp; duyệt hồ sơ
-        </button>
-        <button type="button" class="cf-tab" [class.active]="tab() === 'CONTRACTS'" (click)="tab.set('CONTRACTS'); loadContracts()">
-          Hợp đồng ({{ contracts().length }})
-        </button>
-        <button type="button" class="cf-tab" [class.active]="tab() === 'PNL'" (click)="tab.set('PNL'); loadPnl()">
-          Doanh thu - Giá vốn ({{ pnlRows().length }})
-        </button>
-        <button type="button" class="cf-tab" [class.active]="tab() === 'AI_DATA'" (click)="tab.set('AI_DATA'); loadStats()">
-          Dữ liệu AI ({{ stats()?.verifiedSamples || 0 }}/{{ stats()?.targetForLocalFineTune || 500 }})
-        </button>
-      </div>
-
+    <app-page-frame name="Đọc và duyệt hợp đồng" [tabs]="tabs()" [active]="tab()" (pick)="openTab($event)">
       @if (notice()) {
         <div role="status" class="cf-alert" [class.err]="noticeErr()">{{ notice() }}</div>
       }
@@ -405,13 +386,7 @@ interface ExtractResponse {
           </div>
 
           @if (stats(); as st) {
-            <div class="cf-kpi-row">
-              <div class="cf-kpi"><small>Mẫu đã duyệt</small><strong>{{ st.verifiedSamples }} / {{ st.targetForLocalFineTune }}</strong></div>
-              <div class="cf-kpi"><small>Tỷ lệ đúng sẵn</small><strong>{{ st.zeroEditAccuracyPct }}%</strong></div>
-              <div class="cf-kpi"><small>Local Rule</small><strong>{{ st.localRuleCount }}</strong></div>
-              <div class="cf-kpi"><small>Local AI</small><strong>{{ st.localModelCount }}</strong></div>
-              <div class="cf-kpi"><small>Gemini Vision</small><strong>{{ st.cloudApiCount }}</strong></div>
-            </div>
+            <app-stat-strip class="cf-stats" [stats]="aiStats()" />
             <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:13px;">
               <span class="cf-pill" [class.ok]="st.cloudApiConfigured" [class.warn]="!st.cloudApiConfigured">
                 Gemini: {{ st.cloudApiConfigured ? 'Đã kết nối' : 'Chưa kết nối' }}
@@ -423,7 +398,7 @@ interface ExtractResponse {
           }
         </section>
       }
-    </div>
+    </app-page-frame>
   `
 })
 export class CFlowContractsPanelComponent {
@@ -433,11 +408,34 @@ export class CFlowContractsPanelComponent {
   private readonly http = inject(HttpClient);
   private readonly sanitizer = inject(DomSanitizer);
 
-  readonly tab = signal<'EXTRACT' | 'CONTRACTS' | 'PNL' | 'AI_DATA'>('EXTRACT');
+  readonly tab = signal<ContractTab>('EXTRACT');
   readonly projects = signal<ProjectRow[]>([]);
   readonly contracts = signal<ContractRow[]>([]);
   readonly pnlRows = signal<ProjectPnLRow[]>([]);
   readonly stats = signal<TrainingStats | null>(null);
+  readonly tabs = computed<PageTab<ContractTab>[]>(() => [
+    { key: 'EXTRACT', label: 'Đọc & duyệt hồ sơ' },
+    { key: 'CONTRACTS', label: 'Hợp đồng', count: this.contracts().length },
+    { key: 'PNL', label: 'Doanh thu - Giá vốn', count: this.pnlRows().length },
+    { key: 'AI_DATA', label: 'Dữ liệu AI', count: `${this.stats()?.verifiedSamples || 0}/${this.stats()?.targetForLocalFineTune || 500}` }
+  ]);
+  readonly aiStats = computed<PageStat[]>(() => {
+    const st = this.stats();
+    return st ? [
+      { label: 'Mẫu đã duyệt', value: `${st.verifiedSamples} / ${st.targetForLocalFineTune}`, icon: 'fa-regular fa-circle-check', tone: 'teal' },
+      { label: 'Tỷ lệ đúng sẵn', value: `${st.zeroEditAccuracyPct}%`, icon: 'fa-solid fa-percent', tone: 'green' },
+      { label: 'Local Rule', value: st.localRuleCount, icon: 'fa-solid fa-list-check', tone: 'blue' },
+      { label: 'Local AI', value: st.localModelCount, icon: 'fa-solid fa-microchip', tone: 'blue' },
+      { label: 'Gemini Vision', value: st.cloudApiCount, icon: 'fa-regular fa-eye', tone: 'amber' }
+    ] : [];
+  });
+
+  openTab(tab: ContractTab): void {
+    this.tab.set(tab);
+    if (tab === 'CONTRACTS') void this.loadContracts();
+    if (tab === 'PNL') void this.loadPnl();
+    if (tab === 'AI_DATA') void this.loadStats();
+  }
 
   private readonly uploads = inject(DriveUploadManagerService);
   private readonly vault = inject(PgliteVaultService);

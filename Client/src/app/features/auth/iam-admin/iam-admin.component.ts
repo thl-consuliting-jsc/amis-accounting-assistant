@@ -22,6 +22,7 @@ import {
 import { Access } from '../../../core/auth/workspace';
 import { ScreenHistory } from '../../../core/work/screen-history';
 import { describeDriveCallbackResult } from '../drive-callback.util';
+import { PageStat, PageTab, PageTabsComponent, StatStripComponent } from '../../../shared/page';
 import { PaginationBarComponent } from '../../../shared/pagination-bar.component';
 
 export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives' | 'audit';
@@ -29,10 +30,10 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
 @Component({
   selector: 'app-iam-admin',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, PaginationBarComponent],
+  imports: [CommonModule, FormsModule, RouterLink, PaginationBarComponent, PageTabsComponent, StatStripComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [`
-    .iam-shell { min-height: 100vh; background: var(--ui-surface-2); color: var(--ui-ink); font-family: system-ui, -apple-system, sans-serif; }
+    .iam-shell { min-height: 100vh; background: var(--ui-surface-2); color: var(--ui-ink); font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
     .iam-shell.embedded { min-height: auto; background: transparent; }
     .iam-shell * { box-sizing: border-box; }
     .iam-header { background: #fff; border-bottom: 1px solid var(--ui-border); padding: 12px 22px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; position: sticky; top: 0; z-index: 20; }
@@ -42,16 +43,12 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
     .iam-nav-btn { text-align: left; padding: 10px 12px; border-radius: 8px; border: 0; background: transparent; cursor: pointer; font-size: 14px; color: var(--ui-sub); font-weight: 500; display: flex; align-items: center; justify-content: space-between; }
     .iam-nav-btn:hover:not(.active) { background: var(--ui-surface-2); color: var(--ui-ink); }
     .iam-nav-btn.active { background: var(--ui-primary); color: #fff; font-weight: 600; }
-    .iam-embedded-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; }
-    .iam-embedded-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .iam-subtab { padding: 7px 12px; border-radius: 8px; border: 1px solid var(--ui-border); background: var(--ui-surface); color: var(--ui-sub); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-    .iam-subtab:hover:not(.active) { background: var(--ui-surface-2); color: var(--ui-ink); }
-    .iam-subtab.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
     .iam-main { padding: 22px; max-width: 1220px; min-width: 0; }
-    .iam-shell.embedded .iam-main { max-width: 100%; padding: 14px 20px 28px; }
+    .iam-main { --page-x: 0px; }
+    .iam-shell.embedded .iam-main { max-width: 100%; padding: 0 20px 28px; }
+    app-stat-strip { margin-bottom: 14px; }
     .card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 16px 18px; overflow-x: auto; box-shadow: 0 1px 2px rgba(15,23,42,.03); }
     .card + .card { margin-top: 14px; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
     .btn { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); cursor: pointer; font-size: 13px; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
     .btn:hover:not(:disabled) { background: var(--ui-surface-2); }
     .btn:disabled { opacity: .55; cursor: not-allowed; }
@@ -111,11 +108,10 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
       .iam-body { grid-template-columns: 1fr; }
       .iam-sidebar { flex-direction: row; overflow: auto; white-space: nowrap; min-width: 0; }
       .iam-shell.embedded .iam-main, .iam-main, .drawer-body, .drawer-title, .drawer-actions { padding: 12px; }
+      .iam-shell.embedded .iam-main { padding-top: 0; }
       .perm { grid-template-columns: 1fr; padding: 10px; }
       .drawer-actions .btn { padding: 9px; }
       .fields { grid-template-columns: 1fr; }
-      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-      .kpi-grid + * , .kpi-grid .card + .card { margin-top: 0; }
       .check-grid { grid-template-columns: 1fr; }
     }
   `],
@@ -181,34 +177,10 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
 
         <main class="iam-main">
           @if (embedded()) {
-            <div class="iam-embedded-bar">
-              <div class="iam-embedded-tabs">
-                <button type="button" class="iam-subtab" [class.active]="activeTab() === 'dashboard'" (click)="activeTab.set('dashboard')">
-                  Tổng quan
-                </button>
-                <button type="button" class="iam-subtab" [class.active]="activeTab() === 'members'" (click)="activeTab.set('members')">
-                  Thành viên &amp; Phân quyền
-                  @if ((dashboard()?.pendingMembersCount ?? 0) > 0) {
-                    <span class="badge b-pending" style="padding:1px 7px;font-size:12px;">{{ dashboard()!.pendingMembersCount }} chờ</span>
-                  }
-                </button>
-                <button type="button" class="iam-subtab" [class.active]="activeTab() === 'companies'" (click)="activeTab.set('companies')">
-                  Doanh nghiệp ({{ orgCompanies().length }})
-                </button>
-                <button type="button" class="iam-subtab" [class.active]="activeTab() === 'teams'" (click)="activeTab.set('teams')">
-                  Nhóm nhân sự ({{ teams().length }})
-                </button>
-                <button type="button" class="iam-subtab" [class.active]="activeTab() === 'drives'" (click)="activeTab.set('drives')">
-                  Kho Google Drive ({{ drives().length }})
-                </button>
-                <button type="button" class="iam-subtab" [class.active]="activeTab() === 'audit'" (click)="activeTab.set('audit')">
-                  Khóa kỳ &amp; Nhật ký
-                </button>
-              </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <app-page-tabs [tabs]="tabs()" [active]="activeTab()" (pick)="activeTab.set($event)">
                 @if (access.current()?.role === 'OWNER') {
                   <input aria-label="Nhập nhanh MST" type="text" #mstQuickEmb placeholder="Nhập nhanh MST..." style="width:150px;" />
-                  <button type="button" class="btn btn-primary btn-sm" (click)="register(mstQuickEmb.value); mstQuickEmb.value = ''">Gắn MST vào THL</button>
+                  <button type="button" class="thl-btn primary" (click)="register(mstQuickEmb.value); mstQuickEmb.value = ''">Gắn MST vào THL</button>
                 }
                 @if (organizations().length > 1) {
                   <select aria-label="Chọn tổ chức" [ngModel]="selectedOrgId()" (ngModelChange)="onSelectOrg($event)">
@@ -217,8 +189,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
                     }
                   </select>
                 }
-              </div>
-            </div>
+            </app-page-tabs>
           }
           @if (driveCallbackBanner; as banner) {
             <div class="card" [style.border-color]="banner.isSuccess ? '#16a34a' : '#ef4444'"
@@ -248,24 +219,7 @@ export type AdminTab = 'dashboard' | 'members' | 'companies' | 'teams' | 'drives
           }
 
           @if (activeTab() === 'dashboard' && dashboard()) {
-            <div class="kpi-grid">
-              <div class="card" style="cursor:pointer;" (click)="activeTab.set('members')">
-                <div style="font-size:12px;color:var(--ui-muted);">Thành viên hoạt động</div>
-                <div style="font-size:28px;font-weight:700;margin-top:4px;">{{ dashboard()!.activeMembersCount }}</div>
-              </div>
-              <div class="card" style="cursor:pointer;" (click)="activeTab.set('members')">
-                <div style="font-size:12px;color:var(--ui-muted);">Chờ phê duyệt</div>
-                <div style="font-size:28px;font-weight:700;color:var(--ui-warn);margin-top:4px;">{{ dashboard()!.pendingMembersCount }}</div>
-              </div>
-              <div class="card" style="cursor:pointer;" (click)="activeTab.set('companies')">
-                <div style="font-size:12px;color:var(--ui-muted);">Doanh nghiệp (MST)</div>
-                <div style="font-size:28px;font-weight:700;margin-top:4px;">{{ dashboard()!.companiesCount }}</div>
-              </div>
-              <div class="card" style="cursor:pointer;" (click)="activeTab.set('drives')">
-                <div style="font-size:12px;color:var(--ui-muted);">Kho Google Drive</div>
-                <div style="font-size:28px;font-weight:700;color:var(--ui-primary);margin-top:4px;">{{ drives().length || dashboard()!.driveVaultsCount }}</div>
-              </div>
-            </div>
+            <app-stat-strip [stats]="stats()" />
 
             @if (drives().length === 0 && access.current()?.role === 'OWNER') {
               <div class="card" style="margin-bottom:14px;background:var(--ui-warn-soft);border-color:var(--ui-warn-line);">
@@ -862,6 +816,27 @@ export class IamAdminComponent implements OnInit {
   readonly embedded = input<boolean>(false);
   readonly initialTab = input<AdminTab | null>(null);
   readonly activeTab = signal<AdminTab>('dashboard');
+  readonly tabs = computed<PageTab<AdminTab>[]>(() => {
+    const pending = this.dashboard()?.pendingMembersCount ?? 0;
+    return [
+      { key: 'dashboard', label: 'Tổng quan' },
+      { key: 'members', label: 'Thành viên & Phân quyền', alert: pending ? `${pending} chờ` : undefined },
+      { key: 'companies', label: 'Doanh nghiệp', count: this.orgCompanies().length },
+      { key: 'teams', label: 'Nhóm nhân sự', count: this.teams().length },
+      { key: 'drives', label: 'Kho Google Drive', count: this.drives().length },
+      { key: 'audit', label: 'Khóa kỳ & Nhật ký' }
+    ];
+  });
+  readonly stats = computed<PageStat[]>(() => {
+    const d = this.dashboard();
+    const open = (tab: AdminTab) => () => this.activeTab.set(tab);
+    return d ? [
+      { label: 'Thành viên hoạt động', value: d.activeMembersCount, icon: 'fa-solid fa-users', tone: 'teal', run: open('members') },
+      { label: 'Chờ phê duyệt', value: d.pendingMembersCount, icon: 'fa-regular fa-clock', tone: 'amber', loud: d.pendingMembersCount > 0, run: open('members') },
+      { label: 'Doanh nghiệp (MST)', value: d.companiesCount, icon: 'fa-solid fa-building', tone: 'blue', run: open('companies') },
+      { label: 'Kho Google Drive', value: this.drives().length || d.driveVaultsCount, icon: 'fa-solid fa-hard-drive', tone: 'green', run: open('drives') }
+    ] : [];
+  });
 
   constructor() {
     effect(() => {

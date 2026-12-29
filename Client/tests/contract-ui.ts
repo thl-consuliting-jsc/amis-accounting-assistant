@@ -61,7 +61,7 @@ try {
 
   // Drive lỗi thì hỏi; không đồng ý thì không duyệt.
   state.driveOk = false;
-  page.once('dialog', d => { state.dialog = d.message(); void d.dismiss(); });
+  page.once('dialog', d => { state.dialog = d.message(); d.dismiss().catch(() => {}); /* Chrome có thể đã tự đóng */ });
   await approve();
   await page.waitForFunction(() => true);
   for (let i = 0; i < 60 && !state.dialog; i++) await page.waitForTimeout(50);

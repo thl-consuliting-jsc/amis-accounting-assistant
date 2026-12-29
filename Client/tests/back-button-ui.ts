@@ -125,7 +125,7 @@ const tabs = async () => {
   await home(page).locator('h1').waitFor();
   const cases = [
     ['Sao kê ngân hàng', 'app-bank-statements-panel', /Sổ chi tiết/, { tab: 'LEDGER' }],
-    ['Hợp đồng, NT, QT', 'app-cflow-contracts-panel', /^\s*Hợp đồng \(/, { section: 'CONTRACTS' }],
+    ['Hợp đồng, NT, QT', 'app-cflow-contracts-panel', /^\s*Hợp đồng/, { section: 'CONTRACTS' }],
     ['Bảng lương, BHXH', 'app-step-documents-panel', /Tải|Gửi/, { tab: 'UPLOAD' }],
     ['Dữ liệu nền', 'app-master-data-panel', /^\s*Công trình/, { tab: 'A3' }],
     ['Quản trị tài khoản', 'app-iam-admin', /Nhóm nhân sự/, { tab: 'teams' }]
@@ -153,13 +153,13 @@ const companies = async () => {
   await step5(page).waitFor();
   const pick = async code => { await page.locator('.mst-picker button').first().click(); await page.locator('.mst-picker').getByText(code).last().click(); };
   await pick(second);
-  await step5(page).getByText('MST ' + second).waitFor();
+  await step5(page).getByRole('region', { name: 'MST ' + second }).waitFor();
   await page.reload();
-  await step5(page).getByText('MST ' + second).waitFor();
+  await step5(page).getByRole('region', { name: 'MST ' + second }).waitFor();
   await t.back();
-  await step5(page).getByText('MST ' + first).waitFor();
+  await step5(page).getByRole('region', { name: 'MST ' + first }).waitFor();
   await t.forward();
-  await step5(page).getByText('MST ' + second).waitFor();
+  await step5(page).getByRole('region', { name: 'MST ' + second }).waitFor();
   console.log('PASS Back, Tiến, F5 đúng công ty');
   await page.context().close();
 };

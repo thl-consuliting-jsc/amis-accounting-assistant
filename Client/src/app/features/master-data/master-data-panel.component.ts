@@ -7,6 +7,7 @@ import { Observable, firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { httpErrorMessage } from '../../shared/http-error-message';
+import { PageFrameComponent, PageTab } from '../../shared/page';
 import { ActionColumn, DataGridComponent, DateColumn, GridCellDirective, GridPill, LocalGrid, NumberColumn, PillColumn, TextColumn } from '../../shared/data-grid';
 
 interface MasterAccountDto {
@@ -141,15 +142,10 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
 @Component({
   standalone: true,
   selector: 'app-master-data-panel',
-  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective],
+  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective, PageFrameComponent],
   styles: [`
     :host { display: block; width: 100%; padding-bottom: 88px; }
-    .md-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
     .md-input, .md-select { max-width: 100%; box-sizing: border-box; }
-    @media (max-width: 640px) { .md-card { padding: 12px 10px; } }
-    .md-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-    .md-head h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--ui-ink); }
-    .md-sub { margin: 4px 0 0; font-size: 13px; color: var(--ui-muted); }
     .md-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .md-btn { padding: 8px 13px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
     .md-btn:hover:not(:disabled) { background: var(--ui-surface-2); }
@@ -159,15 +155,12 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
     .md-btn-amber { background: var(--ui-warn-chip); border-color: var(--ui-warn-line); color: var(--ui-warn); }
     .md-btn-amber:hover:not(:disabled) { background: var(--ui-warn-line); }
     .md-input, .md-select { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--ui-border-strong); background: #fff; color: var(--ui-ink); font-size: 13px; }
-    .md-banner { margin-top: 12px; padding: 10px 14px; border-radius: 12px; font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .md-banner { padding: 10px 14px; border-radius: 12px; font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
     .md-banner.ok { background: var(--ui-ok-soft); border: 1px solid var(--ui-ok-line); color: var(--ui-ok); }
     .md-banner.err { background: var(--ui-danger-soft); border: 1px solid var(--ui-danger-line); color: var(--ui-danger); }
     .md-banner.delta { background: var(--ui-warn-soft); border: 1px solid var(--ui-warn-line); color: var(--ui-warn); }
-    .md-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
-    .md-tab { padding: 8px 13px; border-radius: 8px; border: 1px solid var(--ui-border); background: var(--ui-surface); color: var(--ui-sub); font-size: 13px; font-weight: 600; cursor: pointer; }
-    .md-tab.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
-    .md-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-    .md-form { align-items: end; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; padding: 12px; border-radius: 12px; background: var(--ui-surface); border: 1px dashed var(--ui-border-strong); margin-bottom: 12px; }
+    .md-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .md-form { align-items: end; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; padding: 12px; border-radius: 12px; background: var(--ui-surface); border: 1px dashed var(--ui-border-strong); }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
     .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
     .pill.synced { background: var(--ui-ok-chip); color: var(--ui-ok); }
@@ -176,12 +169,8 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
     .md-empty { text-align: center; color: var(--ui-muted); padding: 24px 12px; font-size: 13px; }
   `],
   template: `
-    <div class="md-card">
-      <div class="md-head">
-        <div>
-          <h3>Dữ liệu nền · MST {{ taxCode() }}</h3>
-        </div>
-        <div class="md-actions">
+    <app-page-frame [name]="'Dữ liệu nền · MST ' + taxCode()" [tabs]="tabs()" [active]="tab()" (pick)="switchTab($event)">
+      <ng-container pageActions>
           @if (canWrite()) {
             <select aria-label="Loại danh mục cần nhập" class="md-select" [(ngModel)]="uploadKind" [disabled]="busy()">
               <option value="AUTO">Tự nhận diện tệp danh mục</option>
@@ -195,17 +184,16 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
               <option value="A5_RULES">Bảng quy tắc hạch toán</option>
               <option value="A5_LEDGER_HISTORY">Sổ Nhật ký chung</option>
             </select>
-            <label class="md-btn md-btn-primary">
+            <label class="thl-btn primary">
               <i class="fa-solid fa-file-excel" aria-hidden="true"></i>
               Nạp tệp Excel AMIS
               <input type="file" accept=".xlsx,.xlsm" multiple hidden [disabled]="busy()" (change)="onFilesSelected($any($event.target))" />
             </label>
           }
-          <button type="button" class="md-btn" [disabled]="busy()" (click)="reload()">
+          <button type="button" class="thl-btn" [disabled]="busy()" (click)="reload()">
             <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới
           </button>
-        </div>
-      </div>
+      </ng-container>
 
       @if (notice()) {
         <div class="md-banner ok"><span>{{ notice() }}</span></div>
@@ -233,29 +221,6 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
           </div>
         </div>
       }
-    </div>
-
-    <div class="md-card">
-      <div class="md-tabs">
-        <button type="button" class="md-tab" [class.active]="tab() === 'A1'" (click)="switchTab('A1')">
-          Tài khoản ({{ snapshot()?.accounts?.length ?? 0 }})
-        </button>
-        <button type="button" class="md-tab" [class.active]="tab() === 'A2'" (click)="switchTab('A2')">
-          Đối tượng ({{ snapshot()?.partners?.length ?? 0 }})
-        </button>
-        <button type="button" class="md-tab" [class.active]="tab() === 'A3'" (click)="switchTab('A3')">
-          Công trình ({{ snapshot()?.projects?.length ?? 0 }})
-        </button>
-        <button type="button" class="md-tab" [class.active]="tab() === 'A4'" (click)="switchTab('A4')">
-          Ngân hàng &amp; TSCĐ ({{ (snapshot()?.bankAccounts?.length ?? 0) + (snapshot()?.fixedAssets?.length ?? 0) }})
-        </button>
-        <button type="button" class="md-tab" [class.active]="tab() === 'A5'" (click)="switchTab('A5')">
-          Quy tắc hạch toán ({{ snapshot()?.rules?.length ?? 0 }})
-        </button>
-        <button type="button" class="md-tab" [class.active]="tab() === 'DELTA'" (click)="switchTab('DELTA')">
-          Lịch sử đồng bộ AMIS ({{ snapshot()?.deltaHistory?.length ?? 0 }})
-        </button>
-      </div>
 
       <div class="md-toolbar">
         <div class="md-actions">
@@ -355,7 +320,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
         }
       }
       @if (tab() === 'DELTA') { <app-data-grid [grid]="deltaGrid" /> }
-    </div>
+    </app-page-frame>
   `
 })
 export class MasterDataPanelComponent {
@@ -367,6 +332,17 @@ export class MasterDataPanelComponent {
 
   readonly snapshot = signal<MasterSnapshotDto | null>(null);
   readonly tab = signal<MasterTab>('A2');
+  readonly tabs = computed<PageTab<MasterTab>[]>(() => {
+    const s = this.snapshot();
+    return [
+      { key: 'A1', label: 'Tài khoản', count: s?.accounts?.length ?? 0 },
+      { key: 'A2', label: 'Đối tượng', count: s?.partners?.length ?? 0 },
+      { key: 'A3', label: 'Công trình', count: s?.projects?.length ?? 0 },
+      { key: 'A4', label: 'Ngân hàng & TSCĐ', count: (s?.bankAccounts?.length ?? 0) + (s?.fixedAssets?.length ?? 0) },
+      { key: 'A5', label: 'Quy tắc hạch toán', count: s?.rules?.length ?? 0 },
+      { key: 'DELTA', label: 'Lịch sử đồng bộ AMIS', count: s?.deltaHistory?.length ?? 0 }
+    ];
+  });
   readonly query = signal('');
   readonly partnerKindFilter = signal<'ALL' | 'CUSTOMER' | 'SUPPLIER' | 'EMPLOYEE'>('ALL');
   readonly syncFilter = signal<'ALL' | 'PENDING_AMIS' | 'SYNCED_AMIS'>('ALL');
