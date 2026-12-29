@@ -37,6 +37,14 @@
   </nav>
   }
 
+  <!-- Luôn ở trên hàng tab, để mọi màn báo cùng một chỗ. -->
+  @if (loginProblem(); as problem) {
+    @if (['INVOICES', 'SUPPLIERS', 'TAX', 'SCHEDULES', 'HISTORY', 'OVERVIEW'].includes(section())) {
+      <app-login-alert class="in-suite" [problem]="problem" [canFixGdt]="can('EINVOICE:SYNC')"
+        [canFixTax]="can('ETAX:SYNC') && can('GNT:SYNC')" [canStore]="canStoreCredentials()" (fix)="fixLogin($event)" />
+    }
+  }
+
   @if (section() === 'INVOICES' || section() === 'SUPPLIERS') {
     <div class="subtab-strip">
       <div class="subtab-left">
@@ -82,13 +90,6 @@
         <button type="button" [class.active]="section() === 'PARITY'" (click)="vaultSubTab.set('PARITY'); show('PARITY')">Đối chiếu dữ liệu</button>
       </div>
     </div>
-  }
-
-  @if (loginProblem(); as problem) {
-    @if (['INVOICES', 'SUPPLIERS', 'TAX', 'SCHEDULES', 'HISTORY', 'OVERVIEW'].includes(section())) {
-      <app-login-alert class="in-suite" [problem]="problem" [canFixGdt]="can('EINVOICE:SYNC')"
-        [canFixTax]="can('ETAX:SYNC') && can('GNT:SYNC')" [canStore]="canStoreCredentials()" (fix)="fixLogin($event)" />
-    }
   }
 
   @if (section() === 'BANK') {
@@ -206,124 +207,34 @@
     </div>
 
     @if (invoiceViewMode() === 'SUMMARY') {
-      <div class="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th><button type="button" class="th-sort-btn" [class.sorted]="invoiceSortBy() === 'shdon'" (click)="toggleInvoiceSort('shdon')">Số HĐ <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('shdon')" aria-hidden="true"></i></button></th>
-              <th><button type="button" class="th-sort-btn" [class.sorted]="invoiceSortBy() === 'khhdon'" (click)="toggleInvoiceSort('khhdon')">Ký hiệu <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('khhdon')" aria-hidden="true"></i></button></th>
-              <th><button type="button" class="th-sort-btn" [class.sorted]="invoiceSortBy() === 'tdlap'" (click)="toggleInvoiceSort('tdlap')">Ngày lập <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('tdlap')" aria-hidden="true"></i></button></th>
-              <th>{{filter.type === 'PURCHASE' ? 'Tên bên bán' : 'Tên bên mua'}}</th>
-              <th><button type="button" class="th-sort-btn" [class.sorted]="invoiceSortBy() === 'partnerTaxCode'" (click)="toggleInvoiceSort('partnerTaxCode')">{{filter.type === 'PURCHASE' ? 'MST bên bán' : 'MST bên mua'}} <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('partnerTaxCode')" aria-hidden="true"></i></button></th>
-              <th class="num"><button type="button" class="th-sort-btn th-sort-btn--num" [class.sorted]="invoiceSortBy() === 'tgtcthue'" (click)="toggleInvoiceSort('tgtcthue')">Chưa thuế <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('tgtcthue')" aria-hidden="true"></i></button></th>
-              <th class="num"><button type="button" class="th-sort-btn th-sort-btn--num" [class.sorted]="invoiceSortBy() === 'tgtthue'" (click)="toggleInvoiceSort('tgtthue')">Thuế <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('tgtthue')" aria-hidden="true"></i></button></th>
-              <th class="num"><button type="button" class="th-sort-btn th-sort-btn--num" [class.sorted]="invoiceSortBy() === 'tgtttbso'" (click)="toggleInvoiceSort('tgtttbso')">Tổng thanh toán <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('tgtttbso')" aria-hidden="true"></i></button></th>
-              <th><button type="button" class="th-sort-btn" [class.sorted]="invoiceSortBy() === 'tthai'" (click)="toggleInvoiceSort('tthai')">Trạng thái <i class="fa-solid th-sort-icon" [ngClass]="invoiceSortIcon('tthai')" aria-hidden="true"></i></button></th>
-              <th>Kiểm tra</th>
-              @if (showInvoiceFlags()) {
-                <th>Mẫu</th>
-                <th class="chk-col">Không KK</th>
-                <th class="chk-col">Từ chối KK</th>
-                <th class="chk-col">Không ĐK KT</th>
-              }
-              <th style="text-align:center;">Xem / In</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (invoice of sortedInvoices(); track invoice.id) {
-              @let chk = checkInvoice(invoice);
-              <tr>
-                <td><button type="button" class="link-id-btn code-link" style="border:0;background:transparent;padding:0;height:auto;" (click)="openInvoice(invoice)">{{invoice.shdon}}</button></td>
-                <td>{{invoice.khhdon}}</td>
-                <td>{{invoice.tdlap | date:'dd/MM/yyyy'}}</td>
-                <td style="max-width:210px;overflow:hidden;text-overflow:ellipsis;" [title]="(filter.type === 'PURCHASE' ? invoice.nbten : invoice.nmten) || ''">
-                  {{filter.type === 'PURCHASE' ? invoice.nbten : invoice.nmten}}
-                </td>
-                <td>{{filter.type === 'PURCHASE' ? invoice.nbmst : invoice.nmmst}}</td>
-                <td class="num">{{format(invoice.tgtcthue)}}</td>
-                <td class="num">{{format(invoice.tgtthue)}}</td>
-                <td class="num"><strong>{{format(invoice.tgtttbso)}}</strong></td>
-                <td>
-                  <span class="pill" [class.ok]="invoice.tthai === 1" [class.reauth]="invoice.tthai === 6" [class.running]="invoice.tthai !== 1 && invoice.tthai !== 6">
-                    @if (invoice.tthai === 1) { <i class="fa-solid fa-circle" style="font-size:12px;margin-right:5px;" aria-hidden="true"></i> }
-                    @else if (invoice.tthai === 6) { <i class="fa-solid fa-xmark" style="margin-right:4px;" aria-hidden="true"></i> }
-                    @else { <i class="fa-solid fa-rotate" style="font-size:12px;margin-right:4px;" aria-hidden="true"></i> }
-                    {{invoiceStatusLabel(invoice.tthai)}}
-                  </span>
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    class="inv-chk-pill"
-                    [class.ok]="chk.status === 'ok'"
-                    [class.warn]="chk.status === 'warn'"
-                    [class.err]="chk.status === 'error'"
-                    [title]="invoiceCheckTooltip(invoice)"
-                    (click)="checkDetailsOpen.set(true); openInvoice(invoice)">
-                    @if (chk.status === 'ok') { <i class="fa-solid fa-circle-check" aria-hidden="true"></i> }
-                    @else if (chk.status === 'warn') { <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> }
-                    @else { <i class="fa-solid fa-circle-xmark" aria-hidden="true"></i> }
-                    {{chk.summary}}
-                  </button>
-                </td>
-                @if (showInvoiceFlags()) {
-                  <td>{{invoice.khmshdon}}</td>
-                  <td class="chk-col"><input aria-label="Không kê khai" type="checkbox" [checked]="invoice.isNotForDeclaration" (change)="setFlag(invoice, 'isNotForDeclaration', $any($event.target).checked)"></td>
-                  <td class="chk-col"><input aria-label="Từ chối kê khai" type="checkbox" [checked]="invoice.isTuChoiKeKhai" (change)="setFlag(invoice, 'isRejectedForDeclaration', $any($event.target).checked)"></td>
-                  <td class="chk-col">
-                    @if (invoice.invoiceType === 'PURCHASE') {
-                      <input aria-label="Không đủ điều kiện khấu trừ" type="checkbox" [checked]="invoice.isKhongDuDieuKienKhauTru" (change)="setFlag(invoice, 'isNotDeductible', $any($event.target).checked)">
-                    } @else { — }
-                  </td>
-                }
-                <td style="text-align:center;">
-                  <div class="row-btns" style="justify-content:center;">
-                    <button type="button" class="icon-action-btn" (click)="openInvoice(invoice)" title="Xem hóa đơn"><i class="fa-regular fa-eye" aria-hidden="true"></i></button>
-                    <button type="button" class="icon-action-btn" (click)="openInvoice(invoice, true)" title="In / Xuất"><i class="fa-solid fa-print" aria-hidden="true"></i></button>
-                  </div>
-                </td>
-              </tr>
-            } @empty {
-              <tr><td [attr.colspan]="showInvoiceFlags() ? 15 : 11" class="empty">Không có hóa đơn phù hợp điều kiện lọc.</td></tr>
-            }
-          </tbody>
-        </table>
-      </div>
-      <footer class="pager">
-        <span>Hiển thị {{filter.offset + (invoices().length ? 1 : 0)}} – {{filter.offset + invoices().length}} / {{format(total())}} hóa đơn</span>
-        <select aria-label="Số dòng mỗi trang" [ngModel]="filter.limit" (ngModelChange)="setPageSize($event)" style="width:auto;min-width:96px;height:30px;min-height:30px;">
-          <option [value]="10">10 / trang</option>
-          <option [value]="20">20 / trang</option>
-          <option [value]="50">50 / trang</option>
-          <option [value]="100">100 / trang</option>
-        </select>
-        <button type="button" class="page-btn" (click)="previousPage()" [disabled]="filter.offset === 0"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
-        @for (p of invoicePageList(); track p) {
-          <button type="button" class="page-btn" [class.active]="p === invoiceCurrentPage()" (click)="goToInvoicePage(p)">{{p}}</button>
-        }
-        <button type="button" class="page-btn" (click)="nextPage()" [disabled]="filter.offset + filter.limit >= total()"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
-      </footer>
+      <app-data-grid [grid]="invoiceGrid" [loading]="loading() && !invoices().length" maxHeight="540px">
+        <ng-template gridCell="shdon" let-invoice><button type="button" class="link-id-btn code-link" style="border:0;background:transparent;padding:0;height:auto;" (click)="openInvoice(invoice)">{{invoice.shdon}}</button></ng-template>
+        <ng-template gridCell="check" let-invoice>
+          @let chk = checkInvoice(invoice);
+          <button
+            type="button"
+            class="inv-chk-pill"
+            [class.ok]="chk.status === 'ok'"
+            [class.warn]="chk.status === 'warn'"
+            [class.err]="chk.status === 'error'"
+            [title]="invoiceCheckTooltip(invoice)"
+            (click)="checkDetailsOpen.set(true); openInvoice(invoice)">
+            @if (chk.status === 'ok') { <i class="fa-solid fa-circle-check" aria-hidden="true"></i> }
+            @else if (chk.status === 'warn') { <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> }
+            @else { <i class="fa-solid fa-circle-xmark" aria-hidden="true"></i> }
+            {{chk.summary}}
+          </button>
+        </ng-template>
+        <ng-template gridCell="notDeclared" let-invoice><input class="flag-box" aria-label="Không kê khai" type="checkbox" [checked]="invoice.isNotForDeclaration" (change)="setFlag(invoice, 'isNotForDeclaration', $any($event.target).checked)"></ng-template>
+        <ng-template gridCell="rejected" let-invoice><input class="flag-box" aria-label="Từ chối kê khai" type="checkbox" [checked]="invoice.isTuChoiKeKhai" (change)="setFlag(invoice, 'isRejectedForDeclaration', $any($event.target).checked)"></ng-template>
+        <ng-template gridCell="notDeductible" let-invoice>
+          @if (invoice.invoiceType === 'PURCHASE') {
+            <input class="flag-box" aria-label="Không đủ điều kiện khấu trừ" type="checkbox" [checked]="invoice.isKhongDuDieuKienKhauTru" (change)="setFlag(invoice, 'isNotDeductible', $any($event.target).checked)">
+          } @else { — }
+        </ng-template>
+      </app-data-grid>
     } @else {
-      <div class="table-scroll">
-        <table>
-          <thead><tr><th>STT</th><th>Mẫu</th><th>Ký hiệu</th><th>Số HĐ</th><th>Ngày lập</th><th>MST đối tác</th><th>Mã hàng</th><th>Tên hàng hóa, dịch vụ</th><th>ĐVT</th><th class="num">SL</th><th class="num">Đơn giá</th><th class="num">Thành tiền</th><th>Thuế suất</th><th class="num">Tiền thuế</th></tr></thead>
-          <tbody>
-            @for (line of flatLines(); track $index; let idx = $index) {
-              <tr>
-                <td>{{idx + 1}}</td>
-                <td>{{line.khmshdon}}</td><td>{{line.khhdon}}</td><td>{{line.shdon}}</td>
-                <td>{{line.tdlap | date:'dd/MM/yyyy'}}</td>
-                <td>{{line.partnerTaxCode}}</td>
-                <td>{{line.mhhdvu}}</td><td>{{line.ten}}</td><td>{{line.dvtinh}}</td>
-                <td class="num">{{line.sluong}}</td><td class="num">{{format(line.dgia)}}</td>
-                <td class="num">{{format(line.thtien)}}</td><td>{{line.ltsuat}}</td><td class="num">{{format(line.tthue)}}</td>
-              </tr>
-            } @empty {
-              <tr><td colspan="14" class="empty">Chưa có dòng chi tiết hóa đơn trong kỳ đã chọn.</td></tr>
-            }
-          </tbody>
-        </table>
-      </div>
+      <app-data-grid [grid]="lineGrid" [loading]="loading() && !flatLines().length" maxHeight="540px" />
     }
   }
 
@@ -805,13 +716,13 @@
   @if (section() === 'TAX') {
     <div class="subtab-strip">
       <div class="subtab-left">
-        <button [style.display]="can('ETAX:VIEW') ? null : 'none'" type="button" [class.active]="taxSubTab() === 'DVC'" (click)="taxSubTab.set('DVC'); taxPage.set(1)">
+        <button [style.display]="can('ETAX:VIEW') ? null : 'none'" type="button" [class.active]="taxSubTab() === 'DVC'" (click)="taxSubTab.set('DVC'); resetTaxPages()">
           Tờ khai (Dịch vụ công)
         </button>
-        <button [style.display]="can('ETAX:VIEW') ? null : 'none'" type="button" [class.active]="taxSubTab() === 'TDT'" (click)="taxSubTab.set('TDT'); taxPage.set(1)">
+        <button [style.display]="can('ETAX:VIEW') ? null : 'none'" type="button" [class.active]="taxSubTab() === 'TDT'" (click)="taxSubTab.set('TDT'); resetTaxPages()">
           Tờ khai (Thuế điện tử)
         </button>
-        <button [style.display]="can('GNT:VIEW') ? null : 'none'" type="button" [class.active]="taxSubTab() === 'GNT'" (click)="taxSubTab.set('GNT'); taxPage.set(1)">
+        <button [style.display]="can('GNT:VIEW') ? null : 'none'" type="button" [class.active]="taxSubTab() === 'GNT'" (click)="taxSubTab.set('GNT'); resetTaxPages()">
           Giấy nộp tiền
         </button>
       </div>
@@ -870,93 +781,28 @@
         <span class="vn-date-wrap">
           <span class="vn-date-text">{{formatDateVi(filter.from)}}</span>
           <i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i>
-          <input class="vn-date-native" type="date" [(ngModel)]="filter.from" (ngModelChange)="taxPage.set(1); load()">
+          <input class="vn-date-native" type="date" [(ngModel)]="filter.from" (ngModelChange)="resetTaxPages(); load()">
         </span>
       </label>
       <label>Đến ngày
         <span class="vn-date-wrap">
           <span class="vn-date-text">{{formatDateVi(filter.to)}}</span>
           <i class="fa-regular fa-calendar vn-date-icon" aria-hidden="true"></i>
-          <input class="vn-date-native" type="date" [(ngModel)]="filter.to" (ngModelChange)="taxPage.set(1); load()">
+          <input class="vn-date-native" type="date" [(ngModel)]="filter.to" (ngModelChange)="resetTaxPages(); load()">
         </span>
       </label>
-      <button type="button" class="active" (click)="taxPage.set(1); load()" [disabled]="loading()"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Tìm kiếm</button>
+      <button type="button" class="active" (click)="resetTaxPages(); load()" [disabled]="loading()"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Tìm kiếm</button>
     </div>
 
     @if (taxSubTab() !== 'GNT') {
-      <div class="table-scroll">
-        <table style="min-width:760px;">
-          <thead>
-            <tr>
-              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'maGiaoDich'" (click)="toggleTaxSort('maGiaoDich')">Mã giao dịch <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('maGiaoDich')" aria-hidden="true"></i></button></th>
-              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'toKhai'" (click)="toggleTaxSort('toKhai')">Tờ khai / Phụ lục <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('toKhai')" aria-hidden="true"></i></button></th>
-              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'kyTinhThue'" (click)="toggleTaxSort('kyTinhThue')">Kỳ tính thuế <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('kyTinhThue')" aria-hidden="true"></i></button></th>
-              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'loaiToKhai'" (click)="toggleTaxSort('loaiToKhai')">Loại tờ khai <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('loaiToKhai')" aria-hidden="true"></i></button></th>
-              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'lanNop'" (click)="toggleTaxSort('lanNop')">Lần nộp <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('lanNop')" aria-hidden="true"></i></button></th>
-              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'ngayNop'" (click)="toggleTaxSort('ngayNop')">Ngày nộp <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('ngayNop')" aria-hidden="true"></i></button></th>
-              <th><button type="button" class="th-sort-btn" [class.sorted]="taxSortBy() === 'trangThai'" (click)="toggleTaxSort('trangThai')">Trạng thái <i class="fa-solid th-sort-icon" [ngClass]="taxSortIcon('trangThai')" aria-hidden="true"></i></button></th>
-              <th>Tệp &amp; Thông báo</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (tk of pagedDeclarations(); track tk.id) {
-              <tr>
-                <td><span class="code-link">{{tk.maGiaoDich}}</span></td>
-                <td style="max-width:260px;white-space:normal;line-height:1.35;"><strong>{{tk.toKhai}}</strong></td>
-                <td>{{tk.kyTinhThue}}</td>
-                <td>{{tk.loaiToKhai}}</td>
-                <td>{{tk.lanNop}}</td>
-                <td>{{tk.ngayNop | date:'dd/MM/yyyy HH:mm'}}</td>
-                <td>
-                  <span class="pill" [class.ok]="(tk.trangThai || '').toLowerCase().includes('chấp nhận')" [class.gap]="!(tk.trangThai || '').toLowerCase().includes('chấp nhận')">
-                    <i class="fa-solid" [class.fa-circle-check]="(tk.trangThai || '').toLowerCase().includes('chấp nhận')" [class.fa-clock]="!(tk.trangThai || '').toLowerCase().includes('chấp nhận')" style="margin-right:5px;" aria-hidden="true"></i>
-                    {{tk.trangThai}}
-                  </span>
-                </td>
-                <td class="suite-actions">
-                  <button [style.display]="can('ETAX:EXPORT') ? null : 'none'" type="button" (click)="downloadToKhai(tk.id)"><i class="fa-solid fa-download" aria-hidden="true"></i> Tải tệp</button>
-                  <button type="button" class="btn-soft-blue" (click)="selectedTaxDeclaration.set(tk)"><i class="fa-regular fa-bell" aria-hidden="true"></i> Thông báo &amp; đính kèm</button>
-                </td>
-              </tr>
-            } @empty { <tr><td colspan="8" class="empty">Chưa có dữ liệu tờ khai trong kỳ đã chọn.</td></tr> }
-          </tbody>
-        </table>
-      </div>
+      <app-data-grid [grid]="declarationGrid" [loading]="loading() && !activeTaxRows().length" maxHeight="540px">
+        <ng-template gridCell="maGiaoDich" let-tk><span class="code-link">{{tk.maGiaoDich}}</span></ng-template>
+      </app-data-grid>
     } @else {
-      <div class="table-scroll">
-        <table style="min-width:760px;">
-          <thead><tr><th>Mã giao dịch</th><th>Số giấy nộp tiền</th><th class="num">Số tiền</th><th>Loại tiền</th><th>Trạng thái</th><th>Ngày lập GNT</th><th>Ngày nộp thuế</th><th>Ngân hàng</th><th>Tệp</th></tr></thead>
-          <tbody>
-            @for (gnt of pagedTaxVouchers(); track gnt.id) {
-              <tr>
-                <td><span class="code-link">{{gnt.maGiaoDich}}</span></td>
-                <td>{{gnt.soGnt}}</td>
-                <td class="num"><strong>{{gnt.soTien}}</strong></td>
-                <td>{{gnt.loaiTien}}</td>
-                <td><span class="pill ok"><i class="fa-solid fa-circle-check" style="margin-right:5px;" aria-hidden="true"></i> {{gnt.trangThai}}</span></td>
-                <td>{{gnt.ngayLapGNT | date:'dd/MM/yyyy'}}</td>
-                <td>{{gnt.ngayNopThue}}</td>
-                <td>{{gnt.nganHang}}</td>
-                <td><button [style.display]="can('GNT:EXPORT') ? null : 'none'" type="button" (click)="downloadGnt(gnt.id)"><i class="fa-solid fa-download" aria-hidden="true"></i> Tải tệp</button></td>
-              </tr>
-            } @empty { <tr><td colspan="9" class="empty">Chưa có giấy nộp tiền trong kỳ đã chọn.</td></tr> }
-          </tbody>
-        </table>
-      </div>
+      <app-data-grid [grid]="voucherGrid" [loading]="loading() && !filteredTaxVouchers().length" maxHeight="540px">
+        <ng-template gridCell="maGiaoDich" let-gnt><span class="code-link">{{gnt.maGiaoDich}}</span></ng-template>
+      </app-data-grid>
     }
-    <footer class="pager">
-      <span>Hiển thị {{taxStartIndex()}} – {{taxEndIndex()}} trên {{format(taxTotalCount())}} {{taxSubTab() === 'GNT' ? 'chứng từ' : 'tờ khai'}}</span>
-      <select aria-label="Số dòng mỗi trang" [ngModel]="taxPageSize()" (ngModelChange)="setTaxPageSize($event)" style="width:auto;min-width:96px;height:30px;min-height:30px;">
-        <option [value]="10">10 / trang</option>
-        <option [value]="20">20 / trang</option>
-        <option [value]="50">50 / trang</option>
-      </select>
-      <button type="button" class="page-btn" (click)="goToTaxPage(taxPage() - 1)" [disabled]="taxPage() <= 1"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
-      @for (p of taxPageList(); track p) {
-        <button type="button" class="page-btn" [class.active]="p === taxPage()" (click)="goToTaxPage(p)">{{p}}</button>
-      }
-      <button type="button" class="page-btn" (click)="goToTaxPage(taxPage() + 1)" [disabled]="taxPage() >= taxTotalPages()"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
-    </footer>
   }
 
   @if (section() === 'OVERVIEW') {

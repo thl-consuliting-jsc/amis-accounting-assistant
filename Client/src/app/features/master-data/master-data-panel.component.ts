@@ -7,7 +7,7 @@ import { Observable, firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
 import { httpErrorMessage } from '../../shared/http-error-message';
-import { PaginationBarComponent } from '../../shared/pagination-bar.component';
+import { ActionColumn, DataGridComponent, DateColumn, GridCellDirective, GridPill, LocalGrid, NumberColumn, PillColumn, TextColumn } from '../../shared/data-grid';
 
 interface MasterAccountDto {
   accountNumber: string;
@@ -141,7 +141,7 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
 @Component({
   standalone: true,
   selector: 'app-master-data-panel',
-  imports: [CommonModule, FormsModule, PaginationBarComponent],
+  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective],
   styles: [`
     :host { display: block; width: 100%; padding-bottom: 88px; }
     .md-card { background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
@@ -168,12 +168,6 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
     .md-tab.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; }
     .md-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
     .md-form { align-items: end; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; padding: 12px; border-radius: 12px; background: var(--ui-surface); border: 1px dashed var(--ui-border-strong); margin-bottom: 12px; }
-    .md-table-wrap { overflow-x: auto; border: 1px solid var(--ui-border); border-radius: 12px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 9px 11px; border-bottom: 1px solid var(--ui-border); text-align: left; }
-    th { background: var(--ui-surface); color: var(--ui-muted); font-weight: 600; white-space: nowrap; }
-    tr:last-child td { border-bottom: 0; }
-    @media (max-width: 1100px) { .md-table-wrap > table { min-width: 860px; } }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
     .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
     .pill.synced { background: var(--ui-ok-chip); color: var(--ui-ok); }
@@ -266,22 +260,22 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
       <div class="md-toolbar">
         <div class="md-actions">
           <input aria-label="Tìm theo mã, tên, MST, tài khoản" type="text" class="md-input" style="min-width:240px;" placeholder="Tìm theo mã, tên, MST, tài khoản..."
-                 [ngModel]="query()" (ngModelChange)="query.set($event); page.set(1)" />
+                 [ngModel]="query()" (ngModelChange)="query.set($event); resetPages()" />
           @if (tab() === 'A2') {
-            <select aria-label="Lọc theo loại đối tượng" class="md-select" [ngModel]="partnerKindFilter()" (ngModelChange)="partnerKindFilter.set($event); page.set(1)">
+            <select aria-label="Lọc theo loại đối tượng" class="md-select" [ngModel]="partnerKindFilter()" (ngModelChange)="partnerKindFilter.set($event); resetPages()">
               <option value="ALL">Tất cả đối tượng</option>
               <option value="CUSTOMER">Khách hàng</option>
               <option value="SUPPLIER">Nhà cung cấp</option>
               <option value="EMPLOYEE">Nhân viên</option>
             </select>
-            <select aria-label="Lọc theo trạng thái AMIS" class="md-select" [ngModel]="syncFilter()" (ngModelChange)="syncFilter.set($event); page.set(1)">
+            <select aria-label="Lọc theo trạng thái AMIS" class="md-select" [ngModel]="syncFilter()" (ngModelChange)="syncFilter.set($event); resetPages()">
               <option value="ALL">Mọi trạng thái AMIS</option>
               <option value="PENDING_AMIS">Chờ nhập AMIS</option>
               <option value="SYNCED_AMIS">Đã có trên AMIS</option>
             </select>
           }
           @if (tab() === 'A3') {
-            <select aria-label="Lọc theo trạng thái AMIS" class="md-select" [ngModel]="syncFilter()" (ngModelChange)="syncFilter.set($event); page.set(1)">
+            <select aria-label="Lọc theo trạng thái AMIS" class="md-select" [ngModel]="syncFilter()" (ngModelChange)="syncFilter.set($event); resetPages()">
               <option value="ALL">Mọi trạng thái AMIS</option>
               <option value="PENDING_AMIS">Chờ nhập AMIS</option>
               <option value="SYNCED_AMIS">Đã có trên AMIS</option>
@@ -341,176 +335,33 @@ type MasterTab = 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'DELTA';
         </div>
       }
 
-      @if (tab() === 'A1') {
-        <div class="md-table-wrap">
-          <table>
-            <thead><tr><th>Số TK</th><th>Tên tài khoản</th><th>Tính chất</th><th>Trạng thái</th><th>Đồng bộ AMIS</th></tr></thead>
-            <tbody>
-              @for (a of pagedAccounts(); track a.accountNumber) {
-                <tr>
-                  <td class="mono">{{ a.accountNumber }}</td>
-                  <td>{{ a.accountName }}</td>
-                  <td>{{ a.nature }}</td>
-                  <td>{{ a.status }}</td>
-                  <td><span class="pill" [class.synced]="a.syncStatus === 'SYNCED_AMIS'" [class.pending]="a.syncStatus !== 'SYNCED_AMIS'">{{ syncLabel(a.syncStatus) }}</span></td>
-                </tr>
-              } @empty {
-                <tr><td colspan="5" class="md-empty">Chưa nạp hệ thống tài khoản. Hãy chọn tệp danh mục tài khoản xuất từ AMIS ở góc trên bên phải.</td></tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      }
-
-      @if (tab() === 'A2') {
-        <div class="md-table-wrap">
-          <table>
-            <thead><tr><th>Loại</th><th>Mã AMIS</th><th>Tên đối tượng</th><th>MST / CCCD</th><th>Địa chỉ / Đơn vị</th><th>Trạng thái AMIS</th></tr></thead>
-            <tbody>
-              @for (p of pagedPartners(); track p.kind + ':' + p.amisCode) {
-                <tr>
-                  <td><span class="pill kind">{{ partnerKindLabel(p.kind) }}</span></td>
-                  <td class="mono">{{ p.amisCode }}</td>
-                  <td><strong>{{ p.name }}</strong></td>
-                  <td class="mono">{{ p.taxCodeOrIdentity || '—' }}</td>
-                  <td>{{ p.address || p.department || '—' }}</td>
-                  <td><span class="pill" [class.synced]="p.syncStatus === 'SYNCED_AMIS'" [class.pending]="p.syncStatus !== 'SYNCED_AMIS'">{{ syncLabel(p.syncStatus) }}</span></td>
-                </tr>
-              } @empty {
-                <tr><td colspan="6" class="md-empty">Chưa có đối tượng phù hợp. Nạp tệp danh mục Khách hàng / Nhà cung cấp / Nhân viên xuất từ AMIS.</td></tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      }
-
-      @if (tab() === 'A3') {
-        <div class="md-table-wrap">
-          <table>
-            <thead><tr><th>Mã công trình</th><th>Tên công trình / vụ việc</th><th>Tình trạng</th><th>Ngày BĐ / KT</th><th>Trạng thái AMIS</th></tr></thead>
-            <tbody>
-              @for (pr of pagedProjects(); track pr.projectCode) {
-                <tr>
-                  <td class="mono">{{ pr.projectCode }}</td>
-                  <td><strong>{{ pr.projectName }}</strong></td>
-                  <td>{{ pr.status }}</td>
-                  <td>{{ pr.startDate || '—' }} @if (pr.endDate) { → {{ pr.endDate }} }</td>
-                  <td><span class="pill" [class.synced]="pr.syncStatus === 'SYNCED_AMIS'" [class.pending]="pr.syncStatus !== 'SYNCED_AMIS'">{{ syncLabel(pr.syncStatus) }}</span></td>
-                </tr>
-              } @empty {
-                <tr><td colspan="5" class="md-empty">Chưa có danh mục công trình. Nạp tệp công trình xuất từ AMIS hoặc thêm mới.</td></tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      }
-
+      @if (tab() === 'A1') { <app-data-grid [grid]="accountGrid" /> }
+      @if (tab() === 'A2') { <app-data-grid [grid]="partnerGrid" /> }
+      @if (tab() === 'A3') { <app-data-grid [grid]="projectGrid" /> }
       @if (tab() === 'A4') {
         <h4 style="margin:4px 0 8px;font-size:14px;color:var(--ui-body);">Tài khoản ngân hàng ({{ snapshot()?.bankAccounts?.length ?? 0 }})</h4>
-        <div class="md-table-wrap" style="margin-bottom:14px;">
-          <table>
-            <thead><tr><th>Số tài khoản</th><th>Ngân hàng</th><th>TK hạch toán</th><th>Trạng thái</th></tr></thead>
-            <tbody>
-              @for (b of snapshot()?.bankAccounts ?? []; track b.accountNumber) {
-                <tr>
-                  <td class="mono">{{ b.accountNumber }}</td>
-                  <td>{{ b.bankName }}</td>
-                  <td class="mono">{{ b.glAccount }}</td>
-                  <td><span class="pill synced">{{ b.status }}</span></td>
-                </tr>
-              } @empty {
-                <tr><td colspan="4" class="md-empty">Chưa nạp danh sách tài khoản ngân hàng.</td></tr>
-              }
-            </tbody>
-          </table>
-        </div>
+        <app-data-grid [grid]="bankGrid" />
         <h4 style="margin:4px 0 8px;font-size:14px;color:var(--ui-body);">Sổ Tài sản cố định ({{ snapshot()?.fixedAssets?.length ?? 0 }})</h4>
-        <div class="md-table-wrap">
-          <table>
-            <thead><tr><th>Mã tài sản</th><th>Tên tài sản</th><th>Loại tài sản</th><th>Ngày ghi tăng</th><th>Thời gian SD (tháng)</th></tr></thead>
-            <tbody>
-              @for (fa of snapshot()?.fixedAssets ?? []; track fa.assetCode) {
-                <tr>
-                  <td class="mono">{{ fa.assetCode }}</td>
-                  <td><strong>{{ fa.assetName }}</strong></td>
-                  <td>{{ fa.assetType }}</td>
-                  <td>{{ fa.increaseDate || '—' }}</td>
-                  <td>{{ fa.usefulLifeMonths }}</td>
-                </tr>
-              } @empty {
-                <tr><td colspan="5" class="md-empty">Chưa nạp sổ tài sản cố định.</td></tr>
-              }
-            </tbody>
-          </table>
-        </div>
+        <app-data-grid [grid]="assetGrid" />
       }
-
       @if (tab() === 'A5') {
-        <div class="md-table-wrap">
-          <table>
-            <thead><tr><th>Mã QT</th><th>Nhóm</th><th>Nghiệp vụ</th><th>TK Nợ</th><th>TK Có</th><th>Chứng từ AMIS</th><th>Dấu hiệu / Từ khóa</th>@if (canWrite()) { <th>Thao tác</th> }</tr></thead>
-            <tbody>
-              @for (r of pagedRules(); track r.ruleCode) {
-                <tr [style.opacity]="r.isActive ? 1 : 0.55">
-                  <td class="mono">{{ r.ruleCode }}</td>
-                  <td><span class="pill kind">{{ r.groupName }}</span></td>
-                  <td><strong>{{ r.transactionName }}</strong> @if (!r.isActive) { <span class="pill pending">Đang tắt</span> }</td>
-                  <td class="mono">{{ r.debitAccount }}</td>
-                  <td class="mono">{{ r.creditAccount }}</td>
-                  <td>{{ r.amisVoucherType || '—' }}</td>
-                  <td style="max-width:280px;color:var(--ui-sub);">{{ r.detectionHint || r.keywords || '—' }}</td>
-                  @if (canWrite()) {
-                    <td style="white-space:nowrap;">
-                      <button type="button" class="md-btn" [disabled]="busy()" [attr.aria-label]="'Sửa quy tắc ' + r.ruleCode" (click)="editRule(r)">Sửa</button>
-                      <button type="button" class="md-btn" [disabled]="busy()" [attr.aria-label]="(r.isActive ? 'Tắt' : 'Bật') + ' quy tắc ' + r.ruleCode" (click)="toggleRule(r)">{{ r.isActive ? 'Tắt' : 'Bật' }}</button>
-                      <button type="button" class="md-btn" [disabled]="busy()" [attr.aria-label]="'Xóa quy tắc ' + r.ruleCode" (click)="deleteRule(r)">Xóa</button>
-                    </td>
-                  }
-                </tr>
-              } @empty {
-                <tr><td [attr.colspan]="canWrite() ? 8 : 7" class="md-empty">Chưa có quy tắc hạch toán. Bấm "Nạp bộ quy tắc mẫu THL" hoặc tải lên file bảng quy tắc Excel.</td></tr>
-              }
-            </tbody>
-          </table>
-        </div>
+        <app-data-grid [grid]="ruleGrid">
+          <ng-template gridCell="transactionName" let-r><strong>{{ r.transactionName }}</strong> @if (!r.isActive) { <span class="pill pending">Đang tắt</span> }</ng-template>
+          <ng-template gridCell="edit" let-r>
+            <span class="row-btns">
+              <button type="button" class="md-btn" [disabled]="busy()" [attr.aria-label]="'Sửa quy tắc ' + r.ruleCode" (click)="editRule(r)">Sửa</button>
+              <button type="button" class="md-btn" [disabled]="busy()" [attr.aria-label]="(r.isActive ? 'Tắt' : 'Bật') + ' quy tắc ' + r.ruleCode" (click)="toggleRule(r)">{{ r.isActive ? 'Tắt' : 'Bật' }}</button>
+              <button type="button" class="md-btn" [disabled]="busy()" [attr.aria-label]="'Xóa quy tắc ' + r.ruleCode" (click)="deleteRule(r)">Xóa</button>
+            </span>
+          </ng-template>
+        </app-data-grid>
         @if ((snapshot()?.ledgerHints?.length ?? 0) > 0) {
           <p style="margin:10px 0 0;font-size:13px;color:var(--ui-primary);">
             Đã học <strong>{{ snapshot()!.ledgerHints.length }} mẫu định khoản lịch sử</strong> từ Sổ Nhật ký chung.
           </p>
         }
       }
-
-      @if (tab() === 'DELTA') {
-        <div class="md-table-wrap">
-          <table>
-            <thead><tr><th>Kỳ chốt</th><th>Đối tượng đã gộp</th><th>Công trình đã gộp</th><th>Người xác nhận</th><th>Tệp lưu Drive</th><th>Thời điểm</th></tr></thead>
-            <tbody>
-              @for (h of snapshot()?.deltaHistory ?? []; track h.batchId) {
-                <tr>
-                  <td class="mono">{{ h.period }}</td>
-                  <td>{{ h.promotedPartners }}</td>
-                  <td>{{ h.promotedProjects }}</td>
-                  <td>{{ h.confirmedBy }}</td>
-                  <td>{{ h.driveFileName || '—' }}</td>
-                  <td>{{ h.confirmedAtUtc | date:'dd/MM/yyyy HH:mm' }}</td>
-                </tr>
-              } @empty {
-                <tr><td colspan="6" class="md-empty">Chưa có đợt xác nhận bổ sung AMIS nào.</td></tr>
-              }
-            </tbody>
-          </table>
-        </div>
-      }
-
-      @if (activeTotal() > 0 && (tab() === 'A1' || tab() === 'A2' || tab() === 'A3' || tab() === 'A5')) {
-        <app-pagination-bar
-          [total]="activeTotal()"
-          [page]="page()"
-          [pageSize]="pageSize()"
-          [unit]="activeUnit()"
-          (pageChange)="page.set($event)"
-          (pageSizeChange)="pageSize.set($event); page.set(1)" />
-      }
+      @if (tab() === 'DELTA') { <app-data-grid [grid]="deltaGrid" /> }
     </div>
   `
 })
@@ -526,8 +377,6 @@ export class MasterDataPanelComponent {
   readonly query = signal('');
   readonly partnerKindFilter = signal<'ALL' | 'CUSTOMER' | 'SUPPLIER' | 'EMPLOYEE'>('ALL');
   readonly syncFilter = signal<'ALL' | 'PENDING_AMIS' | 'SYNCED_AMIS'>('ALL');
-  readonly page = signal(1);
-  readonly pageSize = signal(20);
   readonly busy = signal(false);
   readonly notice = signal<string | null>(null);
   readonly error = signal<string | null>(null);
@@ -584,30 +433,86 @@ export class MasterDataPanelComponent {
     );
   });
 
-  readonly pagedAccounts = computed(() => this.slice(this.filteredAccounts()));
-  readonly pagedPartners = computed(() => this.slice(this.filteredPartners()));
-  readonly pagedProjects = computed(() => this.slice(this.filteredProjects()));
-  readonly pagedRules = computed(() => this.slice(this.filteredRules()));
+  private syncPill(status: string): GridPill { return { text: this.syncLabel(status), tone: status === 'SYNCED_AMIS' ? 'ok' : 'warn' }; }
 
-  readonly activeTotal = computed(() => {
-    switch (this.tab()) {
-      case 'A1': return this.filteredAccounts().length;
-      case 'A2': return this.filteredPartners().length;
-      case 'A3': return this.filteredProjects().length;
-      case 'A5': return this.filteredRules().length;
-      default: return 0;
-    }
+  readonly accountGrid = new LocalGrid<MasterAccountDto>({
+    unit: 'tài khoản', empty: 'Chưa nạp hệ thống tài khoản. Hãy chọn tệp danh mục tài khoản xuất từ AMIS ở góc trên bên phải.', id: x => x.accountNumber, rows: () => this.filteredAccounts(),
+    columns: [
+      new TextColumn({ key: 'accountNumber', label: 'Số TK', look: 'mono', value: x => x.accountNumber }),
+      new TextColumn({ key: 'accountName', label: 'Tên tài khoản', wrap: true, value: x => x.accountName }),
+      new TextColumn({ key: 'nature', label: 'Tính chất', value: x => x.nature }),
+      new TextColumn({ key: 'status', label: 'Trạng thái', value: x => x.status }),
+      new PillColumn({ key: 'syncStatus', label: 'Đồng bộ AMIS', pill: x => this.syncPill(x.syncStatus) })
+    ]
+  });
+  readonly partnerGrid = new LocalGrid<MasterPartnerDto>({
+    unit: 'đối tượng', empty: 'Chưa có đối tượng phù hợp. Nạp tệp danh mục Khách hàng / Nhà cung cấp / Nhân viên xuất từ AMIS.', id: x => x.kind + ':' + x.amisCode, rows: () => this.filteredPartners(),
+    columns: [
+      new PillColumn({ key: 'kind', label: 'Loại', pill: x => ({ text: this.partnerKindLabel(x.kind), tone: 'info' }) }),
+      new TextColumn({ key: 'amisCode', label: 'Mã AMIS', look: 'mono', value: x => x.amisCode }),
+      new TextColumn({ key: 'name', label: 'Tên đối tượng', look: 'strong', wrap: true, value: x => x.name }),
+      new TextColumn({ key: 'taxCode', label: 'MST / CCCD', look: 'mono', value: x => x.taxCodeOrIdentity }),
+      new TextColumn({ key: 'address', label: 'Địa chỉ / Đơn vị', wrap: true, value: x => x.address || x.department }),
+      new PillColumn({ key: 'syncStatus', label: 'Trạng thái AMIS', pill: x => this.syncPill(x.syncStatus) })
+    ]
+  });
+  readonly projectGrid = new LocalGrid<MasterProjectDto>({
+    unit: 'công trình', empty: 'Chưa có danh mục công trình. Nạp tệp công trình xuất từ AMIS hoặc thêm mới.', id: x => x.projectCode, rows: () => this.filteredProjects(),
+    columns: [
+      new TextColumn({ key: 'projectCode', label: 'Mã công trình', look: 'mono', value: x => x.projectCode }),
+      new TextColumn({ key: 'projectName', label: 'Tên công trình / vụ việc', look: 'strong', wrap: true, value: x => x.projectName }),
+      new TextColumn({ key: 'status', label: 'Tình trạng', value: x => x.status }),
+      new TextColumn({ key: 'dates', label: 'Ngày BĐ / KT', sortable: false, value: x => (x.startDate || '—') + (x.endDate ? ' → ' + x.endDate : '') }),
+      new PillColumn({ key: 'syncStatus', label: 'Trạng thái AMIS', pill: x => this.syncPill(x.syncStatus) })
+    ]
+  });
+  readonly bankGrid = new LocalGrid<MasterBankAccountDto>({
+    unit: 'tài khoản', empty: 'Chưa nạp danh sách tài khoản ngân hàng.', id: x => x.accountNumber, rows: () => this.snapshot()?.bankAccounts ?? [],
+    columns: [
+      new TextColumn({ key: 'accountNumber', label: 'Số tài khoản', look: 'mono', value: x => x.accountNumber }),
+      new TextColumn({ key: 'bankName', label: 'Ngân hàng', wrap: true, value: x => x.bankName }),
+      new TextColumn({ key: 'glAccount', label: 'TK hạch toán', look: 'mono', value: x => x.glAccount }),
+      new PillColumn({ key: 'status', label: 'Trạng thái', pill: x => ({ text: x.status, tone: 'ok' }) })
+    ]
+  });
+  readonly assetGrid = new LocalGrid<MasterFixedAssetDto>({
+    unit: 'tài sản', empty: 'Chưa nạp sổ tài sản cố định.', id: x => x.assetCode, rows: () => this.snapshot()?.fixedAssets ?? [],
+    columns: [
+      new TextColumn({ key: 'assetCode', label: 'Mã tài sản', look: 'mono', value: x => x.assetCode }),
+      new TextColumn({ key: 'assetName', label: 'Tên tài sản', look: 'strong', wrap: true, value: x => x.assetName }),
+      new TextColumn({ key: 'assetType', label: 'Loại tài sản', value: x => x.assetType }),
+      new TextColumn({ key: 'increaseDate', label: 'Ngày ghi tăng', sortable: false, value: x => x.increaseDate }),
+      new NumberColumn({ key: 'usefulLifeMonths', label: 'Thời gian SD (tháng)', value: x => x.usefulLifeMonths })
+    ]
+  });
+  readonly ruleGrid = new LocalGrid<MasterAccountingRuleDto>({
+    unit: 'quy tắc', empty: 'Chưa có quy tắc hạch toán. Bấm "Nạp bộ quy tắc mẫu THL" hoặc tải lên file bảng quy tắc Excel.', id: x => x.ruleCode, rows: () => this.filteredRules(),
+    faded: x => !x.isActive,
+    columns: [
+      new TextColumn({ key: 'ruleCode', label: 'Mã QT', look: 'mono', value: x => x.ruleCode }),
+      new PillColumn({ key: 'groupName', label: 'Nhóm', pill: x => ({ text: x.groupName, tone: 'info' }) }),
+      new TextColumn({ key: 'transactionName', label: 'Nghiệp vụ', wrap: true, value: x => x.transactionName }),
+      new TextColumn({ key: 'debitAccount', label: 'TK Nợ', look: 'mono', value: x => x.debitAccount }),
+      new TextColumn({ key: 'creditAccount', label: 'TK Có', look: 'mono', value: x => x.creditAccount }),
+      new TextColumn({ key: 'amisVoucherType', label: 'Chứng từ AMIS', value: x => x.amisVoucherType }),
+      new TextColumn({ key: 'hint', label: 'Dấu hiệu / Từ khóa', wrap: true, maxWidth: 280, value: x => x.detectionHint || x.keywords }),
+      new ActionColumn({ key: 'edit', label: 'Thao tác', hidden: () => !this.canWrite(), actions: [] })
+    ]
+  });
+  readonly deltaGrid = new LocalGrid<MasterDeltaHistoryDto>({
+    unit: 'đợt', empty: 'Chưa có đợt xác nhận bổ sung AMIS nào.', id: x => x.batchId, rows: () => this.snapshot()?.deltaHistory ?? [],
+    columns: [
+      new TextColumn({ key: 'period', label: 'Kỳ chốt', look: 'mono', value: x => x.period }),
+      new NumberColumn({ key: 'promotedPartners', label: 'Đối tượng đã gộp', value: x => x.promotedPartners }),
+      new NumberColumn({ key: 'promotedProjects', label: 'Công trình đã gộp', value: x => x.promotedProjects }),
+      new TextColumn({ key: 'confirmedBy', label: 'Người xác nhận', maxWidth: 220, value: x => x.confirmedBy }),
+      new TextColumn({ key: 'driveFileName', label: 'Tệp lưu Drive', wrap: true, value: x => x.driveFileName }),
+      new DateColumn({ key: 'confirmedAtUtc', label: 'Thời điểm', time: true, value: x => x.confirmedAtUtc })
+    ]
   });
 
-  readonly activeUnit = computed(() => {
-    switch (this.tab()) {
-      case 'A1': return 'tài khoản';
-      case 'A2': return 'đối tượng';
-      case 'A3': return 'công trình';
-      case 'A5': return 'quy tắc';
-      default: return 'dòng';
-    }
-  });
+  /** Đổi bộ lọc hoặc đổi tab thì về trang đầu. */
+  resetPages(): void { for (const g of [this.accountGrid, this.partnerGrid, this.projectGrid, this.ruleGrid]) g.reset(); }
 
   constructor() {
     const screens = inject(ScreenHistory);
@@ -631,18 +536,13 @@ export class MasterDataPanelComponent {
     });
   }
 
-  private slice<T>(list: T[]): T[] {
-    const start = (this.page() - 1) * this.pageSize();
-    return list.slice(start, start + this.pageSize());
-  }
-
   private endpoint(suffix = ''): string {
     return `${apiBaseUrl()}/master/${encodeURIComponent(this.taxCode())}${suffix}`;
   }
 
   switchTab(t: MasterTab): void {
     this.tab.set(t);
-    this.page.set(1);
+    this.resetPages();
     this.closeRuleForm();
   }
 

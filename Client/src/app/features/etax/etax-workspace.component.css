@@ -372,7 +372,7 @@ h5 { margin: 0 0 8px; font-size: 12px; color: var(--ui-primary); letter-spacing:
 .head-btn.primary { background: var(--ui-info); border-color: var(--ui-info); color: #fff; }
 .head-btn.primary:hover { background: var(--ui-info); }
 
-.suite-actions, .pager { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.suite-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .suite-tabs { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 20px; border-bottom: 1px solid var(--ui-border); background: #fff; }
 .suite-tabs-main { display: flex; align-items: center; gap: 4px; overflow-x: auto; }
 .suite-tabs-main button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; color: var(--ui-sub); height: 44px; padding: 0 16px; font-size: 14px; font-weight: 600; gap: 8px; }
@@ -445,22 +445,15 @@ label.check { display: flex; gap: 8px; align-items: flex-start; min-height: 26px
 .check input, .flags input, td.chk-col input { width: auto; min-height: 0; height: auto; margin: 0; cursor: pointer; }
 .check small { display: block; font-weight: 400; color: var(--ui-muted); font-size: 12px; margin-top: 2px; }
 
+app-data-grid { margin: 0 20px; }
+.flag-box { width: auto; min-height: 0; height: auto; margin: 0; cursor: pointer; }
 .table-scroll { max-height: 540px; overflow: auto; margin: 0 20px; background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
 .modal .table-scroll, .sched-panel-card .table-scroll { margin: 0; border-radius: 8px; box-shadow: none; }
-.pager { justify-content: flex-end; padding: 12px 160px 20px 20px; border-top: 0; background: transparent; gap: 8px; }
 table { border-collapse: collapse; width: 100%; min-width: 720px; font-size: 12px; }
 th, td { border-bottom: 1px solid var(--ui-surface-2); padding: 7px 8px; text-align: left; white-space: nowrap; vertical-align: middle; }
 th:last-child, td:last-child { padding-right: 14px; }
 td.partner-cell { max-width: 155px; overflow: hidden; text-overflow: ellipsis; }
 th { background: var(--ui-surface); color: var(--ui-body); font-weight: 700; font-size: 12px; position: sticky; top: 0; z-index: 1; border-bottom: 1px solid var(--ui-border); }
-.th-sort-btn { appearance: none; border: 0; background: transparent; padding: 0; margin: 0; width: 100%; display: inline-flex; align-items: center; gap: 5px; font: inherit; color: inherit; cursor: pointer; text-align: left; }
-.th-sort-btn--num { justify-content: flex-end; }
-.th-sort-btn:hover { color: var(--ui-ink); }
-.th-sort-btn:focus-visible { outline: 2px solid var(--ui-primary-dark); outline-offset: 2px; border-radius: 4px; }
-.th-sort-icon { opacity: .4; font-size: 12px; transition: opacity .15s ease, color .15s ease; }
-.th-sort-btn:hover .th-sort-icon { opacity: .75; }
-.th-sort-btn.sorted { color: var(--ui-primary-dark); }
-.th-sort-btn.sorted .th-sort-icon { opacity: 1; color: var(--ui-primary-dark); }
 
 /* Vault & Google Drive Console */
 .vault-shell { display: grid; gap: 14px; padding: 14px 20px 22px; }
@@ -506,9 +499,6 @@ th { background: var(--ui-surface); color: var(--ui-body); font-weight: 700; fon
 tbody tr:hover { background: var(--ui-surface); }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .chk-col { text-align: center; width: 54px; }
-.pager span { margin-right: auto; font-size: 12px; color: var(--ui-sub); }
-.pager label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
-.pager select { width: auto; min-width: 68px; height: 30px; min-height: 30px; }
 
 .chart-card { margin: 12px 20px 0; background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; padding: 12px 18px 10px; display: grid; grid-template-columns: 175px 1fr; align-items: center; gap: 12px; box-shadow: 0 1px 3px rgba(15, 23, 42, .04); }
 .chart-head { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; font-weight: 700; color: var(--ui-ink); white-space: nowrap; align-self: start; padding-top: 4px; }
@@ -529,8 +519,6 @@ tbody tr:hover { background: var(--ui-surface); }
 .quick-period-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 20px 2px; }
 .period-pill { height: 30px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--ui-border); background: #fff; color: var(--ui-body); font-size: 13px; font-weight: 600; }
 .period-pill.active { background: var(--ui-soft); border-color: var(--ui-line); color: var(--ui-primary); font-weight: 700; }
-.page-btn { min-width: 30px; width: 30px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid var(--ui-border); background: #fff; color: var(--ui-body); font-size: 12px; font-weight: 600; }
-.page-btn.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; font-weight: 700; }
 .ratio-pill { display: inline-flex; align-items: center; justify-content: center; min-width: 38px; padding: 2px 9px; border-radius: 8px; font-size: 12px; font-weight: 700; }
 .ratio-pill.full { background: var(--ui-ok-chip); color: var(--ui-ok); }
 .ratio-pill.part { background: var(--ui-warn-chip); color: var(--ui-warn); }
@@ -962,7 +950,7 @@ tr.selected-row td { background: var(--ui-softer); }
   line-height: 1;
 }
 
-app-login-alert.in-suite { margin: 0 20px 12px; }
+app-login-alert.in-suite { margin: 16px 20px 2px; }
 .dialog-notice { flex: 0 0 auto; margin: 0; padding: 11px 20px; border-top: 1px solid var(--ui-border); background: var(--ui-soft, #f0fdfa); font-size: 14px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .dialog-notice.err { border-color: var(--ui-danger-line); background: var(--ui-danger-soft); color: var(--ui-danger); }
 .sched-diagnostics-card {
@@ -1364,8 +1352,7 @@ body.has-upl-dock .sync-toast-stack {
 /* Màn hẹp. Để cuối tệp để đè các luật phía trên. */
 @media (max-width: 720px) {
   .subtab-strip, .filter-grid, .quick-period-bar, .kpi-strip { padding-left: 12px; padding-right: 12px; }
-  .table-scroll, .chart-card { margin-left: 12px; margin-right: 12px; }
-  .pager { padding: 12px; }
+  app-data-grid, .table-scroll, .chart-card { margin-left: 12px; margin-right: 12px; }
   .chart-card { grid-template-columns: minmax(0, 1fr); }
   .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .kpi-card { padding: 10px; }

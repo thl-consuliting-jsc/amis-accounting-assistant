@@ -39,6 +39,7 @@ try {
   await page.addInitScript(() => { localStorage.setItem('thl.tour.hidden.test@example.com', '1'); localStorage.setItem('thl.tour.home.hidden.test@example.com', '1'); });
   await page.goto(`http://127.0.0.1:${port}/`);
   await page.getByRole('button', { name: 'Kho Google Drive' }).click();
+  await page.locator('app-drive-panel select option', { hasText: /^\s*07 ·/ }).first().waitFor({ state: 'attached' });
   const labels = await page.locator('app-drive-panel select option').allTextContents();
   assert.deepEqual(labels.filter(x => /^\d\d ·/.test(x)).map(x => x.trim().slice(0, 2)), ['01', '02', '03', '04', '05', '06', '07']);
   await page.locator('app-drive-panel input[type=file]').setInputFiles({ name: 'invoice.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n') });

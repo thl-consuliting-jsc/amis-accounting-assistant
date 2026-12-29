@@ -144,6 +144,7 @@ td.now { background: #d5f5e8; }
   .top { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .tasks { min-height: 0; }
   .file, .out { flex-wrap: wrap; }
+  .out .grow { flex-basis: calc(100% - 90px); }
   .file .name { flex-basis: 100%; }
   .legend { margin-left: 0; }
   thead th:first-child { width: 190px; }

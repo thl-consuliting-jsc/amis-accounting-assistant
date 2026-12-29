@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from '../../core/api-base-url';
 import { DraftStore } from '../../core/work/draft-store';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
+import { ActionColumn, DataGridComponent, DateColumn, GridCellDirective, LocalGrid, NumberColumn, TextColumn } from '../../shared/data-grid';
 import { DocumentPreviewModalComponent, PreviewTarget } from './document-preview-modal.component';
 
 export type StepDocKind = 'STEP3' | 'STEP4';
@@ -75,7 +76,7 @@ interface StagedStepFile {
 @Component({
   standalone: true,
   selector: 'app-step-documents-panel',
-  imports: [CommonModule, FormsModule, DocumentPreviewModalComponent],
+  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective, DocumentPreviewModalComponent],
   styles: [`
     :host { display: block; color: var(--ui-ink); font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; padding-bottom: 88px; }
     .subtab-strip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px 20px 8px; }
@@ -146,15 +147,9 @@ interface StagedStepFile {
     .ext-pill.xlsx, .ext-pill.xls, .ext-pill.xlsm { background: var(--ui-ok-chip); color: var(--ui-ok); }
     .empty-state { padding: 32px 20px; text-align: center; color: var(--ui-muted); font-size: 13px; }
 
-    .pager { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 160px 18px 16px; border-top: 1px solid var(--ui-border); background: #fff; font-size: 13px; color: var(--ui-sub); }
-    .pager-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .page-btn { min-width: 30px; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--ui-border); background: #fff; color: var(--ui-body); font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-    .page-btn:hover:not(:disabled) { background: var(--ui-surface-2); }
-    .page-btn.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; font-weight: 700; }
-    .page-btn:disabled { opacity: .45; cursor: not-allowed; }
 
     @media (max-width: 640px) { .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .kpi-icon { display: none; } .kpi-text strong { font-size: 16px; } }
-    @media (max-width: 640px) { .pager { padding: 12px 16px 18px; } .panel-wrap, .subtab-strip, .kpi-strip { padding-left: 12px; padding-right: 12px; } }
+    @media (max-width: 640px) { .panel-wrap, .subtab-strip, .kpi-strip { padding-left: 12px; padding-right: 12px; } }
   `],
   template: `
     <!-- Thanh tab con + nút hành động (cùng form với Hóa đơn / Tờ khai / Sao kê) -->
@@ -218,72 +213,16 @@ interface StagedStepFile {
           <div class="filter-bar">
             <div class="filter-field grow">
               <label>Tìm kiếm</label>
-              <input aria-label="Tìm kiếm" type="text" class="thl-input" placeholder="Tìm theo tên tệp, mã hồ sơ, đối tác..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event); page.set(1)" />
+              <input aria-label="Tìm kiếm" type="text" class="thl-input" placeholder="Tìm theo tên tệp, mã hồ sơ, đối tác..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event); grid.reset()" />
             </div>
             <button type="button" class="thl-btn" [disabled]="loadingList()" (click)="loadRecords()">
               <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới
             </button>
           </div>
 
-          @if (loadingList()) {
-            <div class="empty-state">Đang tải danh sách tài liệu…</div>
-          } @else if (filteredRecords().length === 0) {
-            <div class="empty-state">Chưa có tài liệu nào.</div>
-          } @else {
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Tên tệp chuẩn trên Drive</th>
-                    <th>Dung lượng</th>
-                    <th>Người tải lên</th>
-                    <th>Thời gian</th>
-                    <th style="text-align:right;">Xem / Tải</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (rec of pagedRecords(); track rec.id) {
-                    <tr>
-                      <td style="font-weight:600;word-break:break-word;">
-                        <span class="ext-pill" [ngClass]="fileExt(rec.name)">{{ fileExt(rec.name) }}</span>
-                        {{ rec.name }}
-                      </td>
-                      <td style="white-space:nowrap;color:var(--ui-sub);">{{ formatBytes(rec.bytes) }}</td>
-                      <td class="muted">{{ rec.uploadedBy || '—' }}</td>
-                      <td style="white-space:nowrap;" class="muted">{{ rec.created ? (rec.created | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
-                      <td style="text-align:right;white-space:nowrap;">
-                        <div class="row-actions">
-                          <button type="button" class="icon-action-btn" title="Xem trực tiếp" (click)="preview(rec)">
-                            <i class="fa-regular fa-eye" aria-hidden="true"></i>
-                          </button>
-                          <button type="button" class="icon-action-btn" title="Tải xuống" (click)="download(rec)">
-                            <i class="fa-solid fa-download" aria-hidden="true"></i>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-
-            <div class="pager">
-              <span>Hiển thị {{ startIdx() }} – {{ endIdx() }} / {{ filteredRecords().length }} tài liệu</span>
-              <div class="pager-controls">
-                <select aria-label="Số dòng mỗi trang" class="thl-select" style="height:30px;" [ngModel]="pageSize()" (ngModelChange)="pageSize.set(+$event); page.set(1)">
-                  <option [ngValue]="10">10 / trang</option>
-                  <option [ngValue]="20">20 / trang</option>
-                  <option [ngValue]="50">50 / trang</option>
-                  <option [ngValue]="100">100 / trang</option>
-                </select>
-                <button type="button" class="page-btn" [disabled]="page() <= 1" (click)="page.set(page() - 1)">&lt;</button>
-                @for (p of pageNumbers(); track p) {
-                  <button type="button" class="page-btn" [class.active]="page() === p" (click)="page.set(p)">{{ p }}</button>
-                }
-                <button type="button" class="page-btn" [disabled]="page() >= totalPages()" (click)="page.set(page() + 1)">&gt;</button>
-              </div>
-            </div>
-          }
+          <app-data-grid flat [grid]="grid" [loading]="loadingList()">
+            <ng-template gridCell="name" let-rec><span class="ext-pill" [ngClass]="fileExt(rec.name)">{{ fileExt(rec.name) }}</span> {{ rec.name }}</ng-template>
+          </app-data-grid>
         </section>
       }
 
@@ -430,9 +369,6 @@ export class StepDocumentsPanelComponent {
   readonly searchQuery = signal('');
   readonly previewTarget = signal<PreviewTarget | null>(null);
 
-  readonly page = signal(1);
-  readonly pageSize = signal(20);
-
   readonly stepTitle = computed(() =>
     this.step() === 'STEP3' ? 'Bảng lương, BHXH' : 'Hồ sơ hợp đồng, nghiệm thu, quyết toán'
   );
@@ -453,22 +389,18 @@ export class StepDocumentsPanelComponent {
     return this.records().filter(r => !q || r.name.toLowerCase().includes(q));
   });
 
-  readonly totalPages = computed(() => Math.max(1, Math.ceil(this.filteredRecords().length / this.pageSize())));
-  readonly pagedRecords = computed(() => {
-    const p = Math.min(this.page(), this.totalPages());
-    const start = (p - 1) * this.pageSize();
-    return this.filteredRecords().slice(start, start + this.pageSize());
-  });
-  readonly startIdx = computed(() => this.filteredRecords().length === 0 ? 0 : (Math.min(this.page(), this.totalPages()) - 1) * this.pageSize() + 1);
-  readonly endIdx = computed(() => Math.min(this.filteredRecords().length, Math.min(this.page(), this.totalPages()) * this.pageSize()));
-  readonly pageNumbers = computed(() => {
-    const total = this.totalPages();
-    const cur = Math.min(this.page(), total);
-    const out: number[] = [];
-    const start = Math.max(1, cur - 2);
-    const end = Math.min(total, start + 4);
-    for (let i = Math.max(1, end - 4); i <= end; i++) out.push(i);
-    return out;
+  readonly grid = new LocalGrid<StoredStepDoc>({
+    unit: 'tài liệu', empty: 'Chưa có tài liệu nào.', id: x => x.id, rows: () => this.filteredRecords(),
+    columns: [
+      new TextColumn({ key: 'name', label: 'Tên tệp chuẩn trên Drive', look: 'strong', wrap: true, value: x => x.name }),
+      new NumberColumn({ key: 'bytes', label: 'Dung lượng', value: x => x.bytes, text: x => this.formatBytes(x.bytes) }),
+      new TextColumn({ key: 'uploadedBy', label: 'Người tải lên', look: 'muted', maxWidth: 220, value: x => x.uploadedBy }),
+      new DateColumn({ key: 'created', label: 'Thời gian', look: 'muted', time: true, value: x => x.created }),
+      new ActionColumn({ key: 'open', label: 'Xem / Tải', align: 'right', actions: [
+        { icon: 'fa-regular fa-eye', title: 'Xem trực tiếp', run: x => this.preview(x) },
+        { icon: 'fa-solid fa-download', title: 'Tải xuống', run: x => this.download(x) }
+      ] })
+    ]
   });
 
   readonly hasPending = computed(() => this.staged().some(s => s.uploadStatus === 'PENDING' || s.uploadStatus === 'ERROR'));
@@ -488,7 +420,7 @@ export class StepDocumentsPanelComponent {
             this.statusMessage.set('');
             this.statusError.set(false);
           }
-          this.page.set(1);
+          this.grid.reset();
           this.activeTab.set(this.staged().length || this.inspecting() ? 'UPLOAD' : 'FILES');
           const target = this.monthTargets.take(code, s);
           this.wanted.set(target?.action === 'UPLOAD' ? target : null);

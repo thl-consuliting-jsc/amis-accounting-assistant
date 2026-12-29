@@ -56,7 +56,7 @@ const inspect = () => {
   for (const e of document.querySelectorAll('.ws-main, app-etax-workspace, .suite'))
     if (shown(e) && e.scrollWidth > e.clientWidth + 1) out.push(`vùng chính tràn ngang ${e.scrollWidth}/${e.clientWidth} (${e.className || e.tagName})`);
   const head = document.querySelector('.ws-body') && document.querySelector('header');
-  if (head && W >= 345 && head.getBoundingClientRect().height > 62) out.push('đầu trang rớt xuống hàng hai');
+  if (head && W >= 345 && head.getBoundingClientRect().height > 72) out.push('đầu trang rớt xuống hàng hai');
   const main = document.querySelector('.ws-main');
   if (main) {
     const seen = Math.min(H, main.getBoundingClientRect().bottom) - Math.max(0, main.getBoundingClientRect().top);

@@ -132,6 +132,18 @@ const banner = async () => {
   await page.getByRole('dialog', { name: 'Đồng bộ dữ liệu thuế điện tử' }).waitFor();
   await t.done();
 
+  const spots = await open({ api });
+  const seen = [];
+  for (const name of ['Hóa đơn điện tử', 'Tờ khai, giấy nộp tiền', 'Lịch đồng bộ']) {
+    await spots.page.locator('.ws-sidebar').getByRole('button', { name, exact: true }).click();
+    const box = await spots.page.locator('app-etax-workspace app-login-alert').boundingBox(), tabs = await spots.page.locator('app-etax-workspace .subtab-strip').first().boundingBox();
+    assert.ok(box.y + box.height <= tabs.y + 1, name + ': the alert sits above the tabs');
+    seen.push([box.x, box.y]);
+    await shot(spots.page, 'vi-tri-' + seen.length + '.png');
+  }
+  assert.ok(seen.every(p => p[0] === seen[0][0] && p[1] === seen[0][1]), 'Same place on every screen: ' + JSON.stringify(seen));
+  await spots.done();
+
   const viewer = await open({ api, rights: ['EINVOICE:VIEW', 'ETAX:VIEW', 'GNT:VIEW'] });
   await onTop(viewer.page.locator('app-login-alert'));
   assert.equal(await viewer.page.locator('app-login-alert button').count(), 0);

@@ -9,7 +9,7 @@ import { DriveUploadManagerService, ManagedBatchContext } from '../../core/stora
 import { PgliteVaultService } from '../../core/storage/pglite-vault.service';
 import { DraftStore } from '../../core/work/draft-store';
 import { ScreenHistory } from '../../core/work/screen-history';
-import { PaginationBarComponent } from '../../shared/pagination-bar.component';
+import { DataGridComponent, LocalGrid, NumberColumn, PillColumn, TextColumn } from '../../shared/data-grid';
 
 interface ProjectRow {
   projectCode: string;
@@ -124,7 +124,7 @@ interface ExtractResponse {
 @Component({
   standalone: true,
   selector: 'app-cflow-contracts-panel',
-  imports: [CommonModule, FormsModule, PaginationBarComponent],
+  imports: [CommonModule, FormsModule, DataGridComponent],
   styles: [`
     :host { display: block; margin-top: 14px; }
     .cf-shell { max-width: 1320px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
@@ -156,13 +156,6 @@ interface ExtractResponse {
     .cf-alert { padding: 10px 14px; border-radius: 8px; font-size: 13px; font-weight: 500; border: 1px solid var(--ui-line); background: var(--ui-softer); color: var(--ui-primary); margin-bottom: 10px; }
     .cf-alert.warn { border-color: var(--ui-warn-line); background: var(--ui-warn-soft); color: var(--ui-warn); }
     .cf-alert.err { border-color: var(--ui-danger-line); background: var(--ui-danger-soft); color: var(--ui-danger); }
-    .cf-table-wrap { overflow-x: auto; border: 1px solid var(--ui-border); border-radius: 12px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 8px 10px; border-bottom: 1px solid var(--ui-border); text-align: left; vertical-align: middle; }
-    th { background: var(--ui-surface); color: var(--ui-sub); font-weight: 600; white-space: nowrap; font-size: 12px; }
-    tr:last-child td { border-bottom: 0; }
-    @media (max-width: 1100px) { .cf-table-wrap > table { min-width: 1040px; } }
-    .cf-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .cf-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--ui-info-soft); color: var(--ui-info); }
     .cf-pill.ok { background: var(--ui-ok-chip); color: var(--ui-ok); }
     .cf-pill.warn { background: var(--ui-warn-chip); color: var(--ui-warn); }
@@ -382,51 +375,7 @@ interface ExtractResponse {
             <h3>Hợp đồng đã duyệt ({{ contracts().length }})</h3>
             <button type="button" class="cf-btn" (click)="loadContracts()">Làm mới</button>
           </div>
-          @if (contracts().length === 0) {
-            <div style="padding:20px;text-align:center;color:var(--ui-muted);background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:12px;">
-              Chưa có hợp đồng nào được duyệt.
-            </div>
-          } @else {
-            <div class="cf-table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Mã vụ việc</th>
-                    <th>Số HĐ</th>
-                    <th>Chiều</th>
-                    <th>MST Đối tác</th>
-                    <th>Đối tác</th>
-                    <th class="cf-num">Trước thuế</th>
-                    <th class="cf-num">VAT</th>
-                    <th class="cf-num">Tổng TT</th>
-                    <th>Nguồn đọc</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (c of pagedContracts(); track c.id) {
-                    <tr>
-                      <td><strong>{{ c.projectCode || '—' }}</strong></td>
-                      <td>{{ c.contractNo || '—' }}</td>
-                      <td><span class="cf-pill" [class.ok]="c.direction === 'SALE'">{{ c.direction === 'SALE' ? 'Đầu ra' : 'Đầu vào' }}</span></td>
-                      <td style="font-family:ui-monospace,monospace;">{{ c.partnerTaxCode || '—' }}</td>
-                      <td>{{ c.partnerName || '—' }}</td>
-                      <td class="cf-num">{{ fmt(c.preTaxAmount) }}</td>
-                      <td class="cf-num">{{ fmt(c.vatAmount) }}</td>
-                      <td class="cf-num"><strong>{{ fmt(c.totalAmount) }}</strong></td>
-                      <td><span class="cf-pill">{{ c.engineUsed }}</span></td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-            <app-pagination-bar
-              [total]="contracts().length"
-              [page]="cPage()"
-              [pageSize]="cPageSize()"
-              unit="hợp đồng"
-              (pageChange)="cPage.set($event)"
-              (pageSizeChange)="cPageSize.set($event); cPage.set(1)" />
-          }
+          <app-data-grid [grid]="contractGrid" />
         </section>
       }
 
@@ -437,63 +386,7 @@ interface ExtractResponse {
             <h3>Bảng theo dõi Doanh thu - Giá vốn công trình</h3>
             <button type="button" class="cf-btn" (click)="loadPnl()">Làm mới</button>
           </div>
-          @if (pnlRows().length === 0) {
-            <div style="padding:20px;text-align:center;color:var(--ui-muted);background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:12px;">
-              Chưa có công trình nào.
-            </div>
-          } @else {
-            <div class="cf-table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Năm</th>
-                    <th>Mã vụ việc</th>
-                    <th>Tên công trình</th>
-                    <th>Khách hàng</th>
-                    <th class="cf-num">Doanh thu thuần</th>
-                    <th class="cf-num">VAT ra</th>
-                    <th class="cf-num">VL (621)</th>
-                    <th class="cf-num">NC (622)</th>
-                    <th class="cf-num">CPC (627)</th>
-                    <th class="cf-num">Thuê ngoài (331)</th>
-                    <th class="cf-num">Tổng 154 P/S</th>
-                    <th class="cf-num">Giá vốn</th>
-                    <th class="cf-num">Dư 154 CK</th>
-                    <th class="cf-num">Lợi nhuận</th>
-                    <th>Trạng thái</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (r of pagedPnl(); track r.projectCode) {
-                    <tr>
-                      <td>{{ r.year }}</td>
-                      <td><strong>{{ r.projectCode }}</strong></td>
-                      <td>{{ r.projectName }}</td>
-                      <td>{{ r.customerName || '—' }}</td>
-                      <td class="cf-num">{{ fmt(r.netRevenue) }}</td>
-                      <td class="cf-num">{{ fmt(r.outputVat) }}</td>
-                      <td class="cf-num">{{ fmt(r.material621) }}</td>
-                      <td class="cf-num">{{ fmt(r.labor622) }}</td>
-                      <td class="cf-num">{{ fmt(r.overhead627) }}</td>
-                      <td class="cf-num">{{ fmt(r.subcontract331) }}</td>
-                      <td class="cf-num"><strong>{{ fmt(r.totalWip154Period) }}</strong></td>
-                      <td class="cf-num">{{ fmt(r.costOfGoodsSold) }}</td>
-                      <td class="cf-num">{{ fmt(r.endingWip154) }}</td>
-                      <td class="cf-num"><strong>{{ fmt(r.grossProfit) }}</strong></td>
-                      <td><span class="cf-pill" [class.ok]="r.status === 'da xong'">{{ r.status }}</span></td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-            <app-pagination-bar
-              [total]="pnlRows().length"
-              [page]="pPage()"
-              [pageSize]="pPageSize()"
-              unit="công trình"
-              (pageChange)="pPage.set($event)"
-              (pageSizeChange)="pPageSize.set($event); pPage.set(1)" />
-          }
+          <app-data-grid [grid]="pnlGrid" />
         </section>
       }
 
@@ -566,12 +459,37 @@ export class CFlowContractsPanelComponent {
   readonly previewUrl = signal<SafeResourceUrl | null>(null);
   private rawObjectUrl: string | null = null;
 
-  readonly cPage = signal(1);
-  readonly cPageSize = signal(20);
-  readonly pPage = signal(1);
-  readonly pPageSize = signal(20);
-  readonly pagedContracts = computed(() => this.contracts().slice((this.cPage() - 1) * this.cPageSize(), this.cPage() * this.cPageSize()));
-  readonly pagedPnl = computed(() => this.pnlRows().slice((this.pPage() - 1) * this.pPageSize(), this.pPage() * this.pPageSize()));
+  readonly contractGrid = new LocalGrid<ContractRow>({
+    unit: 'hợp đồng', empty: 'Chưa có hợp đồng nào được duyệt.', id: x => x.id, rows: () => this.contracts(),
+    columns: [
+      new TextColumn({ key: 'projectCode', label: 'Mã vụ việc', look: 'strong', value: x => x.projectCode }),
+      new TextColumn({ key: 'contractNo', label: 'Số HĐ', value: x => x.contractNo }),
+      new PillColumn({ key: 'direction', label: 'Chiều', pill: x => x.direction === 'SALE' ? { text: 'Đầu ra', tone: 'ok' } : { text: 'Đầu vào', tone: 'neutral' } }),
+      new TextColumn({ key: 'partnerTaxCode', label: 'MST Đối tác', look: 'mono', value: x => x.partnerTaxCode }),
+      new TextColumn({ key: 'partnerName', label: 'Đối tác', wrap: true, value: x => x.partnerName }),
+      this.money('preTaxAmount', 'Trước thuế'), this.money('vatAmount', 'VAT'), this.money('totalAmount', 'Tổng TT', 'strong'),
+      new PillColumn({ key: 'engineUsed', label: 'Nguồn đọc', pill: x => ({ text: x.engineUsed, tone: 'neutral' }) })
+    ]
+  });
+
+  readonly pnlGrid = new LocalGrid<ProjectPnLRow>({
+    unit: 'công trình', empty: 'Chưa có công trình nào.', id: x => x.projectCode, rows: () => this.pnlRows(),
+    columns: [
+      new TextColumn({ key: 'year', label: 'Năm', value: x => x.year }),
+      new TextColumn({ key: 'projectCode', label: 'Mã vụ việc', look: 'strong', value: x => x.projectCode }),
+      new TextColumn({ key: 'projectName', label: 'Tên công trình', wrap: true, value: x => x.projectName }),
+      new TextColumn({ key: 'customerName', label: 'Khách hàng', wrap: true, value: x => x.customerName }),
+      this.money('netRevenue', 'Doanh thu thuần'), this.money('outputVat', 'VAT ra'), this.money('material621', 'VL (621)'),
+      this.money('labor622', 'NC (622)'), this.money('overhead627', 'CPC (627)'), this.money('subcontract331', 'Thuê ngoài (331)'),
+      this.money('totalWip154Period', 'Tổng 154 P/S', 'strong'), this.money('costOfGoodsSold', 'Giá vốn'),
+      this.money('endingWip154', 'Dư 154 CK'), this.money('grossProfit', 'Lợi nhuận', 'strong'),
+      new PillColumn({ key: 'status', label: 'Trạng thái', pill: x => ({ text: x.status, tone: x.status === 'da xong' ? 'ok' : 'neutral' }) })
+    ]
+  });
+
+  private money<K extends string>(key: K, label: string, look = ''): NumberColumn<Record<K, number>> {
+    return new NumberColumn({ key, label, look, value: x => x[key], text: x => this.fmt(x[key]) });
+  }
 
   private draftCompany = '';
   newProjectName = '';

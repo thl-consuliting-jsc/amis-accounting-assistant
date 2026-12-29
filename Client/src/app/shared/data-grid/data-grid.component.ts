@@ -1,0 +1,119 @@
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, Directive, TemplateRef, booleanAttribute, computed, contentChildren, inject, input } from '@angular/core';
+import { PaginationBarComponent } from '../pagination-bar.component';
+import { DataGrid } from './data-grid';
+import { ActionColumn, GridColumn, PillColumn } from './grid-columns';
+
+/** Ô tự vẽ: <ng-template gridCell="mã cột" let-row>…</ng-template>. Các tính năng khác của bảng vẫn giữ nguyên. */
+@Directive({ selector: 'ng-template[gridCell]', standalone: true })
+export class GridCellDirective {
+  readonly gridCell = input.required<string>();
+  readonly template = inject<TemplateRef<{ $implicit: any }>>(TemplateRef);
+}
+
+@Component({
+  selector: 'app-data-grid',
+  standalone: true,
+  imports: [NgTemplateOutlet, PaginationBarComponent],
+  template: `
+    <div class="frame" [class.flat]="flat()" [style.max-height]="maxHeight() || null">
+      <table>
+        <thead>
+          <tr>
+            @for (c of grid().columns; track c.key) {
+              <th [class]="c.align" [class.pin]="actions(c)" [attr.aria-sort]="!c.sortable ? null : grid().direction(c) === 1 ? 'ascending' : grid().direction(c) === -1 ? 'descending' : 'none'">
+                @if (c.sortable) {
+                  <button type="button" [class.on]="grid().direction(c)" (click)="grid().toggleSort(c)">{{ c.label }}
+                    <svg viewBox="0 0 10 14" aria-hidden="true"><path [class.dim]="grid().direction(c) === -1" d="M5 1 9 6H1Z"/><path [class.dim]="grid().direction(c) === 1" d="M5 13 1 8h8Z"/></svg>
+                  </button>
+                } @else { {{ c.label }} }
+              </th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of loading() ? [] : grid().rows(); track grid().options.id(row, $index)) {
+            <tr [class.faded]="grid().options.faded?.(row)">
+              @for (c of grid().columns; track c.key) {
+                <td class="{{ c.align }} {{ c.options.look ?? '' }}" [class.pin]="actions(c)" [class.wrap]="c.options.wrap" [class.cut]="c.options.maxWidth && !c.options.wrap"
+                    [style.max-width]="limit(c)" [title]="c.options.maxWidth && !c.options.wrap ? c.text(row) : ''">
+                  @if (cells().get(c.key); as cell) {
+                    <ng-container *ngTemplateOutlet="cell; context: { $implicit: row }" />
+                  } @else if (pill(c); as p) {
+                    @let v = p.pill(row);
+                    <span class="pill {{ v.tone }}">@if (v.icon) { <i class="fa-solid {{ v.icon }}" aria-hidden="true"></i> }{{ v.text }}</span>
+                  } @else if (actions(c); as a) {
+                    <span class="acts">
+                      @for (x of a.shown(row); track x.title) {
+                        <button type="button" [class.icon]="!x.text" [title]="x.title" [attr.aria-label]="x.text ? null : x.title" (click)="x.run(row)"><i class="{{ x.icon }}" aria-hidden="true"></i>{{ x.text }}</button>
+                      }
+                    </span>
+                  } @else { {{ c.text(row) }} }
+                </td>
+              }
+            </tr>
+          } @empty {
+            <tr><td class="empty" [attr.colspan]="grid().columns.length">{{ loading() ? 'Đang tải dữ liệu…' : grid().empty }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <app-pagination-bar [class.inset]="flat()" [total]="loading() ? 0 : grid().total()" [page]="grid().page()" [pageSize]="grid().pageSize()" [unit]="grid().unit"
+      (pageChange)="grid().goTo($event)" (pageSizeChange)="grid().resize($event)" />
+  `,
+  styles: `
+    :host { display: block; min-width: 0; container-type: inline-size; }
+    .frame { overflow: auto; background: #fff; border: 1px solid var(--ui-border); border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+    .frame.flat { border-width: 1px 0; border-radius: 0; box-shadow: none; }
+    .inset { display: block; padding-left: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; color: var(--ui-body); }
+    th, td { padding: 9px 10px; border-bottom: 1px solid var(--ui-surface-2); text-align: left; vertical-align: middle; white-space: nowrap; }
+    th { position: sticky; top: 0; z-index: 1; padding: 12px 10px; background: var(--ui-surface); color: var(--ui-body); font-size: 12px; font-weight: 700; border-bottom-color: var(--ui-border); }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover td { background: var(--ui-softer); }
+    .right { text-align: right; font-variant-numeric: tabular-nums; }
+    .center { text-align: center; }
+    th button { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+    th svg { flex: none; width: 8px; height: 12px; fill: var(--ui-muted); opacity: .55; }
+    th button:hover, th button.on { color: var(--ui-primary-dark); }
+    th button.on svg { fill: var(--ui-primary-dark); opacity: 1; }
+    th .on .dim { opacity: .25; }
+    button:focus-visible { outline: 2px solid var(--ui-primary-dark); outline-offset: 2px; border-radius: 4px; }
+    @container (min-width: 700px) { td.pin { position: sticky; right: 0; background: #fff; } th.pin { right: 0; z-index: 2; } }
+    td.cut { overflow: hidden; text-overflow: ellipsis; }
+    td.wrap { min-width: 160px; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+    .strong { font-weight: 700; color: var(--ui-ink); }
+    .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+    .muted { color: var(--ui-muted); }
+    .in { color: var(--ui-ok); font-weight: 600; }
+    .out { color: var(--ui-danger); font-weight: 600; }
+    .faded { opacity: .55; }
+    .empty { padding: 32px 20px; text-align: center; color: var(--ui-muted); white-space: normal; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--ui-surface-2); color: var(--ui-body); }
+    .pill.ok { background: var(--ui-ok-chip); color: var(--ui-ok); }
+    .pill.warn { background: var(--ui-warn-chip); color: var(--ui-warn); }
+    .pill.danger { background: var(--ui-danger-chip); color: var(--ui-danger); }
+    .pill.info { background: var(--ui-info-chip); color: var(--ui-info); }
+    .acts { display: inline-flex; gap: 6px; vertical-align: middle; }
+    .acts button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 0 10px; border: 1px solid var(--ui-border-strong); border-radius: 8px; background: #fff; color: var(--ui-body); font: inherit; font-weight: 600; cursor: pointer; }
+    .acts button.icon { width: 30px; padding: 0; }
+    .acts button:hover { background: var(--ui-soft); border-color: var(--ui-line); color: var(--ui-primary-dark); }
+  `
+})
+export class DataGridComponent {
+  readonly grid = input.required<DataGrid<any>>();
+  readonly loading = input(false, { transform: booleanAttribute });
+  /** Bảng nằm trong một thẻ có sẵn viền. */
+  readonly flat = input(false, { transform: booleanAttribute });
+  /** Đặt chiều cao thì thân bảng cuộn, dòng tiêu đề đứng yên. */
+  readonly maxHeight = input('');
+  private readonly templates = contentChildren(GridCellDirective);
+  readonly cells = computed(() => new Map(this.templates().map(t => [t.gridCell(), t.template])));
+
+  limit({ options: { maxWidth, minWidth } }: GridColumn<any>): string | null {
+    if (!maxWidth) return null;
+    return minWidth ? `clamp(${minWidth}px, calc(45cqw - 370px), ${maxWidth}px)` : maxWidth + 'px';
+  }
+  pill(c: GridColumn<any>): PillColumn<any> | null { return c instanceof PillColumn ? c : null; }
+  actions(c: GridColumn<any>): ActionColumn<any> | null { return c instanceof ActionColumn ? c : null; }
+}

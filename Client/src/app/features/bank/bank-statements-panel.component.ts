@@ -9,6 +9,7 @@ import { apiBaseUrl } from '../../core/api-base-url';
 import { DraftStore } from '../../core/work/draft-store';
 import { DrivePgliteSnapshotMeta, PgliteVaultService } from '../../core/storage/pglite-vault.service';
 import { DriveUploadManagerService } from '../../core/storage/drive-upload-manager.service';
+import { ActionColumn, DataGridComponent, DateColumn, LocalGrid, NumberColumn, PillColumn, TextColumn } from '../../shared/data-grid';
 import { DocumentPreviewModalComponent, PreviewTarget } from '../drive/document-preview-modal.component';
 
 export interface BankCatalogItem {
@@ -158,7 +159,7 @@ interface StagedBankFile {
 @Component({
   standalone: true,
   selector: 'app-bank-statements-panel',
-  imports: [CommonModule, FormsModule, DocumentPreviewModalComponent],
+  imports: [CommonModule, FormsModule, DataGridComponent, DocumentPreviewModalComponent],
   styles: [`
     :host { display: block; color: var(--ui-ink); font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; padding-bottom: 88px; }
     .subtab-strip { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px 20px 8px; }
@@ -234,9 +235,6 @@ interface StagedBankFile {
     th { background: var(--ui-surface); color: var(--ui-sub); font-weight: 600; white-space: nowrap; font-size: 12px; }
     tbody tr:hover td { background: var(--ui-surface); }
     tbody tr:last-child td { border-bottom: 0; }
-    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .num.in { color: var(--ui-ok); font-weight: 600; }
-    .num.out { color: var(--ui-danger); font-weight: 600; }
     .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
     .path-text { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--ui-primary); word-break: break-all; }
     .muted { font-size: 12px; color: var(--ui-muted); }
@@ -245,12 +243,6 @@ interface StagedBankFile {
     .row-actions { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; }
     .empty-state { padding: 32px 20px; text-align: center; color: var(--ui-muted); font-size: 13px; }
 
-    .pager { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 12px 160px 18px 16px; border-top: 1px solid var(--ui-border); background: #fff; font-size: 13px; color: var(--ui-sub); }
-    .pager-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .page-btn { min-width: 30px; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--ui-border); background: #fff; color: var(--ui-body); font-size: 12px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-    .page-btn:hover:not(:disabled) { background: var(--ui-surface-2); }
-    .page-btn.active { background: var(--ui-primary); border-color: var(--ui-primary); color: #fff; font-weight: 700; }
-    .page-btn:disabled { opacity: .45; cursor: not-allowed; }
 
     @media (max-width: 1100px) { .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 640px) {
@@ -259,7 +251,6 @@ interface StagedBankFile {
       .kpi-text strong { font-size: 16px; white-space: normal; overflow-wrap: anywhere; }
       .panel-wrap, .subtab-strip { padding-left: 12px; padding-right: 12px; }
       .acc-rows { grid-template-columns: 1fr; }
-      .pager { padding: 12px 16px 18px; }
     }
   `],
   template: `
@@ -370,7 +361,7 @@ interface StagedBankFile {
           <div class="filter-bar">
             <div class="filter-field">
               <label>Năm</label>
-              <select aria-label="Năm" class="thl-select" [ngModel]="filterYear()" (ngModelChange)="filterYear.set($event); filePage.set(1)">
+              <select aria-label="Năm" class="thl-select" [ngModel]="filterYear()" (ngModelChange)="filterYear.set($event); fileGrid.reset()">
                 <option value="ALL">Tất cả năm</option>
                 @for (y of availableYears(); track y) {
                   <option [value]="y">Năm {{ y }}</option>
@@ -379,7 +370,7 @@ interface StagedBankFile {
             </div>
             <div class="filter-field">
               <label>Ngân hàng</label>
-              <select aria-label="Ngân hàng" class="thl-select" [ngModel]="filterBank()" (ngModelChange)="filterBank.set($event); filePage.set(1)">
+              <select aria-label="Ngân hàng" class="thl-select" [ngModel]="filterBank()" (ngModelChange)="filterBank.set($event); fileGrid.reset()">
                 <option value="ALL">Tất cả ngân hàng</option>
                 @for (b of availableBanks(); track b) {
                   <option [value]="b">{{ b }}</option>
@@ -388,83 +379,14 @@ interface StagedBankFile {
             </div>
             <div class="filter-field grow">
               <label>Tìm kiếm</label>
-              <input aria-label="Tìm kiếm" type="text" class="thl-input" placeholder="Tìm tên tệp hoặc số tài khoản..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event); filePage.set(1)" />
+              <input aria-label="Tìm kiếm" type="text" class="thl-input" placeholder="Tìm tên tệp hoặc số tài khoản..." [ngModel]="searchQuery()" (ngModelChange)="searchQuery.set($event); fileGrid.reset()" />
             </div>
             <button type="button" class="thl-btn" [disabled]="loadingList()" (click)="loadRecords()">
               <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Làm mới
             </button>
           </div>
 
-          @if (loadingList()) {
-            <div class="empty-state">Đang tải danh sách sao kê…</div>
-          } @else if (filteredRecords().length === 0) {
-            <div class="empty-state">Chưa có tệp sao kê nào cho bộ lọc hiện tại.</div>
-          } @else {
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Kỳ</th>
-                    <th>Ngân hàng</th>
-                    <th>Số TK</th>
-                    <th>Tên tệp chuẩn trên Drive</th>
-                    <th>Thư mục Drive</th>
-                    <th>Dung lượng</th>
-                    <th>Người tải</th>
-                    <th>Thời gian</th>
-                    <th style="text-align:right;">Xem / Tải</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (rec of pagedRecords(); track rec.id) {
-                    <tr>
-                      <td style="font-weight:700;white-space:nowrap;">
-                        {{ rec.month && rec.year ? ('T' + (rec.month < 10 ? '0' + rec.month : rec.month) + '/' + rec.year) : '—' }}
-                      </td>
-                      <td>
-                        <span class="pill" [class.info]="rec.bankCode !== 'KHAC'" [class.warn]="rec.bankCode === 'KHAC'">
-                          {{ rec.bankCode }} · {{ rec.bankName }}
-                        </span>
-                      </td>
-                      <td class="mono">{{ rec.accountNumber || '—' }}</td>
-                      <td style="font-weight:600;word-break:break-word;">{{ rec.fileName }}</td>
-                      <td class="muted">{{ rec.year ? ('Năm ' + rec.year) : '—' }}</td>
-                      <td style="white-space:nowrap;color:var(--ui-sub);">{{ formatBytes(rec.bytes) }}</td>
-                      <td class="muted">{{ rec.uploadedBy || '—' }}</td>
-                      <td style="white-space:nowrap;" class="muted">{{ rec.created | date:'dd/MM/yyyy HH:mm' }}</td>
-                      <td style="text-align:right;white-space:nowrap;">
-                        <div class="row-actions">
-                          <button type="button" class="icon-action-btn" title="Xem trực tiếp" (click)="preview(rec)">
-                            <i class="fa-regular fa-eye" aria-hidden="true"></i>
-                          </button>
-                          <button type="button" class="icon-action-btn" title="Tải xuống" (click)="download(rec)">
-                            <i class="fa-solid fa-download" aria-hidden="true"></i>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-
-            <div class="pager">
-              <span>Hiển thị {{ fileStartIdx() }} – {{ fileEndIdx() }} / {{ filteredRecords().length }} tệp sao kê</span>
-              <div class="pager-controls">
-                <select aria-label="Số dòng mỗi trang" class="thl-select" style="height:30px;" [ngModel]="filePageSize()" (ngModelChange)="filePageSize.set(+$event); filePage.set(1)">
-                  <option [ngValue]="10">10 / trang</option>
-                  <option [ngValue]="20">20 / trang</option>
-                  <option [ngValue]="50">50 / trang</option>
-                  <option [ngValue]="100">100 / trang</option>
-                </select>
-                <button type="button" class="page-btn" [disabled]="filePage() <= 1" (click)="filePage.set(filePage() - 1)">&lt;</button>
-                @for (p of filePageNumbers(); track p) {
-                  <button type="button" class="page-btn" [class.active]="filePage() === p" (click)="filePage.set(p)">{{ p }}</button>
-                }
-                <button type="button" class="page-btn" [disabled]="filePage() >= fileTotalPages()" (click)="filePage.set(filePage() + 1)">&gt;</button>
-              </div>
-            </div>
-          }
+          <app-data-grid flat [grid]="fileGrid" [loading]="loadingList()" />
         </section>
       }
 
@@ -474,7 +396,7 @@ interface StagedBankFile {
           <div class="filter-bar">
             <div class="filter-field">
               <label>Số tài khoản</label>
-              <select aria-label="Số tài khoản" class="thl-select" [ngModel]="txAccount()" (ngModelChange)="txAccount.set($event); txPage.set(1); loadTransactions()">
+              <select aria-label="Số tài khoản" class="thl-select" [ngModel]="txAccount()" (ngModelChange)="txAccount.set($event); ledgerGrid.reset(); loadTransactions()">
                 <option value="">Tất cả STK</option>
                 @for (acc of overview()?.accounts || []; track acc.accountId) {
                   <option [value]="acc.accountNumber">{{ acc.bankCode }} · {{ acc.accountNumber }}</option>
@@ -483,7 +405,7 @@ interface StagedBankFile {
             </div>
             <div class="filter-field">
               <label>Tháng</label>
-              <select aria-label="Tháng" class="thl-select" [ngModel]="txMonth()" (ngModelChange)="txMonth.set($event); txPage.set(1); loadTransactions()">
+              <select aria-label="Tháng" class="thl-select" [ngModel]="txMonth()" (ngModelChange)="txMonth.set($event); ledgerGrid.reset(); loadTransactions()">
                 <option value="">Tất cả tháng</option>
                 @for (m of months; track m) {
                   <option [value]="m">Tháng {{ m < 10 ? '0' + m : m }}</option>
@@ -492,65 +414,14 @@ interface StagedBankFile {
             </div>
             <div class="filter-field grow">
               <label>Tìm kiếm</label>
-              <input aria-label="Tìm kiếm" type="text" class="thl-input" placeholder="Nội dung giao dịch, đối tác, số bút toán..." [ngModel]="txSearch()" (ngModelChange)="txSearch.set($event)" (keyup.enter)="txPage.set(1); loadTransactions()" />
+              <input aria-label="Tìm kiếm" type="text" class="thl-input" placeholder="Nội dung giao dịch, đối tác, số bút toán..." [ngModel]="txSearch()" (ngModelChange)="txSearch.set($event)" (keyup.enter)="ledgerGrid.reset(); loadTransactions()" />
             </div>
-            <button type="button" class="thl-btn primary" [disabled]="loadingTx()" (click)="txPage.set(1); loadTransactions()">
+            <button type="button" class="thl-btn primary" [disabled]="loadingTx()" (click)="ledgerGrid.reset(); loadTransactions()">
               <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Tìm kiếm
             </button>
           </div>
 
-          @if (loadingTx()) {
-            <div class="empty-state">Đang tải sổ chi tiết giao dịch…</div>
-          } @else if (transactions().length === 0) {
-            <div class="empty-state">Chưa có giao dịch nào phù hợp.</div>
-          } @else {
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Ngày GD</th>
-                    <th>STK</th>
-                    <th>Số bút toán</th>
-                    <th class="num">Phát sinh Nợ (Chi)</th>
-                    <th class="num">Phát sinh Có (Thu)</th>
-                    <th class="num">Số dư</th>
-                    <th>Đối tác</th>
-                    <th>Nội dung giao dịch</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (t of pagedTransactions(); track t.id) {
-                    <tr>
-                      <td style="white-space:nowrap;">{{ t.txDate | date:'dd/MM/yyyy HH:mm' }}</td>
-                      <td class="mono">{{ t.accountNumber }}</td>
-                      <td class="mono" style="color:var(--ui-sub);">{{ t.refNo || '—' }}</td>
-                      <td class="num out">{{ t.debitAmount > 0 ? formatMoney(t.debitAmount) : '' }}</td>
-                      <td class="num in">{{ t.creditAmount > 0 ? formatMoney(t.creditAmount) : '' }}</td>
-                      <td class="num">{{ t.runningBalance != null ? formatMoney(t.runningBalance) : '—' }}</td>
-                      <td style="max-width:200px;">{{ t.counterpartyName || '—' }}</td>
-                      <td style="max-width:360px;word-break:break-word;">{{ t.description }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-
-            <div class="pager">
-              <span>Hiển thị {{ txStartIdx() }} – {{ txEndIdx() }} / {{ transactions().length }} giao dịch</span>
-              <div class="pager-controls">
-                <select aria-label="Số dòng mỗi trang" class="thl-select" style="height:30px;" [ngModel]="txPageSize()" (ngModelChange)="txPageSize.set(+$event); txPage.set(1)">
-                  <option [ngValue]="20">20 / trang</option>
-                  <option [ngValue]="50">50 / trang</option>
-                  <option [ngValue]="100">100 / trang</option>
-                </select>
-                <button type="button" class="page-btn" [disabled]="txPage() <= 1" (click)="txPage.set(txPage() - 1)">&lt;</button>
-                @for (p of txPageNumbers(); track p) {
-                  <button type="button" class="page-btn" [class.active]="txPage() === p" (click)="txPage.set(p)">{{ p }}</button>
-                }
-                <button type="button" class="page-btn" [disabled]="txPage() >= txTotalPages()" (click)="txPage.set(txPage() + 1)">&gt;</button>
-              </div>
-            </div>
-          }
+          <app-data-grid flat [grid]="ledgerGrid" [loading]="loadingTx()" />
         </section>
       }
 
@@ -714,14 +585,9 @@ export class BankStatementsPanelComponent {
   readonly searchQuery = signal<string>('');
   readonly previewTarget = signal<PreviewTarget | null>(null);
 
-  readonly filePage = signal(1);
-  readonly filePageSize = signal(20);
-
   readonly txAccount = signal<string>('');
   readonly txMonth = signal<string>('');
   readonly txSearch = signal<string>('');
-  readonly txPage = signal(1);
-  readonly txPageSize = signal(50);
 
   readonly availableYears = computed(() => {
     const years = new Set<string>();
@@ -751,25 +617,38 @@ export class BankStatementsPanelComponent {
     });
   });
 
-  readonly fileTotalPages = computed(() => Math.max(1, Math.ceil(this.filteredRecords().length / this.filePageSize())));
-  readonly pagedRecords = computed(() => {
-    const page = Math.min(this.filePage(), this.fileTotalPages());
-    const start = (page - 1) * this.filePageSize();
-    return this.filteredRecords().slice(start, start + this.filePageSize());
+  readonly fileGrid = new LocalGrid<BankStatementRecord>({
+    unit: 'tệp sao kê', empty: 'Chưa có tệp sao kê nào cho bộ lọc hiện tại.', id: x => x.id, rows: () => this.filteredRecords(),
+    columns: [
+      new TextColumn({ key: 'period', label: 'Kỳ', look: 'strong', value: x => x.month && x.year ? x.year * 100 + x.month : null,
+        text: x => x.month && x.year ? `T${String(x.month).padStart(2, '0')}/${x.year}` : '—' }),
+      new PillColumn({ key: 'bank', label: 'Ngân hàng', pill: x => ({ text: `${x.bankCode} · ${x.bankName}`, tone: x.bankCode === 'KHAC' ? 'warn' : 'info' }) }),
+      new TextColumn({ key: 'account', label: 'Số TK', look: 'mono', value: x => x.accountNumber }),
+      new TextColumn({ key: 'fileName', label: 'Tên tệp chuẩn trên Drive', look: 'strong', wrap: true, value: x => x.fileName }),
+      new TextColumn({ key: 'folder', label: 'Thư mục Drive', look: 'muted', value: x => x.year ? 'Năm ' + x.year : null }),
+      new NumberColumn({ key: 'bytes', label: 'Dung lượng', value: x => x.bytes, text: x => this.formatBytes(x.bytes) }),
+      new TextColumn({ key: 'uploadedBy', label: 'Người tải', look: 'muted', maxWidth: 220, value: x => x.uploadedBy }),
+      new DateColumn({ key: 'created', label: 'Thời gian', look: 'muted', time: true, value: x => x.created }),
+      new ActionColumn({ key: 'open', label: 'Xem / Tải', align: 'right', actions: [
+        { icon: 'fa-regular fa-eye', title: 'Xem trực tiếp', run: x => this.preview(x) },
+        { icon: 'fa-solid fa-download', title: 'Tải xuống', run: x => this.download(x) }
+      ] })
+    ]
   });
-  readonly fileStartIdx = computed(() => this.filteredRecords().length === 0 ? 0 : (Math.min(this.filePage(), this.fileTotalPages()) - 1) * this.filePageSize() + 1);
-  readonly fileEndIdx = computed(() => Math.min(this.filteredRecords().length, Math.min(this.filePage(), this.fileTotalPages()) * this.filePageSize()));
-  readonly filePageNumbers = computed(() => this.buildPageWindow(Math.min(this.filePage(), this.fileTotalPages()), this.fileTotalPages()));
 
-  readonly txTotalPages = computed(() => Math.max(1, Math.ceil(this.transactions().length / this.txPageSize())));
-  readonly pagedTransactions = computed(() => {
-    const page = Math.min(this.txPage(), this.txTotalPages());
-    const start = (page - 1) * this.txPageSize();
-    return this.transactions().slice(start, start + this.txPageSize());
+  readonly ledgerGrid = new LocalGrid<BankTransactionRow>({
+    unit: 'giao dịch', empty: 'Chưa có giao dịch nào phù hợp.', id: x => x.id, pageSize: 50, rows: () => this.transactions(),
+    columns: [
+      new DateColumn({ key: 'txDate', label: 'Ngày GD', time: true, value: x => x.txDate }),
+      new TextColumn({ key: 'account', label: 'STK', look: 'mono', value: x => x.accountNumber }),
+      new TextColumn({ key: 'refNo', label: 'Số bút toán', look: 'mono muted', value: x => x.refNo }),
+      new NumberColumn({ key: 'debit', label: 'Phát sinh Nợ (Chi)', look: 'out', value: x => x.debitAmount || null, text: x => x.debitAmount > 0 ? this.formatMoney(x.debitAmount) : '' }),
+      new NumberColumn({ key: 'credit', label: 'Phát sinh Có (Thu)', look: 'in', value: x => x.creditAmount || null, text: x => x.creditAmount > 0 ? this.formatMoney(x.creditAmount) : '' }),
+      new NumberColumn({ key: 'balance', label: 'Số dư', value: x => x.runningBalance, text: x => x.runningBalance != null ? this.formatMoney(x.runningBalance) : '—' }),
+      new TextColumn({ key: 'partner', label: 'Đối tác', wrap: true, maxWidth: 200, value: x => x.counterpartyName }),
+      new TextColumn({ key: 'description', label: 'Nội dung giao dịch', wrap: true, maxWidth: 360, value: x => x.description })
+    ]
   });
-  readonly txStartIdx = computed(() => this.transactions().length === 0 ? 0 : (Math.min(this.txPage(), this.txTotalPages()) - 1) * this.txPageSize() + 1);
-  readonly txEndIdx = computed(() => Math.min(this.transactions().length, Math.min(this.txPage(), this.txTotalPages()) * this.txPageSize()));
-  readonly txPageNumbers = computed(() => this.buildPageWindow(Math.min(this.txPage(), this.txTotalPages()), this.txTotalPages()));
 
   private lastTaxCode = '';
   private lastReloadTick = 0;
@@ -797,8 +676,8 @@ export class BankStatementsPanelComponent {
             this.searchQuery.set(periodSuffix(target));
           }
           this.syncNotice.set('');
-          this.filePage.set(1);
-          this.txPage.set(1);
+          this.fileGrid.reset();
+          this.ledgerGrid.reset();
           void this.loadOverview();
           void this.loadRecords();
           void this.syncFromDrive(false);
@@ -828,18 +707,10 @@ export class BankStatementsPanelComponent {
   private setView(v: Record<string, string>): void {
     this.filterYear.set(/^\d{4}$/.test(v['nam']) ? v['nam'] : 'ALL');
     this.txMonth.set(/^\d{1,2}$/.test(v['thang']) ? v['thang'] : '');
-    this.filePage.set(1);
-    this.txPage.set(1);
+    this.fileGrid.reset();
+    this.ledgerGrid.reset();
     if (v['tab'] === 'LEDGER') this.openLedgerTab();
     else this.activeTab.set(v['tab'] === 'IMPORT' ? 'IMPORT' : 'FILES');
-  }
-
-  private buildPageWindow(current: number, total: number): number[] {
-    const out: number[] = [];
-    const start = Math.max(1, current - 2);
-    const end = Math.min(total, start + 4);
-    for (let i = Math.max(1, end - 4); i <= end; i++) out.push(i);
-    return out;
   }
 
   private baseUrl(): string {

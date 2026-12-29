@@ -23,6 +23,7 @@ import { CFlowContractsPanelComponent } from '../cflow/cflow-contracts-panel.com
 import { MasterDataPanelComponent } from '../master-data/master-data-panel.component';
 import { Step5PanelComponent } from '../accounting-flow/step5-panel.component';
 import { StepDocumentsPanelComponent } from '../drive/step-documents-panel.component';
+import { ActionColumn, DataGridComponent, DateColumn, GridCellDirective, LocalGrid, NumberColumn, PillColumn, RemoteGrid, TextColumn } from '../../shared/data-grid';
 import { LoginAlertComponent } from './login-alert.component';
 import { LoginPortal, jobLoginProblem, scheduleLoginProblem, syncStatusLabel } from './login-problem';
 import { InvoiceValidationResult, validateInvoice } from './invoice-validation';
@@ -34,7 +35,7 @@ const SCREENS_HERE = ['INVOICES', 'SUPPLIERS', 'TAX', 'SCHEDULES', 'HISTORY', 'O
 @Component({
   selector: 'app-etax-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule, LoginAlertComponent, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent, MasterDataPanelComponent, Step5PanelComponent],
+  imports: [CommonModule, FormsModule, DataGridComponent, GridCellDirective, LoginAlertComponent, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent, MasterDataPanelComponent, Step5PanelComponent],
   templateUrl: './etax-workspace.component.html',
   styleUrl: './etax-workspace.component.css'
 })
@@ -487,8 +488,6 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   );
   readonly taxMenuOpen = signal(false);
   readonly activeQuickPeriod = signal<'THIS_MONTH' | 'THIS_QUARTER' | 'THIS_YEAR' | 'LAST_YEAR' | 'FROM_2022' | ''>('THIS_MONTH');
-  readonly taxPage = signal(1);
-  readonly taxPageSize = signal(10);
   readonly showInvoiceFlags = signal(false);
   readonly checkDetailsOpen = signal(false);
 
@@ -550,119 +549,106 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     return { hasData, coords, yTicks, padLeft, padRight, baseY, linePath, areaPath, width: w, height: h };
   });
 
-  readonly invoiceSortBy = signal<string>('');
-  readonly invoiceSortDir = signal<'asc' | 'desc' | ''>('');
-  readonly taxSortBy = signal<string>('');
-  readonly taxSortDir = signal<'asc' | 'desc' | ''>('');
+  /** Máy chủ trả từng trang hóa đơn, nên trang, số dòng và cách sắp xếp nằm trong bộ lọc gửi đi. */
+  readonly invoiceGrid = new RemoteGrid<FdiSuiteInvoice>({
+    unit: 'hóa đơn', empty: 'Không có hóa đơn phù hợp điều kiện lọc.', id: x => x.id,
+    rows: () => this.invoices(), total: () => this.total(),
+    state: () => ({ page: Math.floor(this.filter.offset / (this.filter.limit || 20)) + 1, pageSize: this.filter.limit }),
+    load: ({ page, pageSize, sort }) => {
+      this.filter.limit = pageSize;
+      this.filter.offset = (page - 1) * pageSize;
+      this.filter.sortBy = sort?.key;
+      this.filter.sortDir = sort ? (sort.direction === 1 ? 'asc' : 'desc') : undefined;
+      this.load();
+    },
+    columns: [
+      new TextColumn({ key: 'shdon', label: 'Số HĐ', value: x => x.shdon }),
+      new TextColumn({ key: 'khhdon', label: 'Ký hiệu', value: x => x.khhdon }),
+      new DateColumn({ key: 'tdlap', label: 'Ngày lập', value: x => x.tdlap }),
+      new TextColumn({ key: 'partnerName', label: () => this.filter.type === 'PURCHASE' ? 'Tên bên bán' : 'Tên bên mua', sortable: false, maxWidth: 320, minWidth: 140, value: x => this.filter.type === 'PURCHASE' ? x.nbten : x.nmten }),
+      new TextColumn({ key: 'partnerTaxCode', label: () => this.filter.type === 'PURCHASE' ? 'MST bên bán' : 'MST bên mua', value: x => this.filter.type === 'PURCHASE' ? x.nbmst : x.nmmst }),
+      new NumberColumn({ key: 'tgtcthue', label: 'Chưa thuế', value: x => x.tgtcthue, text: x => this.format(x.tgtcthue) }),
+      new NumberColumn({ key: 'tgtthue', label: 'Thuế', value: x => x.tgtthue, text: x => this.format(x.tgtthue) }),
+      new NumberColumn({ key: 'tgtttbso', label: 'Tổng thanh toán', look: 'strong', value: x => x.tgtttbso, text: x => this.format(x.tgtttbso) }),
+      new PillColumn({ key: 'tthai', label: 'Trạng thái', pill: x => ({
+        text: this.invoiceStatusLabel(x.tthai),
+        tone: x.tthai === 1 ? 'ok' : x.tthai === 6 ? 'danger' : 'info',
+        icon: x.tthai === 1 ? 'fa-circle' : x.tthai === 6 ? 'fa-xmark' : 'fa-rotate'
+      }) }),
+      new TextColumn({ key: 'check', label: 'Kiểm tra', sortable: false, value: () => '' }),
+      new TextColumn({ key: 'khmshdon', label: 'Mẫu', sortable: false, hidden: () => !this.showInvoiceFlags(), value: x => x.khmshdon }),
+      ...([['notDeclared', 'Không KK'], ['rejected', 'Từ chối KK'], ['notDeductible', 'Không ĐK KT']] as const).map(([key, label]) =>
+        new TextColumn<FdiSuiteInvoice>({ key, label, sortable: false, align: 'center', hidden: () => !this.showInvoiceFlags(), value: () => '' })),
+      new ActionColumn({ key: 'open', label: 'Xem / In', actions: [
+        { icon: 'fa-regular fa-eye', title: 'Xem hóa đơn', run: x => this.openInvoice(x) },
+        { icon: 'fa-solid fa-print', title: 'In / Xuất', run: x => this.openInvoice(x, true) }
+      ] })
+    ]
+  });
 
-  readonly sortedInvoices = computed(() => {
-    const rows = this.invoices();
-    const key = this.invoiceSortBy();
-    const dir = this.invoiceSortDir();
-    if (!key || !dir) return rows;
-
-    const mult = dir === 'desc' ? -1 : 1;
-    return [...rows].sort((a, b) => {
-      switch (key) {
-        case 'shdon':
-          return ((Number(a.shdon) || 0) - (Number(b.shdon) || 0)) * mult;
-        case 'khhdon':
-          return (a.khhdon || '').localeCompare(b.khhdon || '', 'vi', { numeric: true, sensitivity: 'base' }) * mult;
-        case 'tdlap': {
-          const ta = a.tdlap ? new Date(a.tdlap).getTime() : 0;
-          const tb = b.tdlap ? new Date(b.tdlap).getTime() : 0;
-          return (ta - tb) * mult;
-        }
-        case 'partnerTaxCode': {
-          const pa = (a.invoiceType === 'PURCHASE' ? a.nbmst : a.nmmst) || '';
-          const pb = (b.invoiceType === 'PURCHASE' ? b.nbmst : b.nmmst) || '';
-          return pa.localeCompare(pb, 'vi', { numeric: true, sensitivity: 'base' }) * mult;
-        }
-        case 'tgtcthue':
-          return ((a.tgtcthue ?? 0) - (b.tgtcthue ?? 0)) * mult;
-        case 'tgtthue':
-          return ((a.tgtthue ?? 0) - (b.tgtthue ?? 0)) * mult;
-        case 'tgtttbso':
-          return ((a.tgtttbso ?? 0) - (b.tgtttbso ?? 0)) * mult;
-        case 'tthai':
-          return ((Number(a.tthai) || 0) - (Number(b.tthai) || 0)) * mult;
-        default:
-          return 0;
-      }
-    });
+  private readonly numberedLines = computed(() => this.flatLines().map((x, i) => ({ ...x, no: i + 1 })));
+  readonly lineGrid = new LocalGrid<ReturnType<typeof this.numberedLines>[number]>({
+    unit: 'dòng', empty: 'Chưa có dòng chi tiết hóa đơn trong kỳ đã chọn.', id: x => x.no, pageSize: 50, rows: () => this.numberedLines(),
+    columns: [
+      new TextColumn({ key: 'no', label: 'STT', value: x => x.no }),
+      new TextColumn({ key: 'khmshdon', label: 'Mẫu', value: x => x.khmshdon }),
+      new TextColumn({ key: 'khhdon', label: 'Ký hiệu', value: x => x.khhdon }),
+      new TextColumn({ key: 'shdon', label: 'Số HĐ', value: x => x.shdon }),
+      new DateColumn({ key: 'tdlap', label: 'Ngày lập', value: x => x.tdlap }),
+      new TextColumn({ key: 'partnerTaxCode', label: 'MST đối tác', value: x => x.partnerTaxCode }),
+      new TextColumn({ key: 'mhhdvu', label: 'Mã hàng', value: x => x.mhhdvu }),
+      new TextColumn({ key: 'ten', label: 'Tên hàng hóa, dịch vụ', maxWidth: 320, value: x => x.ten }),
+      new TextColumn({ key: 'dvtinh', label: 'ĐVT', value: x => x.dvtinh }),
+      new NumberColumn({ key: 'sluong', label: 'SL', value: x => x.sluong }),
+      new NumberColumn({ key: 'dgia', label: 'Đơn giá', value: x => x.dgia, text: x => this.format(x.dgia) }),
+      new NumberColumn({ key: 'thtien', label: 'Thành tiền', value: x => x.thtien, text: x => this.format(x.thtien) }),
+      new TextColumn({ key: 'ltsuat', label: 'Thuế suất', value: x => x.ltsuat }),
+      new NumberColumn({ key: 'tthue', label: 'Tiền thuế', value: x => x.tthue, text: x => this.format(x.tthue) })
+    ]
   });
 
   readonly activeTaxRows = computed(() =>
     this.taxSubTab() === 'DVC' ? this.dvcDeclarations() : this.tdtDeclarations()
   );
 
-  readonly sortedActiveTaxRows = computed(() => {
-    const rows = this.activeTaxRows();
-    const key = this.taxSortBy();
-    const dir = this.taxSortDir();
-    if (!key || !dir) return rows;
-
-    const mult = dir === 'desc' ? -1 : 1;
-    return [...rows].sort((a, b) => {
-      if (key === 'ngayNop') {
-        const ta = a.ngayNop ? new Date(a.ngayNop).getTime() : 0;
-        const tb = b.ngayNop ? new Date(b.ngayNop).getTime() : 0;
-        return (ta - tb) * mult;
-      }
-      if (key === 'lanNop') {
-        const na = Number(a.lanNop);
-        const nb = Number(b.lanNop);
-        if (!Number.isNaN(na) && !Number.isNaN(nb)) return (na - nb) * mult;
-      }
-      const va = String((a as unknown as Record<string, unknown>)[key] ?? '');
-      const vb = String((b as unknown as Record<string, unknown>)[key] ?? '');
-      return va.localeCompare(vb, 'vi', { numeric: true, sensitivity: 'base' }) * mult;
-    });
+  readonly declarationGrid = new LocalGrid<ReturnType<typeof this.activeTaxRows>[number]>({
+    unit: 'tờ khai', empty: 'Chưa có dữ liệu tờ khai trong kỳ đã chọn.', id: x => x.id, pageSize: 10, rows: () => this.activeTaxRows(),
+    columns: [
+      new TextColumn({ key: 'maGiaoDich', label: 'Mã giao dịch', value: x => x.maGiaoDich }),
+      new TextColumn({ key: 'toKhai', label: 'Tờ khai / Phụ lục', look: 'strong', wrap: true, maxWidth: 320, value: x => x.toKhai }),
+      new TextColumn({ key: 'kyTinhThue', label: 'Kỳ tính thuế', value: x => x.kyTinhThue }),
+      new TextColumn({ key: 'loaiToKhai', label: 'Loại tờ khai', value: x => x.loaiToKhai }),
+      new TextColumn({ key: 'lanNop', label: 'Lần nộp', value: x => x.lanNop }),
+      new DateColumn({ key: 'ngayNop', label: 'Ngày nộp', time: true, value: x => x.ngayNop }),
+      new PillColumn({ key: 'trangThai', label: 'Trạng thái', pill: x => {
+        const accepted = (x.trangThai || '').toLowerCase().includes('chấp nhận');
+        return { text: x.trangThai || '', tone: accepted ? 'ok' : 'warn', icon: accepted ? 'fa-circle-check' : 'fa-clock' };
+      } }),
+      new ActionColumn({ key: 'files', label: 'Tệp & Thông báo', align: 'left', actions: [
+        { icon: 'fa-solid fa-download', title: 'Tải tệp tờ khai', text: 'Tải tệp', hidden: () => !this.can('ETAX:EXPORT'), run: x => this.downloadToKhai(x.id) },
+        { icon: 'fa-regular fa-bell', title: 'Xem thông báo và tệp đính kèm', text: 'Thông báo & đính kèm', run: x => this.selectedTaxDeclaration.set(x) }
+      ] })
+    ]
   });
 
-  readonly taxTotalCount = computed(() =>
-    this.taxSubTab() === 'GNT' ? this.filteredTaxVouchers().length : this.activeTaxRows().length
-  );
-
-  readonly taxTotalPages = computed(() =>
-    Math.max(1, Math.ceil(this.taxTotalCount() / this.taxPageSize()))
-  );
-
-  readonly pagedDeclarations = computed(() => {
-    const p = Math.min(this.taxPage(), this.taxTotalPages());
-    const sz = this.taxPageSize();
-    return this.sortedActiveTaxRows().slice((p - 1) * sz, p * sz);
+  readonly voucherGrid = new LocalGrid<ReturnType<typeof this.filteredTaxVouchers>[number]>({
+    unit: 'chứng từ', empty: 'Chưa có giấy nộp tiền trong kỳ đã chọn.', id: x => x.id, pageSize: 10, rows: () => this.filteredTaxVouchers(),
+    columns: [
+      new TextColumn({ key: 'maGiaoDich', label: 'Mã giao dịch', value: x => x.maGiaoDich }),
+      new TextColumn({ key: 'soGnt', label: 'Số giấy nộp tiền', value: x => x.soGnt }),
+      new NumberColumn({ key: 'soTien', label: 'Số tiền', look: 'strong', value: x => x.soTien }),
+      new TextColumn({ key: 'loaiTien', label: 'Loại tiền', value: x => x.loaiTien }),
+      new PillColumn({ key: 'trangThai', label: 'Trạng thái', pill: x => ({ text: x.trangThai || '', tone: 'ok', icon: 'fa-circle-check' }) }),
+      new DateColumn({ key: 'ngayLapGNT', label: 'Ngày lập GNT', value: x => x.ngayLapGNT }),
+      new TextColumn({ key: 'ngayNopThue', label: 'Ngày nộp thuế', value: x => x.ngayNopThue }),
+      new TextColumn({ key: 'nganHang', label: 'Ngân hàng', maxWidth: 260, value: x => x.nganHang }),
+      new ActionColumn({ key: 'files', label: 'Tệp', actions: [
+        { icon: 'fa-solid fa-download', title: 'Tải tệp giấy nộp tiền', text: 'Tải tệp', hidden: () => !this.can('GNT:EXPORT'), run: x => this.downloadGnt(x.id) }
+      ] })
+    ]
   });
 
-  readonly pagedTaxVouchers = computed(() => {
-    const p = Math.min(this.taxPage(), this.taxTotalPages());
-    const sz = this.taxPageSize();
-    return this.filteredTaxVouchers().slice((p - 1) * sz, p * sz);
-  });
-
-  taxStartIndex(): number {
-    const total = this.taxTotalCount();
-    if (!total) return 0;
-    return (Math.min(this.taxPage(), this.taxTotalPages()) - 1) * this.taxPageSize() + 1;
-  }
-
-  taxEndIndex(): number {
-    return Math.min(this.taxTotalCount(), Math.min(this.taxPage(), this.taxTotalPages()) * this.taxPageSize());
-  }
-
-  taxPageList(): number[] {
-    return this.buildPageWindow(Math.min(this.taxPage(), this.taxTotalPages()), this.taxTotalPages());
-  }
-
-  goToTaxPage(p: number) {
-    const clamped = Math.max(1, Math.min(this.taxTotalPages(), p));
-    this.taxPage.set(clamped);
-  }
-
-  setTaxPageSize(sz: number) {
-    this.taxPageSize.set(Number(sz) || 10);
-    this.taxPage.set(1);
-  }
+  resetTaxPages(): void { this.declarationGrid.reset(); this.voucherGrid.reset(); }
 
   async exportPgliteSnapshot() {
     const taxCode = this.currentTaxCode();
@@ -806,72 +792,6 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  }
-
-  toggleInvoiceSort(column: string) {
-    const next = this.nextSortState(this.invoiceSortBy(), this.invoiceSortDir(), column);
-    this.invoiceSortBy.set(next.col);
-    this.invoiceSortDir.set(next.dir);
-    this.filter.sortBy = next.col || undefined;
-    this.filter.sortDir = next.dir || undefined;
-    this.filter.offset = 0;
-    this.load();
-  }
-
-  invoiceSortIcon(column: string): string {
-    return this.sortIconClass(this.invoiceSortBy(), this.invoiceSortDir(), column);
-  }
-
-  toggleTaxSort(column: string) {
-    const next = this.nextSortState(this.taxSortBy(), this.taxSortDir(), column);
-    this.taxSortBy.set(next.col);
-    this.taxSortDir.set(next.dir);
-    this.taxPage.set(1);
-  }
-
-  taxSortIcon(column: string): string {
-    return this.sortIconClass(this.taxSortBy(), this.taxSortDir(), column);
-  }
-
-  private nextSortState(
-    currentCol: string,
-    currentDir: 'asc' | 'desc' | '',
-    targetCol: string
-  ): { col: string; dir: 'asc' | 'desc' | '' } {
-    if (currentCol !== targetCol) return { col: targetCol, dir: 'asc' };
-    if (currentDir === 'asc') return { col: targetCol, dir: 'desc' };
-    return { col: '', dir: '' };
-  }
-
-  private sortIconClass(currentCol: string, currentDir: 'asc' | 'desc' | '', column: string): string {
-    if (currentCol !== column || !currentDir) return 'fa-sort';
-    return currentDir === 'asc' ? 'fa-sort-up' : 'fa-sort-down';
-  }
-
-  invoiceCurrentPage(): number {
-    return Math.floor(this.filter.offset / (this.filter.limit || 20)) + 1;
-  }
-
-  invoiceTotalPages(): number {
-    return Math.max(1, Math.ceil((this.total() || 0) / (this.filter.limit || 20)));
-  }
-
-  invoicePageList(): number[] {
-    return this.buildPageWindow(this.invoiceCurrentPage(), this.invoiceTotalPages());
-  }
-
-  goToInvoicePage(p: number) {
-    const clamped = Math.max(1, Math.min(this.invoiceTotalPages(), p));
-    this.filter.offset = (clamped - 1) * this.filter.limit;
-    this.load();
-  }
-
-  private buildPageWindow(cur: number, total: number): number[] {
-    const pages: number[] = [];
-    const start = Math.max(1, cur - 2);
-    const end = Math.min(total, start + 4);
-    for (let i = Math.max(1, end - 4); i <= end; i++) pages.push(i);
-    return pages;
   }
 
   invoiceStreamCount(item: FdiScheduleView): number {
@@ -1495,7 +1415,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     else if (screen === 'TAX' && Object.keys(v).length) {
       const tab = v['tab'] === 'TDT' || v['tab'] === 'GNT' ? v['tab'] : 'DVC';
       this.taxSubTab.set(tab !== 'GNT' && !this.can('ETAX:VIEW') ? 'GNT' : tab);
-      this.taxPage.set(1);
+      this.resetTaxPages();
     } else if (screen === 'SCHEDULES' || screen === 'HISTORY') this.scheduleSubTab.set(screen);
     else if (screen === 'OVERVIEW' && Object.keys(v).length) {
       this.overviewSubTab.set(v['tab'] === 'MONTHLY_12' ? 'MONTHLY_12' : 'ALL_COMPANIES');
@@ -2050,8 +1970,6 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   }
 
   search() { this.filter.offset = 0; this.load(); }
-  nextPage() { this.filter.offset += this.filter.limit; this.load(); }
-  previousPage() { this.filter.offset = Math.max(0, this.filter.offset - this.filter.limit); this.load(); }
 
   openAddCompanyModal(prefill?: FdiSuiteCompany) {
     this.companyPickerOpen.set(false);
@@ -3880,7 +3798,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
   scheduleAutoTaxFilter() {
     if (this.autoTaxFilterTimer) clearTimeout(this.autoTaxFilterTimer);
     this.autoTaxFilterTimer = setTimeout(() => {
-      this.taxPage.set(1);
+      this.resetTaxPages();
       this.load();
     }, 250);
   }
@@ -3945,12 +3863,6 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     this.filter.symbol = '';
     this.filter.invoiceNumber = '';
     this.filter.onlyAuthorized = false;
-    this.filter.offset = 0;
-    this.load();
-  }
-
-  setPageSize(limit: number) {
-    this.filter.limit = Number(limit) || 20;
     this.filter.offset = 0;
     this.load();
   }
@@ -4026,7 +3938,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
 
   applyQuickPeriod(preset: 'THIS_MONTH' | 'THIS_QUARTER' | 'THIS_YEAR' | 'LAST_YEAR' | 'FROM_2022') {
     this.activeQuickPeriod.set(preset);
-    this.taxPage.set(1);
+    this.resetTaxPages();
     const now = new Date();
     const y = now.getFullYear();
     const m = now.getMonth();
