@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml.Linq;
+using FdiEInvoice.Core.Models;
+using FdiEInvoice.Core.Services.OriginalInvoice;
+using Xunit;
+
+namespace AmisAssistant.Server.Tests;
+
+public sealed class OriginalInvoiceTests
+{
+    [Fact]
+    public void ExtractFromGdtJson_ExtractsMisaProviderAndLookupKey()
+    {
+        const string json = """
+        {
+          "tvandnkntt": "0101243150",
+          "nbmst": "0110535576",
+          "cttkhac": [
+            { "ttruong": "TransactionID", "dlieu": "MISA-KEY-998877" }
+          ],
+          "ttkhac": [
+            { "ttruong": "PortalLink", "dlieu": "https://www.meinvoice.vn/tra-cuu" }
+          ]
+        }
+        """;
+
+        using var doc = JsonDocument.Parse(json);
+        var inv = new FdiInvoiceEntity { Nbmst = "0110535576", Khmshdon = 1, Khhdon = "C26TAA", Shdon = 716, Tdlap = new DateTime(2026, 12, 3) };
+
+        OriginalInvoiceMetadataExtractor.ExtractFromGdtJson(doc.RootElement, inv);
+
+        Assert.Equal("0101243150", inv.Tvandnkntt);
+        Assert.Equal("misa", inv.OriginalPdfProvider);
+        Assert.Equal("MISA-KEY-998877", inv.TraCuuKey);
+        Assert.Equal("https://www.meinvoice.vn/tra-cuu", inv.TraCuuUrl);
+        Assert.Equal("0110535576_20261203_1_C26TAA_716.pdf", OriginalInvoiceMetadataExtractor.BuildCanonicalPdfFileName(inv));
+    }
+
+    [Fact]
+    public void ExtractFromXml_BkavUsesDlhdonIdAndBuildsLookupUrl()
+    {
+        var xml = XDocument.Parse("""
+        <HDon>
+          <DLHDon Id="guid-bkav-12345">
+            <TTChung>
+              <MSTTCGP>0101360697</MSTTCGP>
+            </TTChung>
+          </DLHDon>
+        </HDon>
+        """);
+
+        var dlhdon = xml.Root!.Element("DLHDon")!;
+        var ttchung = dlhdon.Element("TTChung")!;
+        var inv = new FdiInvoiceEntity { Nbmst = "0101234567", Khmshdon = 1, Khhdon = "C26TBB", Shdon = 42 };
+
+        OriginalInvoiceMetadataExtractor.ExtractFromXml(dlhdon, ttchung, inv);
+
+        Assert.Equal("bkav", inv.OriginalPdfProvider);
+        Assert.Equal("guid-bkav-12345", inv.TraCuuKey);
+        Assert.Equal("https://van.ehoadon.vn/Lookup?InvoiceGUID=guid-bkav-12345", inv.TraCuuUrl);
+    }
+
+    [Fact]
+    public void OriginalPdfValidation_ExtractsPdfFromZipPackage()
+    {
+        byte[] fakePdf = Encoding.ASCII.GetBytes("%PDF-1.7\nhello original invoice");
+        using var zipMs = new MemoryStream();
+        using (var archive = new ZipArchive(zipMs, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var entry = archive.CreateEntry("invoice.pdf");
+            using var s = entry.Open();
+            s.Write(fakePdf, 0, fakePdf.Length);
+        }
+
+        var (pdf, err) = OriginalPdfValidation.ExtractPdfBytes(zipMs.ToArray(), "VETC");
+        Assert.Null(err);
+        Assert.NotNull(pdf);
+        Assert.Equal(fakePdf, pdf);
+    }
+
+    [Fact]
+    public async Task DownloadBatchAsync_DownloadsMisaSkipsExistingAndMarksUnsupported()
+    {
+        byte[] fakePdf = Encoding.ASCII.GetBytes("%PDF-1.7\nMISA-BRANDED-PDF");
+        var handler = new StubHttpHandler(req =>
+        {
+            if (req.RequestUri!.ToString().Contains("meinvoice.vn/tra-cuu/DownloadHandler.ashx?Type=pdf&Code=ABC123"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(fakePdf)
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var svc = new OriginalInvoiceDownloadService(new StubHttpClientFactory(handler));
+
+        var invMisa = new FdiInvoiceEntity
+        {
+            Id = "inv-1",
+            CompanyTaxCode = "0100000001",
+            Nbmst = "0110535576",
+            Khmshdon = 1,
+            Khhdon = "C26TAA",
+            Shdon = 716,
+            Tdlap = new DateTime(2026, 12, 3),
+            Tvandnkntt = "0101243150",
+            TraCuuKey = "ABC123"
+        };
+        var invAlready = new FdiInvoiceEntity
+        {
+            Id = "inv-2",
+            CompanyTaxCode = "0100000001",
+            OriginalPdfStatus = OriginalPdfStatuses.Downloaded,
+            OriginalPdfDriveFileId = "drive-file-99"
+        };
+        var invViettel = new FdiInvoiceEntity
+        {
+            Id = "inv-3",
+            CompanyTaxCode = "0100000001",
+            Tvandnkntt = "0100109106",
+            TraCuuKey = "VT999"
+        };
+
+        var results = new Dictionary<string, OriginalPdfDownloadResult>();
+        var summary = await svc.DownloadBatchAsync(
+            [invMisa, invAlready, invViettel],
+            (inv, res) =>
+            {
+                lock (results) results[inv.Id] = res;
+                return Task.CompletedTask;
+            });
+
+        Assert.Equal(3, summary.TotalCandidates);
+        Assert.Equal(1, summary.Downloaded);
+        Assert.Equal(1, summary.SkippedExisting);
+        Assert.Equal(1, summary.Unsupported);
+        Assert.Equal(0, summary.Failed);
+        Assert.True(results["inv-1"].Success);
+        Assert.Equal(fakePdf, results["inv-1"].PdfBytes);
+        Assert.True(results["inv-3"].Unsupported);
+    }
+
+    private sealed class StubHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+    }
+
+    private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(responder(request));
+    }
+}

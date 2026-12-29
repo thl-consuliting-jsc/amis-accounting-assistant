@@ -11,6 +11,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FdiEInvoice.Core.Models;
+using FdiEInvoice.Core.Services.OriginalInvoice;
 
 namespace FdiEInvoice.Core.Services
 {
@@ -249,7 +250,9 @@ namespace FdiEInvoice.Core.Services
                         if (!string.IsNullOrWhiteSpace(enrichedInvoice.Thttoan)) invoice.Thttoan = enrichedInvoice.Thttoan;
                         if (!string.IsNullOrWhiteSpace(enrichedInvoice.TraCuuUrl)) invoice.TraCuuUrl = enrichedInvoice.TraCuuUrl;
                         if (!string.IsNullOrWhiteSpace(enrichedInvoice.TraCuuKey)) invoice.TraCuuKey = enrichedInvoice.TraCuuKey;
+                        if (!string.IsNullOrWhiteSpace(enrichedInvoice.Tvandnkntt)) invoice.Tvandnkntt = enrichedInvoice.Tvandnkntt;
                         if (!string.IsNullOrWhiteSpace(enrichedInvoice.Ngcnhat)) invoice.Ngcnhat = enrichedInvoice.Ngcnhat;
+                        if (!string.IsNullOrWhiteSpace(enrichedInvoice.OriginalPdfProvider)) invoice.OriginalPdfProvider = enrichedInvoice.OriginalPdfProvider;
                         if (!string.IsNullOrWhiteSpace(enrichedInvoice.Cqtcks)) invoice.Cqtcks = enrichedInvoice.Cqtcks;
                         if (!string.IsNullOrWhiteSpace(enrichedInvoice.Nky)) invoice.Nky = enrichedInvoice.Nky;
                     }
@@ -617,7 +620,7 @@ namespace FdiEInvoice.Core.Services
 
             int shdgocVal = InvoiceStateMachine.ParseInvoiceNumber(GetStr(row, "shdgoc"));
 
-            return new FdiInvoiceEntity
+            var entity = new FdiInvoiceEntity
             {
                 Id = string.IsNullOrWhiteSpace(GetStr(row, "id")) ? Guid.NewGuid().ToString() : GetStr(row, "id"),
                 CompanyTaxCode = companyTaxCode.Trim(),
@@ -629,6 +632,7 @@ namespace FdiEInvoice.Core.Services
                 Nky = GetStr(row, "nky"),
                 TraCuuUrl = GetStr(row, "traCuuUrl"),
                 TraCuuKey = GetStr(row, "traCuuKey"),
+                Tvandnkntt = GetStr(row, "tvandnkntt"),
                 Ngcnhat = GetStr(row, "ngcnhat"),
                 Cqtcks = GetStr(row, "cqtcks"),
                 Mhdon = GetStr(row, "mhdon"),
@@ -664,6 +668,8 @@ namespace FdiEInvoice.Core.Services
                 Shdgoc = shdgocVal > 0 ? shdgocVal : null,
                 IsNotForDeclaration = tthai == 4 || tthai == 6
             };
+            OriginalInvoiceMetadataExtractor.ExtractFromGdtJson(row, entity);
+            return entity;
         }
 
         private async Task<bool> TryFetchLineDetailsAsync(string detailEp, FdiInvoiceEntity inv, CancellationToken cancellationToken = default)
@@ -683,6 +689,7 @@ namespace FdiEInvoice.Core.Services
 
                 string body = await res.Content.ReadAsStringAsync(cancellationToken);
                 using var doc = JsonDocument.Parse(body);
+                OriginalInvoiceMetadataExtractor.ExtractFromGdtJson(doc.RootElement, inv);
                 if (!doc.RootElement.TryGetProperty("hdhhdvu", out var lines) || lines.ValueKind != JsonValueKind.Array)
                     return false;
 
@@ -866,7 +873,9 @@ namespace FdiEInvoice.Core.Services
                     if (string.IsNullOrWhiteSpace(inv.Thttoan)) inv.Thttoan = parsed[0].Thttoan;
                     if (string.IsNullOrWhiteSpace(inv.TraCuuUrl)) inv.TraCuuUrl = parsed[0].TraCuuUrl;
                     if (string.IsNullOrWhiteSpace(inv.TraCuuKey)) inv.TraCuuKey = parsed[0].TraCuuKey;
+                    if (string.IsNullOrWhiteSpace(inv.Tvandnkntt)) inv.Tvandnkntt = parsed[0].Tvandnkntt;
                     if (string.IsNullOrWhiteSpace(inv.Ngcnhat)) inv.Ngcnhat = parsed[0].Ngcnhat;
+                    if (string.IsNullOrWhiteSpace(inv.OriginalPdfProvider)) inv.OriginalPdfProvider = parsed[0].OriginalPdfProvider;
                     if (string.IsNullOrWhiteSpace(inv.Cqtcks)) inv.Cqtcks = parsed[0].Cqtcks;
                     if (string.IsNullOrWhiteSpace(inv.Nky)) inv.Nky = parsed[0].Nky;
                     if (inv.Lines.Count == 0 && parsed[0].Lines.Count > 0)
@@ -973,7 +982,9 @@ namespace FdiEInvoice.Core.Services
                     if (string.IsNullOrWhiteSpace(inv.Thttoan)) inv.Thttoan = parsed[0].Thttoan;
                     if (string.IsNullOrWhiteSpace(inv.TraCuuUrl)) inv.TraCuuUrl = parsed[0].TraCuuUrl;
                     if (string.IsNullOrWhiteSpace(inv.TraCuuKey)) inv.TraCuuKey = parsed[0].TraCuuKey;
+                    if (string.IsNullOrWhiteSpace(inv.Tvandnkntt)) inv.Tvandnkntt = parsed[0].Tvandnkntt;
                     if (string.IsNullOrWhiteSpace(inv.Ngcnhat)) inv.Ngcnhat = parsed[0].Ngcnhat;
+                    if (string.IsNullOrWhiteSpace(inv.OriginalPdfProvider)) inv.OriginalPdfProvider = parsed[0].OriginalPdfProvider;
                     if (string.IsNullOrWhiteSpace(inv.Cqtcks)) inv.Cqtcks = parsed[0].Cqtcks;
                     if (string.IsNullOrWhiteSpace(inv.Nky)) inv.Nky = parsed[0].Nky;
                     if (inv.Lines.Count == 0 && parsed[0].Lines.Count > 0)

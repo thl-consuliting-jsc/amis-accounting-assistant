@@ -114,6 +114,169 @@ public sealed class MonthlyInvoiceDrive(SqlIdentityRepository? identity = null, 
         }
     }
 
+    public async Task<(string? DriveFileId, string? Warning)> PublishOriginalInvoicePdfAsync(
+        string mst,
+        FdiInvoiceEntity invoice,
+        byte[] pdfBytes,
+        string fileName,
+        CancellationToken ct = default)
+    {
+        if (identity == null || storage == null || protection == null)
+            return (null, "Chưa cấu hình dịch vụ Google Drive.");
+        try
+        {
+            string? uploadedId = null;
+            bool linked = await identity.WithInvoiceVaultAsync(mst, async (org, vault) =>
+            {
+                var refresh = protection.CreateProtector("THL.Drive.v1", org.ToString()).Unprotect(vault.Cipher);
+                var token = await storage.RefreshAccessTokenAsync(refresh, ct);
+                var folders = await storage.EnsureAccountingFoldersAsync(token, vault.Root, mst, ct);
+                var baseFolder = string.Equals(invoice.InvoiceType, "SOLD", StringComparison.OrdinalIgnoreCase)
+                    ? folders.Sold
+                    : folders.Purchase;
+                var date = invoice.Tdlap ?? DateTime.Today;
+                var yearFolder = await storage.EnsureChildFolderAsync(token, baseFolder, $"Năm {date.Year}", ct);
+                var monthFolder = await storage.EnsureChildFolderAsync(token, yearFolder, $"Tháng {date:MM} - Hóa đơn gốc PDF", ct);
+                await using var ms = new MemoryStream(pdfBytes, writable: false);
+                var file = await storage.UpsertManagedFileAsync(
+                    token,
+                    monthFolder,
+                    "ORIGINAL_INVOICE_PDF",
+                    "thlOriginalPdf",
+                    $"{mst}-{invoice.Id}",
+                    fileName,
+                    "application/pdf",
+                    ms,
+                    new Dictionary<string, string>
+                    {
+                        ["thlMst"] = mst,
+                        ["thlInvoiceId"] = invoice.Id,
+                        ["thlInvoiceType"] = invoice.InvoiceType
+                    },
+                    ct);
+                uploadedId = file.FileId;
+            }, ct);
+            return linked ? (uploadedId, null) : (null, "Chưa liên kết kho Drive cho MST.");
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger?.LogWarning("Upload original invoice PDF to Drive failed for {Mst}/{InvoiceId}: {Error}",
+                mst, invoice.Id, ex.Message);
+            return (null, ex.Message);
+        }
+    }
+
+    public async Task<Dictionary<string, string>> PublishOriginalInvoicePdfsBatchAsync(
+        string mst,
+        IReadOnlyList<(FdiInvoiceEntity Invoice, byte[] PdfBytes, string FileName)> items,
+        CancellationToken ct = default)
+    {
+        var uploadedIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (items.Count == 0 || identity == null || storage == null || protection == null)
+            return uploadedIds;
+
+        try
+        {
+            await identity.WithInvoiceVaultAsync(mst, async (org, vault) =>
+            {
+                var refresh = protection.CreateProtector("THL.Drive.v1", org.ToString()).Unprotect(vault.Cipher);
+                var token = await storage.RefreshAccessTokenAsync(refresh, ct);
+                var folders = await storage.EnsureAccountingFoldersAsync(token, vault.Root, mst, ct);
+                var yearFolderCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var monthFolderCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var (invoice, pdfBytes, fileName) in items)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    string dir = string.Equals(invoice.InvoiceType, "SOLD", StringComparison.OrdinalIgnoreCase) ? "SOLD" : "PURCHASE";
+                    var baseFolder = dir == "SOLD" ? folders.Sold : folders.Purchase;
+                    var date = invoice.Tdlap ?? DateTime.Today;
+                    string yearKey = $"{dir}:{date.Year}";
+                    if (!yearFolderCache.TryGetValue(yearKey, out var yearFolder))
+                    {
+                        yearFolder = await storage.EnsureChildFolderAsync(token, baseFolder, $"Năm {date.Year}", ct);
+                        yearFolderCache[yearKey] = yearFolder;
+                    }
+                    string monthKey = $"{yearKey}:{date:MM}";
+                    if (!monthFolderCache.TryGetValue(monthKey, out var monthFolder))
+                    {
+                        monthFolder = await storage.EnsureChildFolderAsync(token, yearFolder, $"Tháng {date:MM} - Hóa đơn gốc PDF", ct);
+                        monthFolderCache[monthKey] = monthFolder;
+                    }
+
+                    try
+                    {
+                        await using var ms = new MemoryStream(pdfBytes, writable: false);
+                        var file = await storage.UpsertManagedFileAsync(
+                            token,
+                            monthFolder,
+                            "ORIGINAL_INVOICE_PDF",
+                            "thlOriginalPdf",
+                            $"{mst}-{invoice.Id}",
+                            fileName,
+                            "application/pdf",
+                            ms,
+                            new Dictionary<string, string>
+                            {
+                                ["thlMst"] = mst,
+                                ["thlInvoiceId"] = invoice.Id,
+                                ["thlInvoiceType"] = invoice.InvoiceType
+                            },
+                            ct);
+                        if (!string.IsNullOrWhiteSpace(file.FileId))
+                            uploadedIds[invoice.Id] = file.FileId;
+                    }
+                    catch (Exception ex) when (!ct.IsCancellationRequested)
+                    {
+                        logger?.LogWarning("Batch upload original PDF failed for {Mst}/{InvoiceId}: {Error}",
+                            mst, invoice.Id, ex.Message);
+                    }
+                }
+            }, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger?.LogWarning("Batch original PDF Drive session failed for {Mst}: {Error}", mst, ex.Message);
+        }
+
+        return uploadedIds;
+    }
+
+    public async Task<(byte[]? Bytes, string? FileName)> DownloadOriginalInvoicePdfAsync(
+        string mst,
+        string driveFileId,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(driveFileId) || identity == null || storage == null || protection == null)
+            return (null, null);
+
+        try
+        {
+            byte[]? resultBytes = null;
+            string? resultName = null;
+            await identity.WithInvoiceVaultAsync(mst, async (org, vault) =>
+            {
+                var refresh = protection.CreateProtector("THL.Drive.v1", org.ToString()).Unprotect(vault.Cipher);
+                var token = await storage.RefreshAccessTokenAsync(refresh, ct);
+                var (stream, name, _) = await storage.DownloadFileAsync(token, driveFileId, ct);
+                await using (stream)
+                {
+                    using var ms = new MemoryStream();
+                    await stream.CopyToAsync(ms, ct);
+                    resultBytes = ms.ToArray();
+                    resultName = name;
+                }
+            }, ct);
+            return (resultBytes, resultName);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger?.LogWarning("Download original invoice PDF from Drive failed for {Mst}/{FileId}: {Error}",
+                mst, driveFileId, ex.Message);
+            return (null, null);
+        }
+    }
+
     public static bool TryExtractYearFromKey(string key, out int year) =>
         GoogleDriveStorageClient.TryExtractYearFromMonthlyKey(key, out year);
 

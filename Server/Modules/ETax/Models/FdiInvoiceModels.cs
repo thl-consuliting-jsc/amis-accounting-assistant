@@ -84,9 +84,19 @@ namespace FdiEInvoice.Core.Models
         public string? RelativeInvoiceGroupId { get; set; }
         public string? TraCuuUrl { get; set; }
         public string? TraCuuKey { get; set; }
+        public string? Tvandnkntt { get; set; }
         public string? Ngcnhat { get; set; }
         public string? Cqtcks { get; set; }
         public List<FdiRelativeInvoiceRefDto> RelativeInvoices { get; set; } = new();
+
+        // Hóa đơn gốc PDF của nhà cung cấp (lưu 3 lớp: DB metadata + Google Drive + tải on-demand)
+        public string? OriginalPdfStatus { get; set; }
+        public string? OriginalPdfProvider { get; set; }
+        public string? OriginalPdfDriveFileId { get; set; }
+        public string? OriginalPdfFileName { get; set; }
+        public long? OriginalPdfSize { get; set; }
+        public string? OriginalPdfError { get; set; }
+        public DateTime? OriginalPdfUpdatedAt { get; set; }
 
         // Trạng thái file & Nghiệp vụ kế toán FDI
         public string? FileName { get; set; }

@@ -7,6 +7,7 @@ using AmisAssistant.Server.Modules.Identity.Application;
 using AmisAssistant.Server.Modules.Identity.Contracts;
 using FdiEInvoice.Core.Models;
 using FdiEInvoice.Core.Services;
+using FdiEInvoice.Core.Services.OriginalInvoice;
 
 namespace AmisAssistant.Server.Modules.FdiEInvoice;
 
@@ -66,6 +67,7 @@ public sealed class FdiSuiteService
     private readonly ETaxClientSyncService? _clientSync;
     private readonly MonthlyInvoiceDrive? _monthlyDrive;
     private readonly FdiSyncRetryQueueService? _retryQueue;
+    private readonly OriginalInvoiceDownloadService? _originalPdfDownloader;
 
     public FdiSuiteService(
         IEInvoiceRepository repo,
@@ -78,7 +80,8 @@ public sealed class FdiSuiteService
         CompanyVaultService? companyVaults = null,
         ETaxClientSyncService? clientSync = null,
         MonthlyInvoiceDrive? monthlyDrive = null,
-        FdiSyncRetryQueueService? retryQueue = null)
+        FdiSyncRetryQueueService? retryQueue = null,
+        OriginalInvoiceDownloadService? originalPdfDownloader = null)
     {
         _repo = repo;
         _http = http;
@@ -91,6 +94,7 @@ public sealed class FdiSuiteService
         _clientSync = clientSync;
         _monthlyDrive = monthlyDrive;
         _retryQueue = retryQueue;
+        _originalPdfDownloader = originalPdfDownloader;
     }
 
     public static string TaxCode(string value)
@@ -300,6 +304,269 @@ public sealed class FdiSuiteService
         var invoice = await _repo.GetInvoiceByIdAsync(id);
         return invoice != null && invoice.CompanyTaxCode.Equals(taxCode, StringComparison.OrdinalIgnoreCase)
             ? invoice : null;
+    }
+
+    public async Task<OriginalPdfBatchSummary> SyncOriginalPdfsForInvoicesAsync(
+        string taxCode,
+        IReadOnlyList<FdiInvoiceEntity> invoices,
+        bool forceRedownload = false,
+        CancellationToken ct = default)
+    {
+        taxCode = TaxCode(taxCode);
+        if (_originalPdfDownloader == null || invoices.Count == 0)
+            return new OriginalPdfBatchSummary(0, 0, 0, 0, 0);
+
+        var freshList = new List<FdiInvoiceEntity>(invoices.Count);
+        foreach (var inv in invoices)
+        {
+            var fromDb = !string.IsNullOrWhiteSpace(inv.Id) ? await _repo.GetInvoiceByIdAsync(inv.Id) : null;
+            freshList.Add(fromDb ?? inv);
+        }
+
+        var downloadedPayloads = new System.Collections.Concurrent.ConcurrentBag<(FdiInvoiceEntity Invoice, byte[] PdfBytes, string FileName, string Provider)>();
+        var touchedInvoices = new System.Collections.Concurrent.ConcurrentBag<FdiInvoiceEntity>();
+
+        var summary = await _originalPdfDownloader.DownloadBatchAsync(
+            freshList,
+            async (inv, result) =>
+            {
+                if (result.Success && result.PdfBytes != null)
+                {
+                    string fileName = result.FileName ?? OriginalInvoiceMetadataExtractor.BuildCanonicalPdfFileName(inv);
+                    string provider = result.ProviderKey ?? inv.OriginalPdfProvider ?? "";
+                    SaveOriginalPdfLocalCache(taxCode, fileName, result.PdfBytes);
+                    downloadedPayloads.Add((inv, result.PdfBytes, fileName, provider));
+                }
+                else
+                {
+                    string status = result.Unsupported ? OriginalPdfStatuses.Unsupported : OriginalPdfStatuses.Failed;
+                    await _repo.UpdateOriginalPdfMetadataAsync(
+                        inv.Id, status, result.ProviderKey ?? inv.OriginalPdfProvider,
+                        null, null, null, result.Error);
+                    inv.OriginalPdfStatus = status;
+                    inv.OriginalPdfProvider = result.ProviderKey ?? inv.OriginalPdfProvider;
+                    inv.OriginalPdfError = result.Error;
+                    inv.OriginalPdfUpdatedAt = DateTime.UtcNow;
+                    touchedInvoices.Add(inv);
+                }
+            },
+            forceRedownload,
+            maxParallelism: 4,
+            ct: ct);
+
+        var payloadList = downloadedPayloads.ToList();
+        if (payloadList.Count > 0)
+        {
+            Dictionary<string, string> driveIds = _monthlyDrive != null
+                ? await _monthlyDrive.PublishOriginalInvoicePdfsBatchAsync(
+                    taxCode,
+                    payloadList.Select(p => (p.Invoice, p.PdfBytes, p.FileName)).ToList(),
+                    ct)
+                : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var p in payloadList)
+            {
+                driveIds.TryGetValue(p.Invoice.Id, out var driveId);
+                await _repo.UpdateOriginalPdfMetadataAsync(
+                    p.Invoice.Id,
+                    OriginalPdfStatuses.Downloaded,
+                    p.Provider,
+                    driveId,
+                    p.FileName,
+                    p.PdfBytes.LongLength,
+                    null);
+                p.Invoice.OriginalPdfStatus = OriginalPdfStatuses.Downloaded;
+                p.Invoice.OriginalPdfProvider = p.Provider;
+                p.Invoice.OriginalPdfDriveFileId = driveId ?? p.Invoice.OriginalPdfDriveFileId;
+                p.Invoice.OriginalPdfFileName = p.FileName;
+                p.Invoice.OriginalPdfSize = p.PdfBytes.LongLength;
+                p.Invoice.OriginalPdfError = null;
+                p.Invoice.OriginalPdfUpdatedAt = DateTime.UtcNow;
+                touchedInvoices.Add(p.Invoice);
+            }
+        }
+
+        var updatedList = touchedInvoices.ToList();
+        if (updatedList.Count > 0 && _clientSync != null)
+        {
+            try { await _clientSync.PublishInvoicesDeltaAsync(taxCode, updatedList, ct); }
+            catch { }
+        }
+
+        return summary;
+    }
+
+    public async Task<(byte[] Bytes, string FileName, string? Provider, bool FromCache)> GetOrDownloadOriginalPdfAsync(
+        string taxCode,
+        string invoiceId,
+        bool forceRedownload = false,
+        CancellationToken ct = default)
+    {
+        taxCode = TaxCode(taxCode);
+        var invoice = await InvoiceAsync(taxCode, invoiceId)
+            ?? throw new KeyNotFoundException("Không tìm thấy hóa đơn.");
+
+        string canonicalName = !string.IsNullOrWhiteSpace(invoice.OriginalPdfFileName)
+            ? invoice.OriginalPdfFileName
+            : OriginalInvoiceMetadataExtractor.BuildCanonicalPdfFileName(invoice);
+
+        if (!forceRedownload)
+        {
+            var localBytes = TryReadOriginalPdfLocalCache(taxCode, canonicalName);
+            if (localBytes != null && OriginalPdfValidation.IsPdf(localBytes))
+                return (localBytes, canonicalName, invoice.OriginalPdfProvider, true);
+
+            if (!string.IsNullOrWhiteSpace(invoice.OriginalPdfDriveFileId) && _monthlyDrive != null)
+            {
+                var (driveBytes, driveName) = await _monthlyDrive.DownloadOriginalInvoicePdfAsync(
+                    taxCode, invoice.OriginalPdfDriveFileId, ct);
+                if (driveBytes != null && OriginalPdfValidation.IsPdf(driveBytes))
+                {
+                    string name = string.IsNullOrWhiteSpace(driveName) ? canonicalName : driveName;
+                    SaveOriginalPdfLocalCache(taxCode, name, driveBytes);
+                    return (driveBytes, name, invoice.OriginalPdfProvider, true);
+                }
+            }
+        }
+
+        if (_originalPdfDownloader == null)
+            throw new InvalidOperationException("Dịch vụ tải hóa đơn gốc NCC chưa được kích hoạt.");
+
+        var result = await _originalPdfDownloader.DownloadSingleAsync(invoice, ct);
+        if (!result.Success || result.PdfBytes == null)
+        {
+            string status = result.Unsupported ? OriginalPdfStatuses.Unsupported : OriginalPdfStatuses.Failed;
+            await _repo.UpdateOriginalPdfMetadataAsync(
+                invoice.Id, status, result.ProviderKey ?? invoice.OriginalPdfProvider,
+                null, null, null, result.Error);
+            throw new InvalidOperationException(result.Error ?? "Không tải được hóa đơn gốc từ cổng nhà cung cấp.");
+        }
+
+        string fileName = result.FileName ?? canonicalName;
+        SaveOriginalPdfLocalCache(taxCode, fileName, result.PdfBytes);
+        string? driveFileId = null;
+        if (_monthlyDrive != null)
+        {
+            var (uploadedId, _) = await _monthlyDrive.PublishOriginalInvoicePdfAsync(
+                taxCode, invoice, result.PdfBytes, fileName, ct);
+            driveFileId = uploadedId;
+        }
+
+        await _repo.UpdateOriginalPdfMetadataAsync(
+            invoice.Id,
+            OriginalPdfStatuses.Downloaded,
+            result.ProviderKey ?? invoice.OriginalPdfProvider,
+            driveFileId,
+            fileName,
+            result.PdfBytes.LongLength,
+            null);
+
+        invoice.OriginalPdfStatus = OriginalPdfStatuses.Downloaded;
+        invoice.OriginalPdfProvider = result.ProviderKey ?? invoice.OriginalPdfProvider;
+        invoice.OriginalPdfDriveFileId = driveFileId ?? invoice.OriginalPdfDriveFileId;
+        invoice.OriginalPdfFileName = fileName;
+        invoice.OriginalPdfSize = result.PdfBytes.LongLength;
+        invoice.OriginalPdfError = null;
+        invoice.OriginalPdfUpdatedAt = DateTime.UtcNow;
+        if (_clientSync != null)
+        {
+            try { await _clientSync.PublishInvoicesDeltaAsync(taxCode, [invoice], ct); }
+            catch { }
+        }
+
+        return (result.PdfBytes, fileName, invoice.OriginalPdfProvider, false);
+    }
+
+    public async Task<FdiInvoiceEntity> UploadManualOriginalPdfAsync(
+        string taxCode,
+        string invoiceId,
+        byte[] pdfBytes,
+        CancellationToken ct = default)
+    {
+        taxCode = TaxCode(taxCode);
+        var invoice = await InvoiceAsync(taxCode, invoiceId)
+            ?? throw new KeyNotFoundException("Không tìm thấy hóa đơn.");
+
+        if (!OriginalPdfValidation.IsPdf(pdfBytes))
+            throw new ArgumentException("Tệp tải lên không phải định dạng PDF hợp lệ.");
+
+        string fileName = OriginalInvoiceMetadataExtractor.BuildCanonicalPdfFileName(invoice);
+        SaveOriginalPdfLocalCache(taxCode, fileName, pdfBytes);
+
+        string? driveFileId = null;
+        if (_monthlyDrive != null)
+        {
+            var (uploadedId, _) = await _monthlyDrive.PublishOriginalInvoicePdfAsync(
+                taxCode, invoice, pdfBytes, fileName, ct);
+            driveFileId = uploadedId;
+        }
+
+        await _repo.UpdateOriginalPdfMetadataAsync(
+            invoice.Id,
+            OriginalPdfStatuses.ManualUploaded,
+            invoice.OriginalPdfProvider,
+            driveFileId,
+            fileName,
+            pdfBytes.LongLength,
+            null);
+
+        invoice.OriginalPdfStatus = OriginalPdfStatuses.ManualUploaded;
+        invoice.OriginalPdfDriveFileId = driveFileId ?? invoice.OriginalPdfDriveFileId;
+        invoice.OriginalPdfFileName = fileName;
+        invoice.OriginalPdfSize = pdfBytes.LongLength;
+        invoice.OriginalPdfError = null;
+        invoice.OriginalPdfUpdatedAt = DateTime.UtcNow;
+
+        if (_clientSync != null)
+        {
+            try { await _clientSync.PublishInvoicesDeltaAsync(taxCode, [invoice], ct); }
+            catch { }
+        }
+
+        return invoice;
+    }
+
+    public async Task<OriginalPdfBatchSummary> DownloadOriginalPdfsBatchAsync(
+        string taxCode,
+        IReadOnlyList<string> invoiceIds,
+        bool forceRedownload = false,
+        CancellationToken ct = default)
+    {
+        taxCode = TaxCode(taxCode);
+        var list = new List<FdiInvoiceEntity>();
+        foreach (var id in invoiceIds.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var inv = await InvoiceAsync(taxCode, id);
+            if (inv != null) list.Add(inv);
+        }
+        return await SyncOriginalPdfsForInvoicesAsync(taxCode, list, forceRedownload, ct);
+    }
+
+    private static string OriginalPdfCachePath(string taxCode, string fileName)
+    {
+        string safeName = Path.GetFileName(fileName);
+        return Path.Combine(AppContext.BaseDirectory, "FdiEInvoiceData", "OriginalPdfs", taxCode, safeName);
+    }
+
+    private static void SaveOriginalPdfLocalCache(string taxCode, string fileName, byte[] bytes)
+    {
+        try
+        {
+            string path = OriginalPdfCachePath(taxCode, fileName);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, bytes);
+        }
+        catch { }
+    }
+
+    private static byte[]? TryReadOriginalPdfLocalCache(string taxCode, string fileName)
+    {
+        try
+        {
+            string path = OriginalPdfCachePath(taxCode, fileName);
+            return File.Exists(path) ? File.ReadAllBytes(path) : null;
+        }
+        catch { return null; }
     }
 
     public async Task<bool> UpdateFlagsAsync(string taxCode, string id, bool? rejected, bool? nonDeductible, bool? notForDeclaration)
@@ -541,6 +808,19 @@ public sealed class FdiSuiteService
                 filter => ReadAllAsync(filter, true), CancellationToken.None,
                 (direction, rows) => PrepareExportRowsAsync(taxCode, direction, rows));
             detailed.Warnings.Insert(0, driveWarning ?? $"OK Drive đã cập nhật bảng kê tháng {request.From:MM/yyyy}–{request.To:MM/yyyy} và file tổng hợp năm.");
+        }
+
+        if (request.DownloadOriginalPdf && _originalPdfDownloader != null && detailed.Invoices.Count > 0)
+        {
+            var pdfSummary = await SyncOriginalPdfsForInvoicesAsync(taxCode, detailed.Invoices, forceRedownload: false, ct);
+            if (pdfSummary.Downloaded > 0 || pdfSummary.Unsupported > 0 || pdfSummary.Failed > 0)
+            {
+                detailed.Warnings.Add(
+                    $"OK PDF gốc NCC: tải thành công {pdfSummary.Downloaded}/{pdfSummary.TotalCandidates} HĐ" +
+                    (pdfSummary.SkippedExisting > 0 ? $", giữ nguyên {pdfSummary.SkippedExisting} HĐ đã có" : "") +
+                    (pdfSummary.Unsupported > 0 ? $", {pdfSummary.Unsupported} HĐ cần tải tay" : "") +
+                    (pdfSummary.Failed > 0 ? $", {pdfSummary.Failed} HĐ lỗi cổng NCC" : "") + ".");
+            }
         }
         // The job supports PARTIAL, but PostgreSQL SyncHistoryStatus only supports ERROR for failures.
         bool hasError = detailed.Warnings.Any(x => !x.StartsWith("OK ", StringComparison.OrdinalIgnoreCase));

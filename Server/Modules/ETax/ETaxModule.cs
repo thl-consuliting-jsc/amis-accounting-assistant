@@ -2,6 +2,7 @@ using AmisAssistant.Server.BuildingBlocks.Architecture;
 using AmisAssistant.Server.Modules.FdiEInvoice.Contracts;
 using AmisAssistant.Server.Modules.FdiEInvoice.Manifest;
 using FdiEInvoice.Core.Services;
+using FdiEInvoice.Core.Services.OriginalInvoice;
 
 namespace AmisAssistant.Server.Modules.FdiEInvoice;
 
@@ -50,6 +51,14 @@ public static class FdiEInvoiceModule
         services.AddSingleton<FdiSyncSchedulerService>();
         services.AddSingleton<IFdiAuthResumeNotifier>(sp => sp.GetRequiredService<FdiSyncSchedulerService>());
         services.AddScoped<MonthlyInvoiceDrive>();
+        services.AddHttpClient("OriginalInvoiceProvider")
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                AutomaticDecompression = System.Net.DecompressionMethods.All,
+                AllowAutoRedirect = true,
+                MaxAutomaticRedirections = 5
+            });
+        services.AddSingleton<OriginalInvoiceDownloadService>();
         services.AddScoped<ETaxClientSyncService>();
         services.AddScoped<FdiSuiteService>();
         services.AddScoped<FdiTaxSuiteService>();

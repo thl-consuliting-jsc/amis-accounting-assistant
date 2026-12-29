@@ -53,7 +53,15 @@ export interface FdiSuiteInvoice {
   relativeInvoices?: unknown[];
   traCuuUrl?: string;
   traCuuKey?: string;
+  tvandnkntt?: string;
   ngcnhat?: string;
+  originalPdfStatus?: string;
+  originalPdfProvider?: string;
+  originalPdfDriveFileId?: string;
+  originalPdfFileName?: string;
+  originalPdfSize?: number;
+  originalPdfError?: string;
+  originalPdfUpdatedAt?: string;
   cqtcks?: string;
   fileName?: string;
   folderUrl?: string;
@@ -485,6 +493,30 @@ export class ETaxApiService {
   xml(taxCode: string, id: string) {
     return this.http.get(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}/xml`,
       { responseType: 'blob' });
+  }
+  originalPdf(taxCode: string, id: string, force = false) {
+    return this.http.get(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}/original-pdf`,
+      { params: force ? { force: 'true' } : {}, responseType: 'blob' });
+  }
+  uploadOriginalPdf(taxCode: string, id: string, file: File) {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    return this.http.post<{
+      id: string;
+      originalPdfStatus?: string;
+      originalPdfDriveFileId?: string;
+      originalPdfFileName?: string;
+      originalPdfSize?: number;
+    }>(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}/original-pdf/upload`, form);
+  }
+  bulkOriginalPdf(taxCode: string, invoiceIds: string[], forceRedownload = false) {
+    return this.http.post<{
+      totalCandidates: number;
+      downloaded: number;
+      skippedExisting: number;
+      unsupported: number;
+      failed: number;
+    }>(`${this.company(taxCode)}/invoices/original-pdf/bulk`, { invoiceIds, forceRedownload });
   }
   import(taxCode: string, files: File[]) {
     const form = new FormData();

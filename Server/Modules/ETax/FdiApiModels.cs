@@ -29,6 +29,7 @@ public sealed class FdiSyncRequest
     public DateTime To { get; set; }
     public bool IncludeLines { get; set; } = true;
     public bool DownloadXml { get; set; } = true;
+    public bool DownloadOriginalPdf { get; set; } = true;
 
     // Chọn chi tiết 4 luồng Hóa đơn (nếu không truyền sẽ suy ra từ Type để tương thích ngược)
     public string? Preset { get; set; }

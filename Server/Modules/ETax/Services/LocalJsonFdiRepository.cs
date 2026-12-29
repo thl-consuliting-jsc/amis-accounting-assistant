@@ -223,7 +223,9 @@ namespace FdiEInvoice.Core.Services
                         existing.Thttoan = NullIfEmpty(inv.Thttoan) ?? existing.Thttoan;
                         existing.TraCuuUrl = NullIfEmpty(inv.TraCuuUrl) ?? existing.TraCuuUrl;
                         existing.TraCuuKey = NullIfEmpty(inv.TraCuuKey) ?? existing.TraCuuKey;
+                        existing.Tvandnkntt = NullIfEmpty(inv.Tvandnkntt) ?? existing.Tvandnkntt;
                         existing.Ngcnhat = NullIfEmpty(inv.Ngcnhat) ?? existing.Ngcnhat;
+                        existing.OriginalPdfProvider = NullIfEmpty(inv.OriginalPdfProvider) ?? existing.OriginalPdfProvider;
                         existing.Cqtcks = NullIfEmpty(inv.Cqtcks) ?? existing.Cqtcks;
                         existing.RelativeInvoiceGroupId = NullIfEmpty(inv.RelativeInvoiceGroupId) ?? existing.RelativeInvoiceGroupId;
                         if (inv.RelativeInvoices.Count > 0) existing.RelativeInvoices = inv.RelativeInvoices;
@@ -367,6 +369,34 @@ namespace FdiEInvoice.Core.Services
                 if (isTuChoiKeKhai.HasValue) inv.IsTuChoiKeKhai = isTuChoiKeKhai.Value;
                 if (isKhongDuDkKhauTru.HasValue) inv.IsKhongDuDieuKienKhauTru = isKhongDuDkKhauTru.Value;
                 if (isNotForDeclaration.HasValue) inv.IsNotForDeclaration = isNotForDeclaration.Value;
+                inv.UpdatedAt = DateTime.UtcNow;
+                SaveToDisk();
+                return true;
+            }
+            finally { _lock.Release(); }
+        }
+
+        public async Task<bool> UpdateOriginalPdfMetadataAsync(
+            string invoiceId,
+            string status,
+            string? provider,
+            string? driveFileId,
+            string? fileName,
+            long? fileSize,
+            string? error)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                var inv = _db.Invoices.FirstOrDefault(i => i.Id == invoiceId);
+                if (inv == null) return false;
+                inv.OriginalPdfStatus = status;
+                if (!string.IsNullOrWhiteSpace(provider)) inv.OriginalPdfProvider = provider;
+                if (!string.IsNullOrWhiteSpace(driveFileId)) inv.OriginalPdfDriveFileId = driveFileId;
+                if (!string.IsNullOrWhiteSpace(fileName)) inv.OriginalPdfFileName = fileName;
+                if (fileSize.HasValue) inv.OriginalPdfSize = fileSize.Value;
+                inv.OriginalPdfError = error;
+                inv.OriginalPdfUpdatedAt = DateTime.UtcNow;
                 inv.UpdatedAt = DateTime.UtcNow;
                 SaveToDisk();
                 return true;

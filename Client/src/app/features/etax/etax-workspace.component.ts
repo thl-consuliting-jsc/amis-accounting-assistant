@@ -620,11 +620,16 @@ export class ETaxWorkspaceComponent implements OnDestroy {
 
   private readonly bulkDownload = inject(BulkDownloadService);
   /** Tải hàng loạt: `lanes` là 1 với PDF hóa đơn vì máy chủ phải dựng từng tờ. */
-  private downloadInvoices(rows: FdiSuiteInvoice[], kind: 'pdf' | 'xml'): void {
+  private downloadInvoices(rows: FdiSuiteInvoice[], kind: 'pdf' | 'xml' | 'original-pdf'): void {
     const taxCode = this.currentTaxCode(), standard = this.standard();
-    this.bulkDownload.start(taxCode, `Tải ${rows.length} hóa đơn ${kind.toUpperCase()}`, `HoaDon_${kind.toUpperCase()}_${taxCode}`, rows.map(x => ({
-      name: `HoaDon_${x.khhdon}_${x.shdon}_${x.invoiceType === 'PURCHASE' ? x.nbmst : x.nmmst || 'KhachLe'}.${kind}`,
-      get: () => kind === 'pdf' ? this.api.pdf(taxCode, x.id, standard) : this.api.xml(taxCode, x.id)
+    const label = kind === 'original-pdf' ? 'PDF gốc NCC' : kind.toUpperCase();
+    const ext = kind === 'xml' ? 'xml' : 'pdf';
+    const prefix = kind === 'original-pdf' ? 'HoaDonGoc_NCC' : `HoaDon_${kind.toUpperCase()}`;
+    this.bulkDownload.start(taxCode, `Tải ${rows.length} hóa đơn (${label})`, `${prefix}_${taxCode}`, rows.map(x => ({
+      name: `${x.nbmst || taxCode}_${x.khmshdon}_${x.khhdon}_${x.shdon}.${ext}`,
+      get: () => kind === 'original-pdf'
+        ? this.api.originalPdf(taxCode, x.id)
+        : (kind === 'pdf' ? this.api.pdf(taxCode, x.id, standard) : this.api.xml(taxCode, x.id))
     })), kind === 'pdf' ? 1 : 3);
   }
   private downloadDeclarations(rows: Array<{ id: string; maGiaoDich: string }>): void {
@@ -643,7 +648,8 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     unit: 'hóa đơn', empty: 'Không có hóa đơn phù hợp điều kiện lọc.', id: x => x.id,
     bulkScope: () => this.currentTaxCode() + this.filter.type,
     bulk: [
-      { icon: 'fa-solid fa-download', label: 'PDF', title: 'Tải PDF', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'pdf') },
+      { icon: 'fa-solid fa-file-arrow-down', label: 'PDF gốc NCC', title: 'Tải hóa đơn gốc PDF của nhà cung cấp (tự động lưu kho Drive)', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'original-pdf') },
+      { icon: 'fa-solid fa-download', label: 'PDF', title: 'Tải PDF mẫu hệ thống', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'pdf') },
       { icon: 'fa-solid fa-download', label: 'XML', title: 'Tải XML', hidden: () => !this.can('EINVOICE:EXPORT'), run: rows => this.downloadInvoices(rows, 'xml') }
     ],
     rows: () => this.invoices(), total: () => this.total(),
@@ -675,6 +681,8 @@ export class ETaxWorkspaceComponent implements OnDestroy {
         new TextColumn<FdiSuiteInvoice>({ key, label, sortable: false, align: 'center', hidden: () => !this.showInvoiceFlags(), value: () => '' })),
       new ActionColumn({ key: 'open', label: 'Xem / In', actions: [
         { icon: 'fa-regular fa-eye', title: 'Xem hóa đơn', run: x => this.openInvoice(x) },
+        { icon: 'fa-solid fa-file-pdf', title: 'Tải hóa đơn gốc NCC (lưu Web & Drive)', tone: 'ok', run: x => this.downloadOriginalPdfRow(x) },
+        { icon: 'fa-solid fa-upload', title: 'Tải lên PDF gốc NCC thủ công', hidden: () => !this.can('EINVOICE:SYNC'), run: x => this.pickAndUploadOriginalPdf(x) },
         { icon: 'fa-solid fa-print', title: 'In / Xuất', run: x => this.openInvoice(x, true) }
       ] })
     ]
@@ -3298,6 +3306,35 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       this.previewStatusText.set('Hóa đơn chưa có tệp XML gốc trên máy chủ');
       this.failed(value, 'Hóa đơn chưa có XML gốc.');
     }
+  }
+  async downloadOriginalPdfRow(invoice: FdiSuiteInvoice) {
+    const taxCode = this.currentTaxCode();
+    const fileName = invoice.originalPdfFileName || `${invoice.nbmst || taxCode}_${invoice.khmshdon}_${invoice.khhdon}_${invoice.shdon}.pdf`;
+    try {
+      const blob = await firstValueFrom(this.api.originalPdf(taxCode, invoice.id));
+      await this.api.saveBlob(blob, fileName);
+      this.notice(`Đã tải hóa đơn gốc NCC số ${invoice.shdon} (đã lưu kho Drive).`);
+    } catch (err) {
+      this.failed(err, `Chưa tải tự động được hóa đơn gốc NCC số ${invoice.shdon}. Bạn có thể tải lên PDF gốc thủ công.`);
+    }
+  }
+  pickAndUploadOriginalPdf(invoice: FdiSuiteInvoice) {
+    const taxCode = this.currentTaxCode();
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.pdf,application/pdf';
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      try {
+        await firstValueFrom(this.api.uploadOriginalPdf(taxCode, invoice.id, file));
+        this.notice(`Đã tải lên PDF gốc NCC cho hóa đơn số ${invoice.shdon} và lưu vào kho Drive.`);
+        this.load(true);
+      } catch (err) {
+        this.failed(err, 'Không tải lên được tệp PDF gốc NCC.');
+      }
+    };
+    input.click();
   }
   setFlag(invoice: FdiSuiteInvoice, key: string, checked: boolean) {
     const taxCode = this.currentTaxCode();

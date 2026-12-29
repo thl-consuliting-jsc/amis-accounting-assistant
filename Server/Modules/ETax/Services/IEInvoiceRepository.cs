@@ -21,6 +21,14 @@ namespace FdiEInvoice.Core.Services
         Task<FdiInvoiceEntity?> GetInvoiceByIdAsync(string id);
         Task<List<FlatInvoiceLineDto>> QueryFlatLinesAsync(InvoiceFilter f);
         Task<bool> UpdateInvoiceFlagsAsync(string invoiceId, bool? isTuChoiKeKhai, bool? isKhongDuDkKhauTru, bool? isNotForDeclaration);
+        Task<bool> UpdateOriginalPdfMetadataAsync(
+            string invoiceId,
+            string status,
+            string? provider,
+            string? driveFileId,
+            string? fileName,
+            long? fileSize,
+            string? error);
 
         Task<int> ExtractSuppliersFromInvoicesAsync(string companyTaxCode, DateTime? from = null, DateTime? to = null);
         Task<List<NhaCungCapEntity>> GetSuppliersAsync(string companyTaxCode, string? search = null);

@@ -172,7 +172,8 @@ namespace FdiEInvoice.Core.Services
                             ""tthai"", ""ttxly"", ""tchat"", ""tgtttbso"", ""tgtphi"", ""ttcktmai"", ""thtttoan"",
                             ""tgtthue"", ""tgtcthue"", ""tgia"", ""ladhddt"", ""nbsdthoai"", ""nbwebsite"", ""tgtttbchu"",
                             ""khmshdgoc"", ""khhdgoc"", ""shdgoc"", ""cqt"", ""nbstkhoan"", ""nbtnhang"", ""nmstkhoan"", ""nmcmnd"",
-                            ""fileName"", ""folderUrl"", ""trangThaiHoatDongNNT"", ""traCuuUrl"", ""traCuuKey"", ""ngcnhat"", ""cqtcks"",
+                            ""fileName"", ""folderUrl"", ""trangThaiHoatDongNNT"", ""traCuuUrl"", ""traCuuKey"", ""tvandnkntt"", ""ngcnhat"", ""cqtcks"",
+                            ""originalPdfStatus"", ""originalPdfProvider"", ""originalPdfDriveFileId"", ""originalPdfFileName"", ""originalPdfSize"", ""originalPdfError"", ""originalPdfUpdatedAt"",
                             ""isTuChoiKeKhai"", ""isKhongDuDieuKienKhauTru"", ""isNotForDeclaration"", ""isErrorInvoice"",
                             ""createdAt"", ""updatedAt"", ""companyTaxCode"", ""relativeInvoiceGroupId""
                         ) VALUES (
@@ -181,7 +182,8 @@ namespace FdiEInvoice.Core.Services
                             @Tthai, @Ttxly, @Tchat, @Tgtttbso, @Tgtphi, @Ttcktmai, @Thttoan,
                             @Tgtthue, @Tgtcthue, @Tgia, @Ladhddt, @Nbsdthoai, @Nbwebsite, @Tgtttbchu,
                             @Khmshdgoc, @Khhdgoc, @Shdgoc, @Cqt, @Nbstkhoan, @Nbtnhang, @Nmstkhoan, @Nmcmnd,
-                            @FileName, @FolderUrl, @TrangThaiHoatDongNNT, @TraCuuUrl, @TraCuuKey, @Ngcnhat, @Cqtcks,
+                            @FileName, @FolderUrl, @TrangThaiHoatDongNNT, @TraCuuUrl, @TraCuuKey, @Tvandnkntt, @Ngcnhat, @Cqtcks,
+                            @OriginalPdfStatus, @OriginalPdfProvider, @OriginalPdfDriveFileId, @OriginalPdfFileName, @OriginalPdfSize, @OriginalPdfError, @OriginalPdfUpdatedAt,
                             @IsTuChoiKeKhai, @IsKhongDuDieuKienKhauTru, @IsNotForDeclaration, @IsErrorInvoice,
                             NOW(), NOW(), @CompanyTaxCode, @RelativeInvoiceGroupId
                         );", inv, transaction: tx);
@@ -218,7 +220,9 @@ namespace FdiEInvoice.Core.Services
                             ""thtttoan"" = COALESCE(NULLIF(@Thttoan, ''), ""thtttoan""),
                             ""traCuuUrl"" = COALESCE(NULLIF(@TraCuuUrl, ''), ""traCuuUrl""),
                             ""traCuuKey"" = COALESCE(NULLIF(@TraCuuKey, ''), ""traCuuKey""),
+                            ""tvandnkntt"" = COALESCE(NULLIF(@Tvandnkntt, ''), ""tvandnkntt""),
                             ""ngcnhat"" = COALESCE(NULLIF(@Ngcnhat, ''), ""ngcnhat""),
+                            ""originalPdfProvider"" = COALESCE(NULLIF(@OriginalPdfProvider, ''), ""originalPdfProvider""),
                             ""cqtcks"" = COALESCE(NULLIF(@Cqtcks, ''), ""cqtcks""),
                             ""relativeInvoiceGroupId"" = COALESCE(NULLIF(@RelativeInvoiceGroupId, ''), ""relativeInvoiceGroupId""),
                             ""isNotForDeclaration"" = CASE WHEN @Tthai IN (4, 6) THEN TRUE ELSE ""isNotForDeclaration"" END,
@@ -365,7 +369,8 @@ namespace FdiEInvoice.Core.Services
                        ""tgtttbso"", ""tgtphi"", ""ttcktmai"", ""thtttoan"", ""tgtthue"", ""tgtcthue"", ""tgia"",
                        ""ladhddt"", ""nbsdthoai"", ""nbwebsite"", ""tgtttbchu"", ""khmshdgoc"", ""khhdgoc"", ""shdgoc"",
                        ""cqt"", ""nbstkhoan"", ""nbtnhang"", ""nmstkhoan"", ""nmcmnd"", ""fileName"", ""folderUrl"",
-                       ""trangThaiHoatDongNNT"", ""relativeInvoiceGroupId"", ""traCuuUrl"", ""traCuuKey"", ""ngcnhat"", ""cqtcks"",
+                       ""trangThaiHoatDongNNT"", ""relativeInvoiceGroupId"", ""traCuuUrl"", ""traCuuKey"", ""tvandnkntt"", ""ngcnhat"", ""cqtcks"",
+                       ""originalPdfStatus"", ""originalPdfProvider"", ""originalPdfDriveFileId"", ""originalPdfFileName"", ""originalPdfSize"", ""originalPdfError"", ""originalPdfUpdatedAt"",
                        COALESCE(""isTuChoiKeKhai"", FALSE) AS IsTuChoiKeKhai,
                        COALESCE(""isKhongDuDieuKienKhauTru"", FALSE) AS IsKhongDuDieuKienKhauTru,
                        ""isNotForDeclaration"", ""isErrorInvoice"", ""createdAt"", ""updatedAt"", ""companyTaxCode""
@@ -484,6 +489,40 @@ namespace FdiEInvoice.Core.Services
                     ""updatedAt"" = NOW()
                 WHERE ""id"" = @Id;",
                 new { Id = invoiceId, IsTuChoi = isTuChoiKeKhai, IsKhongDk = isKhongDuDkKhauTru, IsNotDecl = isNotForDeclaration });
+            return affected > 0;
+        }
+
+        public async Task<bool> UpdateOriginalPdfMetadataAsync(
+            string invoiceId,
+            string status,
+            string? provider,
+            string? driveFileId,
+            string? fileName,
+            long? fileSize,
+            string? error)
+        {
+            await using var conn = new NpgsqlConnection(_connectionString);
+            int affected = await conn.ExecuteAsync(@"
+                UPDATE ""Invoice"" SET
+                    ""originalPdfStatus"" = @Status,
+                    ""originalPdfProvider"" = COALESCE(NULLIF(@Provider, ''), ""originalPdfProvider""),
+                    ""originalPdfDriveFileId"" = COALESCE(NULLIF(@DriveFileId, ''), ""originalPdfDriveFileId""),
+                    ""originalPdfFileName"" = COALESCE(NULLIF(@FileName, ''), ""originalPdfFileName""),
+                    ""originalPdfSize"" = COALESCE(@FileSize, ""originalPdfSize""),
+                    ""originalPdfError"" = @Error,
+                    ""originalPdfUpdatedAt"" = NOW(),
+                    ""updatedAt"" = NOW()
+                WHERE ""id"" = @Id;",
+                new
+                {
+                    Id = invoiceId,
+                    Status = status,
+                    Provider = provider,
+                    DriveFileId = driveFileId,
+                    FileName = fileName,
+                    FileSize = fileSize,
+                    Error = error
+                });
             return affected > 0;
         }
 

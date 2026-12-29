@@ -336,6 +336,77 @@ public sealed class FdiEInvoiceController : ControllerBase
             finally { if (System.IO.File.Exists(temp)) System.IO.File.Delete(temp); }
         });
 
+    [HttpGet("companies/{taxCode}/invoices/{id}/original-pdf")]
+    public Task<IActionResult> OriginalPdf(
+        string taxCode,
+        string id,
+        [FromQuery] bool force = false,
+        CancellationToken ct = default) => Run(async () =>
+    {
+        if (!WorkspaceGate.InvoiceAccess(Scope, taxCode, sync: false))
+            return StatusCode(403);
+        try
+        {
+            var (bytes, fileName, provider, fromCache) =
+                await _suite.GetOrDownloadOriginalPdfAsync(taxCode, id, force, ct);
+            Response.Headers["X-THL-Original-Provider"] = provider ?? "";
+            Response.Headers["X-THL-Original-Cache"] = fromCache ? "HIT" : "LIVE";
+            return File(bytes, "application/pdf", fileName);
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    });
+
+    [HttpPost("companies/{taxCode}/invoices/{id}/original-pdf/upload")]
+    [RequestSizeLimit(25_000_000)]
+    public Task<IActionResult> UploadOriginalPdf(
+        string taxCode,
+        string id,
+        IFormFile? file,
+        CancellationToken ct = default) => Run(async () =>
+    {
+        if (!WorkspaceGate.InvoiceAccess(Scope, taxCode, sync: true))
+            return StatusCode(403);
+        if (file == null || file.Length == 0)
+            return BadRequest(new { message = "Chưa chọn tệp PDF hóa đơn gốc." });
+
+        await using var ms = new MemoryStream();
+        await file.CopyToAsync(ms, ct);
+        try
+        {
+            var updated = await _suite.UploadManualOriginalPdfAsync(taxCode, id, ms.ToArray(), ct);
+            return Ok(new
+            {
+                id = updated.Id,
+                originalPdfStatus = updated.OriginalPdfStatus,
+                originalPdfDriveFileId = updated.OriginalPdfDriveFileId,
+                originalPdfFileName = updated.OriginalPdfFileName,
+                originalPdfSize = updated.OriginalPdfSize
+            });
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    });
+
+    [HttpPost("companies/{taxCode}/invoices/original-pdf/bulk")]
+    public Task<IActionResult> BulkDownloadOriginalPdf(
+        string taxCode,
+        [FromBody] FdiOriginalPdfBulkRequest request,
+        CancellationToken ct = default) => Run(async () =>
+    {
+        if (!WorkspaceGate.InvoiceAccess(Scope, taxCode, sync: true))
+            return StatusCode(403);
+        if (request.InvoiceIds is not { Count: > 0 })
+            return BadRequest(new { message = "Chưa chọn hóa đơn để tải bản gốc." });
+        var summary = await _suite.DownloadOriginalPdfsBatchAsync(
+            taxCode, request.InvoiceIds, request.ForceRedownload, ct);
+        return Ok(summary);
+    });
+
     [HttpGet("overview")]
     public Task<IActionResult> Overview([FromQuery] int year = 0) =>
         Run(async () => Ok(await _suite.GetOverviewRowsAsync(year > 0 ? year : DateTime.Today.Year,
@@ -394,4 +465,9 @@ public sealed class FdiFlagsRequest
     public bool? IsRejectedForDeclaration { get; set; }
     public bool? IsNotDeductible { get; set; }
     public bool? IsNotForDeclaration { get; set; }
+}
+public sealed class FdiOriginalPdfBulkRequest
+{
+    public List<string> InvoiceIds { get; set; } = new();
+    public bool ForceRedownload { get; set; }
 }

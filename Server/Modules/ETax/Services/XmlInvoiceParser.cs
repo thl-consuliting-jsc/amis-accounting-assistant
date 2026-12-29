@@ -7,6 +7,7 @@ using System.Linq;
 using System.Xml.Linq;
 using System.Text.Json;
 using FdiEInvoice.Core.Models;
+using FdiEInvoice.Core.Services.OriginalInvoice;
 
 namespace FdiEInvoice.Core.Services
 {
@@ -214,7 +215,7 @@ namespace FdiEInvoice.Core.Services
             var cqtSignature = FindDescendant(hdon, "CQT");
             string cqtSigningTime = GetVal(cqtSignature, "SigningTime");
 
-            return new FdiInvoiceEntity
+            var entity = new FdiInvoiceEntity
             {
                 CompanyTaxCode = normComp,
                 InvoiceType = invType,
@@ -226,6 +227,7 @@ namespace FdiEInvoice.Core.Services
                 Cqtcks = string.IsNullOrWhiteSpace(cqtSigningTime) ? null : JsonSerializer.Serialize(new { SigningTime = cqtSigningTime }),
                 TraCuuKey = lookupCode,
                 TraCuuUrl = lookupUrl,
+                Tvandnkntt = providerTaxCode,
                 Ngcnhat = provider,
                 Mhdon = GetVal(hdon, "MCCQT"),
                 Dvtte = dvtte,
@@ -264,6 +266,8 @@ namespace FdiEInvoice.Core.Services
                 IsNotForDeclaration = tthai == 4 || tthai == 6,
                 Lines = lines
             };
+            OriginalInvoiceMetadataExtractor.ExtractFromXml(dlhdon, ttchung, entity);
+            return entity;
         }
 
         public static (string Label, double Rate) NormalizeTaxRate(string? raw)

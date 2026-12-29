@@ -200,6 +200,13 @@ ALTER TABLE ""Invoice"" ADD COLUMN IF NOT EXISTS ""nmshchieu"" TEXT;
 ALTER TABLE ""Invoice"" ADD COLUMN IF NOT EXISTS ""qrcode"" TEXT;
 ALTER TABLE ""Invoice"" ADD COLUMN IF NOT EXISTS ""hkdReplacementAction"" TEXT DEFAULT '';
 ALTER TABLE ""Invoice"" ADD COLUMN IF NOT EXISTS ""hkdDiscountHandled"" BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE ""Invoice"" ADD COLUMN IF NOT EXISTS ""originalPdfStatus"" TEXT;
+ALTER TABLE ""Invoice"" ADD COLUMN IF NOT EXISTS ""originalPdfProvider"" TEXT;
+ALTER TABLE ""Invoice"" ADD COLUMN IF NOT EXISTS ""originalPdfDriveFileId"" TEXT;
+ALTER TABLE ""Invoice"" ADD COLUMN IF NOT EXISTS ""originalPdfFileName"" TEXT;
+ALTER TABLE ""Invoice"" ADD COLUMN IF NOT EXISTS ""originalPdfSize"" BIGINT;
+ALTER TABLE ""Invoice"" ADD COLUMN IF NOT EXISTS ""originalPdfError"" TEXT;
+ALTER TABLE ""Invoice"" ADD COLUMN IF NOT EXISTS ""originalPdfUpdatedAt"" TIMESTAMP(3);
 
 CREATE INDEX IF NOT EXISTS ""IX_Invoice_Lookup""
     ON ""Invoice"" (""companyTaxCode"", ""invoiceType"", ""khmshdon"", ""khhdon"", ""shdon"");
