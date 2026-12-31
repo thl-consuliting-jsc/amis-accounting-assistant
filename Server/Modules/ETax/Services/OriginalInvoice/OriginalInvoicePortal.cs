@@ -61,11 +61,17 @@ internal sealed record OriginalInvoicePortal(
         }
     }
 
-    public FormUrlEncodedContent Submission(string key, string answer, string? token)
+    public FormUrlEncodedContent Submission(string key, string answer, string? token, string? sellerTaxCode = null)
     {
         Dictionary<string, string> values = Provider switch
         {
-            "easyinvoice" => new() { ["typeSearch"] = "", ["FKey"] = key, ["Capcha"] = answer },
+            "easyinvoice" => new()
+            {
+                ["typeSearch"] = "",
+                ["FKey"] = key,
+                ["Capcha"] = answer,
+                ["TaxCode"] = (sellerTaxCode ?? "").Trim()
+            },
             "vnpt" => new() { ["strFkey"] = key, ["captch"] = answer },
             "thaison" => new() { ["MA_NHAN_HOA_DON"] = key, ["captchaCode"] = answer },
             "pvoil" => new() { ["TT78"] = "true", ["key"] = key, ["captch"] = answer },
@@ -73,6 +79,31 @@ internal sealed record OriginalInvoicePortal(
         };
         if (!string.IsNullOrEmpty(token)) values["__RequestVerificationToken"] = token;
         return new(values);
+    }
+
+    public (string Token, string HtmlBase64)? TryExtractEasyInvoiceAvailableHtmlPayload(string html)
+    {
+        if (Provider != "easyinvoice") return null;
+        var invMatch = Match(html, """<input\b[^>]*\bid=["']InvData["'][^>]*\bvalue=["']([^"']+)["']""");
+        if (!invMatch.Success)
+            invMatch = Match(html, """<input\b[^>]*\bvalue=["']([^"']+)["'][^>]*\bid=["']InvData["']""");
+        if (!invMatch.Success) return null;
+
+        var tokenMatch = Match(html, """\bshowInv\(\s*data\.str\s*,[^;]{1,2048}?,\s*["']([^"']+)["']\s*\)""");
+        if (!tokenMatch.Success)
+            tokenMatch = Match(html, """\bdownloadPdfAndFileAttachFromAvailableHtml\(\s*['"]([^'"]+)['"]""");
+        if (!tokenMatch.Success) return null;
+
+        string json = WebUtility.HtmlDecode(invMatch.Groups[1].Value);
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("str", out var strEl) || strEl.ValueKind != System.Text.Json.JsonValueKind.String)
+            return null;
+        string invHtml = strEl.GetString() ?? "";
+        if (string.IsNullOrWhiteSpace(invHtml)) return null;
+
+        string token = WebUtility.HtmlDecode(tokenMatch.Groups[1].Value);
+        string htmlBase64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(invHtml));
+        return (token, htmlBase64);
     }
 
     private static Match Match(string html, string pattern) =>
@@ -96,15 +127,16 @@ internal sealed record OriginalInvoicePortal(
         var message = WebUtility.HtmlDecode(Match(html, """<input\b[^>]*\bid=["']msg["'][^>]*\bvalue=["']([^"']*)""").Groups[1].Value);
         if (message.Contains("không tìm thấy", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Không tìm thấy hóa đơn. Kiểm tra lại mã tra cứu.");
-        if (Match(message, @"captcha|capcha|mã xác (?:nhận|thực)|mã bảo (?:vệ|mật)").Success)
+        if (Match(message, @"captcha|capcha|mã xác (?:nhận|thực)|mã bảo (?:vệ|mật)").Success ||
+            html.Contains("Nhập đúng mã capcha", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Mã xác nhận không đúng hoặc đã hết hạn. Nhập mã trong ảnh mới.");
 
         if (Provider == "easyinvoice")
         {
-            // Trang kết quả truyền token vào tham số cuối của showInv(..., model, token).
+            // Trang kết quả truyền token vào tham số cuối của showInv(..., model, token) hoặc downloadPdfAndFileAttachFromAvailableHtml(token).
             var token = Match(html, """\bshowInv\(\s*data\.str\s*,[^;]{1,2048}?,\s*model\s*,\s*["']([^"']+)["']\s*\)""");
             if (!token.Success)
-                token = Match(html, """\bdownload(?:FileFromHtml|Pdf)\(\s*['"]([^'"]+)['"]""");
+                token = Match(html, """\bdownload(?:FileFromHtml|Pdf|PdfAndFileAttachFromAvailableHtml)\(\s*['"]([^'"]+)['"]""");
             if (token.Success)
                 return "/Invoice/DownloadPdf?token=" + Uri.EscapeDataString(WebUtility.HtmlDecode(token.Groups[1].Value));
         }

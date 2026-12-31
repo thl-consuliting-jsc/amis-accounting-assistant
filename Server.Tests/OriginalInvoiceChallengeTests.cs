@@ -92,6 +92,44 @@ public class OriginalInvoiceChallengeTests
     }
 
     [Fact]
+    public async Task EasyInvoiceAvailableHtmlFlowDownloadsZipAndExtractsPdf()
+    {
+        using var zipMs = new MemoryStream();
+        using (var archive = new ZipArchive(zipMs, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var entry = archive.CreateEntry("32_1C26TVT.pdf");
+            using var s = entry.Open();
+            s.Write(Pdf, 0, Pdf.Length);
+        }
+        byte[] zipBytes = zipMs.ToArray();
+
+        var inv = Invoice("easyinvoice", "0103834039");
+        inv.TraCuuKey = "BJT7F8QQY";
+        using var client = new Portal(req =>
+        {
+            string url = req.RequestUri!.PathAndQuery;
+            if (url == "/Search/Index") return Page("/Search/Search", "/Captcha/Show");
+            if (url == "/Captcha/Show") return Bytes("GIF89a"u8.ToArray());
+            if (url == "/Search/Search")
+                return Html("""<input id="InvData" value="{&quot;str&quot;:&quot;<div>HD 32</div>&quot;}" /><button onclick="downloadPdfAndFileAttachFromAvailableHtml('tok+123')"></button>""");
+            if (url == "/Invoice/DownloadPdfAndFileAttachFromAvailableHtml")
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"fileGuid":"guid-99","fileName":"32_1C26TVT.zip"}""", Encoding.UTF8, "application/json")
+                };
+            if (url == "/Invoice/Download?fileGuid=guid-99&fileName=32_1C26TVT.zip")
+                return Bytes(zipBytes);
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var service = new OriginalInvoiceChallengeService(client);
+        var ch = await service.StartAsync(_scope, inv, default);
+        var dl = await service.DownloadAsync(_scope, inv, new OriginalSubmission(ch.SessionId, "6104", null), default);
+        Assert.True(dl.Success);
+        Assert.Equal(Pdf, dl.PdfBytes);
+    }
+
+    [Fact]
     public async Task RefreshReplacesOldSessionAndWrongAnswerRequiresFreshImage()
     {
         int posts = 0;

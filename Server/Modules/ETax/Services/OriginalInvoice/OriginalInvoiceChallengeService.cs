@@ -179,13 +179,34 @@ public sealed class OriginalInvoiceChallengeService(IHttpClientFactory clients) 
         }
         else
         {
-            using var form = portal.Submission(key, answer, session.Token);
+            using var form = portal.Submission(key, answer, session.Token, invoice.Nbmst);
             data = await SendAsync(http, portal, session.Cookies, portal.Action, form, MaxPdf, token);
             if (!OriginalPdfValidation.IsPdf(data) && !OriginalPdfValidation.IsZip(data))
             {
                 if (data.Length > 8_000_000) throw OriginalInvoicePortal.Changed();
-                var path = portal.DownloadPath(Encoding.UTF8.GetString(data), key);
-                data = await SendAsync(http, portal, session.Cookies, path, null, MaxPdf, token);
+                string html = Encoding.UTF8.GetString(data);
+                if (portal.TryExtractEasyInvoiceAvailableHtmlPayload(html) is { } easyPayload)
+                {
+                    using var easyForm = new FormUrlEncodedContent(new Dictionary<string, string>
+                    {
+                        ["token"] = easyPayload.Token,
+                        ["html"] = easyPayload.HtmlBase64
+                    });
+                    var metaRaw = await SendAsync(http, portal, session.Cookies,
+                        "/Invoice/DownloadPdfAndFileAttachFromAvailableHtml", easyForm, 1_000_000, token);
+                    using var metaDoc = JsonDocument.Parse(metaRaw);
+                    string? fileGuid = ReadAnyString(metaDoc.RootElement, "fileGuid");
+                    string? fileName = ReadAnyString(metaDoc.RootElement, "fileName");
+                    if (string.IsNullOrWhiteSpace(fileGuid) || string.IsNullOrWhiteSpace(fileName))
+                        throw OriginalInvoicePortal.Changed();
+                    string dlPath = $"/Invoice/Download?fileGuid={Uri.EscapeDataString(fileGuid)}&fileName={Uri.EscapeDataString(fileName)}";
+                    data = await SendAsync(http, portal, session.Cookies, dlPath, null, MaxPdf, token);
+                }
+                else
+                {
+                    var path = portal.DownloadPath(html, key);
+                    data = await SendAsync(http, portal, session.Cookies, path, null, MaxPdf, token);
+                }
             }
         }
 
