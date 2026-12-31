@@ -166,6 +166,122 @@ public sealed class OriginalInvoiceTests
     }
 
     [Fact]
+    public void NeedsLookupKey_AllowsMhdonForWinTechButRejectsForVnpt()
+    {
+        var winTech = new FdiInvoiceEntity
+        {
+            Tvandnkntt = "0312303803",
+            Ngcnhat = "tvan_wintech",
+            TraCuuUrl = "https://tracuu.wininvoice.vn/bill",
+            Mhdon = "004149817F9F",
+            TraCuuKey = "004149817F9F"
+        };
+        var vnpt = new FdiInvoiceEntity
+        {
+            Tvandnkntt = "0100684378",
+            Mhdon = "004149817F9F",
+            TraCuuKey = "004149817F9F"
+        };
+
+        Assert.False(OriginalInvoiceMetadataExtractor.NeedsLookupKey(winTech));
+        Assert.True(OriginalInvoiceMetadataExtractor.NeedsLookupKey(vnpt));
+    }
+
+    [Fact]
+    public void Lookup_ResolvesCustomVnptDomainAndVisnamAndViettelSlider()
+    {
+        var vnpt = new FdiInvoiceEntity
+        {
+            Tvandnkntt = "0100684378",
+            Nbmst = "0101234567",
+            TraCuuKey = "FKEY1"
+        };
+        var vnptLookup = OriginalInvoiceMetadataExtractor.Lookup(vnpt, "https://custom-portal.vnpt-invoice.com.vn/HomeNoLogin/SearchByFkey/");
+        Assert.True(vnptLookup.SupportsImageChallenge);
+        Assert.Equal("IMAGE", vnptLookup.ChallengeKind);
+
+        var visnam = new FdiInvoiceEntity { Tvandnkntt = "0401486901", Nbmst = "0101234567", TraCuuKey = "VS123" };
+        var visnamLookup = OriginalInvoiceMetadataExtractor.Lookup(visnam);
+        Assert.True(visnamLookup.SupportsImageChallenge);
+        Assert.Equal("IMAGE", visnamLookup.ChallengeKind);
+
+        var viettel = new FdiInvoiceEntity { Tvandnkntt = "0100109106", Nbmst = "0101234567", TraCuuKey = "VT123" };
+        var viettelLookup = OriginalInvoiceMetadataExtractor.Lookup(viettel);
+        Assert.True(viettelLookup.SupportsImageChallenge);
+        Assert.Equal("SLIDER", viettelLookup.ChallengeKind);
+    }
+
+    [Fact]
+    public async Task ChallengeService_SupportsVisnamJsonAndViettelSlider()
+    {
+        byte[] pdf = Encoding.ASCII.GetBytes("%PDF-1.7\nverified\n%%EOF");
+        string b64Pdf = Convert.ToBase64String(pdf);
+        var scope = new OriginalScope(Guid.NewGuid(), "user", "0100000001", "inv-vis");
+
+        var visnamHandler = new StubHttpHandler(req =>
+        {
+            string url = req.RequestUri!.ToString();
+            if (url.Contains("RefreshCaptcha"))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"result":{"key":"vk1","image":"iVBORw0KGgo="}}""", Encoding.UTF8, "application/json")
+                };
+            if (url.Contains("TraCuu"))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        JsonSerializer.Serialize(new { result = new { filePdf = new { fileData = b64Pdf } } }),
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using (var svc = new OriginalInvoiceChallengeService(new StubHttpClientFactory(visnamHandler)))
+        {
+            var inv = new FdiInvoiceEntity { Id = "inv-vis", CompanyTaxCode = "0100000001", Nbmst = "0101234567", Tvandnkntt = "0401486901", TraCuuKey = "VS123", Khmshdon = 1, Khhdon = "C26TAA", Shdon = 10 };
+            var ch = await svc.StartAsync(scope, inv, default);
+            Assert.Equal("IMAGE", ch.Kind);
+            var dl = await svc.DownloadAsync(scope, inv, new OriginalSubmission(ch.SessionId, "AB12", null), default);
+            Assert.True(dl.Success);
+            Assert.Equal(pdf, dl.PdfBytes);
+        }
+
+        var viettelHandler = new StubHttpHandler(req =>
+        {
+            string url = req.RequestUri!.ToString();
+            if (url.Contains("captcha/generate"))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"token":"vt-tok","backgroundImage":"iVBORw0KGgo=","jigsawImageBase64":"iVBORw0KGgo=","offsetY":42}""", Encoding.UTF8, "application/json")
+                };
+            if (url.Contains("captcha/verify"))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"success":true,"token":"vt-verified"}""", Encoding.UTF8, "application/json")
+                };
+            if (url.Contains("downloadPDF"))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(pdf)
+                };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using (var svc = new OriginalInvoiceChallengeService(new StubHttpClientFactory(viettelHandler)))
+        {
+            var vtScope = new OriginalScope(Guid.NewGuid(), "user", "0100000001", "inv-vt");
+            var inv = new FdiInvoiceEntity { Id = "inv-vt", CompanyTaxCode = "0100000001", Nbmst = "0101234567", Tvandnkntt = "0100109106", TraCuuKey = "VT123", Khmshdon = 1, Khhdon = "C26TAA", Shdon = 11 };
+            var ch = await svc.StartAsync(vtScope, inv, default);
+            Assert.Equal("SLIDER", ch.Kind);
+            Assert.Equal(42, ch.OffsetY);
+            var dl = await svc.DownloadAsync(vtScope, inv, new OriginalSubmission(ch.SessionId, "", null, OffsetX: 128), default);
+            Assert.True(dl.Success);
+            Assert.Equal(pdf, dl.PdfBytes);
+        }
+    }
+
+    [Fact]
     public async Task VietInvoice_ExportsPdfWithLookupKeyFromStoredXml()
     {
         byte[] fakePdf = Encoding.ASCII.GetBytes("%PDF-1.3\nVIETINVOICE");

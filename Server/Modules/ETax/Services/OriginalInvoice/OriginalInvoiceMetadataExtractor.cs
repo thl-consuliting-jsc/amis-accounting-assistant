@@ -21,6 +21,7 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
     {
         internal OriginalInvoicePortal? Portal { get; init; }
         public bool SupportsImageChallenge => Portal != null;
+        public string? ChallengeKind => Portal?.ChallengeKind;
     }
 
     /// <summary>
@@ -262,14 +263,13 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
         /// </summary>
         public static void RefreshFromStoredXml(FdiInvoiceEntity inv)
         {
-            if (string.IsNullOrWhiteSpace(inv.FolderUrl) || string.IsNullOrWhiteSpace(inv.FileName)) return;
-            string path = System.IO.Path.Combine(inv.FolderUrl, inv.FileName);
-            if (!System.IO.File.Exists(path)) return;
+            string? path = FindStoredXmlPath(inv);
+            if (path == null) return;
             try
             {
                 var dlhdon = XDocument.Load(path).Descendants().FirstOrDefault(e => e.Name.LocalName == "DLHDon");
                 if (dlhdon == null) return;
-                var source = new FdiInvoiceEntity { Nbmst = inv.Nbmst, Ngcnhat = inv.Ngcnhat };
+                var source = new FdiInvoiceEntity { Nbmst = inv.Nbmst, Ngcnhat = inv.Ngcnhat, Mhdon = inv.Mhdon };
                 ExtractFromXml(dlhdon, dlhdon.Elements().FirstOrDefault(e => e.Name.LocalName == "TTChung"), source);
                 if (!string.IsNullOrWhiteSpace(source.Tvandnkntt)) inv.Tvandnkntt = source.Tvandnkntt;
                 if (!string.IsNullOrWhiteSpace(source.TraCuuKey)) inv.TraCuuKey = source.TraCuuKey;
@@ -282,25 +282,68 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
             }
         }
 
+        private static string? FindStoredXmlPath(FdiInvoiceEntity inv)
+        {
+            if (!string.IsNullOrWhiteSpace(inv.FolderUrl) && !string.IsNullOrWhiteSpace(inv.FileName))
+            {
+                string direct = System.IO.Path.Combine(inv.FolderUrl, inv.FileName);
+                if (System.IO.File.Exists(direct)) return direct;
+            }
+
+            if (string.IsNullOrWhiteSpace(inv.CompanyTaxCode)) return null;
+            string typeLower = string.Equals(inv.InvoiceType, "SOLD", StringComparison.OrdinalIgnoreCase) ? "sold" : "purchase";
+            string[] dirs =
+            [
+                System.IO.Path.Combine(AppContext.BaseDirectory, "FdiEInvoiceData", "XmlStorage", inv.CompanyTaxCode.Trim(), typeLower),
+                System.IO.Path.Combine(AppContext.BaseDirectory, "FdiEInvoiceData", "XmlStorage", inv.CompanyTaxCode.Trim())
+            ];
+
+            string[] candidates =
+            [
+                !string.IsNullOrWhiteSpace(inv.FileName)
+                    ? (inv.FileName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ? inv.FileName : inv.FileName + ".xml")
+                    : "",
+                $"{inv.Khmshdon}_{inv.Khhdon}_{inv.Shdon}.xml"
+            ];
+
+            foreach (var dir in dirs)
+            {
+                if (!System.IO.Directory.Exists(dir)) continue;
+                foreach (var name in candidates)
+                {
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    string candidatePath = System.IO.Path.Combine(dir, name);
+                    if (System.IO.File.Exists(candidatePath)) return candidatePath;
+                }
+            }
+
+            return null;
+        }
+
         /// <summary>Những gì người dùng cần để tự lấy bản gốc trên trang của hãng.</summary>
-        public static OriginalInvoiceLookup Lookup(FdiInvoiceEntity inv)
+        public static OriginalInvoiceLookup Lookup(FdiInvoiceEntity inv, string? configuredLookupUrl = null)
         {
             RefreshFromStoredXml(inv);
-            string? provider = ResolveProviderKey(inv.Tvandnkntt, inv.Nbmst, inv.Ngcnhat, inv.TraCuuUrl) ?? inv.OriginalPdfProvider;
-            string? url = BuildDefaultLookupUrl(provider, inv.Nbmst, inv.TraCuuKey, inv.TraCuuUrl);
+            string? effectiveUrl = !string.IsNullOrWhiteSpace(configuredLookupUrl) ? configuredLookupUrl.Trim() : inv.TraCuuUrl;
+            string? provider = ResolveProviderKey(inv.Tvandnkntt, inv.Nbmst, inv.Ngcnhat, effectiveUrl) ?? inv.OriginalPdfProvider;
+            string? url = BuildDefaultLookupUrl(provider, inv.Nbmst, inv.TraCuuKey, effectiveUrl);
             // Đường dẫn lấy từ XML bên ngoài: chỉ nhận địa chỉ web, thiếu http thì thêm.
             if (url != null && !url.Contains("://") && !url.Contains(':')) url = "https://" + url;
             bool web = Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
-            return new(GetProviderDisplayName(provider), web ? uri!.ToString() : null, NeedsLookupKey(inv) ? null : inv.TraCuuKey!.Trim(), inv.Nbmst ?? "")
+            return new(GetProviderDisplayName(provider), web ? uri!.ToString() : null, NeedsLookupKey(inv, provider) ? null : inv.TraCuuKey!.Trim(), inv.Nbmst ?? "")
             {
                 Portal = OriginalInvoicePortal.Resolve(provider, inv.Nbmst ?? "", url)
             };
         }
 
-        /// <summary>Chưa có mã tra cứu thật: đang trống, hoặc đang giữ tạm mã cơ quan thuế.</summary>
-        public static bool NeedsLookupKey(FdiInvoiceEntity inv) =>
-            string.IsNullOrWhiteSpace(inv.TraCuuKey) ||
-            string.Equals(inv.TraCuuKey.Trim(), inv.Mhdon?.Trim(), StringComparison.OrdinalIgnoreCase);
+        /// <summary>Chưa có mã tra cứu thật: đang trống, hoặc đang giữ tạm mã cơ quan thuế (trừ hãng dùng đúng MCCQT như WinTech).</summary>
+        public static bool NeedsLookupKey(FdiInvoiceEntity inv, string? provider = null)
+        {
+            if (string.IsNullOrWhiteSpace(inv.TraCuuKey)) return true;
+            if (!string.Equals(inv.TraCuuKey.Trim(), inv.Mhdon?.Trim(), StringComparison.OrdinalIgnoreCase)) return false;
+            string? resolved = provider ?? ResolveProviderKey(inv.Tvandnkntt, inv.Nbmst, inv.Ngcnhat, inv.TraCuuUrl) ?? inv.OriginalPdfProvider;
+            return !string.Equals(resolved, "wintech", StringComparison.OrdinalIgnoreCase);
+        }
 
         public static void ApplyProviderFallbacks(FdiInvoiceEntity inv, string? dlhdonId)
         {

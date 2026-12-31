@@ -14,8 +14,22 @@ export interface OriginalLookup {
   key?: string | null;
   sellerTaxCode: string;
   supportsImageChallenge?: boolean;
+  challengeKind?: 'IMAGE' | 'SLIDER' | null;
 }
-export interface OriginalChallenge { sessionId: string; image: string; }
+export interface OriginalChallenge {
+  sessionId: string;
+  image: string;
+  kind?: 'IMAGE' | 'SLIDER';
+  puzzleImage?: string | null;
+  offsetY?: number | null;
+}
+export interface OriginalInvoiceSetting {
+  companyTaxCode?: string;
+  sellerTaxCode: string;
+  provider?: string | null;
+  lookupUrl: string;
+  updatedAt?: string;
+}
 export interface FdiSuiteInvoice {
   id: string;
   invoiceType: 'SOLD' | 'PURCHASE';
@@ -512,9 +526,17 @@ export class ETaxApiService {
   originalCaptcha(taxCode: string, id: string) {
     return this.http.post<OriginalChallenge>(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}/original-pdf/captcha`, {});
   }
-  downloadVerifiedOriginal(taxCode: string, id: string, sessionId: string, answer: string, lookupKey: string) {
+  downloadVerifiedOriginal(taxCode: string, id: string, sessionId: string, answer: string, lookupKey: string, offsetX?: number | null) {
+    const body: Record<string, unknown> = { sessionId, answer, lookupKey };
+    if (offsetX != null) body['offsetX'] = offsetX;
     return this.http.post(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}/original-pdf/download`,
-      { sessionId, answer, lookupKey }, { responseType: 'blob' });
+      body, { responseType: 'blob' });
+  }
+  originalSettings(taxCode: string) {
+    return this.http.get<OriginalInvoiceSetting[]>(`${this.company(taxCode)}/original-pdf/settings`);
+  }
+  saveOriginalSetting(taxCode: string, setting: OriginalInvoiceSetting) {
+    return this.http.put<OriginalInvoiceSetting>(`${this.company(taxCode)}/original-pdf/settings`, setting);
   }
   uploadOriginalPdf(taxCode: string, id: string, file: File) {
     const form = new FormData();

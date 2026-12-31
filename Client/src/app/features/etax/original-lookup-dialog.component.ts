@@ -40,21 +40,38 @@ import { httpErrorMessage } from '../../shared/http-error-message';
             }
             <div class="challenge">
               <div class="line">
-                <label for="orig-answer">Mã xác nhận</label>
+                <label [attr.for]="isSlider() ? 'orig-slider' : 'orig-answer'">{{ isSlider() ? 'Kéo mảnh ghép khớp hình' : 'Mã xác nhận' }}</label>
                 <button type="button" class="ui-btn" [disabled]="loading() || submitting()" (click)="refresh()">
                   <i class="fa-solid fa-rotate" aria-hidden="true"></i> Đổi mã
                 </button>
               </div>
-              <div class="line">
+              @if (isSlider()) {
                 @if (challenge(); as c) {
-                  <img [src]="c.image" alt="Ảnh mã xác nhận" (error)="imageFailed()">
+                  <div class="slider-stage">
+                    <img class="slider-bg" [src]="c.image" alt="Ảnh nền mảnh ghép" (load)="onSliderBgLoad($event)" (error)="imageFailed()">
+                    @if (c.puzzleImage) {
+                      <img class="slider-piece" [src]="c.puzzleImage" alt="Mảnh ghép"
+                        [style.top.px]="(c.offsetY || 0) * sliderScale()"
+                        [style.left.px]="sliderOffset() * sliderScale()">
+                    }
+                  </div>
+                  <input id="orig-slider" type="range" class="slider-range" min="0" [max]="sliderMax()" step="1"
+                    [value]="sliderOffset()" (input)="sliderOffset.set(+$any($event.target).value)" [disabled]="submitting()">
                 } @else {
-                  <span role="status">{{ loading() ? 'Đang lấy ảnh…' : 'Chưa có ảnh' }}</span>
+                  <div class="line"><span role="status">{{ loading() ? 'Đang lấy mảnh ghép…' : 'Chưa có mảnh ghép' }}</span></div>
                 }
-                <input id="orig-answer" #answerField placeholder="Nhập mã trong ảnh" maxlength="16" autocomplete="off"
-                  autocapitalize="off" spellcheck="false" pattern="[a-zA-Z0-9]+" required [value]="answer()"
-                  (input)="answer.set(answerField.value)" [disabled]="!challenge() || submitting()">
-              </div>
+              } @else {
+                <div class="line">
+                  @if (challenge(); as c) {
+                    <img [src]="c.image" alt="Ảnh mã xác nhận" (error)="imageFailed()">
+                  } @else {
+                    <span role="status">{{ loading() ? 'Đang lấy ảnh…' : 'Chưa có ảnh' }}</span>
+                  }
+                  <input id="orig-answer" #answerField placeholder="Nhập mã trong ảnh" maxlength="16" autocomplete="off"
+                    autocapitalize="off" spellcheck="false" pattern="[a-zA-Z0-9]+" required [value]="answer()"
+                    (input)="answer.set(answerField.value)" [disabled]="!challenge() || submitting()">
+                </div>
+              }
             </div>
             @if (error()) { <p class="warning" role="alert">{{ error() }}</p> }
             <button type="submit" class="ui-btn primary" [disabled]="!ready()">
@@ -70,6 +87,19 @@ import { httpErrorMessage } from '../../shared/http-error-message';
             <p>Nếu ảnh không hiện hoặc mã hết hạn, hãy mở trang ở tab riêng.</p>
             <iframe title="Tra cứu EasyInvoice" sandbox="allow-forms allow-scripts allow-same-origin allow-downloads allow-popups" referrerpolicy="no-referrer" [src]="src"></iframe>
           }
+        }
+        @if (canUpload() && lookup().sellerTaxCode) {
+          <details class="custom-url-box">
+            <summary>Cấu hình link tra cứu riêng cho MST {{ lookup().sellerTaxCode }}</summary>
+            <div class="custom-url-row">
+              <input type="url" placeholder="https://cong-tra-cuu.vnpt-invoice.com.vn"
+                [value]="customUrl()" (input)="customUrl.set($any($event.target).value)" [disabled]="savingUrl()">
+              <button type="button" class="ui-btn" [disabled]="savingUrl() || !customUrl().trim()" (click)="saveCustomUrl()">
+                {{ savingUrl() ? 'Đang lưu…' : 'Lưu link' }}
+              </button>
+            </div>
+            @if (urlSavedNote()) { <p class="ok-note">{{ urlSavedNote() }}</p> }
+          </details>
         }
         <footer>
           @if (canUpload()) { <button type="button" class="ui-btn" [disabled]="submitting()" (click)="upload.emit()"><i class="fa-solid fa-upload" aria-hidden="true"></i> Tải PDF lên</button> }
@@ -97,6 +127,14 @@ import { httpErrorMessage } from '../../shared/http-error-message';
     .line + .line { margin-top: 10px; }
     .line .ui-btn { min-height: 32px; background: #fff; padding: 0 10px; }
     .line img { object-fit: contain; width: 136px; height: 44px; }
+    .slider-stage { position: relative; margin-top: 10px; width: 100%; overflow: hidden; border-radius: 8px; border: 1px solid #d7e0e5; background: #e2e8f0; }
+    .slider-bg { display: block; width: 100%; height: auto; user-select: none; }
+    .slider-piece { position: absolute; left: 0; pointer-events: none; user-select: none; }
+    .slider-range { width: 100%; margin-top: 8px; accent-color: var(--ui-primary, #0f766e); cursor: grab; }
+    .custom-url-box { margin: 10px 0 14px; font-size: 13px; color: var(--ui-muted, #5a6b73); }
+    .custom-url-box summary { cursor: pointer; font-weight: 600; user-select: none; }
+    .custom-url-row { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+    .ok-note { color: #0f766e; font-size: 13px; margin: 6px 0 0; }
     label, .line span { font-size: 14px; font-weight: 600; }
     input { box-sizing: border-box; flex: 1 1 155px; min-width: 0; height: 40px; padding: 0 10px; border-radius: 8px;
       border: 1px solid #c5d3e3; background: white; color: inherit; font-size: 16px; }
@@ -125,13 +163,21 @@ export class OriginalLookupDialogComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly answerField = viewChild<ElementRef<HTMLInputElement>>('answerField');
   readonly interactive = computed(() => this.canUpload() && !!this.lookup().supportsImageChallenge);
+  readonly isSlider = computed(() => (this.challenge()?.kind || this.lookup().challengeKind) === 'SLIDER');
   readonly manualKey = signal('');
   readonly answer = signal('');
+  readonly customUrl = signal('');
+  readonly savingUrl = signal(false);
+  readonly urlSavedNote = signal('');
+  readonly sliderOffset = signal(0);
+  readonly sliderMax = signal(260);
+  readonly sliderScale = signal(1);
   readonly challenge = signal<OriginalChallenge | null>(null);
   readonly loading = signal(false);
   readonly submitting = signal(false);
   readonly error = signal('');
-  readonly ready = computed(() => !!this.challenge() && !this.submitting() && !!this.answer().trim() &&
+  readonly ready = computed(() => !!this.challenge() && !this.submitting() &&
+    (this.isSlider() ? this.sliderOffset() > 0 : !!this.answer().trim()) &&
     !!(this.lookup().key || this.manualKey().trim()));
   readonly lookup = input.required<OriginalLookup>();
   readonly reason = input.required<string>();
@@ -170,11 +216,19 @@ export class OriginalLookupDialogComponent {
     });
   }
 
+  onSliderBgLoad(event: Event) {
+    const img = event.target as HTMLImageElement | null;
+    if (!img || !img.naturalWidth) return;
+    this.sliderScale.set(img.clientWidth / img.naturalWidth);
+    this.sliderMax.set(Math.max(40, img.naturalWidth - 40));
+  }
+
   refresh(message = '') {
     if (this.loading() || this.submitting()) return;
     this.loading.set(true);
     this.challenge.set(null);
     this.answer.set('');
+    this.sliderOffset.set(0);
     this.error.set(message);
     this.api.originalCaptcha(this.taxCode(), this.invoiceId()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: challenge => {
@@ -199,14 +253,31 @@ export class OriginalLookupDialogComponent {
     if (!current || !this.ready()) return;
     this.submitting.set(true);
     this.error.set('');
-    const name = `HoaDonGoc_${this.series() || this.taxCode()}_${this.number()}.pdf`;
-    this.api.downloadVerifiedOriginal(this.taxCode(), this.invoiceId(), current.sessionId, this.answer().trim(), this.manualKey().trim())
+    const tab = window.open('about:blank', '_blank');
+    if (tab) {
+      tab.document.title = `Hóa đơn gốc ${this.series() || this.taxCode()}-${this.number()}`;
+      tab.document.body.innerHTML =
+        `<div style="font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:90vh;color:#1e293b;flex-direction:column;gap:8px;">` +
+        `<div style="font-size:16px;font-weight:600;">Đang tải hóa đơn gốc số ${this.number()}...</div>` +
+        `<div style="font-size:13px;color:#64748b;">Tệp PDF sẽ hiển thị ngay tại đây và tự động lưu vào kho Google Drive.</div>` +
+        `</div>`;
+    }
+    this.api.downloadVerifiedOriginal(
+      this.taxCode(), this.invoiceId(), current.sessionId,
+      this.isSlider() ? '' : this.answer().trim(),
+      this.manualKey().trim(),
+      this.isSlider() ? this.sliderOffset() : null)
       .subscribe({
         next: blob => {
-          this.api.download(blob, name);
+          const pdfBlob = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
+          const blobUrl = URL.createObjectURL(pdfBlob);
+          if (tab && !tab.closed) tab.location.href = blobUrl;
+          else window.open(blobUrl, '_blank');
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 5 * 60 * 1000);
           this.downloaded.emit();
         },
         error: async err => {
+          if (tab && !tab.closed) tab.close();
           const reason = await httpErrorMessage(err, 'Chưa tải được PDF. Thử lại hoặc mở trang của hãng.');
           this.submitting.set(false);
           if (this.destroyRef.destroyed) return;
@@ -228,5 +299,26 @@ export class OriginalLookupDialogComponent {
 
   copy(value: string) {
     navigator.clipboard?.writeText(value).then(() => this.copied.set(value), () => { /* mã vẫn hiện để chép tay */ });
+  }
+
+  saveCustomUrl() {
+    const sellerTaxCode = this.lookup().sellerTaxCode?.trim();
+    const lookupUrl = this.customUrl().trim();
+    if (!sellerTaxCode || !lookupUrl || this.savingUrl()) return;
+    this.savingUrl.set(true);
+    this.urlSavedNote.set('');
+    this.api.saveOriginalSetting(this.taxCode(), { sellerTaxCode, provider: this.lookup().provider || null, lookupUrl })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.savingUrl.set(false);
+          this.urlSavedNote.set('Đã lưu cấu hình link tra cứu cho MST này.');
+          if (this.interactive()) this.refresh();
+        },
+        error: async err => {
+          this.savingUrl.set(false);
+          this.error.set(await httpErrorMessage(err, 'Không lưu được đường dẫn tra cứu.'));
+        }
+      });
   }
 }

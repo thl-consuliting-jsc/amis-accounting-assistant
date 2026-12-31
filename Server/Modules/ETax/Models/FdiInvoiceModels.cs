@@ -232,4 +232,16 @@ namespace FdiEInvoice.Core.Models
         public bool IsFullParity => ExpectedCount == ActualCount && Differences.Count == 0;
         public DateTime GeneratedAt { get; set; } = DateTime.UtcNow;
     }
+
+    /// <summary>
+    /// Cấu hình URL tra cứu hóa đơn gốc riêng theo MST người bán (tương tự "Cấu hình thông tin lấy hóa đơn gốc" của FDI).
+    /// </summary>
+    public class OriginalInvoiceSettingEntity
+    {
+        public string CompanyTaxCode { get; set; } = "";
+        public string SellerTaxCode { get; set; } = "";
+        public string? Provider { get; set; }
+        public string LookupUrl { get; set; } = "";
+        public DateTime? UpdatedAt { get; set; }
+    }
 }

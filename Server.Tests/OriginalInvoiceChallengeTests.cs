@@ -121,7 +121,7 @@ public class OriginalInvoiceChallengeTests
     [Theory]
     [InlineData("easyinvoice", "example.org/")]
     [InlineData("thaison", "0101234567")]
-    [InlineData("viettel", "0101234567")]
+    [InlineData("hilo", "0101234567")]
     [InlineData("minvoice", "0101234567")]
     public void UnapprovedTargetsAreNotOffered(string provider, string seller) =>
         Assert.False(OriginalInvoiceMetadataExtractor.Lookup(Invoice(provider, seller)).SupportsImageChallenge);

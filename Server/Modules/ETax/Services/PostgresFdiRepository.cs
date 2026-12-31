@@ -677,5 +677,46 @@ namespace FdiEInvoice.Core.Services
                 ORDER BY ""createdAt"" DESC LIMIT 100;",
                 new { CompanyTaxCode = companyTaxCode.Trim() })).ToList();
         }
+
+        public async Task<List<OriginalInvoiceSettingEntity>> GetOriginalInvoiceSettingsAsync(string companyTaxCode)
+        {
+            await using var conn = new NpgsqlConnection(_connectionString);
+            return (await conn.QueryAsync<OriginalInvoiceSettingEntity>(@"
+                SELECT ""companyTaxCode"", ""sellerTaxCode"", ""provider"", ""lookupUrl"", ""updatedAt""
+                FROM ""OriginalInvoiceSetting""
+                WHERE ""companyTaxCode"" = @CompanyTaxCode
+                ORDER BY ""updatedAt"" DESC;",
+                new { CompanyTaxCode = companyTaxCode.Trim() })).ToList();
+        }
+
+        public async Task<OriginalInvoiceSettingEntity?> GetOriginalInvoiceSettingAsync(string companyTaxCode, string sellerTaxCode)
+        {
+            if (string.IsNullOrWhiteSpace(sellerTaxCode)) return null;
+            await using var conn = new NpgsqlConnection(_connectionString);
+            return await conn.QueryFirstOrDefaultAsync<OriginalInvoiceSettingEntity>(@"
+                SELECT ""companyTaxCode"", ""sellerTaxCode"", ""provider"", ""lookupUrl"", ""updatedAt""
+                FROM ""OriginalInvoiceSetting""
+                WHERE ""companyTaxCode"" = @CompanyTaxCode AND ""sellerTaxCode"" = @SellerTaxCode;",
+                new { CompanyTaxCode = companyTaxCode.Trim(), SellerTaxCode = sellerTaxCode.Trim() });
+        }
+
+        public async Task UpsertOriginalInvoiceSettingAsync(OriginalInvoiceSettingEntity setting)
+        {
+            await using var conn = new NpgsqlConnection(_connectionString);
+            await conn.ExecuteAsync(@"
+                INSERT INTO ""OriginalInvoiceSetting"" (""companyTaxCode"", ""sellerTaxCode"", ""provider"", ""lookupUrl"", ""updatedAt"")
+                VALUES (@CompanyTaxCode, @SellerTaxCode, @Provider, @LookupUrl, NOW())
+                ON CONFLICT (""companyTaxCode"", ""sellerTaxCode"") DO UPDATE SET
+                    ""provider"" = COALESCE(NULLIF(@Provider, ''), ""OriginalInvoiceSetting"".""provider""),
+                    ""lookupUrl"" = @LookupUrl,
+                    ""updatedAt"" = NOW();",
+                new
+                {
+                    CompanyTaxCode = setting.CompanyTaxCode.Trim(),
+                    SellerTaxCode = setting.SellerTaxCode.Trim(),
+                    Provider = setting.Provider?.Trim(),
+                    LookupUrl = setting.LookupUrl.Trim()
+                });
+        }
     }
 }

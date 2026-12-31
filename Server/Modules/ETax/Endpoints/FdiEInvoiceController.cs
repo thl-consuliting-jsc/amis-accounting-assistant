@@ -366,7 +366,9 @@ public sealed class FdiEInvoiceController : ControllerBase
         if (!WorkspaceGate.InvoiceAccess(Scope, taxCode, sync: false))
             return StatusCode(403);
         var invoice = await _suite.InvoiceAsync(taxCode, id);
-        return invoice == null ? NotFound() : Ok(OriginalInvoiceMetadataExtractor.Lookup(invoice));
+        if (invoice == null) return NotFound();
+        var setting = await _suite.OriginalInvoiceSettingForSellerAsync(taxCode, invoice.Nbmst);
+        return Ok(OriginalInvoiceMetadataExtractor.Lookup(invoice, setting?.LookupUrl));
     });
 
     [HttpPost("companies/{taxCode}/invoices/{id}/original-pdf/captcha")]
@@ -377,7 +379,8 @@ public sealed class FdiEInvoiceController : ControllerBase
             return StatusCode(403);
         var invoice = await _suite.InvoiceAsync(taxCode, id);
         if (invoice == null) return NotFound();
-        return Ok(await portal.StartAsync(new(Scope.OrgId, actor, taxCode, id), invoice, ct));
+        var setting = await _suite.OriginalInvoiceSettingForSellerAsync(taxCode, invoice.Nbmst);
+        return Ok(await portal.StartAsync(new(Scope.OrgId, actor, taxCode, id), invoice, ct, setting?.LookupUrl));
     });
 
     [HttpPost("companies/{taxCode}/invoices/{id}/original-pdf/download")]
@@ -389,9 +392,27 @@ public sealed class FdiEInvoiceController : ControllerBase
             return StatusCode(403);
         var invoice = await _suite.InvoiceAsync(taxCode, id);
         if (invoice == null) return NotFound();
-        var result = await portal.DownloadAsync(new(Scope.OrgId, actor, taxCode, id), invoice, request, ct);
+        var setting = await _suite.OriginalInvoiceSettingForSellerAsync(taxCode, invoice.Nbmst);
+        var result = await portal.DownloadAsync(new(Scope.OrgId, actor, taxCode, id), invoice, request, ct, setting?.LookupUrl);
         var saved = await _suite.SaveDownloadedOriginalAsync(taxCode, invoice, result, ct);
         return File(saved.Bytes, "application/pdf", saved.FileName);
+    });
+
+    [HttpGet("companies/{taxCode}/original-pdf/settings")]
+    public Task<IActionResult> GetOriginalPdfSettings(string taxCode) => Run(async () =>
+    {
+        if (!WorkspaceGate.InvoiceAccess(Scope, taxCode, sync: false))
+            return StatusCode(403);
+        return Ok(await _suite.OriginalInvoiceSettingsAsync(taxCode));
+    });
+
+    [HttpPut("companies/{taxCode}/original-pdf/settings")]
+    public Task<IActionResult> SaveOriginalPdfSetting(string taxCode, [FromBody] FdiOriginalPdfSettingRequest request) => Run(async () =>
+    {
+        if (!WorkspaceGate.InvoiceAccess(Scope, taxCode, sync: true))
+            return StatusCode(403);
+        return Ok(await _suite.SaveOriginalInvoiceSettingAsync(
+            taxCode, request.SellerTaxCode, request.Provider, request.LookupUrl));
     });
 
     [HttpPost("companies/{taxCode}/invoices/{id}/original-pdf/upload")]
@@ -505,4 +526,10 @@ public sealed class FdiOriginalPdfBulkRequest
 {
     public List<string> InvoiceIds { get; set; } = new();
     public bool ForceRedownload { get; set; }
+}
+public sealed class FdiOriginalPdfSettingRequest
+{
+    public string SellerTaxCode { get; set; } = "";
+    public string? Provider { get; set; }
+    public string LookupUrl { get; set; } = "";
 }

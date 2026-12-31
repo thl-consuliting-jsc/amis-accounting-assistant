@@ -20,6 +20,7 @@ namespace FdiEInvoice.Core.Services
             public List<FdiInvoiceEntity> Invoices { get; set; } = new();
             public List<NhaCungCapEntity> Suppliers { get; set; } = new();
             public List<SyncHistoryEntity> SyncHistories { get; set; } = new();
+            public List<OriginalInvoiceSettingEntity> OriginalInvoiceSettings { get; set; } = new();
         }
 
         private readonly string _dbPath;
@@ -548,6 +549,64 @@ namespace FdiEInvoice.Core.Services
                     .OrderByDescending(h => h.CreatedAt)
                     .Take(100)
                     .ToList();
+            }
+            finally { _lock.Release(); }
+        }
+
+        public async Task<List<OriginalInvoiceSettingEntity>> GetOriginalInvoiceSettingsAsync(string companyTaxCode)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                return _db.OriginalInvoiceSettings
+                    .Where(s => s.CompanyTaxCode.Equals(companyTaxCode.Trim(), StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(s => s.UpdatedAt)
+                    .ToList();
+            }
+            finally { _lock.Release(); }
+        }
+
+        public async Task<OriginalInvoiceSettingEntity?> GetOriginalInvoiceSettingAsync(string companyTaxCode, string sellerTaxCode)
+        {
+            if (string.IsNullOrWhiteSpace(sellerTaxCode)) return null;
+            await _lock.WaitAsync();
+            try
+            {
+                return _db.OriginalInvoiceSettings.FirstOrDefault(s =>
+                    s.CompanyTaxCode.Equals(companyTaxCode.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                    s.SellerTaxCode.Equals(sellerTaxCode.Trim(), StringComparison.OrdinalIgnoreCase));
+            }
+            finally { _lock.Release(); }
+        }
+
+        public async Task UpsertOriginalInvoiceSettingAsync(OriginalInvoiceSettingEntity setting)
+        {
+            await _lock.WaitAsync();
+            try
+            {
+                string comp = setting.CompanyTaxCode.Trim();
+                string seller = setting.SellerTaxCode.Trim();
+                var existing = _db.OriginalInvoiceSettings.FirstOrDefault(s =>
+                    s.CompanyTaxCode.Equals(comp, StringComparison.OrdinalIgnoreCase) &&
+                    s.SellerTaxCode.Equals(seller, StringComparison.OrdinalIgnoreCase));
+                if (existing == null)
+                {
+                    _db.OriginalInvoiceSettings.Add(new OriginalInvoiceSettingEntity
+                    {
+                        CompanyTaxCode = comp,
+                        SellerTaxCode = seller,
+                        Provider = NullIfEmpty(setting.Provider),
+                        LookupUrl = setting.LookupUrl.Trim(),
+                        UpdatedAt = DateTime.UtcNow
+                    });
+                }
+                else
+                {
+                    if (!string.IsNullOrWhiteSpace(setting.Provider)) existing.Provider = setting.Provider.Trim();
+                    existing.LookupUrl = setting.LookupUrl.Trim();
+                    existing.UpdatedAt = DateTime.UtcNow;
+                }
+                SaveToDisk();
             }
             finally { _lock.Release(); }
         }

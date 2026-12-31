@@ -306,6 +306,35 @@ public sealed class FdiSuiteService
             ? invoice : null;
     }
 
+    public Task<List<OriginalInvoiceSettingEntity>> OriginalInvoiceSettingsAsync(string taxCode) =>
+        _repo.GetOriginalInvoiceSettingsAsync(TaxCode(taxCode));
+
+    public Task<OriginalInvoiceSettingEntity?> OriginalInvoiceSettingForSellerAsync(string taxCode, string? sellerTaxCode) =>
+        string.IsNullOrWhiteSpace(sellerTaxCode)
+            ? Task.FromResult<OriginalInvoiceSettingEntity?>(null)
+            : _repo.GetOriginalInvoiceSettingAsync(TaxCode(taxCode), sellerTaxCode.Trim());
+
+    public async Task<OriginalInvoiceSettingEntity> SaveOriginalInvoiceSettingAsync(
+        string taxCode, string sellerTaxCode, string? provider, string lookupUrl)
+    {
+        taxCode = TaxCode(taxCode);
+        sellerTaxCode = TaxCode(sellerTaxCode);
+        string url = (lookupUrl ?? "").Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+            throw new ArgumentException("Đường dẫn tra cứu phải bắt đầu bằng https:// hoặc http://.");
+
+        var entity = new OriginalInvoiceSettingEntity
+        {
+            CompanyTaxCode = taxCode,
+            SellerTaxCode = sellerTaxCode,
+            Provider = string.IsNullOrWhiteSpace(provider) ? null : provider.Trim(),
+            LookupUrl = uri.ToString(),
+            UpdatedAt = DateTime.UtcNow
+        };
+        await _repo.UpsertOriginalInvoiceSettingAsync(entity);
+        return entity;
+    }
+
     public async Task<OriginalPdfBatchSummary> SyncOriginalPdfsForInvoicesAsync(
         string taxCode,
         IReadOnlyList<FdiInvoiceEntity> invoices,

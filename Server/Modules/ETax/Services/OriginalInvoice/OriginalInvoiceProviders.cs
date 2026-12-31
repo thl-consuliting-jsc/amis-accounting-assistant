@@ -453,4 +453,216 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
                 : new(false, null, ProviderKey, null, err);
         }
     }
+
+    public sealed class DalatHasfarmOriginalInvoiceProvider : IOriginalInvoiceProvider
+    {
+        public string ProviderKey => "dalat_hasfarm";
+        public string DisplayName => "Dalat Hasfarm";
+
+        public async Task<OriginalPdfDownloadResult> DownloadPdfAsync(FdiInvoiceEntity invoice, HttpClient http, CancellationToken ct)
+        {
+            string key = (invoice.TraCuuKey ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(key))
+                return new(false, null, ProviderKey, null, "Thiếu mã tra cứu Dalat Hasfarm.");
+
+            string url = $"https://invoice.dalathasfarm.com/Invoice/DownloadInvByKey?keys={Uri.EscapeDataString(key)}&fileType=pdf";
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Accept.ParseAdd("application/zip,application/pdf,*/*");
+            req.Headers.Referrer = new Uri("https://invoice.dalathasfarm.com/");
+            using var res = await http.SendAsync(req, ct);
+            if (!res.IsSuccessStatusCode)
+                return new(false, null, ProviderKey, null, $"Cổng Dalat Hasfarm trả lỗi HTTP {(int)res.StatusCode}.");
+
+            var raw = await res.Content.ReadAsByteArrayAsync(ct);
+            var (pdf, err) = OriginalPdfValidation.ExtractPdfBytes(raw, DisplayName);
+            return pdf != null
+                ? new(true, pdf, ProviderKey, OriginalInvoiceMetadataExtractor.BuildCanonicalPdfFileName(invoice), null)
+                : new(false, null, ProviderKey, null, err);
+        }
+    }
+
+    public sealed class WinMartOriginalInvoiceProvider : IOriginalInvoiceProvider
+    {
+        private static readonly Regex HelpersRegex = new(
+            @"const\s+helpers\s*=\s*`([\s\S]*?)`",
+            RegexOptions.Compiled);
+
+        public string ProviderKey => "winmart";
+        public string DisplayName => "WinMart";
+
+        public async Task<OriginalPdfDownloadResult> DownloadPdfAsync(FdiInvoiceEntity invoice, HttpClient http, CancellationToken ct)
+        {
+            string key = (invoice.TraCuuKey ?? "").Trim();
+            string seller = (invoice.Nbmst ?? "").Trim();
+            string serial = (invoice.Khhdon ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(seller) || string.IsNullOrWhiteSpace(serial) || invoice.Shdon <= 0)
+                return new(false, null, ProviderKey, null, "Thiếu thông tin mã bí mật/MST/Ký hiệu/Số hóa đơn WinMart.");
+
+            const string baseUrl = "https://hoadon.winmart.vn";
+            using var branchRes = await http.GetAsync($"{baseUrl}/api/seek/getbranch?taxc=0104918404", ct);
+            if (!branchRes.IsSuccessStatusCode)
+                return new(false, null, ProviderKey, null, "Không lấy được danh sách chi nhánh WinMart.");
+
+            string? branchId = null;
+            using (var bDoc = JsonDocument.Parse(await branchRes.Content.ReadAsStringAsync(ct)))
+            {
+                if (bDoc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var b in bDoc.RootElement.EnumerateArray())
+                    {
+                        string mst = b.TryGetProperty("mst", out var mEl) ? mEl.ToString().Trim() : "";
+                        if (string.Equals(mst, seller, StringComparison.OrdinalIgnoreCase))
+                        {
+                            branchId = b.TryGetProperty("id", out var idEl) ? idEl.ToString().Trim() : null;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (string.IsNullOrWhiteSpace(branchId))
+                return new(false, null, ProviderKey, null, $"Không tìm thấy chi nhánh WinMart cho MST {seller}.");
+
+            using var searchReq = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/seek/searchvcmpost")
+            {
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["branch"] = branchId,
+                    ["form"] = invoice.Khmshdon.ToString(),
+                    ["serial"] = serial,
+                    ["seq"] = invoice.Shdon.ToString(),
+                    ["sec"] = key,
+                    ["action"] = "search"
+                })
+            };
+            searchReq.Headers.TryAddWithoutValidation("Origin", baseUrl);
+            searchReq.Headers.Referrer = new Uri($"{baseUrl}/");
+            using var searchRes = await http.SendAsync(searchReq, ct);
+            if (!searchRes.IsSuccessStatusCode)
+                return new(false, null, ProviderKey, null, "Không tra cứu được hóa đơn trên cổng WinMart.");
+
+            using var searchDoc = JsonDocument.Parse(await searchRes.Content.ReadAsStringAsync(ct));
+            var root = searchDoc.RootElement;
+            if (!root.TryGetProperty("doc", out var docEl) || docEl.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("tmp", out var tmpEl) || tmpEl.ValueKind != JsonValueKind.Object)
+            {
+                string errMsg = root.TryGetProperty("error", out var eEl) ? eEl.ToString() : "Không tìm thấy hóa đơn WinMart.";
+                return new(false, null, ProviderKey, null, errMsg);
+            }
+
+            if (docEl.TryGetProperty("c6", out var c6El))
+            {
+                string c6 = c6El.ToString().Trim();
+                if (!string.IsNullOrWhiteSpace(c6) && !string.Equals(c6, key, StringComparison.OrdinalIgnoreCase))
+                    return new(false, null, ProviderKey, null, "Mã bí mật WinMart không khớp với hóa đơn trả về.");
+            }
+
+            string extJs = await http.GetStringAsync($"{baseUrl}/codebase/ext.js", ct);
+            var hMatch = HelpersRegex.Match(extJs);
+            if (!hMatch.Success)
+                return new(false, null, ProviderKey, null, "Không đọc được bộ dựng PDF của WinMart.");
+            string helpers = hMatch.Groups[1].Value;
+
+            static string Str(JsonElement obj, string prop) =>
+                obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() ?? "" : "";
+
+            string sty = Str(tmpEl, "sty");
+            string hdr = Str(tmpEl, "hdr");
+            string dtl = Str(tmpEl, "dtl");
+            string body = Str(tmpEl, "body");
+            string invHtml = Str(tmpEl, "inv");
+            string rft = Str(tmpEl, "rft");
+            string ftr = Str(tmpEl, "ftr");
+            string bgi = Str(tmpEl, "bgi");
+            string titleMargin = Str(tmpEl, "title");
+
+            var ops = new List<object>
+            {
+                new
+                {
+                    type = "merge",
+                    mergeWholeDocument = true,
+                    mergeToFront = true,
+                    template = new
+                    {
+                        content = "<style>@page { size: A4; } * { box-sizing: border-box; } html, body { margin: 0; padding: 0; } .main { display: flex; flex-direction: column; justify-content: space-between; width: 100%; height: 100%; } .footer { width: 100%; padding-bottom: 4mm; padding-right: 5mm; font-size: 9pt; text-align: center; }</style>{{#each $pdf.pages}}{{#if @index}}<div style=\"page-break-before: always;\"></div>{{/if}}<main class=\"main\"><header></header><footer class=\"footer\">" + rft + ftr + "</footer></main>{{/each}}",
+                        engine = "handlebars",
+                        recipe = "chrome-pdf",
+                        helpers
+                    }
+                }
+            };
+            if (!string.IsNullOrEmpty(bgi))
+            {
+                ops.Add(new
+                {
+                    type = "merge",
+                    template = new
+                    {
+                        content = $"<style>@page {{ size: A4; }}.bgi {{ position: fixed; inset: 0; {bgi} }}</style><div class=\"bgi\"></div>",
+                        engine = "none",
+                        recipe = "chrome-pdf"
+                    }
+                });
+            }
+
+            string mainContent = $"<style>{sty}</style>{(string.IsNullOrEmpty(body) ? invHtml : body)}";
+            string marginTop = "7mm";
+            if (!string.IsNullOrEmpty(hdr) && !string.IsNullOrEmpty(dtl))
+            {
+                ops.Add(new
+                {
+                    type = "merge",
+                    mergeToFront = true,
+                    template = new
+                    {
+                        content = $"<style>{sty}</style>{hdr}",
+                        engine = "handlebars",
+                        recipe = "chrome-pdf",
+                        helpers,
+                        chrome = new { preferCSSPageSize = true, marginTop = "7mm", marginBottom = "15mm", marginRight = "7mm", marginLeft = "7mm" }
+                    }
+                });
+                mainContent = $"<style>{sty}</style>{dtl}";
+                marginTop = string.IsNullOrEmpty(titleMargin) ? "10cm" : titleMargin;
+            }
+
+            var reportPayload = new
+            {
+                data = docEl,
+                template = new
+                {
+                    content = mainContent,
+                    engine = "handlebars",
+                    recipe = "chrome-pdf",
+                    helpers,
+                    chrome = new { preferCSSPageSize = true, marginTop, marginBottom = "15mm", marginRight = "7mm", marginLeft = "7mm" },
+                    pdfOperations = ops
+                }
+            };
+
+            using var repReq = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/seek/report")
+            {
+                Content = new StringContent(JsonSerializer.Serialize(reportPayload), Encoding.UTF8, "application/json")
+            };
+            repReq.Headers.TryAddWithoutValidation("Origin", baseUrl);
+            repReq.Headers.Referrer = new Uri($"{baseUrl}/");
+            using var repRes = await http.SendAsync(repReq, ct);
+            if (!repRes.IsSuccessStatusCode)
+                return new(false, null, ProviderKey, null, "WinMart không thể dựng file PDF hóa đơn.");
+
+            using var repDoc = JsonDocument.Parse(await repRes.Content.ReadAsStringAsync(ct));
+            string b64 = repDoc.RootElement.TryGetProperty("pdf", out var pdfEl) ? (pdfEl.GetString() ?? "").Trim() : "";
+            const string prefix = "data:application/pdf;base64,";
+            if (b64.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                b64 = b64[prefix.Length..];
+            if (string.IsNullOrWhiteSpace(b64))
+                return new(false, null, ProviderKey, null, "WinMart không trả về dữ liệu PDF.");
+
+            var raw = Convert.FromBase64String(b64);
+            var (pdf, err) = OriginalPdfValidation.ExtractPdfBytes(raw, DisplayName);
+            return pdf != null
+                ? new(true, pdf, ProviderKey, OriginalInvoiceMetadataExtractor.BuildCanonicalPdfFileName(invoice), null)
+                : new(false, null, ProviderKey, null, err);
+        }
+    }
 }

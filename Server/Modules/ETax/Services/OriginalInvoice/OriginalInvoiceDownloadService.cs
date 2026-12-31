@@ -51,7 +51,9 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
             new VetcOriginalInvoiceProvider(),
             new GrabOriginalInvoiceProvider(),
             new NacencommOriginalInvoiceProvider(),
-            new EpassOriginalInvoiceProvider()
+            new EpassOriginalInvoiceProvider(),
+            new DalatHasfarmOriginalInvoiceProvider(),
+            new WinMartOriginalInvoiceProvider()
         ];
 
         public bool IsAutoSupported(string? providerKey) =>
@@ -62,10 +64,9 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
         public async Task<OriginalPdfDownloadResult> DownloadSingleAsync(FdiInvoiceEntity invoice, CancellationToken ct = default)
         {
             OriginalInvoiceMetadataExtractor.RefreshFromStoredXml(invoice);
-            string? providerKey = !string.IsNullOrWhiteSpace(invoice.OriginalPdfProvider)
-                ? invoice.OriginalPdfProvider.Trim()
-                : OriginalInvoiceMetadataExtractor.ResolveProviderKey(
-                    invoice.Tvandnkntt, invoice.Nbmst, invoice.Ngcnhat, invoice.TraCuuUrl);
+            string? providerKey = OriginalInvoiceMetadataExtractor.ResolveProviderKey(
+                invoice.Tvandnkntt, invoice.Nbmst, invoice.Ngcnhat, invoice.TraCuuUrl)
+                ?? (!string.IsNullOrWhiteSpace(invoice.OriginalPdfProvider) ? invoice.OriginalPdfProvider.Trim() : null);
 
             if (string.IsNullOrWhiteSpace(providerKey))
             {

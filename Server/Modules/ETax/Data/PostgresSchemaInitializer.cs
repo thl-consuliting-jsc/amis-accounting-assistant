@@ -211,6 +211,15 @@ ALTER TABLE ""Invoice"" ADD COLUMN IF NOT EXISTS ""originalPdfUpdatedAt"" TIMEST
 CREATE INDEX IF NOT EXISTS ""IX_Invoice_Lookup""
     ON ""Invoice"" (""companyTaxCode"", ""invoiceType"", ""khmshdon"", ""khhdon"", ""shdon"");
 
+CREATE TABLE IF NOT EXISTS ""OriginalInvoiceSetting"" (
+    ""companyTaxCode"" TEXT NOT NULL,
+    ""sellerTaxCode"" TEXT NOT NULL,
+    ""provider"" TEXT,
+    ""lookupUrl"" TEXT NOT NULL,
+    ""updatedAt"" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ""OriginalInvoiceSetting_pkey"" PRIMARY KEY (""companyTaxCode"", ""sellerTaxCode"")
+);
+
 CREATE TABLE IF NOT EXISTS ""HdHhdVu"" (
     ""id"" TEXT NOT NULL,
     ""dgia"" DOUBLE PRECISION,

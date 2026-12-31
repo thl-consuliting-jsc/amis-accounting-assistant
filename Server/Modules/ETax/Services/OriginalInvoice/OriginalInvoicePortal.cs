@@ -4,7 +4,13 @@ using System.Text.RegularExpressions;
 namespace FdiEInvoice.Core.Services.OriginalInvoice;
 
 // Chỉ gửi yêu cầu HTTPS đến các cổng đã biết. Không dùng URL tùy ý trong XML làm địa chỉ máy chủ.
-internal sealed record OriginalInvoicePortal(string Provider, Uri Origin, string Page, string Image, string Action)
+internal sealed record OriginalInvoicePortal(
+    string Provider,
+    Uri Origin,
+    string Page,
+    string Image,
+    string Action,
+    string ChallengeKind = "IMAGE")
 {
     public static OriginalInvoicePortal? Resolve(string? provider, string seller, string? url)
     {
@@ -14,11 +20,21 @@ internal sealed record OriginalInvoicePortal(string Provider, Uri Origin, string
         {
             case "easyinvoice":
                 var suffix = Uri.TryCreate(url, UriKind.Absolute, out var easy) &&
-                    easy.Host == seller + "hd.easyinvoice.com.vn" ? ".com.vn" : ".vn";
+                    easy.Host.Equals(seller + "hd.easyinvoice.com.vn", StringComparison.OrdinalIgnoreCase) ? ".com.vn" : ".vn";
                 return new("easyinvoice", new($"https://{seller}hd.easyinvoice{suffix}"),
                     "/Search/Index", "/Captcha/Show", "/Search/Search");
             case "vnpt":
-                return new("vnpt", new($"https://{seller}-tt78.vnpt-invoice.com.vn"),
+                Uri vnptOrigin = new($"https://{seller}-tt78.vnpt-invoice.com.vn");
+                if (Uri.TryCreate(url, UriKind.Absolute, out var customVnpt) &&
+                    customVnpt.Scheme is "https" or "http" &&
+                    customVnpt.IsDefaultPort &&
+                    string.IsNullOrEmpty(customVnpt.UserInfo) &&
+                    customVnpt.Host.EndsWith(".vnpt-invoice.com.vn", StringComparison.OrdinalIgnoreCase) &&
+                    Regex.IsMatch(customVnpt.Host, @"\A[a-z0-9-]+\.vnpt-invoice\.com\.vn\z", RegexOptions.IgnoreCase))
+                {
+                    vnptOrigin = new($"https://{customVnpt.Host.ToLowerInvariant()}");
+                }
+                return new("vnpt", vnptOrigin,
                     "/HomeNoLogin/SearchByFkey/", "/Captcha/Show", "/HomeNoLogin/SearchByFkey");
             case "thaison":
                 var host = seller switch
@@ -28,6 +44,18 @@ internal sealed record OriginalInvoicePortal(string Provider, Uri Origin, string
                     _ => null
                 };
                 return host == null ? null : new("thaison", new("https://" + host), "/", "/Captcha", "/xem-hoa-don");
+            case "visnam":
+                return new("visnam", new("https://tracuu.vin-hoadon.com"),
+                    "/", "/api/services/hddt/TraCuuHoaDon/RefreshCaptcha", "/api/services/hddt/TraCuuHoaDon/TraCuu");
+            case "pvoil":
+                return new("pvoil", new("https://hoadon.pvoil.vn"),
+                    "/Invoice/search", "/Captcha/Show", "/Invoice/search");
+            case "viettel":
+                return new("viettel", new("https://vinvoice.viettel.vn"),
+                    "/utilities/invoice-search",
+                    "/api/services/einvoiceuaa/api/captcha/generate",
+                    "/api/services/einvoiceuaa/api/captcha/verify",
+                    ChallengeKind: "SLIDER");
             default:
                 return null;
         }
@@ -40,6 +68,7 @@ internal sealed record OriginalInvoicePortal(string Provider, Uri Origin, string
             "easyinvoice" => new() { ["typeSearch"] = "", ["FKey"] = key, ["Capcha"] = answer },
             "vnpt" => new() { ["strFkey"] = key, ["captch"] = answer },
             "thaison" => new() { ["MA_NHAN_HOA_DON"] = key, ["captchaCode"] = answer },
+            "pvoil" => new() { ["TT78"] = "true", ["key"] = key, ["captch"] = answer },
             _ => throw new NotSupportedException()
         };
         if (!string.IsNullOrEmpty(token)) values["__RequestVerificationToken"] = token;
@@ -92,6 +121,7 @@ internal sealed record OriginalInvoicePortal(string Provider, Uri Origin, string
             {
                 "thaison" => @"^/(?:Download/(?:Download|Tai|Get|Export)[\w-]*(?:pdf|zip|File|Invoice|HoaDon)|tai-(?:file-)?hoa-don|(?:tai|download)-(?:hoa-don-)?(?:pdf|zip))(?:/|$)",
                 "vnpt" => @"^/(?:HomeNoLogin/download(?:PDF|Zip)|Invoice/Download)(?:/|$)",
+                "pvoil" => @"^/Invoice/DownloadPDF(?:/|$)",
                 _ => @"^/Invoice/Download(?:Pdf)?(?:/|$)"
             };
             if (Match(link.AbsolutePath, download).Success)
@@ -99,6 +129,13 @@ internal sealed record OriginalInvoicePortal(string Provider, Uri Origin, string
         }
         if (paths.Count == 1) return paths.Single();
         if (paths.Count > 1) throw Changed();
+
+        if (Provider == "pvoil")
+        {
+            var m = Match(WebUtility.HtmlDecode(html), """ajxCall4Portal\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]""");
+            if (m.Success)
+                return "/Invoice/DownloadPDF?id=" + Uri.EscapeDataString(m.Groups[1].Value) + "&pattern=" + Uri.EscapeDataString(m.Groups[2].Value);
+        }
 
         if (Provider == "vnpt")
         {

@@ -36,5 +36,9 @@ namespace FdiEInvoice.Core.Services
 
         Task AddSyncHistoryAsync(SyncHistoryEntity log);
         Task<List<SyncHistoryEntity>> GetSyncHistoriesAsync(string companyTaxCode);
+
+        Task<List<OriginalInvoiceSettingEntity>> GetOriginalInvoiceSettingsAsync(string companyTaxCode);
+        Task<OriginalInvoiceSettingEntity?> GetOriginalInvoiceSettingAsync(string companyTaxCode, string sellerTaxCode);
+        Task UpsertOriginalInvoiceSettingAsync(OriginalInvoiceSettingEntity setting);
     }
 }
