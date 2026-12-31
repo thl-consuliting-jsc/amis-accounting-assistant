@@ -229,6 +229,7 @@ export class AccountingDashboardComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.svc.watchLocalAgent();
     if (window.location.pathname === '/etax' || window.location.pathname === '/fdi-einvoice') this.activeModule.set('etax');
     const initSettings = this.svc.getDownloadFolderSettings();
     this.targetDownloadFolder.set(initSettings.folderPath);

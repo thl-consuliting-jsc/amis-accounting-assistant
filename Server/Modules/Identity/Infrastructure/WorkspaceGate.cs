@@ -238,6 +238,8 @@ public sealed class WorkspaceGate(RequestDelegate next)
                     !read && InvoiceAccess(w, taxCode, sync: true),
                 "UpsertSchedule" or "StartOnboardingSync" or "CancelCompanyScheduleRun" or "CatchUpIfMissing" =>
                     !read && taxCode != null && permitted.Contains(taxCode),
+                "SyncLeaseStatus" => read && taxCode != null && permitted.Contains(taxCode),
+                "SyncLeaseHeartbeat" or "SyncLeaseRelease" => !read && taxCode != null && permitted.Contains(taxCode),
                 "AllSchedules" or "QueueSummary" => read && permitted.Count > 0,
                 // The controller checks every schedule ID and body MST before executing a command.
                 "ToggleSchedule" or "DeleteSchedule" or "RunNow" or "BatchUpsert" or "BatchRun" or

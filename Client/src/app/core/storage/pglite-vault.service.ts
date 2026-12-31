@@ -1004,8 +1004,8 @@ export class PgliteVaultService {
         if (!res.ok) throw new Error(`Không tải được initdb.wasm (HTTP ${res.status}).`);
         return WebAssembly.compile(await res.arrayBuffer());
       }),
-      fetch('assets/pglite/pglite.data').then((res) => {
-        if (!res.ok) throw new Error(`Không tải được pglite.data (HTTP ${res.status}).`);
+      fetch('assets/pglite/pglite-fs.bin').then((res) => {
+        if (!res.ok) throw new Error(`Không tải được pglite-fs.bin (HTTP ${res.status}).`);
         return res.blob();
       })
     ]);

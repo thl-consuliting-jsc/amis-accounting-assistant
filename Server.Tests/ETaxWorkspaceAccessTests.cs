@@ -76,6 +76,22 @@ public sealed class ETaxWorkspaceAccessTests : IDisposable
     }
 
     [Fact]
+    public void SyncLeaseFollowsTheSameRightsAsStartingTheSync()
+    {
+        foreach (var action in new[] { "SyncLeaseHeartbeat", "SyncLeaseRelease" })
+        {
+            Assert.True(Allows("FdiSyncSchedule", action, "POST", A));
+            Assert.False(Allows("FdiSyncSchedule", action, "POST", B));
+            Assert.False(Allows("FdiSyncSchedule", action, "GET", A));
+        }
+        Assert.True(Allows("FdiSyncSchedule", "SyncLeaseStatus", "GET", A));
+        Assert.False(Allows("FdiSyncSchedule", "SyncLeaseStatus", "GET", B));
+        _workspace.Companies[A].Remove("GNT:SYNC");
+        Assert.False(Allows("FdiSyncSchedule", "SyncLeaseHeartbeat", "POST", A));
+        Assert.True(Allows("FdiSyncSchedule", "SyncLeaseStatus", "GET", A));
+    }
+
+    [Fact]
     public void CombinedDataRequiresAllModulesOnTheSameCompany()
     {
         Assert.True(Allows("FdiSyncSchedule", "CompanySchedules", "GET", A));

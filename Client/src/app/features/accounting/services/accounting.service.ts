@@ -74,11 +74,12 @@ export class AccountingService {
     });
   }
 
-  constructor() {
+  private agentTimer?: ReturnType<typeof setInterval>;
+
+  /** Chỉ màn hình dùng phần mềm trên máy mới gọi. Web thường không có phần mềm đó nên không dò. */
+  watchLocalAgent(): void {
     this.checkLocalAgent();
-    if (typeof window !== 'undefined' && this.isRemoteHost) {
-      setInterval(() => this.checkLocalAgent(), 10000);
-    }
+    if (!this.agentTimer && this.isRemoteHost) this.agentTimer = setInterval(() => this.checkLocalAgent(), 10000);
   }
 
   private get baseUrl(): string {

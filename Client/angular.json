@@ -55,8 +55,13 @@
                 "output": "assets"
               },
               {
-                "glob": "{pglite.wasm,pglite.data,initdb.wasm}",
+                "glob": "{pglite.wasm,initdb.wasm}",
                 "input": "node_modules/@electric-sql/pglite/dist",
+                "output": "assets/pglite"
+              },
+              {
+                "glob": "pglite-fs.bin",
+                "input": ".angular/pglite",
                 "output": "assets/pglite"
               }
             ],
