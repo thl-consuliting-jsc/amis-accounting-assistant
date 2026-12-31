@@ -442,8 +442,19 @@ public sealed class FdiSuiteService
             throw new InvalidOperationException(result.Error ?? "Không tải được hóa đơn gốc từ cổng nhà cung cấp.");
         }
 
-        string fileName = result.FileName ?? canonicalName;
-        SaveOriginalPdfLocalCache(taxCode, fileName, result.PdfBytes);
+        return await SaveDownloadedOriginalAsync(taxCode, invoice, result, ct);
+    }
+
+    public async Task<(byte[] Bytes, string FileName, string? Provider, bool FromCache)> SaveDownloadedOriginalAsync(
+        string taxCode, FdiInvoiceEntity invoice, OriginalPdfDownloadResult result, CancellationToken ct)
+    {
+        taxCode = TaxCode(taxCode);
+        if (invoice.CompanyTaxCode != taxCode || !result.Success || result.PdfBytes == null ||
+            !OriginalPdfValidation.IsPdf(result.PdfBytes))
+            throw new InvalidOperationException("Không thể lưu PDF cho hóa đơn này.");
+        string? fileName = result.FileName ?? invoice.OriginalPdfFileName;
+        if (string.IsNullOrWhiteSpace(fileName)) fileName = OriginalInvoiceMetadataExtractor.BuildCanonicalPdfFileName(invoice);
+        bool cached = SaveOriginalPdfLocalCache(taxCode, fileName, result.PdfBytes);
         string? driveFileId = null;
         if (_monthlyDrive != null)
         {
@@ -452,7 +463,9 @@ public sealed class FdiSuiteService
             driveFileId = uploadedId;
         }
 
-        await _repo.UpdateOriginalPdfMetadataAsync(
+        if (!cached && string.IsNullOrWhiteSpace(driveFileId))
+            throw new InvalidOperationException("Đã nhận PDF nhưng chưa lưu được vào kho hóa đơn. Vui lòng thử lại.");
+        bool updated = await _repo.UpdateOriginalPdfMetadataAsync(
             invoice.Id,
             OriginalPdfStatuses.Downloaded,
             result.ProviderKey ?? invoice.OriginalPdfProvider,
@@ -460,6 +473,7 @@ public sealed class FdiSuiteService
             fileName,
             result.PdfBytes.LongLength,
             null);
+        if (!updated) throw new InvalidOperationException("Hóa đơn không còn trong danh sách. Vui lòng tải lại trang.");
 
         invoice.OriginalPdfStatus = OriginalPdfStatuses.Downloaded;
         invoice.OriginalPdfProvider = result.ProviderKey ?? invoice.OriginalPdfProvider;
@@ -548,15 +562,16 @@ public sealed class FdiSuiteService
         return Path.Combine(AppContext.BaseDirectory, "FdiEInvoiceData", "OriginalPdfs", taxCode, safeName);
     }
 
-    private static void SaveOriginalPdfLocalCache(string taxCode, string fileName, byte[] bytes)
+    private static bool SaveOriginalPdfLocalCache(string taxCode, string fileName, byte[] bytes)
     {
         try
         {
             string path = OriginalPdfCachePath(taxCode, fileName);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllBytes(path, bytes);
+            return true;
         }
-        catch { }
+        catch { return false; }
     }
 
     private static byte[]? TryReadOriginalPdfLocalCache(string taxCode, string fileName)

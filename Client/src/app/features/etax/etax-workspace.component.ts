@@ -15,8 +15,9 @@ import { Access } from '../../core/auth/workspace';
 import {
   FdiInvoicePreset, FdiParityReport, FdiRetryQueueItem, FdiSchedulerQueueSummary, FdiScheduleRunStatus, FdiScheduleUpsertPayload, FdiScheduleView,
   FdiStreamCoverageSummary, ETaxApiService, FdiSuiteCompany, FdiSuiteFilter, FdiSuiteHistory,
-  FdiSuiteInvoice, FdiSuiteSupplier, FdiSuiteSyncJob, FdiSyncDepth, FdiInvoiceExportReport
+  FdiSuiteInvoice, OriginalLookup, FdiSuiteSupplier, FdiSuiteSyncJob, FdiSyncDepth, FdiInvoiceExportReport
 } from './etax-api.service';
+import { OriginalLookupDialogComponent } from './original-lookup-dialog.component';
 import { httpErrorMessage } from '../../shared/http-error-message';
 import { extractZipBlobToDirectory, pickExportDirectory, supportsDirectoryExport } from './zip-folder-export';
 import { BankStatementsPanelComponent } from '../bank/bank-statements-panel.component';
@@ -39,7 +40,7 @@ const SCREENS_HERE = ['INVOICES', 'SUPPLIERS', 'TAX', 'SCHEDULES', 'HISTORY', 'O
 @Component({
   selector: 'app-etax-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule, BulkActionsComponent, DataGridComponent, GridCellDirective, PageTabsComponent, StatStripComponent, DateFieldComponent, LoginAlertComponent, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent, MasterDataPanelComponent, Step5PanelComponent],
+  imports: [CommonModule, FormsModule, OriginalLookupDialogComponent, BulkActionsComponent, DataGridComponent, GridCellDirective, PageTabsComponent, StatStripComponent, DateFieldComponent, LoginAlertComponent, BankStatementsPanelComponent, CFlowContractsPanelComponent, StepDocumentsPanelComponent, MasterDataPanelComponent, Step5PanelComponent],
   templateUrl: './etax-workspace.component.html',
   styleUrl: './etax-workspace.component.css'
 })
@@ -3320,6 +3321,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     }
     return 'Bấm để tải hóa đơn gốc NCC, lưu vào Google Drive và mở xem ở tab mới';
   }
+  readonly originalLookup = signal<{ taxCode: string; invoice: FdiSuiteInvoice; lookup: OriginalLookup; reason: string } | null>(null);
   async openOriginalPdfInTab(invoice: FdiSuiteInvoice) {
     const taxCode = this.currentTaxCode();
     if (!taxCode || this.openingOriginalPdfId() === invoice.id) return;
@@ -3352,13 +3354,23 @@ export class ETaxWorkspaceComponent implements OnDestroy {
     } catch (err) {
       if (tab && !tab.closed) tab.close();
       const fallback = `Chưa tải tự động được hóa đơn gốc số ${invoice.shdon}. Bạn có thể tải lên PDF gốc bằng nút bên cạnh.`;
-      this.failed({ status: (err as { status?: number })?.status, error: { message: await httpErrorMessage(err, fallback) } }, fallback);
+      const status = (err as { status?: number })?.status;
+      const message = await httpErrorMessage(err, fallback);
+      const lookup = status === 422 ? await firstValueFrom(this.api.originalLookup(taxCode, invoice.id)).catch(() => null) : null;
+      if (taxCode !== this.currentTaxCode() || this.openingOriginalPdfId() !== invoice.id) return;
+      if (lookup && (lookup.url || lookup.key || lookup.supportsImageChallenge)) this.originalLookup.set({ taxCode, invoice, lookup, reason: message });
+      else this.failed({ status, error: { message } }, fallback);
     } finally {
       if (this.openingOriginalPdfId() === invoice.id) this.openingOriginalPdfId.set(null);
     }
   }
-  pickAndUploadOriginalPdf(invoice: FdiSuiteInvoice) {
-    const taxCode = this.currentTaxCode();
+  originalDownloaded(invoice: FdiSuiteInvoice, taxCode: string) {
+    invoice.originalPdfStatus = 'DOWNLOADED';
+    invoice.originalPdfError = undefined;
+    this.originalLookup.set(null);
+    if (taxCode === this.currentTaxCode()) this.notice(`Đã lưu PDF gốc của hóa đơn số ${invoice.shdon}.`);
+  }
+  pickAndUploadOriginalPdf(invoice: FdiSuiteInvoice, taxCode = this.currentTaxCode()) {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.pdf,application/pdf';
@@ -3367,6 +3379,7 @@ export class ETaxWorkspaceComponent implements OnDestroy {
       if (!file) return;
       try {
         await firstValueFrom(this.api.uploadOriginalPdf(taxCode, invoice.id, file));
+        this.originalLookup.set(null);
         this.notice(`Đã tải lên PDF gốc NCC cho hóa đơn số ${invoice.shdon} và lưu vào kho Drive.`);
         this.load(true);
       } catch (err) {

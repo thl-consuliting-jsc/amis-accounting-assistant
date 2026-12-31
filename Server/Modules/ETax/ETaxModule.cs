@@ -59,6 +59,14 @@ public static class FdiEInvoiceModule
                 MaxAutomaticRedirections = 5
             });
         services.AddSingleton<OriginalInvoiceDownloadService>();
+        services.AddHttpClient("OriginalInvoiceChallenge")
+            .RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            {
+                UseCookies = false, AllowAutoRedirect = false,
+                AutomaticDecompression = System.Net.DecompressionMethods.All
+            });
+        services.AddSingleton<OriginalInvoiceChallengeService>();
         services.AddScoped<ETaxClientSyncService>();
         services.AddScoped<FdiSuiteService>();
         services.AddScoped<FdiTaxSuiteService>();

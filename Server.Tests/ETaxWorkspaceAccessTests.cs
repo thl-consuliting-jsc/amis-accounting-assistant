@@ -62,6 +62,20 @@ public sealed class ETaxWorkspaceAccessTests : IDisposable
     }
 
     [Fact]
+    public void OriginalInvoiceChallengeRequiresSyncOnTheRequestedCompany()
+    {
+        foreach (var action in new[] { "OriginalPdfCaptcha", "DownloadVerifiedOriginalPdf" })
+        {
+            Assert.True(Allows("FdiEInvoice", action, "POST", A));
+            Assert.False(Allows("FdiEInvoice", action, "POST", B));
+            Assert.False(Allows("FdiEInvoice", action, "GET", A));
+            _workspace.Companies[A].Remove("EINVOICE:SYNC");
+            Assert.False(Allows("FdiEInvoice", action, "POST", A));
+            _workspace.Companies[A].Add("EINVOICE:SYNC");
+        }
+    }
+
+    [Fact]
     public void CombinedDataRequiresAllModulesOnTheSameCompany()
     {
         Assert.True(Allows("FdiSyncSchedule", "CompanySchedules", "GET", A));

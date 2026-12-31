@@ -1,3 +1,4 @@
+using FdiEInvoice.Core.Services.OriginalInvoice;
 using AmisAssistant.Server.Modules.FdiEInvoice;
 using AmisAssistant.Server.Modules.Identity.Infrastructure;
 using FdiEInvoice.Core.Services;
@@ -357,6 +358,40 @@ public sealed class FdiEInvoiceController : ControllerBase
         {
             return NotFound();
         }
+    });
+
+    [HttpGet("companies/{taxCode}/invoices/{id}/original-pdf/lookup")]
+    public Task<IActionResult> OriginalPdfLookup(string taxCode, string id) => Run(async () =>
+    {
+        if (!WorkspaceGate.InvoiceAccess(Scope, taxCode, sync: false))
+            return StatusCode(403);
+        var invoice = await _suite.InvoiceAsync(taxCode, id);
+        return invoice == null ? NotFound() : Ok(OriginalInvoiceMetadataExtractor.Lookup(invoice));
+    });
+
+    [HttpPost("companies/{taxCode}/invoices/{id}/original-pdf/captcha")]
+    public Task<IActionResult> OriginalPdfCaptcha(string taxCode, string id,
+        [FromServices] OriginalInvoiceChallengeService portal, CancellationToken ct) => Run(async () =>
+    {
+        if (!WorkspaceGate.InvoiceAccess(Scope, taxCode, sync: true) || HttpContext.Items["actor"] is not string actor)
+            return StatusCode(403);
+        var invoice = await _suite.InvoiceAsync(taxCode, id);
+        if (invoice == null) return NotFound();
+        return Ok(await portal.StartAsync(new(Scope.OrgId, actor, taxCode, id), invoice, ct));
+    });
+
+    [HttpPost("companies/{taxCode}/invoices/{id}/original-pdf/download")]
+    [RequestSizeLimit(4096)]
+    public Task<IActionResult> DownloadVerifiedOriginalPdf(string taxCode, string id, [FromBody] OriginalSubmission request,
+        [FromServices] OriginalInvoiceChallengeService portal, CancellationToken ct) => Run(async () =>
+    {
+        if (!WorkspaceGate.InvoiceAccess(Scope, taxCode, sync: true) || HttpContext.Items["actor"] is not string actor)
+            return StatusCode(403);
+        var invoice = await _suite.InvoiceAsync(taxCode, id);
+        if (invoice == null) return NotFound();
+        var result = await portal.DownloadAsync(new(Scope.OrgId, actor, taxCode, id), invoice, request, ct);
+        var saved = await _suite.SaveDownloadedOriginalAsync(taxCode, invoice, result, ct);
+        return File(saved.Bytes, "application/pdf", saved.FileName);
     });
 
     [HttpPost("companies/{taxCode}/invoices/{id}/original-pdf/upload")]

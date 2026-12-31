@@ -2385,4 +2385,9 @@
       </div>
     }
   }
+  @if (originalLookup(); as o) {
+    <app-original-lookup-dialog [number]="o.invoice.shdon" [lookup]="o.lookup" [reason]="o.reason" [canUpload]="can('EINVOICE:SYNC', o.taxCode)"
+      [taxCode]="o.taxCode" [invoiceId]="o.invoice.id" [series]="o.invoice.khhdon"
+      (downloaded)="originalDownloaded(o.invoice, o.taxCode)" (upload)="pickAndUploadOriginalPdf(o.invoice, o.taxCode)" (closed)="originalLookup.set(null)" />
+  }
 </div>

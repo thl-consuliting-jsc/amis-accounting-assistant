@@ -31,6 +31,8 @@ const exporter = { ...workspace, companies: { [mst]: [...new Set([...workspace.c
 let me = workspace;
 const errors = [], asked = [], temp = fs.mkdtempSync(path.join(os.tmpdir(), 'thl-bulk-'));
 let slow = 0, running = 0, peak = 0;
+let images = 0;
+const submissions = [];
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(8000);
@@ -45,6 +47,17 @@ try {
     const original = /\/invoices\/i(\d+)\/original-pdf$/.exec(p);
     if (original) return original[1] === '1' ? route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4' })
       : route.fulfill({ status: 422, json: { message: 'Nhà cung cấp VNPT Invoice yêu cầu xác thực.' } });
+    if (/\/original-pdf\/lookup$/.test(p)) return route.fulfill({ json: p.includes('/i3/')
+      ? { provider: 'VNPT Invoice', url: 'https://example.test/', sellerTaxCode: mst, supportsImageChallenge: true }
+      : { provider: 'EasyInvoice (SoftDreams)', url: 'https://0000000001hd.easyinvoice.vn/', key: 'DEMO-LOOKUP-001', sellerTaxCode: '0000000001' } });
+    if (p.endsWith('/i3/original-pdf/captcha')) return route.fulfill({ json: {
+      sessionId: 's' + (++images), image: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+    } });
+    if (p.endsWith('/i3/original-pdf/download')) {
+      submissions.push(route.request().postDataJSON());
+      if (submissions.length === 1) return route.fulfill({ status: 422, json: { message: 'Mã xác nhận sai.' } });
+      return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.7\nmock\n%%EOF' });
+    }
     const one = /\/invoices\/i(\d+)\/(pdf|xml)$/.exec(p);
     if (one) {
       asked.push(one[1]);
@@ -106,8 +119,48 @@ try {
   await tab.close();
   await original(2).click();
   await page.getByText('Nhà cung cấp VNPT Invoice yêu cầu xác thực.').first().waitFor();
+  const lookup = page.getByRole('dialog', { name: /Hóa đơn gốc số/ });
+  await lookup.getByText('DEMO-LOOKUP-001').waitFor();
+  await page.route('https://0000000001hd.easyinvoice.vn/Search/Index', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<input placeholder="Mã xác nhận">' }));
+  await lookup.getByText('Tra cứu ngay tại đây').click();
+  await lookup.frameLocator('iframe').getByPlaceholder('Mã xác nhận').fill('1234');
+  await lookup.getByText('Đóng trang EasyInvoice').click();
+  await shot('tra-cuu');
+  await page.context().route('https://0000000001hd.easyinvoice.vn/**', r => r.fulfill({ body: 'trang của hãng' }));
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const [site] = await Promise.all([page.context().waitForEvent('page'), lookup.getByRole('link', { name: 'Chép mã và mở trang' }).click()]);
+  await site.waitForURL('https://0000000001hd.easyinvoice.vn/');
+  await site.close();
+  await page.bringToFront();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'DEMO-LOOKUP-001', 'The key is ready to paste');
+  await page.keyboard.press('Escape');
+  await lookup.waitFor({ state: 'detached' });
   assert.equal(page.context().pages().length, 1, 'The empty tab closes when there is no PDF');
   console.log('PASS hóa đơn gốc mở ở tab mới, không tải được thì hiện đúng lý do');
+  await original(3).click();
+  const code = lookup.getByLabel('Mã xác nhận', { exact: true });
+  const confirm = lookup.getByRole('button', { name: 'Tải hóa đơn' });
+  await lookup.getByLabel('Mã tra cứu bên bán gửi').fill('MANUAL-KEY');
+  await code.fill('1234');
+  await lookup.getByRole('button', { name: 'Đổi mã' }).click();
+  await lookup.getByRole('img', { name: 'Ảnh mã xác nhận' }).waitFor();
+  assert.equal(await code.inputValue(), '');
+  assert.ok(await confirm.isDisabled());
+  await code.fill('4321');
+  await confirm.click();
+  await lookup.getByText('Mã xác nhận sai.').waitFor();
+  await code.fill('AB12');
+  await page.setViewportSize({ width: 320, height: 660 });
+  assert.ok(await lookup.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'The form fits a phone');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const [verified] = await Promise.all([page.waitForEvent('download'), confirm.click()]);
+  await lookup.waitFor({ state: 'detached' });
+  assert.equal(verified.suggestedFilename(), 'HoaDonGoc_C26TTP_3.pdf');
+  assert.deepEqual(submissions, [
+    { sessionId: 's2', answer: '4321', lookupKey: 'MANUAL-KEY' },
+    { sessionId: 's3', answer: 'AB12', lookupKey: 'MANUAL-KEY' }
+  ]);
+  console.log('PASS đổi ảnh, sửa mã sau lỗi, giữ mã tra cứu và tải PDF gốc');
   await row(1).check({ timeout: 40000 }); // ô tích khóa tới khi kho dữ liệu trong trình duyệt mở xong
   await row(3).check();
   await bar.getByText('Đã chọn 2 hóa đơn').waitFor();

@@ -251,6 +251,8 @@ public sealed class WorkspaceGate(RequestDelegate next)
         if (action.ControllerName == "FdiEInvoice")
         {
             if (action.ActionName == "LookupCompany") return read && InvoiceAccess(w, taxCode, sync: false);
+            if (action.ActionName is "OriginalPdfCaptcha" or "DownloadVerifiedOriginalPdf")
+                return HttpMethods.IsPost(req.Method) && InvoiceAccess(w, taxCode, sync: true);
             if (action.ActionName == "Overview") return read && CombinedCompanies(w, sync: false).Count > 0;
             if (action.ActionName == "CompanyMonthlyOverview")
                 return read && taxCode != null && CombinedCompanies(w, sync: false).Contains(taxCode);

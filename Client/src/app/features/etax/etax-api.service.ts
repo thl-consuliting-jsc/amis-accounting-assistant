@@ -8,6 +8,14 @@ export interface FdiInvoiceExportReport {
   warnings: string[];
 }
 
+export interface OriginalLookup {
+  provider: string;
+  url?: string | null;
+  key?: string | null;
+  sellerTaxCode: string;
+  supportsImageChallenge?: boolean;
+}
+export interface OriginalChallenge { sessionId: string; image: string; }
 export interface FdiSuiteInvoice {
   id: string;
   invoiceType: 'SOLD' | 'PURCHASE';
@@ -497,6 +505,16 @@ export class ETaxApiService {
   originalPdf(taxCode: string, id: string, force = false) {
     return this.http.get(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}/original-pdf`,
       { params: force ? { force: 'true' } : {}, responseType: 'blob' });
+  }
+  originalLookup(taxCode: string, id: string) {
+    return this.http.get<OriginalLookup>(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}/original-pdf/lookup`);
+  }
+  originalCaptcha(taxCode: string, id: string) {
+    return this.http.post<OriginalChallenge>(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}/original-pdf/captcha`, {});
+  }
+  downloadVerifiedOriginal(taxCode: string, id: string, sessionId: string, answer: string, lookupKey: string) {
+    return this.http.post(`${this.company(taxCode)}/invoices/${encodeURIComponent(id)}/original-pdf/download`,
+      { sessionId, answer, lookupKey }, { responseType: 'blob' });
   }
   uploadOriginalPdf(taxCode: string, id: string, file: File) {
     const form = new FormData();

@@ -17,6 +17,12 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
         public const string Failed = "FAILED";
     }
 
+    public sealed record OriginalInvoiceLookup(string Provider, string? Url, string? Key, string SellerTaxCode)
+    {
+        internal OriginalInvoicePortal? Portal { get; init; }
+        public bool SupportsImageChallenge => Portal != null;
+    }
+
     /// <summary>
     /// Nhận diện nhà cung cấp HĐĐT và trích xuất URL + Mã tra cứu hóa đơn gốc
     /// theo chuẩn tổng hợp từ app FDI gốc (hỗ trợ 22+ tên trường cttkhac/ttkhac + ngoại lệ BKAV/MISA/VNPT/WinTech).
@@ -123,7 +129,7 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
                 case "0106026495": return "minvoice";
                 case "0100684378": return "vnpt";
                 case "0105987432": return "easyinvoice";
-                case "0105232093": return updater == "tvan_cyberlotus" ? "cyberlotus" : null;
+                case "0105232093": return "cyberlotus";
                 case "0104918404": return "winmart";
                 case "0305795054": return "pvoil";
                 case "0103243195": return "sapo";
@@ -149,7 +155,7 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
             if (url.Contains("minvoice")) return "minvoice";
             if (url.Contains("xcyber.vn") || updater == "tvan_cyberlotus") return "cyberlotus";
             if (url.Contains("einvoice.fast.com.vn")) return "fast";
-            if (url.Contains("einvoice.vn")) return "thaison";
+            if (url.Contains("einvoice.vn") || url.Contains("einvoice.vng.com.vn") || url.Contains("invoice.zaloplatforms.vn")) return "thaison";
 
             return null;
         }
@@ -191,6 +197,10 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
                 "vnpt" => !string.IsNullOrWhiteSpace(nbmst)
                     ? $"https://{nbmst.Trim()}-tt78.vnpt-invoice.com.vn"
                     : null,
+                "easyinvoice" => !string.IsNullOrWhiteSpace(nbmst) ? $"http://{nbmst.Trim()}hd.easyinvoice.vn" : null,
+                "thaison" when nbmst?.Trim() == "0303490096" => "https://einvoice.vng.com.vn/",
+                "thaison" when nbmst?.Trim() == "0318836678" => "https://invoice.zaloplatforms.vn/",
+                "fast" => "https://einvoice.fast.com.vn/",
                 "viettel" => "https://vinvoice.viettel.vn/utilities/invoice-search",
                 "minvoice" => "https://tracuuhoadon.minvoice.com.vn/",
                 "cyberlotus" => "https://tracuuhoadon2.xcyber.vn/",
@@ -270,6 +280,21 @@ namespace FdiEInvoice.Core.Services.OriginalInvoice
             {
                 // XML hỏng thì dùng thông tin đang có trong cơ sở dữ liệu.
             }
+        }
+
+        /// <summary>Những gì người dùng cần để tự lấy bản gốc trên trang của hãng.</summary>
+        public static OriginalInvoiceLookup Lookup(FdiInvoiceEntity inv)
+        {
+            RefreshFromStoredXml(inv);
+            string? provider = ResolveProviderKey(inv.Tvandnkntt, inv.Nbmst, inv.Ngcnhat, inv.TraCuuUrl) ?? inv.OriginalPdfProvider;
+            string? url = BuildDefaultLookupUrl(provider, inv.Nbmst, inv.TraCuuKey, inv.TraCuuUrl);
+            // Đường dẫn lấy từ XML bên ngoài: chỉ nhận địa chỉ web, thiếu http thì thêm.
+            if (url != null && !url.Contains("://") && !url.Contains(':')) url = "https://" + url;
+            bool web = Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
+            return new(GetProviderDisplayName(provider), web ? uri!.ToString() : null, NeedsLookupKey(inv) ? null : inv.TraCuuKey!.Trim(), inv.Nbmst ?? "")
+            {
+                Portal = OriginalInvoicePortal.Resolve(provider, inv.Nbmst ?? "", url)
+            };
         }
 
         /// <summary>Chưa có mã tra cứu thật: đang trống, hoặc đang giữ tạm mã cơ quan thuế.</summary>

@@ -21,6 +21,16 @@ namespace AmisAssistant.Server.Tests;
 
 public sealed class OriginalInvoiceTests
 {
+    [Theory]
+    [InlineData("0303490096", "https://einvoice.vng.com.vn/")]
+    [InlineData("0318836678", "https://invoice.zaloplatforms.vn/")]
+    [InlineData("0000000000", null)]
+    public void ThaiSonPortalMatchesSeller(string seller, string? expected)
+    {
+        var lookup = OriginalInvoiceMetadataExtractor.Lookup(new FdiInvoiceEntity { Tvandnkntt = "0101300842", Nbmst = seller });
+        Assert.Equal(expected, lookup.Url);
+    }
+
     [Fact]
     public void ExtractFromGdtJson_ExtractsMisaProviderAndLookupKey()
     {
@@ -213,6 +223,17 @@ public sealed class OriginalInvoiceTests
             service.SupportedProviderKeys.Order());
         var result = await service.DownloadSingleAsync(new FdiInvoiceEntity { Tvandnkntt = "0101243150", TraCuuKey = "ABC123", Nbmst = "0110535576" });
         Assert.True(result.Success, result.Error);
+    }
+
+    [Fact]
+    public void Lookup_GivesTheRealKeyAndOnlyWebLinks()
+    {
+        var easy = OriginalInvoiceMetadataExtractor.Lookup(new FdiInvoiceEntity { Tvandnkntt = "0105987432", Nbmst = "0000000001", TraCuuKey = "DEMO-LOOKUP-001", TraCuuUrl = "http://0000000001hd.easyinvoice.com.vn" });
+        Assert.Equal(("EasyInvoice (SoftDreams)", "http://0000000001hd.easyinvoice.com.vn/", "DEMO-LOOKUP-001", "0000000001"), (easy.Provider, easy.Url, easy.Key, easy.SellerTaxCode));
+        var viettel = OriginalInvoiceMetadataExtractor.Lookup(new FdiInvoiceEntity { Tvandnkntt = "0100109106", Nbmst = "1", Mhdon = "00AB", TraCuuKey = "00AB" });
+        Assert.Null(viettel.Key);
+        Assert.StartsWith("https://vinvoice.viettel.vn/", viettel.Url);
+        Assert.Null(OriginalInvoiceMetadataExtractor.Lookup(new FdiInvoiceEntity { Nbmst = "1", TraCuuUrl = "javascript:alert(1)" }).Url);
     }
 
     private sealed class StubHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
