@@ -1,5 +1,6 @@
 /*
 !/.gitignore
+!/CHANGELOG.md
 !/.github/
 !/Client/
 !/Server/

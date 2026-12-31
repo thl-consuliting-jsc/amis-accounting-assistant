@@ -153,14 +153,15 @@ try {
   await page.setViewportSize({ width: 320, height: 660 });
   assert.ok(await lookup.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'The form fits a phone');
   await page.setViewportSize({ width: 1440, height: 900 });
-  const [verified] = await Promise.all([page.waitForEvent('download'), confirm.click()]);
+  const [verified] = await Promise.all([page.waitForEvent('popup'), confirm.click()]);
+  await verified.waitForURL(/^blob:/);
+  await verified.close();
   await lookup.waitFor({ state: 'detached' });
-  assert.equal(verified.suggestedFilename(), 'HoaDonGoc_C26TTP_3.pdf');
   assert.deepEqual(submissions, [
     { sessionId: 's2', answer: '4321', lookupKey: 'MANUAL-KEY' },
     { sessionId: 's3', answer: 'AB12', lookupKey: 'MANUAL-KEY' }
   ]);
-  console.log('PASS đổi ảnh, sửa mã sau lỗi, giữ mã tra cứu và tải PDF gốc');
+  console.log('PASS đổi ảnh, sửa mã sau lỗi, giữ mã tra cứu và mở PDF gốc ở tab mới');
   await row(1).check({ timeout: 40000 }); // ô tích khóa tới khi kho dữ liệu trong trình duyệt mở xong
   await row(3).check();
   await bar.getByText('Đã chọn 2 hóa đơn').waitFor();

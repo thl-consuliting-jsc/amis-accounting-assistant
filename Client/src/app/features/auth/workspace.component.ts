@@ -20,6 +20,7 @@ import { DrivePanelComponent } from './drive-panel.component';
 import { FeedbackModalComponent } from './feedback-widget.component';
 import { AdminTab, IamAdminComponent } from './iam-admin/iam-admin.component';
 import { OnboardingTourComponent } from './onboarding-tour.component';
+import { WhatsNewComponent, releases } from './whats-new.component';
 
 export { describeDriveCallbackResult } from './drive-callback.util';
 
@@ -27,7 +28,7 @@ const ADMIN_TABS: AdminTab[] = ['dashboard', 'members', 'companies', 'teams', 'd
 
 @Component({
   standalone: true,
-  imports: [CommonModule, ETaxWorkspaceComponent, MonthHomeComponent, DrivePanelComponent, IamAdminComponent, OnboardingTourComponent, AssistantWidgetComponent, FeedbackModalComponent],
+  imports: [CommonModule, ETaxWorkspaceComponent, MonthHomeComponent, DrivePanelComponent, IamAdminComponent, OnboardingTourComponent, AssistantWidgetComponent, FeedbackModalComponent, WhatsNewComponent],
   styles: [`
     :host { display: flex; flex-direction: column; height: 100dvh; background: var(--ui-surface-2); color: var(--ui-ink); font: 14px system-ui, -apple-system, sans-serif; overflow: hidden; }
     /* Màu thương hiệu mới chỉ áp cho đầu trang và thanh bên, các màn khác giữ màu cũ. */
@@ -77,6 +78,7 @@ const ADMIN_TABS: AdminTab[] = ['dashboard', 'members', 'companies', 'teams', 'd
     .hd-who { display: grid; justify-items: start; gap: 6px; padding: 8px 10px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--ui-border); }
     .hd-extra button { display: flex; align-items: center; gap: 10px; min-height: 40px; border: 0; padding: 0 10px; color: var(--ui-ink); font-size: 14px; font-weight: 500; text-align: left; }
     .hd-extra button i { width: 18px; text-align: center; color: var(--ui-muted); }
+    .hd-version { margin-left: auto; color: var(--ui-muted); font-size: 13px; }
     /* Tên công ty dài thì rút gọn, để các nút không rớt xuống hàng hai. */
     .brand-left { flex: 1 1 0; }
     button.brand-btn { min-width: 0; }
@@ -337,9 +339,11 @@ const ADMIN_TABS: AdminTab[] = ['dashboard', 'members', 'companies', 'teams', 'd
         @if (w) {
           <button type="button" (click)="openFeedback()"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i>Phản hồi</button>
         }
+        <button type="button" (click)="whatsNew.set(true)"><i class="fa-solid fa-gift" aria-hidden="true"></i>Có gì mới <span class="hd-version">{{ version }}</span></button>
         <button type="button" (click)="logout()"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>Đăng xuất</button>
       </div>
     </header>
+    @if (whatsNew()) { <app-whats-new (closed)="whatsNew.set(false)" /> }
 
     @if (!w) {
       @if (access.unavailable || access.list().length) {
@@ -910,6 +914,8 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   /** Chỉ dùng ở màn hẹp: ngăn kéo điều hướng và menu nút phụ. */
   readonly navOpen = signal(false);
   readonly moreOpen = signal(false);
+  readonly whatsNew = signal(false);
+  readonly version = releases[0].version;
 
   emailInitials(email: string): string {
     const parts = (email || '').split('@')[0].split(/[._\-\d]+/).filter(Boolean);
